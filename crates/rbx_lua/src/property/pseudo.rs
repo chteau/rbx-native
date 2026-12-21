@@ -313,6 +313,9 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         "Axis" | "SecondaryAxis" | "WorldAxis" | "WorldSecondaryAxis" | "WorldPosition"
         | "WorldOrientation" | "WorldCFrame" => attachment_get(lua, ctx, referent, name),
         "ClockTime" => super::clock::get(ctx, referent),
+        "GetMinutesAfterMidnight" | "SetMinutesAfterMidnight" => {
+            super::clock::method(lua, ctx, referent, name)
+        }
         // Plugins and Open Cloud only (NewApis `next_gen_solver`).
         "NextGenerationPhysicsSolver" => Err(mlua::Error::runtime(
             "The current thread cannot read 'NextGenerationPhysicsSolver' (lacking capability PluginOrOpenCloud)",
@@ -473,6 +476,19 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             Value::Integer(t) if !(0..=1).contains(t) => {
                 super::set(ctx, referent, name, &Value::Number((*t).clamp(0, 1) as f64))
             }
+            _ => Ok(false),
+        },
+        // Roblox keeps a camera's field of view within [1, 120].
+        "FieldOfView" if is_class(ctx, referent, "Camera")? => match value {
+            Value::Number(fov) if !(1.0..=120.0).contains(fov) => {
+                super::set(ctx, referent, name, &Value::Number(fov.clamp(1.0, 120.0)))
+            }
+            Value::Integer(fov) if !(1..=120).contains(fov) => super::set(
+                ctx,
+                referent,
+                name,
+                &Value::Number((*fov).clamp(1, 120) as f64),
+            ),
             _ => Ok(false),
         },
         // Studio 0.749 stores a negative start as 0 and keeps any other.

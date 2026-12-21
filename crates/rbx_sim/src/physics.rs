@@ -253,7 +253,7 @@ pub(crate) struct MassProps {
 /// The mass properties of `parts` as they stand in the DOM: each part's
 /// volume times its density at its own centre, its inertia that of its
 /// shape (box, ball, cylinder along X), moved to the joint centre. A
-/// massless part adds nothing unless every part is massless.
+/// massless part adds nothing; when every part is, the root alone counts.
 pub(crate) fn mass_props(
     dom: &WeakDom,
     db: &ReflectionDatabase,
@@ -263,10 +263,14 @@ pub(crate) fn mass_props(
         .iter()
         .filter_map(|p| PartData::read(db, dom.get(*p)?))
         .collect();
+    // All massless, the root alone weighs.
     let all_massless = data.iter().all(|d| d.massless);
+    let root = all_massless
+        .then(|| crate::joints::root_of(dom, db, parts))
+        .flatten();
     let weighed: Vec<(&PartData, f64)> = data
         .iter()
-        .filter(|d| all_massless || !d.massless)
+        .filter(|d| !d.massless || Some(d.referent) == root)
         .map(|d| (d, d.volume() * f64::from(d.physics[0])))
         .collect();
     let mass: f64 = weighed.iter().map(|(_, m)| m).sum();
@@ -422,13 +426,18 @@ impl Physics for Bridge {
         let fresh = shared.queries.as_ref().and_then(|queries| {
             let dom = queries.dom.try_borrow().ok()?;
             let (parts, _) = crate::ownership::assembly_in_dom(&dom, queries.db, part);
-            // An anchored assembly is immovable: its mass reads as inf.
+            let root = crate::joints::root_of(&dom, queries.db, &parts);
+            // An anchored assembly is immovable: its mass reads as inf. A
+            // massless part weighs nothing unless it is the root.
             parts.iter().try_fold(0.0, |sum, &p| {
                 let data = PartData::read(queries.db, dom.get(p)?)?;
                 if data.anchored {
                     return Some(f64::INFINITY);
                 }
-                (!data.massless).then(|| sum + data.volume() * f64::from(data.physics[0]))
+                if data.massless && Some(p) != root {
+                    return Some(sum);
+                }
+                Some(sum + data.volume() * f64::from(data.physics[0]))
             })
         });
         fresh.or(built).or_else(|| shared.unbuilt_mass(part))
@@ -917,9 +926,11 @@ impl World {
         // stack of five sinks 0.16 to 0.25 stud at the top (BoxStack). No
         // continuous collision: Roblox has none to speak of (fast parts
         // tunnel there too), the goldens read the same without it, and its
-        // sweeps were a tenth of a busy place's frame.
+        // sweeps were a tenth of a busy place's frame. No speed cap either:
+        // Roblox parts keep falling past 400 stud/s (Rapier's default).
         let params = IntegrationParameters {
             max_ccd_substeps: 0,
+            normalized_max_linear_velocity: Real::MAX,
             dt: 1.0 / PHYSICS_HZ,
             contact_softness: SpringCoefficients::new(25.0, 10.0),
             ..Default::default()
@@ -1648,9 +1659,15 @@ impl World {
                 .angvel(vec3(parts[root].angular_velocity))
         };
         let assembly = self.assemblies.len();
-        let body = self
-            .bodies
-            .insert(builder.pose(root_pose).user_data(assembly as u128).build());
+        // Fast rotation: Rapier otherwise caps a spin at 45° a substep
+        // (188 rad/s), kept for a fixed or held body that turns dynamic.
+        let body = self.bodies.insert(
+            builder
+                .pose(root_pose)
+                .allow_fast_rotation(true)
+                .user_data(assembly as u128)
+                .build(),
+        );
         let activation = self.bodies[body].activation_mut();
         activation.normalized_linear_threshold = SLEEP_SPEED / 2.0;
         activation.time_until_sleep = SLEEP_AFTER;
@@ -1752,8 +1769,13 @@ impl World {
             let Some(placed) = self.parts.get(&part.referent) else {
                 continue;
             };
-            let own = part.volume() * f64::from(part.physics[0]);
             let assembly = &self.assemblies[placed.assembly];
+            // A massless part reads 0 unless it is the root (Studio).
+            let own = if part.massless && assembly.parts.first() != Some(&part.referent) {
+                0.0
+            } else {
+                part.volume() * f64::from(part.physics[0])
+            };
             let total = if assembly.anchored {
                 f64::INFINITY
             } else {
@@ -2505,18 +2527,19 @@ fn collision_types(remote: bool, client: bool) -> ActiveCollisionTypes {
     }
 }
 
-/// The part an assembly's body is built at: the biggest by volume, the
-/// first on a tie (Roblox picks by `RootPriority`, then mass; close enough
-/// for a body origin, which changes nothing physical).
+/// The part an assembly's body is built at: one with mass over a massless
+/// one, then the biggest by volume, the oldest on a tie (Roblox also weighs
+/// `RootPriority`; close enough for a body origin, which changes nothing
+/// physical, and which part's mass a massless assembly keeps).
 fn root_part(parts: &[PartData], member: &[usize]) -> usize {
     member
         .iter()
         .copied()
         .max_by(|&a, &b| {
-            parts[a]
-                .volume()
-                .total_cmp(&parts[b].volume())
-                .then(b.cmp(&a))
+            (!parts[a].massless)
+                .cmp(&!parts[b].massless)
+                .then(parts[a].volume().total_cmp(&parts[b].volume()))
+                .then(parts[b].referent.cmp(&parts[a].referent))
         })
         .unwrap_or(member[0])
 }

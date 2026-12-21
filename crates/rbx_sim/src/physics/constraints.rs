@@ -1,6 +1,7 @@
 //! Roblox's constraints and movers on Rapier.
 //!
-//! - `HingeConstraint`, `PrismaticConstraint`, `BallSocketConstraint` and
+//! - `HingeConstraint`, `PrismaticConstraint`, `CylindricalConstraint`
+//!   (both on one axis), `PlaneConstraint`, `BallSocketConstraint` and
 //!   `RopeConstraint` are Rapier impulse joints between the attachments'
 //!   frames (the attachment's X axis is the hinge or slide axis, as the
 //!   docs say). Hinge and prismatic motors and servos drive the joint's
@@ -33,10 +34,10 @@
 //!
 //! - The legacy body movers act on their parent part. `BodyForce` and
 //!   `BodyThrust` push like a `VectorForce` (world, and the part's frame at
-//!   `Location`). `BodyPosition`/`BodyGyro` are a spring `P` and damper `D`
-//!   per world axis, capped per axis by `MaxForce`/`MaxTorque` and solved
-//!   implicitly so a stiff one stays stable at 240 Hz; gravity still pulls
-//!   (a `BodyPosition` sags by its weight over `P`, as the docs describe).
+//!   `Location`). `BodyPosition`/`BodyGyro` close on their goal at a rate
+//!   set by `P` and `D` (see `legacy_rate`), capped per world axis by
+//!   `MaxForce`/`MaxTorque`; a BodyPosition holds its part's weight up
+//!   within its MaxForce, so it reaches its goal as Roblox's does.
 //!   `BodyVelocity`/`BodyAngularVelocity` reach their target within a
 //!   substep as far as the per-axis caps allow.
 //!
@@ -99,6 +100,13 @@ enum Relative {
 enum Drive {
     Hinge(Actuator),
     Prismatic(Actuator),
+    /// A slide and a turn about the same axis (a wheel on its suspension).
+    Cylindrical {
+        slide: Actuator,
+        turn: Actuator,
+    },
+    /// Attachment1 kept on the plane through Attachment0 across its axis.
+    Plane,
     BallSocket,
     Rope {
         length: Real,
@@ -247,6 +255,22 @@ fn caps(db: &ReflectionDatabase, instance: &Instance, name: &str) -> Vector {
 }
 
 /// `v` with each component within `max`'s.
+/// How fast a legacy `BodyPosition`/`BodyGyro` closes on its goal, per
+/// second: Roblox's movers approach it exponentially at `fit · P / D²`.
+/// Fit on Studio's physics-clocked samples of a 5.6 mass part: a
+/// BodyPosition at 380 (2.47/s at the default P 10000 D 1250, 4.47/s at
+/// P 3000 D 500), a BodyGyro at 395 (4.7/s at its default P 3000 D 500,
+/// mass and inertia not bearing on it). At most once a substep.
+fn legacy_rate(fit: Real, p: Real, d: Real) -> Real {
+    if p <= 0.0 {
+        return 0.0;
+    }
+    if d <= 0.0 {
+        return super::PHYSICS_HZ;
+    }
+    (fit * p / (d * d)).min(super::PHYSICS_HZ)
+}
+
 fn clamp_axes(v: Vector, max: Vector) -> Vector {
     v.clamp(-max, max)
 }
@@ -269,7 +293,7 @@ fn relative(db: &ReflectionDatabase, instance: &Instance, default: Relative) -> 
     }
 }
 
-fn actuator(db: &ReflectionDatabase, instance: &Instance, angular: bool) -> Actuator {
+fn actuator(db: &ReflectionDatabase, instance: &Instance, kind: &str, angular: bool) -> Actuator {
     let (velocity, motor_max, target, speed, servo_max) = if angular {
         (
             "AngularVelocity",
@@ -292,7 +316,7 @@ fn actuator(db: &ReflectionDatabase, instance: &Instance, angular: bool) -> Actu
     } else {
         1.0
     };
-    match enum_name(db, instance, "ActuatorType", "ActuatorType").as_str() {
+    match enum_name(db, instance, kind, "ActuatorType").as_str() {
         "Motor" => Actuator::Motor {
             velocity: num(db, instance, velocity, 0.0),
             max: cap(num(db, instance, motor_max, 0.0)),
@@ -321,8 +345,13 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
     };
     let one = |mode_enum: &str| enum_name(db, instance, "Mode", mode_enum) == "OneAttachment";
     Some(match instance.class() {
-        "HingeConstraint" => Drive::Hinge(actuator(db, instance, true)),
-        "PrismaticConstraint" => Drive::Prismatic(actuator(db, instance, false)),
+        "HingeConstraint" => Drive::Hinge(actuator(db, instance, "ActuatorType", true)),
+        "PrismaticConstraint" => Drive::Prismatic(actuator(db, instance, "ActuatorType", false)),
+        "CylindricalConstraint" => Drive::Cylindrical {
+            slide: actuator(db, instance, "ActuatorType", false),
+            turn: actuator(db, instance, "AngularActuatorType", true),
+        },
+        "PlaneConstraint" => Drive::Plane,
         "BallSocketConstraint" => Drive::BallSocket,
         "AnimationConstraint" => Drive::Animation {
             transform: match prop(db, instance, "Transform") {
@@ -504,6 +533,8 @@ pub(crate) fn is_constraint(class: &str) -> bool {
         class,
         "HingeConstraint"
             | "PrismaticConstraint"
+            | "CylindricalConstraint"
+            | "PlaneConstraint"
             | "BallSocketConstraint"
             | "AnimationConstraint"
             | "RopeConstraint"
@@ -617,6 +648,8 @@ impl World {
                 drive,
                 Drive::Hinge(_)
                     | Drive::Prismatic(_)
+                    | Drive::Cylindrical { .. }
+                    | Drive::Plane
                     | Drive::BallSocket
                     | Drive::Animation { .. }
                     | Drive::Rope { .. }
@@ -631,7 +664,9 @@ impl World {
                 Drive::AlignOrientation { reaction, .. } => {
                     self.make_drive_joint(&ends, reaction && end1.is_some())
                 }
-                Drive::AngularVelocity { .. } => self.make_drive_joint(&ends, false),
+                Drive::AngularVelocity { .. } | Drive::BodyGyro { .. } => {
+                    self.make_drive_joint(&ends, false)
+                }
                 _ => self.make_joint(&drive, &ends, instance, db),
             };
             for end in ends {
@@ -818,6 +853,39 @@ impl World {
                 }
                 b.build()
             }
+            Drive::Cylindrical { .. } => {
+                let mask = JointAxesMask::LIN_Y
+                    | JointAxesMask::LIN_Z
+                    | JointAxesMask::ANG_Y
+                    | JointAxesMask::ANG_Z;
+                let mut b = GenericJointBuilder::new(mask)
+                    .local_frame1(ends[0].frame)
+                    .local_frame2(ends[1].frame);
+                if limits {
+                    b = b.limits(
+                        JointAxis::LinX,
+                        [
+                            num(db, instance, "LowerLimit", 0.0),
+                            num(db, instance, "UpperLimit", 5.0),
+                        ],
+                    );
+                }
+                if flag(db, instance, "AngularLimitsEnabled", false) {
+                    let deg = std::f64::consts::PI / 180.0;
+                    b = b.limits(
+                        JointAxis::AngX,
+                        [
+                            num(db, instance, "LowerAngle", -45.0) * deg,
+                            num(db, instance, "UpperAngle", 45.0) * deg,
+                        ],
+                    );
+                }
+                b.build()
+            }
+            Drive::Plane => GenericJointBuilder::new(JointAxesMask::LIN_X)
+                .local_frame1(ends[0].frame)
+                .local_frame2(ends[1].frame)
+                .build(),
             Drive::BallSocket => {
                 let deg = std::f64::consts::PI / 180.0;
                 let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
@@ -879,7 +947,10 @@ impl World {
         // stretches to 4.046 at the bottom of its swing); a 60 Hz spring
         // keeps the HingeFree swing within 0.08 stud over 30 frames.
         let mut joint = joint;
-        if matches!(drive, Drive::Hinge(_) | Drive::BallSocket) {
+        if matches!(
+            drive,
+            Drive::Hinge(_) | Drive::Cylindrical { .. } | Drive::BallSocket
+        ) {
             let _ = joint.set_softness(SpringCoefficients::new(JOINT_HZ, 1.0));
         }
         // The two parts of a socket, a hinge or an animation joint pass
@@ -889,7 +960,10 @@ impl World {
         // (SocketThrough). Other parts still stop them (HingeDoor `frame`).
         if matches!(
             drive,
-            Drive::Hinge(_) | Drive::BallSocket | Drive::Animation { .. }
+            Drive::Hinge(_)
+                | Drive::Cylindrical { .. }
+                | Drive::BallSocket
+                | Drive::Animation { .. }
         ) {
             joint.set_contacts_enabled(false);
         }
@@ -950,16 +1024,17 @@ impl World {
             .unwrap_or(end.frame)
     }
 
-    /// The hinge angle (radians) or slide position of a joint constraint.
-    fn joint_position(&self, constraint: &Constraint) -> Real {
+    /// The turn (radians, `JointAxis::AngX`) or slide position
+    /// (`JointAxis::LinX`) of a joint constraint.
+    fn joint_position(&self, constraint: &Constraint, axis: JointAxis) -> Real {
         let (f0, f1) = (
             self.frame_of(&constraint.ends[0]),
             self.frame_of(&constraint.ends[1]),
         );
-        let axis = f0.rotation * Vector::X;
-        match constraint.drive {
-            Drive::Prismatic(_) => (f1.translation - f0.translation).dot(axis),
-            _ => angle_about(axis, f0.rotation * Vector::Y, f1.rotation * Vector::Y),
+        let x = f0.rotation * Vector::X;
+        match axis {
+            JointAxis::LinX => (f1.translation - f0.translation).dot(x),
+            _ => angle_about(x, f0.rotation * Vector::Y, f1.rotation * Vector::Y),
         }
     }
 
@@ -987,31 +1062,15 @@ impl World {
             let constraint = &self.constraints[i].clone();
             let drive = constraint.drive;
             match drive {
-                Drive::Hinge(actuator) | Drive::Prismatic(actuator) => {
-                    let axis = if matches!(drive, Drive::Hinge(_)) {
-                        JointAxis::AngX
-                    } else {
-                        JointAxis::LinX
-                    };
-                    let (velocity, max) = match actuator {
-                        Actuator::Free => (0.0, 0.0),
-                        Actuator::Motor { velocity, max } => (velocity, max),
-                        Actuator::Servo { target, speed, max } => {
-                            let mut error = target - self.joint_position(constraint);
-                            if axis == JointAxis::AngX {
-                                error = (error + std::f64::consts::PI)
-                                    .rem_euclid(std::f64::consts::TAU)
-                                    - std::f64::consts::PI;
-                            }
-                            ((error / h).clamp(-speed, speed), max)
-                        }
-                    };
-                    if let Some(handle) = constraint.joint {
-                        if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
-                            joint.data.set_motor_velocity(axis, velocity, MOTOR_GAIN);
-                            joint.data.set_motor_max_force(axis, max);
-                        }
-                    }
+                Drive::Hinge(actuator) => {
+                    self.actuate(constraint, JointAxis::AngX, actuator, h);
+                }
+                Drive::Prismatic(actuator) => {
+                    self.actuate(constraint, JointAxis::LinX, actuator, h);
+                }
+                Drive::Cylindrical { slide, turn } => {
+                    self.actuate(constraint, JointAxis::LinX, slide, h);
+                    self.actuate(constraint, JointAxis::AngX, turn, h);
                 }
                 Drive::Spring {
                     free_length,
@@ -1098,7 +1157,7 @@ impl World {
                     };
                     let w = body.angvel();
                     let alpha = omega * omega * angle * axis - 2.0 * omega * w;
-                    self.turn(constraint, w + alpha * h, max_torque);
+                    self.turn(constraint, w + alpha * h, Vector::splat(max_torque));
                 }
                 Drive::LinearVelocity {
                     axes,
@@ -1126,7 +1185,7 @@ impl World {
                     relative,
                 } => {
                     let goal = self.oriented(constraint, velocity, relative);
-                    self.turn(constraint, goal, max_torque);
+                    self.turn(constraint, goal, Vector::splat(max_torque));
                 }
                 Drive::VectorForce {
                     force,
@@ -1136,14 +1195,30 @@ impl World {
                     let end = constraint.ends[0];
                     let kicks = match kicked.iter().find(|k| k.0 == end.body) {
                         Some(&(_, rate, switched)) if substep.is_multiple_of(rate) => {
-                            rate * if switched && substep == 0 { 2 } else { 1 }
+                            Some(rate * if switched && substep == 0 { 2 } else { 1 })
                         }
                         Some(_) => continue,
-                        None => 1,
+                        None => None,
                     };
                     let force = self.oriented(constraint, force, relative);
                     let at = (!at_center).then(|| self.frame_of(&end).translation);
-                    self.push(end.body, force * (h * kicks as Real), at, h);
+                    match kicks {
+                        // With the gravity kick, as a kick: spread over the
+                        // solver's substeps instead, a weight-cancelling
+                        // force let the part sink 1.5 g h² a frame.
+                        Some(kicks) => {
+                            let impulse = force * (h * kicks as Real);
+                            if let Some(body) = self.bodies.get_mut(end.body) {
+                                match at {
+                                    Some(point) => {
+                                        body.apply_impulse_at_point(impulse, point, true)
+                                    }
+                                    None => body.apply_impulse(impulse, true),
+                                }
+                            }
+                        }
+                        None => self.push(end.body, force * h, at, h),
+                    }
                 }
                 Drive::Torque { torque, relative } => {
                     let end = constraint.ends[0];
@@ -1169,10 +1244,11 @@ impl World {
                     if mass <= 0.0 {
                         continue;
                     }
-                    // v' = v + h (P (x - h v') - D v') / m, solved for v'.
-                    let goal =
-                        (v + (position - at) * (h * p / mass)) / (1.0 + h * (d + h * p) / mass);
-                    let force = clamp_axes((goal - v) * (mass / h), max_force);
+                    // A velocity target that closes the gap at `rate` per
+                    // second, gravity held up within MaxForce: no sag.
+                    let goal = (position - at) * legacy_rate(380.0, p, d);
+                    let dv = goal - v - g * (h * body.gravity_scale());
+                    let force = clamp_axes(dv * (mass / h), max_force);
                     self.push(end.body, force * h, None, h);
                 }
                 Drive::BodyVelocity {
@@ -1201,20 +1277,25 @@ impl World {
                         error = -error;
                     }
                     let (axis, angle) = error.to_axis_angle();
-                    let Some(body) = self.bodies.get(end.body) else {
+                    // Turns at `rate` times the sine of what is left (a
+                    // quarter turn starts at about 4.5 rad/s), through the
+                    // solver's motor so floor friction doesn't hold it back.
+                    let goal = axis * (angle.sin() * legacy_rate(395.0, p, d));
+                    if constraint.joint.is_some() {
+                        self.turn(constraint, goal, max_torque);
+                        continue;
+                    }
+                    // No motor joint when the part wasn't simulated here as
+                    // the gyro came (owned elsewhere then): a torque instead.
+                    let Some(body) = self.bodies.get_mut(end.body) else {
                         continue;
                     };
-                    let w = body.angvel();
-                    let inertia = body.mass_properties().effective_angular_inertia();
-                    // Per world axis, as BodyPosition, with that axis's inertia.
-                    let i =
-                        Vector::new(inertia.m11, inertia.m22, inertia.m33).max(Vector::splat(1e-9));
-                    let goal = (w + axis * angle * h * p / i) / (Vector::ONE + h * (d + h * p) / i);
-                    let torque = clamp_axes((goal - w) * i / h, max_torque);
-                    if let Some(body) = self.bodies.get_mut(end.body) {
-                        if body.is_dynamic() {
-                            body.add_torque(torque, true);
-                        }
+                    if body.is_dynamic() {
+                        let inertia = body.mass_properties().effective_angular_inertia();
+                        let i = Vector::new(inertia.m11, inertia.m22, inertia.m33)
+                            .max(Vector::splat(1e-9));
+                        let torque = clamp_axes((goal - body.angvel()) * i / h, max_torque);
+                        body.add_torque(torque, true);
                     }
                 }
                 Drive::BodyAngularVelocity {
@@ -1233,7 +1314,8 @@ impl World {
                         }
                     }
                 }
-                Drive::BallSocket | Drive::Rope { .. } | Drive::Animation { .. } => {}
+                Drive::Plane | Drive::BallSocket | Drive::Rope { .. } | Drive::Animation { .. } => {
+                }
             }
         }
     }
@@ -1293,7 +1375,7 @@ impl World {
     /// Sets an angular drive's motors so its part spins at `w` (world)
     /// after this substep, relative to what the drive's joint holds it to,
     /// within `max` torque per axis.
-    fn turn(&mut self, constraint: &Constraint, w: Vector, max: Real) {
+    fn turn(&mut self, constraint: &Constraint, w: Vector, max: Vector) {
         let Some(handle) = constraint.joint else {
             return;
         };
@@ -1308,13 +1390,37 @@ impl World {
         // ground body).
         let relative = other.rotation().inverse() * (w - other.angvel());
         if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
-            for (axis, v) in ANGULAR.into_iter().zip(relative.to_array()) {
+            let max = max.to_array();
+            for ((axis, v), max) in ANGULAR.into_iter().zip(relative.to_array()).zip(max) {
                 joint.data.set_motor_velocity(axis, v, MOTOR_GAIN);
                 joint.data.set_motor_max_force(axis, max);
             }
         }
         if let Some(body) = self.bodies.get_mut(to) {
             body.wake_up(true);
+        }
+    }
+
+    /// Sets a joint's velocity motor on `axis` for this substep: a motor's
+    /// own velocity, a servo's step toward its target at its speed.
+    fn actuate(&mut self, constraint: &Constraint, axis: JointAxis, actuator: Actuator, h: Real) {
+        let (velocity, max) = match actuator {
+            Actuator::Free => (0.0, 0.0),
+            Actuator::Motor { velocity, max } => (velocity, max),
+            Actuator::Servo { target, speed, max } => {
+                let mut error = target - self.joint_position(constraint, axis);
+                if axis == JointAxis::AngX {
+                    error = (error + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                        - std::f64::consts::PI;
+                }
+                ((error / h).clamp(-speed, speed), max)
+            }
+        };
+        if let Some(handle) = constraint.joint {
+            if let Some(joint) = self.impulse_joints.get_mut(handle, true) {
+                joint.data.set_motor_velocity(axis, velocity, MOTOR_GAIN);
+                joint.data.set_motor_max_force(axis, max);
+            }
         }
     }
 
@@ -1338,17 +1444,27 @@ impl World {
     /// Writes the read-only `Current*` properties scripts read back.
     pub(crate) fn write_constraints(&self, dom: &mut WeakDom) {
         for constraint in &self.constraints {
-            let (name, value) = match constraint.drive {
-                Drive::Hinge(_) => ("CurrentAngle", self.joint_position(constraint).to_degrees()),
-                Drive::Prismatic(_) => ("CurrentPosition", self.joint_position(constraint)),
-                Drive::Rope { .. } => ("CurrentDistance", self.end_distance(constraint)),
-                Drive::Spring { .. } => ("CurrentLength", self.end_distance(constraint)),
+            let angle = || {
+                self.joint_position(constraint, JointAxis::AngX)
+                    .to_degrees()
+            };
+            let slide = || self.joint_position(constraint, JointAxis::LinX);
+            let values = match constraint.drive {
+                Drive::Hinge(_) => vec![("CurrentAngle", angle())],
+                Drive::Prismatic(_) => vec![("CurrentPosition", slide())],
+                Drive::Cylindrical { .. } => {
+                    vec![("CurrentAngle", angle()), ("CurrentPosition", slide())]
+                }
+                Drive::Rope { .. } => vec![("CurrentDistance", self.end_distance(constraint))],
+                Drive::Spring { .. } => vec![("CurrentLength", self.end_distance(constraint))],
                 _ => continue,
             };
             if let Some(instance) = dom.get_mut(constraint.referent) {
-                instance
-                    .properties_mut()
-                    .insert(name.into(), Variant::Float32(value as f32));
+                for (name, value) in values {
+                    instance
+                        .properties_mut()
+                        .insert(name.into(), Variant::Float32(value as f32));
+                }
             }
         }
     }

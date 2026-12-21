@@ -810,6 +810,10 @@ pub(crate) fn wait_for_child(lua: &Lua) -> Result<Function> {
 }
 
 impl Hooks for ServerHooks {
+    fn simulates_touches(&self) -> bool {
+        true
+    }
+
     fn require_asset(&self, id: f64) -> std::result::Result<Ref, String> {
         let reply =
             self.physics
