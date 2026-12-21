@@ -5,6 +5,7 @@
 //! texture it was baked into.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rbx_dom::Ref;
 
@@ -16,7 +17,7 @@ use crate::scene::GuiElement;
 pub(super) struct Baked {
     /// The canvas it was baked for, the first of those sharing it.
     pub(super) canvas: Ref,
-    pub(super) elements: Vec<GuiElement>,
+    pub(super) elements: Arc<[GuiElement]>,
     pub(super) sizes: Sizes,
     /// The image atlas as it stood, see `Atlas::generation`: an image that
     /// lands after the bake draws in none of it.

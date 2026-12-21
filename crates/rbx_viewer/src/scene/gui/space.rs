@@ -113,6 +113,16 @@ pub(crate) struct SpaceGui {
     pub(super) list: Option<Layout>,
     pub(super) roots: Vec<Node>,
     pub(super) groups: Vec<Group>,
+    /// New each time the canvas is read from the DOM and kept when it is
+    /// only hung somewhere else, so a layout of the canvas stands for as
+    /// long as its stamp does.
+    pub(crate) stamp: u64,
+}
+
+/// The next [`SpaceGui::stamp`].
+fn stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl SpaceGui {
@@ -317,6 +327,7 @@ fn read(
         ),
         roots,
         groups,
+        stamp: stamp(),
     })
 }
 

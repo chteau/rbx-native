@@ -137,6 +137,9 @@ impl Patcher<'_> {
         if dom.get(referent).is_none() {
             return self.forget(referent);
         }
+        if touched.moved && self.still_a_part(referent) {
+            return self.move_part(referent);
+        }
         if !touched.structural {
             return self.present(referent, true);
         }
@@ -414,6 +417,36 @@ impl Patcher<'_> {
         // draws right away, but only this keeps it from staying a box
         // forever.
         self.request_assets_of(referent);
+        self.placed(referent, with_children)
+    }
+
+    /// Whether `referent` was a part last time and still hangs where it
+    /// did: only then is a move nothing but a move.
+    fn still_a_part(&self, referent: Ref) -> bool {
+        self.roles.get(referent).is_some_and(|known| {
+            known.role == Role::Part && known.parent == self.dom.parent(referent)
+        })
+    }
+
+    /// A part the batch only moved: put where it stands now, with what
+    /// hangs off it, and no more. Anything but a plain box takes the full
+    /// [`Patcher::present`].
+    fn move_part(&mut self, referent: Ref) -> Result<(), Rebuild> {
+        let moved = self
+            .loaded
+            .scene_mut()
+            .move_part(self.dom, self.database, referent);
+        let Some(sync) = moved else {
+            return self.present(referent, true);
+        };
+        if !self.render_part(referent, &sync) {
+            return Err(Rebuild::Asset);
+        }
+        self.placed(referent, true)
+    }
+
+    /// What follows a part to where it stands now.
+    fn placed(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
         // Keeps the decor plan's idea of where this part's own `Decal`s
         // project in step with where it actually stands now, the way
         // `render_part` just kept the GPU in step, without it, a decal
@@ -527,12 +560,21 @@ impl Patcher<'_> {
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
+        // `sync_part` has just replanned this part's faces, so its decals
+        // only need projecting again, from one reading of the lot.
+        let mut faces = None;
         for &child in instance.children() {
             let Some(instance) = dom.get(child) else {
                 continue;
             };
             match Role::of(self.database, instance.class()) {
-                Role::Face => self.sync_face(child)?,
+                Role::Face => {
+                    let faces = faces.get_or_insert_with(|| match self.toggles.textures {
+                        true => self.faces_of(referent),
+                        false => Vec::new(),
+                    });
+                    self.project_face(child, faces)?
+                }
                 // A part that held lights moved: they're read off the parts
                 // that hold lights alone, not the whole workspace.
                 Role::Light if self.loaded.holds_lights(referent) => {
@@ -616,17 +658,39 @@ impl Patcher<'_> {
         if let Some(parent) = painted {
             self.loaded.replan_faces(dom, self.database, parent);
         }
-        let face = painted.and_then(|parent| {
-            let scene = self.loaded.scene();
-            let (placement, mesh) = match scene.placement_of(parent) {
-                Some(placement) => (placement, None),
-                None => scene.decal_mesh(parent).map(|(p, mesh)| (p, Some(mesh)))?,
-            };
-            textures::faces(dom, self.database, parent, &placement)
-                .into_iter()
-                .find(|(_, face)| face.referent == referent)
-                .map(|(reference, face)| (reference, textures::FaceInstance { mesh, ..face }))
-        });
+        let faces = painted.map_or_else(Vec::new, |parent| self.faces_of(parent));
+        self.project_face(referent, &faces)
+    }
+
+    /// Every face `part` projects, where the scene now draws it: what
+    /// [`Patcher::project_face`] picks each of its decals out of, worked
+    /// out once for a part whose decals all moved with it.
+    fn faces_of(&self, part: Ref) -> Vec<(AssetRef, textures::FaceInstance)> {
+        let scene = self.loaded.scene();
+        let standing = match scene.placement_of(part) {
+            Some(placement) => Some((placement, None)),
+            None => scene.decal_mesh(part).map(|(p, mesh)| (p, Some(mesh))),
+        };
+        let Some((placement, mesh)) = standing else {
+            return Vec::new();
+        };
+        textures::faces(self.dom, self.database, part, &placement)
+            .into_iter()
+            .map(|(reference, face)| (reference, textures::FaceInstance { mesh, ..face }))
+            .collect()
+    }
+
+    /// Puts `referent`'s entry of `faces` on the GPU, or takes its
+    /// projection out when it has none.
+    fn project_face(
+        &mut self,
+        referent: Ref,
+        faces: &[(AssetRef, textures::FaceInstance)],
+    ) -> Result<(), Rebuild> {
+        let face = faces
+            .iter()
+            .find(|(_, face)| face.referent == referent)
+            .cloned();
         let Some((reference, face)) = face else {
             self.offscreen
                 .with_renderer(|renderer, _, _| renderer.remove_face(referent));

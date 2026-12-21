@@ -13,7 +13,9 @@ mod kept;
 mod pipeline;
 mod quad;
 
+use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
@@ -73,8 +75,12 @@ pub(super) struct Space {
     canvases: Vec<Canvas>,
     /// What each of `canvases` was baked from, see [`kept`].
     baked: Vec<kept::Baked>,
-    /// Nothing baked so far may be kept: a face landed, and text in it
-    /// would shape differently now.
+    /// Each canvas' last layout and the planning it was laid out from (see
+    /// `SpaceGui::stamp`): a rebuild follows an edit to any GUI, and lays
+    /// out again only the canvases that edit planned again.
+    layouts: HashMap<rbx_dom::Ref, (u64, Arc<[GuiElement]>)>,
+    /// Nothing laid out or baked so far may be kept: a face landed, and
+    /// text in it would measure and shape differently now.
     stale: bool,
     items: Vec<Item>,
     vertices: Option<wgpu::Buffer>,
@@ -125,6 +131,7 @@ impl Space {
             converter: None,
             canvases: Vec::new(),
             baked: Vec::new(),
+            layouts: HashMap::new(),
             stale: false,
             items: Vec::new(),
             vertices: None,
@@ -146,9 +153,14 @@ impl Space {
         materials: &wgpu::BindGroup,
         spaces: &[SpaceGui],
     ) {
-        let mut kept = match std::mem::take(&mut self.stale) {
-            true => kept::Kept::default(),
-            false => kept::Kept::new(self.baked.drain(..).zip(self.canvases.drain(..))),
+        let stale = std::mem::take(&mut self.stale);
+        let layouts = std::mem::take(&mut self.layouts);
+        let (mut kept, layouts) = match stale {
+            true => (kept::Kept::default(), HashMap::new()),
+            false => (
+                kept::Kept::new(self.baked.drain(..).zip(self.canvases.drain(..))),
+                layouts,
+            ),
         };
         self.canvases.clear();
         self.baked.clear();
@@ -180,10 +192,14 @@ impl Space {
         });
         // Every canvas is laid out before any is baked: how many texels one
         // gets depends on all the others (see `budget`).
-        let mut laid: Vec<Vec<GuiElement>> = spaces
+        let laid: Vec<Arc<[GuiElement]>> = spaces
             .iter()
             .enumerate()
             .map(|(index, gui)| {
+                match layouts.get(&gui.referent) {
+                    Some((stamp, elements)) if *stamp == gui.stamp => return Arc::clone(elements),
+                    _ => {}
+                }
                 let mut elements = gui_canvas_layout_with(gui, fonts);
                 viewports.bake_all(
                     device,
@@ -193,8 +209,15 @@ impl Space {
                     &format!("canvas/{index}"),
                     &mut elements,
                 );
-                elements
+                elements.into()
             })
+            .collect();
+        // A `ViewportFrame` draws a world its plan does not describe.
+        self.layouts = spaces
+            .iter()
+            .zip(&laid)
+            .filter(|(_, elements)| elements.iter().all(|element| element.viewport.is_none()))
+            .map(|(gui, elements)| (gui.referent, (gui.stamp, Arc::clone(elements))))
             .collect();
         // Bytes a canvas texel costs: twice the four where the painting
         // lands in a texture of its own (see `twin`).
@@ -209,7 +232,7 @@ impl Space {
         for &(first, texture) in &plan.textures {
             let baked = kept::Baked {
                 canvas: spaces[first].referent,
-                elements: std::mem::take(&mut laid[first]),
+                elements: Arc::clone(&laid[first]),
                 sizes: (plan.layouts[first], texture),
                 images,
             };

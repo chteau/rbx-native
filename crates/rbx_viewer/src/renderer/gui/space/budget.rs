@@ -10,6 +10,7 @@
 //! same thing share one texture ([`shared`]).
 
 use std::collections::BinaryHeap;
+use std::ops::Deref;
 
 use rbx_dom::Ref;
 
@@ -43,7 +44,12 @@ pub(super) struct Plan {
 
 /// Sizes every texture `spaces` (laid out as `laid`) need, shared where
 /// they can be and cut to `budget` bytes at `texel` bytes a texel.
-pub(super) fn plan(spaces: &[SpaceGui], laid: &[Vec<GuiElement>], texel: u64, budget: u64) -> Plan {
+pub(super) fn plan<L: Deref<Target = [GuiElement]>>(
+    spaces: &[SpaceGui],
+    laid: &[L],
+    texel: u64,
+    budget: u64,
+) -> Plan {
     let sizes: Vec<Sizes> = spaces
         .iter()
         .map(|gui| {
@@ -139,7 +145,7 @@ fn fit(sizes: &mut [(u32, u32)], texel: u64, budget: u64) {
 /// hundred copies of one sign bake one texture. A canvas with a
 /// `ViewportFrame` or particles is never shared: those are painted per
 /// canvas.
-fn shared(canvases: &[Vec<GuiElement>], sizes: &[Sizes]) -> Vec<usize> {
+fn shared<L: Deref<Target = [GuiElement]>>(canvases: &[L], sizes: &[Sizes]) -> Vec<usize> {
     // Which instance an element was read from is the one thing two copies
     // of a tree never share, and nothing a bake paints.
     let keys: Vec<Option<Vec<GuiElement>>> = canvases
