@@ -29,6 +29,10 @@ pub struct Client {
     api_key: Option<ApiKey>,
     /// Asset-delivery roots (anonymous, signed) overriding the real ones.
     pub(crate) asset_roots: Option<(String, String)>,
+    /// The game assets are loaded for, fixed by [`Client::with_place`];
+    /// otherwise a client that follows sign-in follows
+    /// [`crate::asset_place::current`] too.
+    place: Option<Option<u64>>,
     apis_root: String,
     /// Stands in for every `https://<name>.roblox.com` host but `apis`
     /// (each becomes `<root>/<name>`): a local mock.
@@ -84,6 +88,7 @@ impl Client {
             follows_sign_in,
             api_key,
             asset_roots: None,
+            place: None,
             apis_root: "https://apis.roblox.com".to_string(),
             web_root: None,
         }
@@ -110,6 +115,22 @@ impl Client {
     pub fn with_api_key(mut self, key: ApiKey) -> Self {
         self.api_key = Some(key);
         self
+    }
+
+    /// Loads assets for the place `place_id` (none: as no game) whatever
+    /// the editor in front is on, e.g. for a run started on one place.
+    pub fn with_place(mut self, place_id: Option<u64>) -> Self {
+        self.place = Some(place_id);
+        self
+    }
+
+    /// The game asset requests name, see [`crate::asset_place`].
+    pub fn asset_place(&self) -> Option<u64> {
+        match self.place {
+            Some(place) => place,
+            None if self.follows_sign_in => crate::asset_place::current(),
+            None => None,
+        }
     }
 
     /// Points the `apis.roblox.com` calls at another server (a local mock).

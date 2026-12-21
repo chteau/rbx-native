@@ -13,6 +13,7 @@ mod api_key;
 mod archive;
 mod asset_metadata;
 mod asset_owners;
+pub mod asset_place;
 mod assets;
 mod avatar;
 mod client;

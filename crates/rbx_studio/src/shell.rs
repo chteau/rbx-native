@@ -8,6 +8,7 @@ mod animation;
 mod argon_diff_window;
 mod argon_sync;
 mod asset_manager;
+mod asset_place;
 mod attributes_panel;
 mod avatar_dock;
 mod bars;
@@ -1064,6 +1065,7 @@ impl Shell {
             // windows, File › Close Place in either closes that one.
             if active && !settings_only && shell.fronts_its_window(cx) {
                 crate::menu_bar::retarget(&cx.entity(), cx);
+                shell.front_asset_place();
             }
         });
         let editor_closed = panel_window::close_with_editor(window, cx);

@@ -487,9 +487,14 @@ impl rbx_assets::AssetFetcher for Fetcher {
         self.0
             .asset(id)
             .map(|content| content.bytes)
-            .map_err(|err| rbx_assets::FetchError::Other {
-                id,
-                message: err.to_string(),
+            .map_err(|err| {
+                if needs_sign_in(&err) {
+                    say_sign_in_once(id);
+                }
+                rbx_assets::FetchError::Other {
+                    id,
+                    message: err.to_string(),
+                }
             })
     }
 
@@ -500,6 +505,33 @@ impl rbx_assets::AssetFetcher for Fetcher {
                 id: 0,
                 message: err.to_string(),
             })
+    }
+}
+
+/// A refusal that is this editor's missing or expired sign-in, not the
+/// asset's: Roblox serves no asset to nobody.
+fn needs_sign_in(err: &rbx_cloud::CloudError) -> bool {
+    use rbx_cloud::{AssetRefusal, CloudError};
+    matches!(
+        err,
+        CloudError::NotSignedIn
+            | CloudError::AuthRequired { .. }
+            | CloudError::AssetRefused {
+                why: AssetRefusal::SignedOut,
+                ..
+            }
+    )
+}
+
+/// The game still warns for each asset that fails, as Roblox's client
+/// would; why they all fail is said once, to the editor's log.
+fn say_sign_in_once(id: u64) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!(
+            "rbxstudio: asset {id} and any like it can't load: Roblox only serves assets \
+             to a signed-in account (Settings › Account)"
+        );
     }
 }
 
@@ -1155,7 +1187,9 @@ impl Shell {
         let windowed = windows.is_some();
         let rate = self.playtests.rate_hz;
         let edited = (!windowed).then(|| self.dom.clone());
-        let fetcher = Arc::new(Fetcher(rbx_cloud::Client::signed_in()));
+        // Fixed for the run: the editor in front may change while it plays.
+        let client = rbx_cloud::Client::signed_in().with_place(self.linked_asset_place());
+        let fetcher = Arc::new(Fetcher(client));
         let seed = replay::seed();
         let (player, studio_avatars) = player.unzip();
         let (worker, started) = Worker::spawn(move || {
