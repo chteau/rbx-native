@@ -298,15 +298,16 @@ fn a_clip_cut_at_the_layout_s_size_is_scaled_onto_the_frame() {
         width: 301,
         height: 100,
     };
-    assert_eq!(super::scissor_on(clip, (800, 600), (800, 600)), clip);
+    let on = |layout, target, clip| super::Mapping::stretch(layout, target).scissor(clip);
+    assert_eq!(on((800, 600), (800, 600), clip), Some(clip));
     assert_eq!(
-        super::scissor_on(clip, (800, 600), (400, 300)),
-        Scissor {
+        on((800, 600), (400, 300), clip),
+        Some(Scissor {
             x: 50,
             y: 25,
             width: 151,
             height: 50
-        }
+        })
     );
     let edge = Scissor {
         x: 700,
@@ -314,6 +315,57 @@ fn a_clip_cut_at_the_layout_s_size_is_scaled_onto_the_frame() {
         width: 100,
         height: 600,
     };
-    let on = super::scissor_on(edge, (800, 600), (333, 250));
+    let on = on((800, 600), (333, 250), edge).unwrap();
     assert!(on.x + on.width <= 333 && on.y + on.height <= 250);
+}
+
+// A zoomed canvas region: clips move with the region's origin, scale with
+// the zoom, and one wholly outside the region is dropped rather than
+// handed to wgpu as an empty scissor.
+#[test]
+fn a_clip_lands_on_a_zoomed_region_or_not_at_all() {
+    use super::super::quads::Scissor;
+    use super::super::GuiRaster;
+    let mapping = super::Mapping::raster(&GuiRaster {
+        region: [100, 50, 200, 100],
+        scale: 4.0,
+    });
+    assert_eq!(mapping.target, (800, 400));
+    let inside = Scissor {
+        x: 150,
+        y: 60,
+        width: 10,
+        height: 20,
+    };
+    assert_eq!(
+        mapping.scissor(inside),
+        Some(Scissor {
+            x: 200,
+            y: 40,
+            width: 40,
+            height: 80
+        })
+    );
+    let straddling = Scissor {
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 1000,
+    };
+    assert_eq!(
+        mapping.scissor(straddling),
+        Some(Scissor {
+            x: 0,
+            y: 0,
+            width: 80,
+            height: 400
+        })
+    );
+    let outside = Scissor {
+        x: 400,
+        y: 0,
+        width: 10,
+        height: 10,
+    };
+    assert_eq!(mapping.scissor(outside), None);
 }

@@ -39,11 +39,15 @@ pub use park::Parked;
 
 /// One [`Headless::render_gui`] frame.
 pub struct GuiCanvas {
-    /// Tightly packed RGBA8 (sRGB) rows, `size.0 * size.1 * 4` bytes long.
+    /// Tightly packed RGBA8 (sRGB) rows of `raster.target()` pixels, which is
+    /// `size` for a whole canvas at 1:1.
     pub pixels: Vec<u8>,
-    /// What was drawn: the size asked for, or a `BillboardGui`/`SurfaceGui`'s
-    /// own canvas size, which is not the caller's to choose.
+    /// What was laid out: the size asked for, or a `BillboardGui`/
+    /// `SurfaceGui`'s own canvas size, which is not the caller's to choose.
     pub size: (u32, u32),
+    /// Which part of it the pixels show, and at what scale, see
+    /// [`Headless::render_gui_raster`].
+    pub raster: crate::GuiRaster,
     /// The screen's own frame, what its top-level children resolve
     /// against, below any top-bar inset, then every element as laid out,
     /// in paint order: what the canvas is hit-tested against.
@@ -1062,8 +1066,26 @@ impl Headless {
         (width, height): (u32, u32),
         backdrop: [f32; 3],
     ) -> Result<GuiCanvas, String> {
+        self.render_gui_raster(screen, (width, height), backdrop, None)
+    }
+
+    /// [`Headless::render_gui`] for an editor zoomed into the canvas: the
+    /// layout is the same `width`×`height` one, but only `raster`'s region of
+    /// it is drawn, `raster.scale` pixels per GUI pixel, so text, corners and
+    /// strokes come out sharp at the zoom instead of a 1:1 picture blown up.
+    /// The region is kept inside the canvas and the scale capped so no side
+    /// of the picture passes 8192 pixels; `GuiCanvas::raster` says what came
+    /// of it. `None` draws the whole canvas at 1:1.
+    pub fn render_gui_raster(
+        &mut self,
+        screen: Ref,
+        (width, height): (u32, u32),
+        backdrop: [f32; 3],
+        raster: Option<crate::GuiRaster>,
+    ) -> Result<GuiCanvas, String> {
         self.settle_gui();
-        self.offscreen.gui_canvas((width, height), screen, backdrop)
+        self.offscreen
+            .gui_canvas((width, height), screen, backdrop, raster)
     }
 
     /// Whether a `ParticleEmitter2D` is moving: a [`Headless::render_gui`]

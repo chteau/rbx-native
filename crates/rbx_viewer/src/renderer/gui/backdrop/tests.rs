@@ -154,7 +154,7 @@ fn blurred_row(strength: usize, edge: u32, size: (u32, u32)) -> Option<Vec<u8>> 
         &target,
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &groups,
-        (size, size),
+        crate::renderer::gui::paint::Mapping::stretch(size, size),
     );
     let pixels = read_back(&device, &queue, encoder, &target, size);
     let row = (size.1 / 2 * size.0) as usize * 4;

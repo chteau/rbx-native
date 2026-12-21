@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{Context, RenderImage, Window};
-use rbx_viewer::GuiBox;
+use rbx_viewer::{GuiBox, GuiRaster};
 
 use super::pump::canvas::{Drawn, FrameRequest, Request};
 use super::{frame, WorkspaceView};
@@ -24,6 +24,8 @@ pub(crate) struct Canvas {
     pub(crate) request: Request,
     /// The size drawn, see `pump::canvas::Drawn::size`.
     pub(crate) size: (u32, u32),
+    /// The part of the canvas `image` shows, and at what scale.
+    pub(crate) raster: GuiRaster,
     pub(crate) image: Arc<RenderImage>,
     pub(crate) boxes: Vec<GuiBox>,
     /// The text objects overflowing under the pseudo locale.
@@ -42,6 +44,15 @@ impl WorkspaceView {
         }
     }
 
+    /// Asks for the canvas drawn at `raster`: the region on screen, at the
+    /// zoom it shows at. Only a change travels to the render thread.
+    pub(crate) fn set_canvas_raster(&mut self, raster: GuiRaster) {
+        if Some(raster) != self.canvas_raster {
+            self.canvas_raster = Some(raster);
+            self.pump.canvas_raster(raster);
+        }
+    }
+
     pub(crate) fn canvas(&self) -> Option<&Canvas> {
         self.canvas.as_ref()
     }
@@ -53,7 +64,7 @@ impl WorkspaceView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (width, height) = drawn.size;
+        let (width, height) = drawn.raster.target();
         let Some(image) = frame::render_image(drawn.pixels, width, height) else {
             return;
         };
@@ -72,6 +83,7 @@ impl WorkspaceView {
         self.canvas = Some(Canvas {
             request: drawn.request,
             size: drawn.size,
+            raster: drawn.raster,
             image,
             boxes: drawn.boxes,
             overflows: drawn.overflows,

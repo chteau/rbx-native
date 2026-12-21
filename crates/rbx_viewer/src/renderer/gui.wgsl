@@ -13,10 +13,14 @@
 // into bind group 2.
 
 struct Viewport {
-    // Width and height in pixels; the trailing pair only pads to the 16-byte
-    // uniform alignment.
+    // The `size` layout pixels from `origin` fill the whole target, `scale`
+    // target pixels each: a zoomed canvas draws one region of its layout,
+    // sharp. The trailing fields only pad to the 16-byte uniform alignment.
     size: vec2<f32>,
-    padding: vec2<f32>,
+    origin: vec2<f32>,
+    scale: f32,
+    padding0: f32,
+    padding1: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> viewport: Viewport;
@@ -60,7 +64,7 @@ struct VertexOutput {
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    let normalized = in.position / viewport.size;
+    let normalized = (in.position - viewport.origin) / viewport.size;
     out.clip_position = vec4<f32>(
         normalized.x * 2.0 - 1.0,
         1.0 - normalized.y * 2.0,
@@ -152,15 +156,16 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045 / 12.92));
 }
 
-// Coverage `x` pixels inside one edge of a band. A hard edge is one pixel
-// of linear ramp, landing on half coverage at the edge itself so a
-// pixel-aligned sharp box stays crisp; a soft one (a `UIShadow`'s blur)
-// eases over `soft` pixels either side of it instead.
+// Coverage `x` layout pixels inside one edge of a band. A hard edge is one
+// *target* pixel of linear ramp, landing on half coverage at the edge itself
+// so a pixel-aligned sharp box stays crisp at any zoom; a soft one (a
+// `UIShadow`'s blur) eases over `soft` layout pixels either side of it
+// instead.
 fn edge(x: f32, soft: f32) -> f32 {
     if soft > 0.0 {
         return smoothstep(-soft, soft, x);
     }
-    return clamp(x + 0.5, 0.0, 1.0);
+    return clamp(x * viewport.scale + 0.5, 0.0, 1.0);
 }
 
 // `GradientTileMode`: 0 clamp, 1 repeat, 2 mirror.

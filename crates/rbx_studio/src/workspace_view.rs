@@ -523,6 +523,7 @@ pub(crate) struct WorkspaceView {
     /// The UI editor's canvas: the request last forwarded, and the last
     /// frame drawn for it, see [`canvas`].
     canvas_request: Option<CanvasRequest>,
+    canvas_raster: Option<rbx_viewer::GuiRaster>,
     /// See [`WorkspaceView::overflows`].
     overflows: Vec<rbx_dom::Ref>,
     canvas: Option<Canvas>,
@@ -710,6 +711,7 @@ impl WorkspaceView {
             summon: summon::Summon::default(),
             snapped: None,
             canvas_request: None,
+            canvas_raster: None,
             overflows: Vec::new(),
             canvas: None,
             _subscriptions: [blur, deactivated],

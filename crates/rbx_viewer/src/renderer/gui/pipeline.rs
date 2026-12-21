@@ -6,12 +6,28 @@ use bytemuck::{Pod, Zeroable};
 
 const SHADER: &str = include_str!("../gui.wgsl");
 
-/// The viewport in pixels, which is all the "camera" a screen-space pass has.
+/// The viewport, which is all the "camera" a screen-space pass has: the
+/// `size` layout pixels from `origin` cover the whole target, `scale` target
+/// pixels each (what a hard edge's one-pixel ramp is measured in).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(super) struct ViewportRaw {
     pub(super) size: [f32; 2],
-    pub(super) padding: [f32; 2],
+    pub(super) origin: [f32; 2],
+    pub(super) scale: f32,
+    pub(super) padding: [f32; 3],
+}
+
+impl ViewportRaw {
+    /// A whole `size` layout, one target pixel per layout pixel.
+    pub(super) fn whole(size: (u32, u32)) -> Self {
+        ViewportRaw {
+            size: [size.0 as f32, size.1 as f32],
+            origin: [0.0; 2],
+            scale: 1.0,
+            padding: [0.0; 3],
+        }
+    }
 }
 
 /// One corner of a rectangle, already in viewport pixels, plus what the
@@ -106,7 +122,7 @@ pub(super) fn viewport_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         label: Some("rbxview gui viewport"),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,

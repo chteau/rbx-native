@@ -164,6 +164,21 @@ impl GlyphAtlas {
         Some((0, y))
     }
 
+    /// Empties the atlas back to its first size when it has grown to
+    /// `side` or past, so a canvas zoomed through many scales (each one
+    /// rasterizing its glyphs again, see `Typesetter::raster`) does not keep
+    /// every one of them. Whether it did; a build after it starts over.
+    pub(super) fn shrink_from(&mut self, side: u32) -> bool {
+        if self.side < side {
+            return false;
+        }
+        let generation = self.generation + 1;
+        *self = GlyphAtlas::new();
+        self.generation = generation;
+        self.dirty = true;
+        true
+    }
+
     /// Doubles the side and starts over: the glyphs are re-rasterised into
     /// the new atlas by the build that notices the generation change, which
     /// is a copy out of the swash cache each, not a rasterisation.

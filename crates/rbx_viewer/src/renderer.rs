@@ -87,8 +87,8 @@ use translucent::Translucent;
 
 pub use cue::OverlayColors;
 pub use gui::{
-    gui_particle_burst, measure_text, text_faces_generation, text_fit, GuiBox, GuiTextEdit,
-    GuiTextLine, GuiTextMap,
+    gui_particle_burst, measure_text, text_faces_generation, text_fit, GuiBox, GuiRaster,
+    GuiTextEdit, GuiTextLine, GuiTextMap,
 };
 use isolation::Surroundings;
 pub use isolation::ISOLATION_BACKDROP;
@@ -615,7 +615,7 @@ impl Renderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::Texture,
-        canvas: ((u32, u32), rbx_dom::Ref),
+        canvas: ((u32, u32), rbx_dom::Ref, GuiRaster),
         backdrop: wgpu::Color,
     ) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {

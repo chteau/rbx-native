@@ -154,6 +154,11 @@ pub(super) struct UiEditor {
     sheet: Option<frame_sheet::FrameSheet>,
     /// The "Import from Figma…" window, while open.
     figma: Option<WindowHandle<gpui_kit::component::Root>>,
+    /// The region and zoom the canvas picture is wanted at, and a count
+    /// bumped on every change of it, so only the last change, once the pan
+    /// and zoom have settled, is sent to the render thread.
+    raster: Option<rbx_viewer::GuiRaster>,
+    raster_changes: u64,
     _subscriptions: [Subscription; 2],
 }
 
@@ -201,6 +206,8 @@ impl UiEditor {
             unhidden: Vec::new(),
             sheet: None,
             figma: None,
+            raster: None,
+            raster_changes: 0,
             _subscriptions: subscriptions,
         }
     }

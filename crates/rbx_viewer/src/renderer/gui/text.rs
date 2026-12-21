@@ -88,11 +88,19 @@ pub(super) struct Typesetter {
     /// [`edit`]), and where the last draw put its characters.
     pub(super) edit: Option<GuiTextEdit>,
     pub(super) edit_map: Option<GuiTextMap>,
+    /// Target pixels per layout pixel the glyphs are rasterized at: above 1
+    /// for a zoomed editor canvas, so text is drawn at the size it shows at
+    /// rather than blown up. The layout itself never sees it.
+    pub(super) raster: f32,
 }
 
 /// More measurements than any one screen holds; past it the cache starts
 /// over rather than growing without end across edits that change the text.
 const MEASURED_CAP: usize = 16_384;
+
+/// The glyph atlas side (16 MB of RGBA) past which a change of raster scale
+/// starts it over rather than packing the new scale's glyphs beside the old.
+const FORGET_GLYPHS_FROM: u32 = 2048;
 
 /// Everything a measurement depends on, the runs and the face, the size
 /// the spans scale from, the spacing, the wrapping, and the size and width
@@ -153,6 +161,7 @@ impl Typesetter {
             advances: HashMap::new(),
             edit: None,
             edit_map: None,
+            raster: 1.0,
         }
     }
 
@@ -357,6 +366,16 @@ impl Typesetter {
         }
         self.shaped.insert(key, Arc::clone(&buffer));
         buffer
+    }
+
+    /// Drops every rasterized glyph once the atlas has grown big, see
+    /// [`GlyphAtlas::shrink_from`], along with the swash cache's copies:
+    /// called when the raster scale changes, which owes every glyph a new
+    /// bitmap anyway.
+    pub(super) fn forget_glyphs(&mut self) {
+        if self.atlas.shrink_from(FORGET_GLYPHS_FROM) {
+            self.cache.image_cache.clear();
+        }
     }
 
     /// The glyph's place in the atlas, rasterising it on first sight; `None`

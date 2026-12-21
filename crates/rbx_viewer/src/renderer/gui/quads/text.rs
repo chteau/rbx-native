@@ -248,7 +248,8 @@ impl Sink<'_> {
             .zip(&xs)
             .filter(|(glyph, _)| glyph.start < cut)
         {
-            let physical = snapped(glyph, x, origin);
+            let raster = self.fonts.raster;
+            let physical = snapped(glyph, x, origin, raster);
             let Some(slot) = self.fonts.glyph(physical.cache_key) else {
                 continue;
             };
@@ -283,11 +284,12 @@ impl Sink<'_> {
                 continue;
             }
             let side = self.fonts.atlas.side() as f32;
+            // The bitmap is in raster pixels, the quad in layout pixels.
             let box_ = GuiRect {
-                x: (physical.x + slot.left) as f32,
-                y: (physical.y - slot.top) as f32,
-                width: slot.width as f32,
-                height: slot.height as f32,
+                x: (physical.x + slot.left) as f32 / raster,
+                y: (physical.y - slot.top) as f32 / raster,
+                width: slot.width as f32 / raster,
+                height: slot.height as f32 / raster,
             };
             let uv = [
                 slot.x as f32 / side,
@@ -347,17 +349,24 @@ impl cosmic_text::Renderer for Sink<'_> {
     fn glyph(&mut self, _glyph: PhysicalGlyph, _color: Color) {}
 }
 
-/// [`cosmic_text::LayoutGlyph::physical`] with the position rounded first:
-/// a whole-pixel position bins to no subpixel offset at all, so the same
-/// bitmap serves the glyph wherever it lands and always sits on the grid.
-fn snapped(glyph: &cosmic_text::LayoutGlyph, at: f32, origin: (f32, f32)) -> PhysicalGlyph {
+/// [`cosmic_text::LayoutGlyph::physical`] at `raster` target pixels per
+/// layout pixel, with the position rounded first: a whole-pixel position
+/// bins to no subpixel offset at all, so the same bitmap serves the glyph
+/// wherever it lands and always sits on the grid. The position and bitmap
+/// come back in raster pixels.
+fn snapped(
+    glyph: &cosmic_text::LayoutGlyph,
+    at: f32,
+    origin: (f32, f32),
+    raster: f32,
+) -> PhysicalGlyph {
     let x = origin.0 + at + glyph.font_size * glyph.x_offset;
     let y = origin.1 + glyph.y - glyph.font_size * glyph.y_offset;
     let (cache_key, x, y) = CacheKey::new(
         glyph.font_id,
         glyph.glyph_id,
-        glyph.font_size,
-        (x.round(), y.round()),
+        glyph.font_size * raster,
+        ((x * raster).round(), (y * raster).round()),
         glyph.font_weight,
         glyph.cache_key_flags,
     );

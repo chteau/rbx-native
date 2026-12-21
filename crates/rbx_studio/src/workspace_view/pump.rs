@@ -187,6 +187,9 @@ enum Command {
     /// The UI editor's canvas to draw, or `None` once it is off screen,
     /// see [`canvas`].
     Canvas(Option<canvas::Request>),
+    /// The part of the canvas to draw and at what zoom, see
+    /// [`canvas::Canvas::set_raster`].
+    CanvasRaster(rbx_viewer::GuiRaster),
     /// Lets go of the viewer (`true`) or rebuilds it from the mirror
     /// (`false`); see [`Pump::park`].
     Park(bool),
@@ -485,6 +488,11 @@ impl Pump {
     /// [`canvas`]. Sending the same request again costs nothing.
     pub(super) fn canvas(&self, request: Option<canvas::Request>) {
         let _ = self.commands.send(Command::Canvas(request));
+    }
+
+    /// Asks for the canvas drawn at `raster`, see [`canvas`].
+    pub(super) fn canvas_raster(&self, raster: rbx_viewer::GuiRaster) {
+        let _ = self.commands.send(Command::CanvasRaster(raster));
     }
 
     /// Asks for one frame at the panel's last known size, see
@@ -1328,6 +1336,7 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::Capture { at, reply } => rendering.captures.push((at, reply)),
         Command::Visible(new) => *rendering.visible = new,
         Command::Canvas(request) => rendering.canvas.set(request),
+        Command::CanvasRaster(raster) => rendering.canvas.set_raster(raster),
         // The last word wins: shown again in the same batch is not parked.
         Command::Park(parked) => *rendering.park = parked,
         Command::Refetch => match rendering.viewer.reload(rendering.mirror) {

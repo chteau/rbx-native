@@ -530,23 +530,32 @@ impl Offscreen {
     /// Draws `screen` alone over `backdrop` (see `Renderer::draw_gui_canvas`)
     /// and waits for it: a canvas is redrawn only when something on it
     /// changed, so there is no stream of frames to overlap the readback with.
-    /// The size drawn is `size`, unless the tree has a canvas size of its
-    /// own (see `Renderer::gui_canvas_size`).
+    /// The size laid out is `size`, unless the tree has a canvas size of its
+    /// own (see `Renderer::gui_canvas_size`); what is drawn of it, and how
+    /// sharp, is `raster` (the whole canvas at 1:1 with `None`).
     pub(crate) fn gui_canvas(
         &mut self,
         size: (u32, u32),
         screen: rbx_dom::Ref,
         backdrop: [f32; 3],
+        raster: Option<crate::GuiRaster>,
     ) -> Result<crate::headless::GuiCanvas, String> {
         let size = self.renderer.gui_canvas_size(screen, size);
         if size.0 == 0 || size.1 == 0 {
             return Err(format!("cannot render a {}x{} canvas", size.0, size.1));
         }
+        let raster = raster
+            .unwrap_or_else(|| crate::GuiRaster::whole(size))
+            .within(size)
+            .ok_or_else(|| "the canvas region is off the canvas".to_string())?;
+        let drawn = raster.target();
+        // One target, reused while the size holds: a pan at the same zoom
+        // draws into the same texture.
         let target = match &mut self.canvas {
-            Some(target) if target.size() == size => target,
+            Some(target) if target.size() == drawn => target,
             canvas => canvas.insert(Target::new(
                 &self.device,
-                size,
+                drawn,
                 readback::format(&self.device),
             )),
         };
@@ -555,7 +564,7 @@ impl Offscreen {
             &self.device,
             &self.queue,
             target.texture(),
-            (size, screen),
+            (size, screen, raster),
             wgpu::Color { r, g, b, a: 1.0 },
         );
         let pending = target.copy(&self.device, &self.queue);
@@ -563,6 +572,7 @@ impl Offscreen {
         Ok(crate::headless::GuiCanvas {
             pixels,
             size,
+            raster,
             boxes: self.renderer.gui_boxes().to_vec(),
             overflows: self.renderer.gui_overflows(true).to_vec(),
             scrolls: self.renderer.gui_scrolls(),
