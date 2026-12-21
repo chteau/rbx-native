@@ -55,7 +55,7 @@ pub(super) use stroke::{Stroke, StrokePosition};
 pub(crate) use text::Span as TextSpan;
 pub use text::{rich_runs, RichRun};
 pub(crate) use text::{span_face, text as read_text, Text};
-pub(super) use viewport::each_viewport;
+pub(super) use viewport::{each_viewport, find_mut as find_viewport};
 pub(crate) use viewport::{ViewCamera, Viewport};
 
 use super::space::{billboard_canvas, surface_canvas};

@@ -140,6 +140,63 @@ pub(in crate::scene::gui) fn read(
     })
 }
 
+impl Viewport {
+    /// What a game only moved inside the frame `frame` (a part's `CFrame`,
+    /// the `Camera`), drawn where it is now without planning the frame
+    /// again: an animated avatar in a frame moves every part every step,
+    /// and a whole plan of its tree each time, its meshes joined anew,
+    /// held the render thread for seconds with twenty of them. `Some(true)`
+    /// where the meshes owe a join (see `ViewportMeshes::repose`), `None`
+    /// where only planning it again will do.
+    pub(crate) fn repose(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        materials: &mut Catalog,
+        frame: rbx_dom::Ref,
+        referent: rbx_dom::Ref,
+    ) -> Option<bool> {
+        let instance = dom.get(referent)?;
+        if database.is_subclass_of(instance.class(), CAMERA_CLASS) {
+            self.camera = camera(dom, database, dom.get(frame)?.properties());
+            return Some(false);
+        }
+        if let Some(slot) = self
+            .parts
+            .iter()
+            .position(|part| part.referent() == referent)
+        {
+            let mut part = scene::build_part(dom, database, referent, materials)?;
+            part.suppressed = self.parts[slot].suppressed;
+            self.parts[slot] = part;
+        }
+        self.meshes.repose(dom, database, referent)
+    }
+}
+
+/// The `ViewportFrame` `referent` names among `nodes`, wherever it is
+/// planned.
+pub(in crate::scene::gui) fn find_mut<'a>(
+    nodes: &'a mut [super::Node],
+    groups: &'a mut [super::Group],
+    referent: rbx_dom::Ref,
+) -> Option<&'a mut Viewport> {
+    for node in nodes {
+        if node.referent == referent {
+            return node.viewport.as_mut();
+        }
+        if let Some(found) = find_mut(&mut node.children, &mut node.groups, referent) {
+            return Some(found);
+        }
+    }
+    for group in groups {
+        if let Some(found) = find_mut(&mut group.children, &mut group.groups, referent) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// `CurrentCamera` where it points at a live `Camera`, which is what a tree
 /// built in code has; otherwise the pose Studio writes onto the frame itself.
 /// `CurrentCamera` is `CanSave: false`: "when you set this property,

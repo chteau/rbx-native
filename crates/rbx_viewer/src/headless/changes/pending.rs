@@ -59,6 +59,10 @@ pub(super) struct Pending {
     /// A garment was worn, edited or taken off: what every limb is painted
     /// with has to be joined to the images again.
     pub(super) clothing: bool,
+    /// What a game only moved inside a `ViewportFrame`, by frame: drawn
+    /// where it stands now without planning the tree again, see
+    /// `Scene::repose_viewport`.
+    pub(super) reposed: Vec<(Ref, Ref)>,
 }
 
 /// Which GUI trees a batch re-plans.
@@ -319,6 +323,20 @@ impl Patcher<'_> {
                 renderer.patch_effect(device, queue, kind, scene, images)
             });
             self.request_effect_textures(kind);
+        }
+        let reposed = std::mem::take(&mut self.pending.reposed);
+        let mut rejoin = false;
+        for &(frame, referent) in &reposed {
+            match (self.loaded.scene_mut()).repose_viewport(dom, database, frame, referent) {
+                Some(again) => rejoin |= again,
+                None => self.gui_changed(Some(frame), true),
+            }
+        }
+        if rejoin {
+            self.loaded.resolve_gui_images(self.resident);
+        }
+        if !reposed.is_empty() {
+            *self.gui_owed = true;
         }
         let screens = std::mem::take(&mut self.pending.screens);
         match &screens {

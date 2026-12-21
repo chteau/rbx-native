@@ -371,6 +371,67 @@ fn a_beam_list_is_planned_from_the_beams_found_until_one_comes_or_moves() {
     assert_eq!(beams(&headless), [made]);
 }
 
+/// A game animating avatars in a shop's `ViewportFrame`s moves their
+/// parts, and writes their joints, every step: the frames are drawn where
+/// those parts are now, and none of them is planned again for it.
+#[test]
+fn a_part_moved_in_a_viewport_frame_plans_no_frame_again() {
+    let mut place = place();
+    let [screen, _] = place.screens;
+    let frames = [(); 2].map(|()| {
+        let frame = place
+            .dom
+            .new_instance("ViewportFrame", "Slot", Some(screen));
+        (frame, part(&mut place.dom, frame, 0.0))
+    });
+    let joint = place
+        .dom
+        .new_instance("Motor6D", "Waist", Some(frames[0].1));
+    place.dom.take_changes();
+    let mut headless = headless(&place.dom);
+    // Marks every planned frame: one planned again starts over.
+    let marks = |headless: &mut Headless, set: bool| {
+        let mut marks = Vec::new();
+        headless.loaded.scene_mut().each_viewport(&mut |viewport| {
+            if set {
+                viewport.meshes.joins = 99;
+            }
+            marks.push(viewport.meshes.joins);
+        });
+        marks
+    };
+    assert_eq!(marks(&mut headless, true), [99, 99]);
+
+    let moved = rbx_dom::CFrameData {
+        position: rbx_dom::Vector3Data {
+            x: 4.0,
+            y: 5.0,
+            z: 6.0,
+        },
+        rotation: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0],
+    };
+    place
+        .dom
+        .set_property(frames[0].1, "CFrame", Variant::CFrame(moved))
+        .unwrap();
+    place
+        .dom
+        .set_property(joint, "Transform", Variant::CFrame(moved))
+        .unwrap();
+    assert_eq!(place.patch(&mut headless), 0);
+    assert_eq!(marks(&mut headless, false), [99, 99]);
+    let placed = |headless: &mut Headless| {
+        let mut parts = Vec::new();
+        (headless.loaded.scene_mut())
+            .each_viewport(&mut |viewport| parts.push(viewport.parts.clone()));
+        parts
+    };
+    assert_eq!(
+        placed(&mut headless),
+        placed(&mut self::headless(&place.dom))
+    );
+}
+
 #[test]
 fn a_tree_in_a_place_with_styling_is_still_planned_alone() {
     let mut place = place();

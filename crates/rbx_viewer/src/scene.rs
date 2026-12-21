@@ -637,6 +637,22 @@ impl Scene {
         }
     }
 
+    /// `referent`, which a game only moved inside the `ViewportFrame`
+    /// `frame`, drawn where it is now, see `Viewport::repose`.
+    pub(crate) fn repose_viewport(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        frame: Ref,
+        referent: Ref,
+    ) -> Option<bool> {
+        let materials = &mut self.materials;
+        let viewport = (self.gui.iter_mut())
+            .find_map(|screen| screen.viewport_mut(frame))
+            .or_else(|| (self.gui_spaces.iter_mut()).find_map(|gui| gui.viewport_mut(frame)))?;
+        viewport.repose(dom, database, materials, frame, referent)
+    }
+
     /// The mesh and texture assets the `ViewportFrame`s want, see
     /// [`Scene::resolve_viewport_meshes`].
     pub(crate) fn viewport_mesh_assets(&mut self) -> (Vec<AssetRef>, Vec<AssetRef>) {

@@ -136,6 +136,11 @@ impl SpaceGui {
         collect_fonts_of(&self.roots, &self.groups, into);
     }
 
+    /// The `ViewportFrame` `referent` names, if it is planned on this canvas.
+    pub(crate) fn viewport_mut(&mut self, referent: Ref) -> Option<&mut super::Viewport> {
+        super::plan::find_viewport(&mut self.roots, &mut self.groups, referent)
+    }
+
     /// Every `ViewportFrame` on the canvas, see `Screen::viewports`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut super::Viewport)) {
         for root in &mut self.roots {
