@@ -83,9 +83,7 @@ const IDENTITY: CFrameData = CFrameData {
 /// `Camera:WorldToViewportPoint(p)`: `(Vector3(x, y, depth), onScreen)`,
 /// x/y in the view's pixels and depth along the look direction.
 fn world_to_view(lua: &Lua, ctx: &Ctx, camera: Ref, point: &Value) -> Result<(Value, bool)> {
-    let p =
-        crate::datatypes::from_userdata::<crate::datatypes::vector3::LuaVector3>(point, "Vector3")?
-            .0;
+    let p = crate::datatypes::vector3::LuaVector3::arg(point)?.0;
     let (frame, fov) = camera_pose(ctx, camera)?;
     let [width, height] = env(lua).shared.borrow().context.view_size();
     let d = [

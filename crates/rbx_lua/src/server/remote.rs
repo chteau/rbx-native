@@ -17,6 +17,7 @@ use mlua::{Function, IntoLua, Lua, MultiValue, Result, Table, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
+use crate::datatypes::vector3::LuaVector3;
 use crate::engine::events::{instance_key, ref_key, registry_table, ON_INVOKE_KEY};
 use crate::engine::{engine, scheduler, signal};
 use crate::instance::LuaInstance;
@@ -405,6 +406,10 @@ fn encode(lua: &Lua, value: &Value, path: &mut Vec<*const std::ffi::c_void>) -> 
         Value::Number(n) => Wire::Number(*n),
         Value::String(s) => Wire::String(s.as_bytes().to_vec()),
         Value::Buffer(b) => Wire::Buffer(b.to_vec()),
+        Value::Vector(_) => match LuaVector3::of(value) {
+            Some(v) => Wire::Data(Variant::Vector3(v.0), "Vector3".into()),
+            None => Wire::Nil,
+        },
         Value::Table(table) => encode_table(lua, table, path)?,
         Value::UserData(data) => {
             if let Ok(instance) = data.borrow::<LuaInstance>() {
@@ -470,7 +475,7 @@ fn encode_table(lua: &Lua, table: &Table, path: &mut Vec<*const std::ffi::c_void
                 Value::String(s) => s.as_bytes().to_vec(),
                 Value::Integer(i) => i.to_string().into_bytes(),
                 Value::Number(n) => format!("{}", n.trunc() as i64).into_bytes(),
-                Value::UserData(_) => {
+                Value::UserData(_) | Value::Vector(_) => {
                     let kind: String = lua.globals().get::<Function>("typeof")?.call(k)?;
                     let text: String = lua.globals().get::<Function>("tostring")?.call(k)?;
                     format!("<{kind}> ({text})").into_bytes()

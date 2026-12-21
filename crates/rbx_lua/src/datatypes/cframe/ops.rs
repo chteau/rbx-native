@@ -8,7 +8,7 @@ use rbx_dom::{CFrameData, Vector3Data};
 
 use super::{LuaCFrame, IDENTITY};
 use crate::datatypes::vector3::LuaVector3;
-use crate::datatypes::{from_userdata, located, number_arg, typeof_name};
+use crate::datatypes::{located, number_arg, typeof_name};
 
 fn v3(x: f32, y: f32, z: f32) -> Vector3Data {
     Vector3Data { x, y, z }
@@ -219,7 +219,7 @@ fn components(c: &LuaCFrame) -> Vec<f32> {
 }
 
 fn vec_arg(value: &Value) -> Result<Vector3Data> {
-    Ok(from_userdata::<LuaVector3>(value, "Vector3")?.0)
+    Ok(LuaVector3::arg(value)?.0)
 }
 
 /// The numbers of a `CFrame.new` call; numeric strings (`"1"`) count, as
@@ -238,7 +238,7 @@ fn num_args(args: &[Value]) -> Result<Vec<f32>> {
 }
 
 fn construct(lua: &Lua, args: Vec<Value>) -> Result<LuaCFrame> {
-    let is_vec = |v: &Value| matches!(v, Value::UserData(_));
+    let is_vec = |v: &Value| matches!(v, Value::Vector(_));
     match args.len() {
         0 => Ok(LuaCFrame::at(v3(0.0, 0.0, 0.0))),
         1 => Ok(LuaCFrame::at(vec_arg(&args[0]).map_err(|_| {

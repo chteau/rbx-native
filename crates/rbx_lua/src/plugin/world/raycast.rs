@@ -46,13 +46,13 @@ fn vec3(v: Vector3Data) -> [f32; 3] {
 }
 
 fn read_part(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<Option<Part>> {
-    let Some(Value::UserData(size)) = crate::property::get(lua, ctx, referent, "Size")? else {
+    let Some(size) = crate::property::get(lua, ctx, referent, "Size")? else {
         return Ok(None);
     };
     let Some(Value::UserData(cframe)) = crate::property::get(lua, ctx, referent, "CFrame")? else {
         return Ok(None);
     };
-    let (Ok(size), Ok(cframe)) = (size.borrow::<LuaVector3>(), cframe.borrow::<LuaCFrame>()) else {
+    let (Some(size), Ok(cframe)) = (LuaVector3::of(&size), cframe.borrow::<LuaCFrame>()) else {
         return Ok(None);
     };
     let CFrameData { position, rotation } = cframe.0;

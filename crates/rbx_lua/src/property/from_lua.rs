@@ -22,6 +22,7 @@ fn type_error(name: &str, expected: &str, value: &Value) -> mlua::Error {
         // Luau splits numbers into two value types; scripts only know "number".
         match value {
             Value::Integer(_) => "number",
+            Value::Vector(_) => "Vector3",
             other => other.type_name(),
         }
     ))
@@ -104,9 +105,10 @@ pub(crate) fn lua_to_variant(
         // reads 3).
         "int" => Ok(Variant::Int32(number(name, value)?.round() as i32)),
         "int64" => Ok(Variant::Int64(number(name, value)?.round() as i64)),
-        "Vector3" => Ok(Variant::Vector3(
-            datatype::<LuaVector3>(name, "Vector3", value)?.0,
-        )),
+        "Vector3" => match LuaVector3::of(value) {
+            Some(v) => Ok(Variant::Vector3(v.0)),
+            None => Err(type_error(name, "Vector3", value)),
+        },
         "Vector2" => Ok(Variant::Vector2(
             datatype::<LuaVector2>(name, "Vector2", value)?.0,
         )),

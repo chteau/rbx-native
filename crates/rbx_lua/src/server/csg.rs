@@ -260,7 +260,7 @@ fn half_space(at: DVec3, normal: DVec3, extent: f64) -> Solid {
 }
 
 fn vector_of(value: &Value) -> Option<DVec3> {
-    let v = value.as_userdata()?.borrow::<LuaVector3>().ok()?.0;
+    let v = LuaVector3::of(value)?.0;
     Some(DVec3::new(v.x.into(), v.y.into(), v.z.into()))
 }
 

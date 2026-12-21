@@ -129,10 +129,7 @@ pub(crate) fn id_arg(value: &Value, position: usize) -> Result<f64> {
 
 pub(crate) fn read_vector(value: &Value) -> Result<V3> {
     match value {
-        Value::UserData(data) if data.is::<LuaVector3>() => {
-            let v = data.borrow::<LuaVector3>()?.0;
-            Ok([v.x, v.y, v.z])
-        }
+        Value::Vector(v) => Ok([v.x(), v.y(), v.z()]),
         other => Err(mlua::Error::runtime(format!(
             "Unable to cast {} to Vector3",
             other.type_name()

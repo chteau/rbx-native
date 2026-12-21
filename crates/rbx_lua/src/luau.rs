@@ -64,6 +64,30 @@ pub const IF_LOCAL_FFLAGS: &[&str] = &[
 
 static ROBLOX: Once = Once::new();
 
+/// The compiler every script VM runs with. Luau's import optimization
+/// resolves and caches `a.b.c` chains rooted at a global once per chunk,
+/// which would make `workspace.Part.Size` return a stale value after a
+/// script wrote to it, so the DOM-backed globals are mutable, which turns
+/// that caching off for them, as Roblox does. `pcall`/`xpcall` too: in a
+/// safe environment a call to the imported builtin skips the global that
+/// hands scripts a binding error's message rather than its error object
+/// (`globals::install_error_strings`). `Vector3.new` is the vector
+/// constructor builtin, as in Roblox, so a constant one is folded and the
+/// rest are fastcalls.
+pub(crate) fn script_compiler() -> mlua::chunk::Compiler {
+    mlua::chunk::Compiler::new()
+        .set_mutable_globals([
+            "game",
+            "workspace",
+            "Workspace",
+            "script",
+            "pcall",
+            "xpcall",
+        ])
+        .set_vector_ctor("Vector3.new")
+        .set_vector_type("Vector3")
+}
+
 /// A Luau VM with Roblox's fast flags set. Every VM that runs place code
 /// starts here, so the flags are in place before anything compiles.
 /// `_VERSION` is Roblox's bare `"Luau"`, not mlua's `"Luau 0.748"`, and

@@ -12,7 +12,6 @@ use rbx_dom::Ref;
 
 use super::{fire_fresh, Physics};
 use crate::ctx::Ctx;
-use crate::datatypes::vector3::LuaVector3;
 use crate::engine::events::{self, instance_key};
 use crate::engine::signal;
 use crate::engine::signal::{deferred_signals, LuaSignal, Owner, SignalKey};
@@ -321,10 +320,7 @@ fn flag(lua: &Lua, on: bool) -> Result<Option<Value>> {
 
 fn vector(value: &Value) -> Result<[f64; 3]> {
     match value {
-        Value::UserData(data) if data.is::<LuaVector3>() => {
-            let v = data.borrow::<LuaVector3>()?.0;
-            Ok([v.x as f64, v.y as f64, v.z as f64])
-        }
+        Value::Vector(v) => Ok([v.x().into(), v.y().into(), v.z().into()]),
         other => Err(mlua::Error::runtime(format!(
             "Unable to cast {} to Vector3",
             other.type_name()

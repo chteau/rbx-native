@@ -56,7 +56,7 @@ pub(crate) fn part(value: &Value) -> mlua::Result<PrintPart> {
         Value::Table(table) if !has_tostring(table) => {
             Ok(PrintPart::Table(dump(table, &mut HashSet::new(), 0)?))
         }
-        other => Ok(PrintPart::Text(other.to_string()?)),
+        other => Ok(PrintPart::Text(shown(other)?)),
     }
 }
 
@@ -71,6 +71,14 @@ pub(crate) fn text(parts: &[PrintPart]) -> String {
         })
         .collect();
     words.join(" ")
+}
+
+/// What `tostring` gives for a value that isn't a table.
+fn shown(value: &Value) -> mlua::Result<String> {
+    match value {
+        Value::Vector(v) => Ok(crate::datatypes::vector3::text(v)),
+        other => other.to_string(),
+    }
 }
 
 fn has_tostring(table: &Table) -> bool {
@@ -104,7 +112,7 @@ fn dump(table: &Table, open: &mut HashSet<usize>, depth: usize) -> mlua::Result<
     for (key, value) in pairs {
         let key = match &key {
             Value::String(text) => format!("{:?}", text.to_string_lossy()),
-            other => other.to_string()?,
+            other => shown(other)?,
         };
         let value = match &value {
             Value::Table(inner) if !has_tostring(inner) => {
@@ -116,7 +124,7 @@ fn dump(table: &Table, open: &mut HashSet<usize>, depth: usize) -> mlua::Result<
                 }
             }
             Value::String(text) => PrintValue::Text(format!("{:?}", text.to_string_lossy())),
-            other => PrintValue::Text(other.to_string()?),
+            other => PrintValue::Text(shown(other)?),
         };
         entries.push(TableEntry { key, value });
     }

@@ -18,7 +18,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mlua::chunk::Compiler;
 use mlua::Lua;
 use rbx_dom::WeakDom;
 use rbx_reflection::ReflectionDatabase;
@@ -124,27 +123,7 @@ impl Runtime {
         let host = Rc::new(CommandBar::new(output.clone()));
         ctx.record_log(host.history.borrow().clone());
         let lua = crate::luau::new_vm();
-        // Luau's import optimization resolves and caches `a.b.c` chains rooted at a
-        // global once per chunk, which would make `workspace.Part.Size` return a
-        // stale value after a script wrote to it. Declaring the DOM-backed globals
-        // mutable turns that caching off for them, exactly as Roblox does.
-        // `pcall`/`xpcall` too: in a safe environment a call to the imported
-        // builtin skips the global that hands scripts a binding error's
-        // message rather than its error object (`globals::install_error_strings`).
-        // The buffer vector builtins are kept out of fastcalls for the same
-        // reason (`datatypes::BUFFER_VECTOR_BUILTINS`).
-        lua.set_compiler(
-            Compiler::new()
-                .set_mutable_globals([
-                    "game",
-                    "workspace",
-                    "Workspace",
-                    "script",
-                    "pcall",
-                    "xpcall",
-                ])
-                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-        );
+        lua.set_compiler(crate::luau::script_compiler());
         lua.set_app_data(HookSlot(Rc::new(CommandBarHooks)));
 
         install_globals(&lua, &ctx)?;

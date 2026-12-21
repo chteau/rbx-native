@@ -116,15 +116,12 @@ fn buffer_vector_functions_round_trip() {
 }
 
 /// A script's safe environment fastcalls `buffer.readvectorf32x3` and the
-/// like straight to Luau's own unless the compiler leaves them out, which
-/// would skip the `Vector3` wrappers.
+/// like straight to Luau's own, which hand back the native vector: that is
+/// a `Vector3`.
 #[test]
-fn buffer_vector_wrappers_survive_fastcalls() {
+fn buffer_vector_fastcalls_give_vector3s() {
     let lua = super::new_vm();
-    lua.set_compiler(
-        mlua::chunk::Compiler::new()
-            .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-    );
+    lua.set_compiler(super::script_compiler());
     crate::datatypes::register(&lua).unwrap();
     let scope = lua.create_table().unwrap();
     for pair in lua.globals().pairs::<mlua::Value, mlua::Value>() {

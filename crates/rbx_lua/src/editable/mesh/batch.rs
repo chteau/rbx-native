@@ -3,7 +3,7 @@
 //! until the first bad one (the EditableMeshBatch golden's `set_partial`).
 //! Per-vertex face lists here come in id order, not newest first.
 
-use mlua::{IntoLuaMulti, Lua, MultiValue, Result, Table, UserDataMethods, Value};
+use mlua::{IntoLua, IntoLuaMulti, Lua, MultiValue, Result, Table, UserDataMethods, Value};
 
 use super::data::{fixed_error, MeshData};
 use super::geometry::V3;
@@ -13,7 +13,6 @@ use super::queries::corner;
 use super::{numbers, sequence, vector, LuaEditableMesh};
 use crate::datatypes::color3::LuaColor3;
 use crate::datatypes::misc::LuaVector2;
-use crate::datatypes::vector3::LuaVector3;
 use crate::lua_enum::LuaEnumItem;
 
 fn attribute(value: &Value) -> Result<Kind> {
@@ -41,7 +40,7 @@ fn attribute(value: &Value) -> Result<Kind> {
 /// What a value is, as Roblox's argument errors name it.
 fn type_of(value: &Value) -> &'static str {
     match value {
-        Value::UserData(d) if d.is::<LuaVector3>() => "Vector3",
+        Value::Vector(_) => "Vector3",
         Value::UserData(d) if d.is::<LuaVector2>() => "Vector2",
         Value::UserData(d) if d.is::<LuaColor3>() => "Color3",
         Value::Number(_) | Value::Integer(_) => "number",
@@ -65,10 +64,7 @@ fn values(list: &Table) -> Result<Vec<Value>> {
 
 fn v3(value: &Value) -> V3 {
     match value {
-        Value::UserData(d) => d
-            .borrow::<LuaVector3>()
-            .map(|v| [v.0.x, v.0.y, v.0.z])
-            .unwrap_or_default(),
+        Value::Vector(v) => [v.x(), v.y(), v.z()],
         _ => [0.0; 3],
     }
 }
@@ -170,12 +166,10 @@ fn get_values(lua: &Lua, m: &MeshData, list: &[f64]) -> Result<MultiValue> {
     let alphas = lua.create_table()?;
     for (i, &id) in list.iter().enumerate() {
         let value = match kind {
-            Kind::Vertex => {
-                Value::UserData(lua.create_userdata(vector(m.position(m.vertices.check(id)?)))?)
-            }
+            Kind::Vertex => vector(m.position(m.vertices.check(id)?)).into_lua(lua)?,
             Kind::Normal => {
                 let n = m.normal(m.normals.check(id)?).unwrap_or_default();
-                Value::UserData(lua.create_userdata(vector(n))?)
+                vector(n).into_lua(lua)?
             }
             Kind::Uv => {
                 let [x, y] = *m.uvs.get(m.uvs.check(id)?).expect("checked");
