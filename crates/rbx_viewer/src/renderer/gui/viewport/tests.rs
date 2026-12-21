@@ -445,6 +445,49 @@ fn a_frame_joins_its_meshes_again_only_when_they_change() {
     assert_eq!(joins(&mut scene), [2]);
 }
 
+/// A game animating what a frame shows moves its parts every step: each
+/// is drawn where it stands now off the join the frame has, never a new one.
+#[test]
+fn a_part_moved_in_a_frame_keeps_its_join() {
+    let database = ReflectionDatabase::embedded();
+    let (mut dom, mesh) = mesh_place();
+    let mut scene = Scene::from_dom(&dom, &database).unwrap();
+    let landed = std::collections::HashMap::from([(AssetRef::Id(7), std::sync::Arc::new(mesh))]);
+    let none = std::collections::HashMap::new();
+    scene.resolve_viewport_meshes(&landed, &none);
+    let frame = (dom.root_refs().iter())
+        .flat_map(|&root| dom.get(root).unwrap().children().to_vec())
+        .find(|&child| dom.get(child).unwrap().class() == "ViewportFrame")
+        .unwrap();
+    let part = (dom.get(frame).unwrap().children().iter().copied())
+        .find(|&child| dom.get(child).unwrap().class() == "MeshPart")
+        .unwrap();
+    dom.set_property(part, "CFrame", cframe(1.0, 2.0, 3.0))
+        .unwrap();
+    assert_eq!(
+        scene.repose_viewport(&dom, &database, frame, part),
+        Some(false)
+    );
+
+    let mut fresh = Scene::from_dom(&dom, &database).unwrap();
+    fresh.resolve_viewport_meshes(&landed, &none);
+    let drawn = |scene: &mut Scene| {
+        let mut drawn = Vec::new();
+        scene.each_viewport(&mut |viewport| {
+            drawn.push((
+                viewport.meshes.joins,
+                viewport.meshes.instances[0].model,
+                viewport.parts.clone(),
+            ))
+        });
+        drawn
+    };
+    let (moved, fresh) = (drawn(&mut scene), drawn(&mut fresh));
+    assert_eq!(moved[0].0, 1, "joined once");
+    assert_eq!(moved[0].1, fresh[0].1);
+    assert_eq!(moved[0].2, fresh[0].2);
+}
+
 #[test]
 fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
     let Some((device, queue)) = crate::gpu::for_tests() else {

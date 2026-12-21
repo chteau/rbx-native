@@ -114,7 +114,7 @@ fn ref_of(dom: &WeakDom, referent: Ref, property: &str) -> Option<Ref> {
 /// saved mid-pose still rests where its joints say, otherwise its `CFrame`
 /// at that moment, which is rest for a rig inserted the way the
 /// auto-rigger inserts one.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Poses {
     /// Per watched model: its child parts by `Name`, the first of a name (in
     /// child order) winning.

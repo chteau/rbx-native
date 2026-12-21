@@ -225,6 +225,11 @@ impl Screen {
         collect_fonts_of(&self.roots, &self.groups, into);
     }
 
+    /// The `ViewportFrame` `referent` names, if it is planned on this screen.
+    pub(crate) fn viewport_mut(&mut self, referent: Ref) -> Option<&mut Viewport> {
+        viewport::find_mut(&mut self.roots, &mut self.groups, referent)
+    }
+
     /// Every `ViewportFrame` on the screen, see `viewport::each_viewport`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut Viewport)) {
         for root in &mut self.roots {

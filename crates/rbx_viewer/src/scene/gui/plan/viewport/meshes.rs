@@ -95,6 +95,37 @@ impl ViewportMeshes {
         }
     }
 
+    /// `referent`, which a game only moved, drawn where it stands now:
+    /// its instance's model matrix, with no new join. `Some(true)` where the
+    /// frame has to join again (a layered garment is fitted to where the
+    /// body stands), `None` where the part can't be read as a mesh any more.
+    pub(crate) fn repose(
+        &mut self,
+        dom: &rbx_dom::WeakDom,
+        database: &rbx_reflection::ReflectionDatabase,
+        referent: Ref,
+    ) -> Option<bool> {
+        if !self.plan.draws(referent) {
+            return Some(false);
+        }
+        Arc::make_mut(&mut self.plan).refit(dom, database, referent)?;
+        if self.plan.wraps() {
+            self.joined = None;
+            return Some(true);
+        }
+        let Some(joined) = &self.joined else {
+            return Some(false);
+        };
+        if let Some(model) = self.plan.model_of(referent, &joined.meshes) {
+            for instance in &mut self.instances {
+                if instance.referent == referent {
+                    instance.model = model;
+                }
+            }
+        }
+        Some(false)
+    }
+
     /// What the renderer draws the frame's meshes from.
     pub(crate) fn resolved(&self) -> Resolved {
         let mut resolved = Resolved::default();

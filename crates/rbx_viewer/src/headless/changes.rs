@@ -133,9 +133,27 @@ impl Patcher<'_> {
         if let Some(frame) = parents
             .into_iter()
             .flatten()
-            .find(|&parent| in_viewport_frame(dom, self.database, parent))
+            .find_map(|parent| viewport_frame(dom, self.database, parent))
         {
-            self.gui_changed(Some(frame), !touched.structural);
+            // A game animating what a frame shows only moves its parts and
+            // writes its joints and humanoids: the parts are put where they
+            // stand, the rest draws nothing, the way it doesn't in the
+            // workspace either. Nothing in a frame is in the workspace.
+            match dom.get(referent).filter(|_| !touched.structural) {
+                Some(instance) => match Role::of(self.database, instance.class()) {
+                    Role::Part if touched.moved => {
+                        self.pending.reposed.push((frame, referent));
+                        return Ok(());
+                    }
+                    Role::Inert if instance.class() == "Camera" => {
+                        self.pending.reposed.push((frame, referent));
+                        return Ok(());
+                    }
+                    Role::Inert if instance.class() != "FaceControls" => return Ok(()),
+                    _ => self.gui_changed(Some(frame), true),
+                },
+                None => self.gui_changed(Some(frame), !touched.structural),
+            }
         }
         if dom.get(referent).is_none() {
             return self.forget(referent);
@@ -741,16 +759,13 @@ impl Patcher<'_> {
 }
 
 /// Whether `referent` is a `ViewportFrame` or sits somewhere under one.
-fn in_viewport_frame(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool {
+fn viewport_frame(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> Option<Ref> {
     let mut current = Some(referent);
     while let Some(at) = current {
-        let Some(instance) = dom.get(at) else {
-            return false;
-        };
-        if database.is_subclass_of(instance.class(), "ViewportFrame") {
-            return true;
+        if database.is_subclass_of(dom.get(at)?.class(), "ViewportFrame") {
+            return Some(at);
         }
         current = dom.parent(at);
     }
-    false
+    None
 }

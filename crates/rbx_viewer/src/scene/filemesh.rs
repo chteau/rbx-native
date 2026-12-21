@@ -75,7 +75,7 @@ pub(super) struct Entry {
 
 /// Every file-mesh instance in a DOM, extracted once and reused both to list
 /// the assets a caller must download and to resolve them afterward.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Plan {
     entries: Vec<Entry>,
     /// Rest and current frames of every part a skinned mesh could bind to.
@@ -368,6 +368,48 @@ pub(crate) fn plan_under(
 ///
 /// Returns the renderer-ready instances alongside the set of referents that
 /// got real geometry, so the fallback box of everything else can stay put.
+impl Plan {
+    /// Puts `referent`'s entries where the DOM has its part now, for a part
+    /// a game only moved. `None` where it can't be read as a mesh any more.
+    pub(crate) fn refit(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        referent: Ref,
+    ) -> Option<()> {
+        let (_, fit) = fit::of(dom, database, referent)?;
+        for entry in self.entries.iter_mut().filter(|e| e.referent == referent) {
+            entry.fit = fit;
+        }
+        Some(())
+    }
+
+    /// Whether `referent` is drawn as one of the plan's meshes.
+    pub(crate) fn draws(&self, referent: Ref) -> bool {
+        self.entries.iter().any(|entry| entry.referent == referent)
+    }
+
+    /// Whether a layered garment is fitted here, whose shape follows where
+    /// the body's parts stand.
+    pub(crate) fn wraps(&self) -> bool {
+        self.entries.iter().any(|entry| entry.wrap.is_some())
+    }
+
+    /// The model matrix [`resolve`] draws `referent` through, out of the
+    /// meshes it resolved with.
+    pub(crate) fn model_of(
+        &self,
+        referent: Ref,
+        meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    ) -> Option<Mat4> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.referent == referent)?;
+        Some(entry.fit.transform(meshes.get(&entry.mesh)?))
+    }
+}
+
 pub(crate) fn resolve(
     plan: &Plan,
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,

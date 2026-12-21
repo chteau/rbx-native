@@ -49,22 +49,31 @@ impl Fit {
     /// The model matrix `mesh`'s native vertices are drawn through.
     pub(crate) fn transform(&self, mesh: &rbx_mesh::Mesh) -> Mat4 {
         match self {
-            Fit::Part {
-                cframe,
-                size,
-                initial_size,
-            } => {
-                let native = initial_size
-                    .filter(|v| v.min_element() > f32::EPSILON)
-                    .unwrap_or_else(|| Vec3::from(mesh.bounds.size()))
-                    .max(Vec3::splat(f32::EPSILON));
-                *cframe * Mat4::from_scale(*size / native)
-            }
+            Fit::Part { cframe, .. } => *cframe * self.local(mesh),
             Fit::Special {
                 cframe,
                 scale,
                 offset,
             } => *cframe * Mat4::from_translation(*offset) * Mat4::from_scale(*scale),
+        }
+    }
+
+    /// `mesh`'s native vertices in the part's own frame: [`Fit::transform`]
+    /// without the part's `CFrame`.
+    pub(crate) fn local(&self, mesh: &rbx_mesh::Mesh) -> Mat4 {
+        match self {
+            Fit::Part {
+                size, initial_size, ..
+            } => {
+                let native = initial_size
+                    .filter(|v| v.min_element() > f32::EPSILON)
+                    .unwrap_or_else(|| Vec3::from(mesh.bounds.size()))
+                    .max(Vec3::splat(f32::EPSILON));
+                Mat4::from_scale(*size / native)
+            }
+            Fit::Special { scale, offset, .. } => {
+                Mat4::from_translation(*offset) * Mat4::from_scale(*scale)
+            }
         }
     }
 }
