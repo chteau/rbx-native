@@ -188,6 +188,8 @@ fn cached_name(user: u64) -> Option<String> {
 /// feet at the origin. `colors` overrides the avatar's body colours.
 fn build(fetched: &Fetched, colors: Option<BodyColors>) -> WeakDom {
     let mut options = options_for(&fetched.avatar, JointStyle::Motor6D, [0.0; 3], None);
+    // What Studio calls a model built from a description, R6 or R15.
+    options.name = "Player".into();
     apply_packages(&mut options, &fetched.worn);
     if let Some(colors) = colors {
         options.colors = colors;
@@ -601,5 +603,15 @@ mod tests {
         let _ = dom.set_property(part, "AssetId", Variant::Int64(137288379255043));
         let avatar = avatars.avatar_of(&dom, description);
         assert_eq!(avatar.assets[0].asset_type.id, 79);
+    }
+
+    #[test]
+    fn a_model_built_from_a_description_is_called_player() {
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let avatar = StudioAvatars::new(Client::anonymous()).avatar_of(&dom, description);
+        let model = build(&gather(avatar, |_| Err("offline".into())), None);
+        let root = model.root_refs()[0];
+        assert_eq!(model.get(root).unwrap().name(), "Player");
     }
 }

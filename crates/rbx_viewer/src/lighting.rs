@@ -159,11 +159,10 @@ pub(crate) enum Fog {
         color: Vec3,
         decay: Vec3,
         density: f32,
-        offset: f32,
         /// `Atmosphere.StartDistance`: studs of clear air before the haze
         /// starts to build.
         start: f32,
-        /// `Atmosphere.Glare`: how much the sun's halo burns through the sky.
+        /// `Atmosphere.Glare`: how much `Decay` and the sun light the haze.
         glare: f32,
         /// `Atmosphere.Haze`: how thick the band along the horizon gets.
         haze: f32,
@@ -556,23 +555,27 @@ fn parse_clock(text: &str) -> Option<f32> {
 /// Roblox does too, the two never composite.
 fn atmosphere(dom: &WeakDom, database: &ReflectionDatabase, lighting: rbx_dom::Ref) -> Option<Fog> {
     let children = dom.get(lighting)?.children();
-    let referent = *children.iter().find(|&&child| {
-        dom.get(child)
-            .is_some_and(|instance| database.is_subclass_of(instance.class(), ATMOSPHERE_CLASS))
-    })?;
+    let child = |class: &str| {
+        children.iter().copied().find(|&child| {
+            dom.get(child)
+                .is_some_and(|instance| database.is_subclass_of(instance.class(), class))
+        })
+    };
+    // Without a `Sky` beside it an Atmosphere does nothing at all: neither
+    // Studio's sky nor its far parts change by one level.
+    child("Sky")?;
+    let referent = child(ATMOSPHERE_CLASS)?;
     let properties = dom.get(referent)?.properties();
 
     Some(Fog::Atmosphere {
         color: color(properties.get("Color")).unwrap_or(Vec3::splat(srgb_to_linear(0.78))),
         decay: color(properties.get("Decay")).unwrap_or(Vec3::splat(srgb_to_linear(0.45))),
         density: number(properties.get("Density")).unwrap_or(0.3).max(0.0),
-        offset: number(properties.get("Offset")).unwrap_or(0.0).max(0.0),
         start: number(properties.get("StartDistance"))
             .unwrap_or(0.0)
             .max(0.0),
-        // Both reach the sky shader rather than a screen-space pass: see
-        // `lighting.wgsl`, where each is an approximation of what the property
-        // visibly does rather than of how Roblox computes it.
+        // `Offset` is left out: moving it from 0 to 1 changes no pixel in
+        // Studio 0.751. The rest is applied in `atmosphere.wgsl`.
         glare: number(properties.get("Glare")).unwrap_or(0.0).max(0.0),
         haze: number(properties.get("Haze")).unwrap_or(0.0).max(0.0),
     })

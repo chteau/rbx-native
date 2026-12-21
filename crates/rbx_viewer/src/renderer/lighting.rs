@@ -203,12 +203,11 @@ fn fog(fog: &Fog) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
             color,
             decay,
             density,
-            offset,
             start,
             ..
         } => (
             [0.0, 0.0, 0.0, 1.0],
-            [start, 0.0, density, offset],
+            [start, 0.0, density, 0.0],
             vec4(color, 0.0),
             vec4(decay, 0.0),
         ),

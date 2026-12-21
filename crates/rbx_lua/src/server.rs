@@ -395,12 +395,6 @@ impl Host for ServerHost {
         true
     }
 
-    /// The SignalBehavior golden: A, B connected, then a `Wait` W, then C,
-    /// fire as `C W B A`.
-    fn newest_first(&self) -> bool {
-        true
-    }
-
     fn next_id(&self) -> u32 {
         self.next_id.set(self.next_id.get() + 1);
         self.next_id.get()

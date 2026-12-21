@@ -255,7 +255,7 @@ fn water_fade(color: vec3<f32>, albedo: vec3<f32>, to_eye: vec3<f32>, distance: 
     if lighting.fog_range.w > 0.5 {
         seen = color * UNDER_KEEP + albedo * (UNDER_TINT * lighting.tuning.x);
     }
-    return fade(seen, to_eye, distance);
+    return fade(seen, distance);
 }
 
 /// What a water fragment writes. With the opaque scene's copy bound, the

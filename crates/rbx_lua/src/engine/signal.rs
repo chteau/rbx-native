@@ -507,9 +507,9 @@ fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<Listen
         .filter(|c| hears(c))
         .map(|c| ((!c.once).then_some(c.id), c.func.clone(), c.script))
         .collect();
-    if engine.host.newest_first() {
-        funcs.reverse();
-    }
+    // Newest connection first, `Wait`s included, in Edit as in Play: the
+    // SignalBehavior golden's A, B, a `Wait` W, then C fire as `C W B A`.
+    funcs.reverse();
     list.retain(|c| !(c.once && hears(c)));
     if list.is_empty() {
         signals.connections.remove(key);

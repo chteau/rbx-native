@@ -71,7 +71,6 @@ fn linear_fog_and_an_atmosphere_are_told_apart_by_one_marker() {
             color: Vec3::ONE,
             decay: Vec3::ZERO,
             density: 0.3,
-            offset: 0.25,
             start: 120.0,
             glare: 0.0,
             haze: 0.0,
@@ -82,7 +81,6 @@ fn linear_fog_and_an_atmosphere_are_told_apart_by_one_marker() {
 
     assert_eq!(atmosphere.fog_color[3], 1.0);
     assert_eq!(atmosphere.fog_range[2], 0.3);
-    assert_eq!(atmosphere.fog_range[3], 0.25);
     assert_eq!(atmosphere.fog_range[0], 120.0, "StartDistance");
 }
 
@@ -128,7 +126,6 @@ fn glare_and_haze_reach_the_shader_only_from_an_atmosphere() {
             color: Vec3::ONE,
             decay: Vec3::ZERO,
             density: 0.2,
-            offset: 0.0,
             start: 0.0,
             glare: 0.2,
             haze: 1.14,

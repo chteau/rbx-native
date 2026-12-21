@@ -1,21 +1,9 @@
-// The sky's own shading: the haze along the horizon and the halo round the sun.
+// The sky's own shading: the clouds and the haze over them.
 //
 // Split out of lighting.wgsl and concatenated only in front of skybox.wgsl (see
 // `renderer::pipeline`), which is the one pass that shades a panel at infinity:
-// a surface shader has no use for either function, and the whole model was
+// a surface shader has no use for them, and the whole model was
 // outgrowing one file.
-
-// `Atmosphere.Glare`, approximated: the property brightens and widens the halo
-// around the sun, so it is one power lobe about the light direction, tightest
-// at Glare 0 and broad at Studio's own maximum. Nothing here is Roblox's own
-// formula, the engine computes its glare in screen space over the finished
-// frame, which this pass has no access to.
-const GLARE_TIGHT_EXPONENT: f32 = 350.0;
-const GLARE_WIDE_EXPONENT: f32 = 8.0;
-const GLARE_STRENGTH: f32 = 1.0;
-const GLARE_FULL: f32 = 10.0;
-// The halo follows the sun under the horizon rather than blinking out with it.
-const GLARE_HORIZON_FADE: f32 = 8.0;
 
 // `Clouds`: a flat deck at a fixed height above the eye, read through the view
 // direction the way an infinite ground plane is, `direction.xz / direction.y`
@@ -124,29 +112,9 @@ fn clouds(sky: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
     return mix(sky, lit, opacity);
 }
 
-/// The extra light the sun spills over the sky around it, as `Atmosphere.Glare`
-/// asks for. Additive, like the sun's own disc.
-fn glare(direction: vec3<f32>) -> vec3<f32> {
-    let amount = lighting.atmosphere_extra.x;
-    if amount <= 0.0 {
-        return vec3<f32>(0.0);
-    }
-
-    let light = normalize(lighting.sun_direction.xyz);
-    let width = saturate(amount / GLARE_FULL);
-    let lobe = pow(saturate(dot(direction, light)), mix(GLARE_TIGHT_EXPONENT, GLARE_WIDE_EXPONENT, width));
-    let above = saturate(light.y * GLARE_HORIZON_FADE + 1.0);
-
-    // The sun's own hue, not the haze's: the real client's halo round a 17:00
-    // sun is bluish white under a yellow `Color` (`atmosphere`).
-    let sun = lighting.sun_color.rgb / max(max(lighting.sun_color.r, lighting.sun_color.g), max(lighting.sun_color.b, 1e-3));
-    return sun * (amount * GLARE_STRENGTH * lobe * above);
-}
-
 /// The same atmosphere, over the sky itself: a skybox panel is infinitely far
-/// away, so its haze is set by the air mass along the view ray rather than by
-/// any distance. Studio hazes its sky exactly like this, the horizon of a
-/// default Atmosphere is white, not blue.
+/// away, so its haze is set by how high the view ray points rather than by
+/// any distance.
 fn shade_sky(color: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
     // One set of panels covers the whole day, so the night comes from here:
     // the same tint the sky's own bounce and haze are dimmed by.
@@ -156,7 +124,7 @@ fn shade_sky(color: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
     // panel behind it dims the clouds too, rather than painting over them.
     lit = clouds(lit, direction);
     if lighting.fog_color.w > 0.5 {
-        lit = hazed_sky(lit, direction) + glare(direction);
+        lit = hazed_sky(lit, direction);
     }
     return max(lit * lighting.tuning.x, vec3<f32>(0.0));
 }

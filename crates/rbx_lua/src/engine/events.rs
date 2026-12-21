@@ -455,7 +455,15 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
                 }
                 let variant = match attribute_types::from_value(&ctx, &name, &value)? {
                     Some(variant) => Some((variant, None)),
-                    None => arg_to_variant(&ctx, &name, arg::from_lua(&value))?,
+                    None => match (arg::from_lua(&value), &value) {
+                        (Arg::Nil, given) if !given.is_nil() => {
+                            return Err(mlua::Error::runtime(format!(
+                                "{} is not a supported attribute type",
+                                crate::datatypes::typeof_name(given)
+                            )))
+                        }
+                        (arg, _) => arg_to_variant(&ctx, &name, arg)?,
+                    },
                 };
                 let authority = super::simulation::attribute_limits(lua);
                 set_attribute(&ctx, authority, referent, &name, variant)

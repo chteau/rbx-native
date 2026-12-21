@@ -431,7 +431,7 @@ fn bindable_events_and_functions() {
          f.OnInvoke = function(x) return x * 2 end \
          print('invoked', f:Invoke(21))",
     );
-    assert_eq!(printed, ["fired 7", "waited 2 5", "invoked 42"]);
+    assert_eq!(printed, ["waited 2 5", "fired 7", "invoked 42"]);
 }
 
 #[test]

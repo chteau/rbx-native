@@ -193,3 +193,97 @@ fn a_ui_blurs_transparency_stays_between_zero_and_one() {
     // Studio 0.750's Command Bar reads back the same.
     assert_eq!(out, ["1", "0", "0.5"]);
 }
+
+#[test]
+fn written_values_settle_the_way_studio_stores_them() {
+    let out = lines(
+        r#"
+        local part = Instance.new("Part")
+        local function color(r, g, b)
+            part.Color = Color3.new(r, g, b)
+            local c = part.Color
+            print(math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255))
+        end
+        color(2, -1, 0.5) color(1.2, 0, 0) color(-0.1, 0.5, 1) color(0.5, 0.25, 0.999)
+        local off = 0
+        for n = 0, 255 do
+            part.Color = Color3.fromRGB(n, n, n)
+            if math.round(part.Color.R * 255) ~= n then off += 1 end
+        end
+        print("off", off)
+        local label = Instance.new("TextLabel")
+        for _, size in { 1000, 0, 14.5 } do label.TextSize = size print(label.TextSize) end
+        label.ZIndex = 2.7 print(label.ZIndex)
+        label.LayoutOrder = -2.7 print(label.LayoutOrder)
+        label.BorderSizePixel = -3 print(label.BorderSizePixel)
+        local int = Instance.new("IntValue")
+        int.Value = 2.7 print(int.Value)
+        local humanoid = Instance.new("Humanoid")
+        humanoid.MaxHealth = 50 print(humanoid.Health)
+        humanoid.Health = 80 print(humanoid.Health)
+        humanoid.Health = -5 print(humanoid.Health)
+        print(pcall(part.SetAttribute, part, "T", Vector3int16.new()))
+        "#,
+    );
+    assert_eq!(
+        out,
+        [
+            "254 1 255",
+            "50 1 0",
+            "231 255 255",
+            "127 63 254",
+            "off 0",
+            "100",
+            "1",
+            "14",
+            "2",
+            "-2",
+            "0",
+            "3",
+            "100",
+            "50",
+            "0",
+            "false Vector3int16 is not a supported attribute type",
+        ]
+    );
+}
+
+#[test]
+fn edit_queries_find_the_parts_in_the_place() {
+    let out = lines(
+        r#"
+        local folder = Instance.new("Folder") folder.Parent = workspace
+        local wall = Instance.new("Part") wall.Name = "Wall" wall.Parent = folder
+        wall.Size, wall.Position = Vector3.new(10, 10, 1), Vector3.new(0, 500, -20)
+        local rays = RaycastParams.new()
+        rays.FilterType = Enum.RaycastFilterType.Include
+        rays.FilterDescendantsInstances = { folder }
+        local hit = workspace:Raycast(Vector3.new(0, 500, 0), Vector3.new(0, 0, -100), rays)
+        print(hit.Instance, hit.Position, hit.Normal)
+        local only = OverlapParams.new()
+        only.FilterType = Enum.RaycastFilterType.Include
+        only.FilterDescendantsInstances = { folder }
+        print(#workspace:GetPartBoundsInBox(CFrame.new(0, 500, -20), Vector3.one, only))
+        print(#workspace:GetPartBoundsInRadius(Vector3.new(0, 500, -17), 2, only),
+            #workspace:GetPartBoundsInRadius(Vector3.new(0, 500, -17), 3, only))
+        local other = wall:Clone() other.Name = "Other" other.Parent = folder
+        print(#workspace:GetPartsInPart(wall, only), workspace:GetPartsInPart(wall, only)[1])
+        "#,
+    );
+    assert_eq!(out, ["Wall 0, 500, -19.5 0, 0, 1", "1", "0 1", "1 Other"]);
+}
+
+#[test]
+fn edit_signals_call_the_newest_connection_first() {
+    let out = lines(
+        r#"
+        local got, event = {}, Instance.new("BindableEvent")
+        event.Event:Connect(function() table.insert(got, "a") end)
+        event.Event:Once(function() table.insert(got, "once") end)
+        event.Event:Connect(function() table.insert(got, "c") end)
+        event:Fire() task.wait() event:Fire() task.wait()
+        print(table.concat(got, ","))
+        "#,
+    );
+    assert_eq!(out[0], "c,once,a,c,a");
+}

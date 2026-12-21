@@ -96,9 +96,10 @@ pub(crate) fn lua_to_variant(
         },
         "float" => Ok(Variant::Float32(number(name, value)? as f32)),
         "double" => Ok(Variant::Float64(number(name, value)?)),
-        // A fraction rounds, half away from zero (`IntValue.Value = 2.7`
-        // reads 3).
-        "int" => Ok(Variant::Int32(number(name, value)?.round() as i32)),
+        // A fraction is cut off (`ZIndex = 2.7` reads 2, `-2.7` reads -2),
+        // but an `IntValue`, the one `int64` a script writes, rounds half
+        // away from zero (2.7 reads 3).
+        "int" => Ok(Variant::Int32(number(name, value)? as i32)),
         "int64" => Ok(Variant::Int64(number(name, value)?.round() as i64)),
         "Vector3" => match LuaVector3::of(value) {
             Some(v) => Ok(Variant::Vector3(v.0)),

@@ -230,6 +230,12 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
+        // `Raycast`, `GetPartBoundsInBox` and the rest answer in Edit too.
+        if matches!(class, "Workspace" | "WorldModel") {
+            if let Some(value) = crate::plugin::world::raycast::member(lua, ctx, referent, key)? {
+                return Ok(Some(value));
+            }
+        }
         if let Some(value) = crate::serialize::member(lua, ctx, class, key, Caller::Plugin)? {
             return Ok(Some(value));
         }

@@ -9,7 +9,7 @@ fn close(actual: Vec3, expected: Vec3) -> bool {
 }
 
 /// A DOM holding one `Lighting` with the given properties, optionally with an
-/// `Atmosphere` child.
+/// `Atmosphere` child and the `Sky` it needs.
 fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> WeakDom {
     let mut dom = WeakDom::new();
     let lighting_ref = Ref::new(1);
@@ -30,6 +30,9 @@ fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> W
         }
         dom.insert(child);
         dom.set_parent(child_ref, Some(lighting_ref));
+        let sky = Ref::new(3);
+        dom.insert(Instance::new(sky, "Sky", "Sky"));
+        dom.set_parent(sky, Some(lighting_ref));
     }
     dom
 }
@@ -288,7 +291,6 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
         &[("FogEnd", Variant::Float32(500.0))],
         &[
             ("Density", Variant::Float32(0.4)),
-            ("Offset", Variant::Float32(0.25)),
             ("StartDistance", Variant::Float32(150.0)),
         ],
     );
@@ -296,18 +298,24 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
     let lighting = Lighting::from_dom(&dom, &database(), None);
 
     match lighting.fog {
-        Fog::Atmosphere {
-            density,
-            offset,
-            start,
-            ..
-        } => {
+        Fog::Atmosphere { density, start, .. } => {
             assert_eq!(density, 0.4);
-            assert_eq!(offset, 0.25);
             assert_eq!(start, 150.0);
         }
         other => panic!("expected an atmosphere, got {other:?}"),
     }
+}
+
+// Studio draws the sky and far parts the same with an Atmosphere as with
+// none until a `Sky` joins it in `Lighting`.
+#[test]
+fn an_atmosphere_without_a_sky_does_nothing() {
+    let mut dom = dom_with(&[], &[("Density", Variant::Float32(0.4))]);
+    dom.remove(Ref::new(3));
+
+    let lighting = Lighting::from_dom(&dom, &database(), None);
+
+    assert!(matches!(lighting.fog, Fog::Linear { .. }));
 }
 
 #[test]

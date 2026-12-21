@@ -23,6 +23,15 @@ impl Part {
         std::array::from_fn(|j| r[j] * v[0] + r[3 + j] * v[1] + r[6 + j] * v[2])
     }
 
+    /// How far `point` is from the box, 0 inside it.
+    fn distance(&self, point: [f32; 3]) -> f32 {
+        let local = self.to_local(std::array::from_fn(|i| point[i] - self.position[i]));
+        (0..3)
+            .map(|i| (local[i].abs() - self.size[i] / 2.0).max(0.0).powi(2))
+            .sum::<f32>()
+            .sqrt()
+    }
+
     fn aabb(&self) -> ([f32; 3], [f32; 3]) {
         aabb(self.position, &self.rotation, self.size)
     }
@@ -200,6 +209,15 @@ fn overlapping(parts: Vec<Part>, center: [f32; 3], rotation: [f32; 9], size: [f3
         .collect()
 }
 
+/// An `OverlapParams`' filter list, whether it includes, and its part limit.
+fn overlap(params: &Option<AnyUserData>) -> Result<(Vec<Ref>, bool, usize)> {
+    let Some(data) = params else {
+        return Ok((Vec::new(), false, 0));
+    };
+    let p = data.borrow::<LuaOverlapParams>()?;
+    Ok((p.filter.clone(), p.include, p.max_parts as usize))
+}
+
 fn instances(lua: &Lua, ctx: &Ctx, refs: Vec<Ref>, max: usize) -> Result<mlua::Table> {
     let limit = if max == 0 { usize::MAX } else { max };
     lua.create_sequence_from(
@@ -303,13 +321,7 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, root: Ref, key: &str) -> Result<Optio
                 LuaVector3,
                 Option<AnyUserData>,
             )| {
-                let (filter, include, max) = match &params {
-                    Some(data) => {
-                        let p = data.borrow::<LuaOverlapParams>()?;
-                        (p.filter.clone(), p.include, p.max_parts as usize)
-                    }
-                    None => (Vec::new(), false, 0),
-                };
+                let (filter, include, max) = overlap(&params)?;
                 let parts = collect(lua, &ctx, root, &filter, include)?;
                 let found = overlapping(
                     parts,
@@ -320,7 +332,39 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, root: Ref, key: &str) -> Result<Optio
                 instances(lua, &ctx, found, max)
             },
         )?,
-        "GetPartsInPart" => lua.create_function(|lua, _: mlua::MultiValue| lua.create_table())?,
+        "GetPartBoundsInRadius" => {
+            lua.create_function(
+                move |lua,
+                      (_, center, radius, params): (
+                    Value,
+                    LuaVector3,
+                    f32,
+                    Option<AnyUserData>,
+                )| {
+                    let (filter, include, max) = overlap(&params)?;
+                    let center = vec3(center.0);
+                    let found = collect(lua, &ctx, root, &filter, include)?
+                        .iter()
+                        .filter(|part| part.distance(center) <= radius)
+                        .map(|part| part.referent)
+                        .collect();
+                    instances(lua, &ctx, found, max)
+                },
+            )?
+        }
+        "GetPartsInPart" => lua.create_function(
+            move |lua, (_, part, params): (Value, AnyUserData, Option<AnyUserData>)| {
+                let own = part.borrow::<LuaInstance>()?.referent();
+                let (filter, include, max) = overlap(&params)?;
+                let Some(volume) = read_part(lua, &ctx, own)? else {
+                    return instances(lua, &ctx, Vec::new(), max);
+                };
+                let parts = collect(lua, &ctx, root, &filter, include)?;
+                let mut found = overlapping(parts, volume.position, volume.rotation, volume.size);
+                found.retain(|other| *other != own);
+                instances(lua, &ctx, found, max)
+            },
+        )?,
         _ => return Ok(None),
     };
     Ok(Some(Value::Function(function)))
