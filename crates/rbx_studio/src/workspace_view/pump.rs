@@ -1210,17 +1210,24 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
             rendering.canvas.touch();
             let mut changes = changes;
             match rendering.motion.as_mut() {
+                // A running game poses its own parts: they arrive posed, and
+                // laying every joint of the place out again here for each
+                // batch a script wrote a `Transform` in held a heavy place's
+                // view to a few frames a second.
                 Some(motion) => {
                     let brought: Vec<Ref> = snapshots.iter().map(Snapshot::referent).collect();
                     rendering.mirror.mirror(snapshots);
                     motion.reassert(rendering.mirror, &brought, &mut changes);
                 }
-                None => rendering.mirror.mirror(snapshots),
+                None => {
+                    rendering.mirror.mirror(snapshots);
+                    // The editor's parts arrive at rest; a pose is put on
+                    // here, as Roblox's Animator puts one on from
+                    // `Motor6D.Transform`.
+                    let posed = rendering.joints.solve(rendering.mirror, &changes);
+                    changes.extend(posed);
+                }
             }
-            // The editor's parts arrive at rest; a pose is put on here, as
-            // Roblox's Animator puts one on from `Motor6D.Transform`.
-            let posed = rendering.joints.solve(rendering.mirror, &changes);
-            changes.extend(posed);
             patch(
                 rendering.viewer,
                 rendering.mirror,
