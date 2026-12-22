@@ -134,7 +134,9 @@ mod tests {
             &pool,
             |pool| {
                 let nudge = nudge.clone();
-                pool.spawn(move || drop(nudge.send(())));
+                pool.spawn(move || {
+                    let _ = nudge.send(());
+                });
             },
             move || {
                 wait.recv_timeout(std::time::Duration::from_secs(30))
