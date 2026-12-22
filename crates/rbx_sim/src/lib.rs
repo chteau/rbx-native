@@ -62,7 +62,7 @@ mod video;
 mod viewport_camera;
 
 pub use input::{Input, MouseBehavior, Phase, Sensor};
-pub use players::Avatars;
+pub use players::{joints_upgraded, Avatars};
 pub use rbx_lua::{LineKind, Output};
 pub use session::snapshot::{Restored, Snapshot};
 pub use session::{Peer, Session, Teleport, JOIN_AFTER};

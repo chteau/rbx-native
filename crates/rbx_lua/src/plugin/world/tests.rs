@@ -125,10 +125,7 @@ fn a_missing_asset_errors_like_studio() {
         end)
         return tostring(ok) .. " " .. err"#,
     );
-    assert!(
-        out.ends_with("InsertService:LoadAsset() failed because HTTP 404 (Not Found)"),
-        "{out}"
-    );
+    assert!(out.ends_with("Request asset was not found"), "{out}");
     assert!(out.starts_with("false "), "{out}");
 }
 

@@ -345,15 +345,13 @@ fn insert(
         };
         map.insert(*old, to.new_instance(class, name, new_parent));
     }
+    let outside = std::cell::RefCell::new(outside);
     for (old, _, _, props, _) in order {
         let new = map[&old];
         for (key, value) in props {
-            let value = match value {
-                Variant::Ref(r) => match map.get(&r).copied().or_else(|| outside(r)) {
-                    Some(r) => Variant::Ref(r),
-                    None => continue,
-                },
-                other => other,
+            let at = |r: Ref| map.get(&r).copied().or_else(|| outside.borrow_mut()(r));
+            let Some(value) = rbx_dom::attributes::copied_value(&key, &value, at) else {
+                continue;
             };
             let _ = to.set_property(new, &key, value);
         }

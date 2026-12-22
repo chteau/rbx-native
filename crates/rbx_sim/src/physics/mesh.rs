@@ -89,10 +89,32 @@ pub(crate) fn share(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32;
     }
 }
 
+thread_local! {
+    static UNREMEMBERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `read` with every union's mesh taken from its own data, none
+/// remembered. A place open in the editor needs that: the geometry is kept
+/// by `Ref`, and the next place opened reuses those for other parts.
+pub(crate) fn unremembered<T>(read: impl FnOnce() -> T) -> T {
+    let was = UNREMEMBERED.replace(true);
+    let result = read();
+    UNREMEMBERED.set(was);
+    result
+}
+
 /// A union's (or intersection's) carved mesh, in its own space at its
 /// `InitialSize`: the one a script made it with, or read back from its
 /// `MeshData2`, remembered either way so it decomposes once.
 pub(crate) fn operation(part: Ref, instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
+    if UNREMEMBERED.get() {
+        let (vertices, indices) = rbx_lua::csg::local_mesh(instance)?;
+        return Some(Arc::new(Geometry {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            vertices,
+            triangles: indices.as_chunks::<3>().0.to_vec(),
+        }));
+    }
     if let Some(known) = registered(part) {
         return Some(known);
     }

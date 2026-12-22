@@ -83,6 +83,71 @@ fn a_run_yields_and_resumes_on_the_host_clock() {
     assert!(matches!(last.state, RunState::Finished));
 }
 
+/// Studio fires `RunService`'s frame events in Edit too, about 60 a second.
+#[test]
+fn frame_events_fire_every_frame_while_something_listens() {
+    let (mut runtime, clock) = with_fake_clock();
+    runtime.start(
+        "local RunService = game:GetService('RunService') \
+         for _, name in { 'RenderStepped', 'PreRender', 'Heartbeat', 'Stepped' } do \
+             local n = 0 \
+             local connection \
+             connection = RunService[name]:Connect(function(...) \
+                 n += 1 \
+                 print(name, string.format('%.3f', (select(-1, ...)))) \
+                 if n == 2 then connection:Disconnect() end \
+             end) \
+         end \
+         RunService:BindToRenderStep('step', 100, function() \
+             print('bound') RunService:UnbindFromRenderStep('step') \
+         end)",
+    );
+
+    let first = runtime.resume();
+    assert!(first.output.is_empty());
+    let RunState::Listening { wake_in } = first.state else {
+        panic!("expected a listening run, got {:?}", first.state);
+    };
+    assert!((wake_in.as_secs_f64() - 1.0 / 60.0).abs() < 1e-6);
+
+    clock.set(0.008);
+    assert!(runtime.resume().output.is_empty(), "no frame has passed");
+
+    clock.set(0.017);
+    let mut frame = runtime.resume().output.lines().to_vec();
+    frame.sort();
+    assert_eq!(
+        frame,
+        [
+            "Heartbeat 0.017",
+            "PreRender 0.017",
+            "RenderStepped 0.017",
+            "Stepped 0.017",
+            "bound"
+        ]
+    );
+
+    clock.set(0.034);
+    let last = runtime.resume();
+    assert_eq!(last.output.lines().len(), 4);
+    assert!(matches!(last.state, RunState::Finished));
+}
+
+#[test]
+fn a_run_waits_on_a_frame_event_but_not_for_a_connection_left_over() {
+    let output = runtime()
+        .run(
+            "local RunService = game:GetService('RunService') \
+             local n = 0 \
+             RunService.RenderStepped:Connect(function() n += 1 end) \
+             print(RunService.RenderStepped:Wait() > 0) \
+             task.wait(0.3) \
+             print(n >= 1)",
+        )
+        .expect("the run finishes");
+    assert_eq!(output.lines(), ["true", "true"]);
+}
+
 /// A test's run isn't cut short by the 10 seconds a real one gets: the
 /// limit is a wall clock, and a busy machine made heavy tests hit it.
 #[test]

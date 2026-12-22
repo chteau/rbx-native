@@ -1,7 +1,8 @@
-//! What edit mode answers for the services that only mean something in a
+//! What edit mode answers for the services that mostly mean something in a
 //! running game: `RunService`'s context checks (Roblox's RunService
 //! reference lists Edit as studio, client and server at once, neither
-//! running nor in run mode) and `Players`, which has nobody in it.
+//! running nor in run mode) and frame events (see `frame`), and `Players`,
+//! which has nobody in it.
 
 use mlua::{Lua, MultiValue, Result, Value};
 
@@ -13,6 +14,7 @@ pub(crate) fn member(lua: &Lua, class: &str, key: &str) -> Result<Option<Value>>
     match (class, key) {
         ("RunService", "IsStudio" | "IsEdit" | "IsClient" | "IsServer") => flag(true),
         ("RunService", "IsRunning" | "IsRunMode") => flag(false),
+        ("RunService", _) => super::frame::member(lua, key),
         ("Players", "GetPlayers") => {
             let f = lua.create_function(|lua, _: MultiValue| lua.create_table())?;
             Ok(Some(Value::Function(f)))

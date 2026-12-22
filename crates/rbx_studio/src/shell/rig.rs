@@ -30,7 +30,7 @@ mod publish_result;
 mod r15;
 mod r6;
 
-use rbx_dom::{Variant, WeakDom};
+use rbx_dom::WeakDom;
 
 pub(crate) use animate::r15_animation;
 pub(crate) use autorig::{has_local_meshes, AutoRig};
@@ -55,26 +55,14 @@ pub(crate) enum JointStyle {
     Motor6D,
 }
 
-const JOINT_UPGRADE: &str = "AvatarJointUpgrade_SerializedRollout";
-const JOINT_UPGRADE_DISABLED: u32 = 1;
-
 impl JointStyle {
     /// The place's setting; `Default` counts as enabled, as it does in
     /// Studio's current rollout.
     pub(crate) fn of_place(dom: &WeakDom) -> JointStyle {
-        let disabled = dom
-            .root_refs()
-            .iter()
-            .filter_map(|&root| dom.get(root))
-            .filter(|instance| instance.class() == "StarterPlayer")
-            .any(|player| {
-                player.properties().get(JOINT_UPGRADE)
-                    == Some(&Variant::Enum(JOINT_UPGRADE_DISABLED))
-            });
-        if disabled {
-            JointStyle::Motor6D
-        } else {
+        if rbx_sim::joints_upgraded(dom) {
             JointStyle::AnimationConstraint
+        } else {
+            JointStyle::Motor6D
         }
     }
 }

@@ -297,7 +297,7 @@ fn drive(
             return Ok(output);
         }
         match step.state {
-            RunState::Finished => return Ok(output),
+            RunState::Finished | RunState::Listening { .. } => return Ok(output),
             RunState::Failed(error) => return Err(format!("{}\n{error}", output.text())),
             RunState::Pending { wake_in } => {
                 // Roblox resumes waiting threads once per frame at most.

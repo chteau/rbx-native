@@ -5,7 +5,9 @@ mod assets;
 #[cfg(test)]
 pub(crate) use assets::mock_models;
 pub(crate) use assets::{game_member as asset_game_member, member as asset_member};
-pub use assets::{set_avatar_builder, set_model_loader, AvatarBuilder, ModelLoader};
+pub use assets::{
+    set_avatar_builder, set_model_loader, set_model_reader, AvatarBuilder, ModelLoader, ModelReader,
+};
 mod legacy;
 mod members;
 pub(crate) mod raycast;
@@ -114,6 +116,9 @@ pub(crate) fn class_member(
         return Ok(Some(value));
     }
     if let Some(value) = standin::member(lua, ctx, referent, class, key)? {
+        return Ok(Some(value));
+    }
+    if let Some(value) = crate::engine::edit_physics::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
     if let Some(value) = members::member(lua, ctx, referent, class, key)? {

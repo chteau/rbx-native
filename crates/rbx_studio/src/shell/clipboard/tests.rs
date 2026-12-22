@@ -312,6 +312,34 @@ fn an_internal_reference_is_remapped_to_the_copy() {
 }
 
 #[test]
+fn an_instance_attribute_follows_the_copy_and_is_dropped_from_a_file_without_its_target() {
+    let mut dom = WeakDom::new();
+    let outside = dom.new_instance("Part", "Outside", None);
+    let model = dom.new_instance("Model", "Model", None);
+    let target = dom.new_instance("Part", "Target", Some(model));
+    let mut blob = None;
+    for (name, to) in [("In", target), ("Out", outside)] {
+        blob =
+            rbx_dom::attributes::set_attribute(blob.as_ref(), name, Some(&Variant::Ref(to)), None);
+    }
+    dom.set_property(model, "AttributesSerialize", blob.unwrap())
+        .unwrap();
+
+    let clipped = snapshot(&dom, model).unwrap();
+    let copy = materialize(&mut dom, &clipped, None);
+    let copy = dom.get(copy).unwrap();
+    let read = copy.attributes();
+    assert_eq!(read["In"], Variant::Ref(copy.children()[0]));
+    assert_eq!(read["Out"], Variant::Ref(outside));
+
+    let file = detached(&dom, &[model]);
+    let root = file.get(file.root_refs()[0]).unwrap();
+    let read = root.attributes();
+    assert_eq!(read["In"], Variant::Ref(root.children()[0]));
+    assert!(!read.contains_key("Out"));
+}
+
+#[test]
 fn a_reference_outside_the_copied_subtree_keeps_pointing_at_the_original() {
     let mut dom = WeakDom::new();
     let outside = dom.new_instance("Part", "Outside", None);

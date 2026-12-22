@@ -140,13 +140,20 @@ pub fn serialize_with_defaults(
 /// the header's instance count ("Invalid id 415/404"), and a DOM that has
 /// had instances removed holds exactly such gaps. A reference to an instance
 /// that is not in the tree is dropped, as it would be written as null anyway.
+/// An `Instance` attribute has no null to write: one naming a destroyed
+/// instance takes this path even when the numbering has no gap, so its entry
+/// goes instead of an id the file does not hold.
 fn densified(dom: &WeakDom) -> Option<WeakDom> {
     let order = plan::build(dom).order;
-    if order
-        .iter()
-        .enumerate()
-        .all(|(index, referent)| referent.value() as usize == index)
-    {
+    let attribute_refs_exist = |referent: Ref| {
+        let blob = dom
+            .get(referent)
+            .and_then(|i| i.properties().get("AttributesSerialize"));
+        rbx_dom::attributes::refs(blob).all(|target| (target.value() as usize) < order.len())
+    };
+    if order.iter().enumerate().all(|(index, &referent)| {
+        referent.value() as usize == index && attribute_refs_exist(referent)
+    }) {
         return None;
     }
     let map: HashMap<Ref, Ref> = order
@@ -541,6 +548,35 @@ mod tests {
             panic!("Value lost");
         };
         assert_eq!(back.get(*target).unwrap().name(), "Kept");
+    }
+
+    /// `B` is the last instance made, so without it the numbering has no
+    /// gap and only the attribute says the file needs rewriting.
+    #[test]
+    fn an_instance_attribute_is_saved_until_its_target_is_gone() {
+        use rbx_dom::attributes;
+
+        let mut dom = WeakDom::new();
+        let a = dom.new_instance("Part", "A", None);
+        let b = dom.new_instance("Part", "B", None);
+        let blob = attributes::set_attribute(None, "Target", Some(&Variant::Ref(b)), None);
+        let blob =
+            attributes::set_attribute(blob.as_ref(), "Speed", Some(&Variant::Float64(2.0)), None);
+        dom.set_property(a, "AttributesSerialize", blob.unwrap())
+            .unwrap();
+        let saved = |dom: &WeakDom| {
+            let back = deserialize(&serialize(dom).unwrap()).unwrap();
+            let read = back.get(back.root_refs()[0]).unwrap().attributes();
+            let target = match read.get("Target") {
+                Some(Variant::Ref(r)) => Some(back.get(*r).unwrap().name().to_owned()),
+                _ => None,
+            };
+            (read["Speed"].clone(), target)
+        };
+
+        assert_eq!(saved(&dom), (Variant::Float64(2.0), Some("B".to_owned())));
+        dom.remove(b);
+        assert_eq!(saved(&dom), (Variant::Float64(2.0), None));
     }
 
     #[test]

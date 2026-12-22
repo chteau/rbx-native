@@ -247,6 +247,13 @@ impl Shell {
         runtime.set_history(undo, redo);
         let (step, changes, selection) = resume(runtime, &mut self.dom, selected);
 
+        // A frame connection is resumed 60 times a second: a frame that did
+        // nothing doesn't redraw the window.
+        let idle = self.command_run.recording.is_none()
+            && matches!(step.state, RunState::Listening { .. })
+            && step.output.is_empty()
+            && changes.is_empty()
+            && selection.is_none();
         let source = self.command_run.source.clone();
         for (kind, range) in stream::segments(step.output.kinds()) {
             let lines = &step.output.lines()[range.clone()];
@@ -281,16 +288,24 @@ impl Shell {
         }
 
         let failed = matches!(step.state, RunState::Failed(_));
+        let over = !matches!(step.state, RunState::Pending { .. });
+        // Only frame connections are left: the run is over, and what they
+        // go on changing joins its undo step.
+        let listening = match step.state {
+            RunState::Listening { wake_in } => Some(wake_in.max(FRAME)),
+            _ => None,
+        };
         let wait = match step.state {
             RunState::Pending { wake_in } => Some(wake_in.max(FRAME)),
-            RunState::Finished => {
+            RunState::Finished | RunState::Listening { .. } => {
                 if !self.command_run.emitted {
                     // A silent success still says it ran.
                     let feedback = Feedback::Silent;
                     self.output.push_run(&source, feedback.clone(), Vec::new());
                     self.command_bar.set_feedback(feedback);
+                    self.command_run.emitted = true;
                 }
-                None
+                listening
             }
             RunState::Failed(err) => {
                 self.show_run_error(&err.to_string());
@@ -304,9 +319,13 @@ impl Shell {
         }
         if wait.is_none() {
             self.command_run.undo = None;
+        }
+        if over {
             self.end_recording(failed, cx);
         }
-        cx.notify();
+        if !idle {
+            cx.notify();
+        }
         wait
     }
 

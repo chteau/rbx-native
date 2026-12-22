@@ -13,7 +13,7 @@ use rbx_dom::editable::lock;
 use super::image::{self, LuaEditableImage};
 use super::mesh::{self, MeshData};
 use super::{target, Env, Target};
-use crate::server::AssetOwners;
+use crate::server::{AssetOwners, AssetSource};
 
 pub(super) fn error(message: impl Into<String>) -> mlua::Error {
     mlua::Error::runtime(message.into())
@@ -79,15 +79,68 @@ fn permitted(env: &Env, id: u64) -> std::result::Result<(), Failure> {
 /// owners or by Roblox, or in their inventory. Anyone else's fails in
 /// Studio however public it is; what can't be looked up is left to the
 /// download.
-pub(crate) fn loadable(
-    owners: &dyn AssetOwners,
-    universe: u64,
-    cache_dir: Option<PathBuf>,
-    id: u64,
-) -> bool {
+fn loadable(owners: &dyn AssetOwners, universe: u64, cache_dir: Option<PathBuf>, id: u64) -> bool {
     match maker(owners, universe, cache_dir, id) {
         Ok(Some(Maker::Other)) => owners.owns(id) != Some(false),
         _ => true,
+    }
+}
+
+const NOT_FOUND: &str = "Request asset was not found";
+const NO_PERMISSION: &str = "Requester does not have permission for Asset.";
+const NOT_TRUSTED: &str = "Asset is not trusted for this place";
+
+/// What Studio says for a model it won't load, with no method named.
+pub(crate) const REFUSALS: [&str; 3] = [NOT_FOUND, NO_PERMISSION, NOT_TRUSTED];
+
+/// Asset `id`'s bytes for `LoadAsset`, refused as Studio refuses them, in a
+/// run and in Edit alike. What came down still has to be a model, see
+/// [`trusted_model`].
+pub(crate) fn fetch_model(
+    source: &dyn AssetSource,
+    owners: Option<&dyn AssetOwners>,
+    universe: u64,
+    cache_dir: Option<PathBuf>,
+    id: u64,
+) -> std::result::Result<Vec<u8>, String> {
+    if !owners.is_none_or(|owners| loadable(owners, universe, cache_dir, id)) {
+        return Err(NO_PERMISSION.to_owned());
+    }
+    source.fetch(id).map_err(|why| {
+        if why.contains("HTTP 404") {
+            return NOT_FOUND.to_owned();
+        }
+        why
+    })
+}
+
+/// `bytes`, if they are a model file.
+pub(crate) fn trusted_model(bytes: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+    match rbx_assets::sniff(&bytes) {
+        rbx_assets::AssetKind::RobloxBinaryModel | rbx_assets::AssetKind::RobloxXmlModel => {
+            Ok(bytes)
+        }
+        _ => Err(NOT_TRUSTED.to_owned()),
+    }
+}
+
+impl Env {
+    /// Model `id`'s file for Edit's `LoadAsset`; an id below 1 is no asset.
+    pub(crate) fn model(&self, id: i64) -> std::result::Result<Vec<u8>, String> {
+        let id = u64::try_from(id)
+            .ok()
+            .filter(|&id| id > 0)
+            .ok_or(NOT_FOUND)?;
+        let source = self.assets().ok_or("HTTP 0 (offline)")?;
+        let cache_dir = self.cache_dir.clone();
+        fetch_model(
+            &*source,
+            self.owners.as_deref(),
+            self.universe,
+            cache_dir,
+            id,
+        )
+        .and_then(trusted_model)
     }
 }
 

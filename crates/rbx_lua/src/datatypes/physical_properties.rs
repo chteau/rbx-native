@@ -23,6 +23,25 @@ fn material_absorption(material: &str) -> f32 {
 }
 
 impl LuaPhysicalProperties {
+    /// What `material` gives a part with no properties of its own.
+    pub(crate) fn of_material(material: &str) -> Self {
+        let [density, friction, elasticity, friction_weight, elasticity_weight] =
+            rbx_materials::physics::PHYSICS
+                .iter()
+                .find(|(name, _)| *name == material)
+                .map_or([0.7, 0.3, 0.5, 1.0, 1.0], |(_, values)| *values);
+        LuaPhysicalProperties(
+            PhysicalProperties::Custom {
+                density,
+                friction,
+                elasticity,
+                friction_weight,
+                elasticity_weight,
+            },
+            material_absorption(material),
+        )
+    }
+
     fn fields(&self) -> (f32, f32, f32, f32, f32) {
         match self.0 {
             PhysicalProperties::Custom {
@@ -84,21 +103,7 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
                 let item = data.borrow::<LuaEnumItem>().map_err(|_| {
                     mlua::Error::runtime("bad argument #1 to 'new' (Material expected)")
                 })?;
-                let [density, friction, elasticity, friction_weight, elasticity_weight] =
-                    rbx_materials::physics::PHYSICS
-                        .iter()
-                        .find(|(name, _)| *name == item.name())
-                        .map_or([0.7, 0.3, 0.5, 1.0, 1.0], |(_, values)| *values);
-                return Ok(LuaPhysicalProperties(
-                    PhysicalProperties::Custom {
-                        density,
-                        friction,
-                        elasticity,
-                        friction_weight,
-                        elasticity_weight,
-                    },
-                    material_absorption(item.name()),
-                ));
+                return Ok(LuaPhysicalProperties::of_material(item.name()));
             }
             let number = |i: usize| -> Result<Option<f32>> {
                 match args.get(i) {

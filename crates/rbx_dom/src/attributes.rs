@@ -70,6 +70,9 @@ fn read_all(cursor: &mut Cursor<'_>) -> Option<BTreeMap<String, Variant>> {
     Some(attributes)
 }
 
+/// The property an instance's attributes are stored in.
+const ATTRIBUTES: &str = "AttributesSerialize";
+
 /// The attribute type id of an `Instance` value; see the module doc.
 pub const INSTANCE_TYPE_ID: u8 = 0x25;
 
@@ -455,6 +458,31 @@ pub fn remap_refs(value: &Variant, map: impl Fn(Ref) -> Option<Ref>) -> Option<V
             type_id: 0x01,
             raw: err.into_bytes(),
         },
+    })
+}
+
+/// `value`, held by the property `name`, as it reads on a copy of its
+/// instance: a reference, a `Ref` property's or an `Instance` attribute's,
+/// goes through `map`, and one `map` answers `None` for is dropped (`None`
+/// here for the property, the entry alone for an attribute). Anything else is
+/// cloned.
+pub fn copied_value(
+    name: &str,
+    value: &Variant,
+    map: impl Fn(Ref) -> Option<Ref>,
+) -> Option<Variant> {
+    match value {
+        Variant::Ref(target) => map(*target).map(Variant::Ref),
+        blob if name == ATTRIBUTES => Some(remap_refs(blob, map).unwrap_or_else(|| blob.clone())),
+        other => Some(other.clone()),
+    }
+}
+
+/// Every instance the `Instance` attributes of `value` name.
+pub fn refs(value: Option<&Variant>) -> impl Iterator<Item = Ref> {
+    decode(value).into_values().filter_map(|value| match value {
+        Variant::Ref(target) => Some(target),
+        _ => None,
     })
 }
 

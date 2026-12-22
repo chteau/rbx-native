@@ -5,7 +5,7 @@
 //! `Content::Object` a property holds.
 
 mod assets;
-pub(crate) use assets::loadable;
+pub(crate) use assets::{fetch_model, trusted_model, REFUSALS};
 pub(crate) mod budget;
 pub(crate) mod image;
 pub(crate) mod mesh;

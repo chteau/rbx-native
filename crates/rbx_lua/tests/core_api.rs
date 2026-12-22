@@ -332,3 +332,30 @@ fn ui_and_sound_values_stop_where_studio_stops_them() {
         ]
     );
 }
+
+/// Studio 0.751 stores an `Instance` in an attribute. Ours reads and clones
+/// like an `ObjectValue`'s `Value`: nil once the target is destroyed, and a
+/// clone's points at the copy when the target was cloned along.
+#[test]
+fn an_attribute_holds_an_instance() {
+    assert_eq!(
+        lines(
+            r#"
+        local model = Instance.new("Model", workspace)
+        local inside = Instance.new("Part", model)
+        local outside = Instance.new("Part", workspace)
+        model:SetAttribute("In", inside)
+        model:SetAttribute("Out", outside)
+        model:SetAttribute("Speed", 4)
+        print(model:GetAttribute("In") == inside, model:GetAttributes().Out == outside)
+        local copy = model:Clone()
+        print(copy:GetAttribute("In") == copy:GetChildren()[1], copy:GetAttribute("Out") == outside)
+        outside:Destroy()
+        print(model:GetAttribute("Out"), model:GetAttributes().Out, model:GetAttribute("Speed"))
+        model:SetAttribute("In", nil)
+        print(model:GetAttribute("In"))
+        "#
+        ),
+        ["true true", "true true", "nil nil 4", "nil"]
+    );
+}
