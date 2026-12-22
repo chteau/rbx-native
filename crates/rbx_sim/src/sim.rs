@@ -1190,7 +1190,7 @@ impl Simulation {
 
     /// Where avatars come from (`GetHumanoidDescriptionFromUserId`,
     /// `ApplyDescription`).
-    pub fn set_avatars(&mut self, avatars: std::rc::Rc<dyn Avatars>) {
+    pub fn set_avatars(&mut self, avatars: std::sync::Arc<dyn Avatars>) {
         self.shared.borrow_mut().players.avatars = Some(avatars);
     }
 
@@ -1302,6 +1302,7 @@ impl Simulation {
         let mut shared = self.shared.borrow_mut();
         shared.players.tape = Some(tape);
         shared.sounds.gate = Some(gate.clone());
+        shared.players.jobs.gate = Some(gate.clone());
         shared.animations.gate = Some(gate.clone());
         shared.images.gate = Some(gate.clone());
         shared.videos.gate = Some(gate);
@@ -2543,6 +2544,7 @@ impl Simulation {
                                 .filter(|r| self.world.is_part(*r) || self.world.is_joint(*r)),
                         );
                     } else if self.touches_physics(referent) {
+                        self.snap(referent);
                         self.added.push(referent);
                     }
                     // A client's Terrain arrives with the place, voxels and
@@ -2610,6 +2612,26 @@ impl Simulation {
         // Constraint parameters are re-read every frame; what a constraint
         // joins (and where its attachments sit) needs a rebuild.
         if crate::physics::is_constraint(class) {
+            // A kinematic `AnimationConstraint` is a rigid joint, any other a
+            // drive: a switch between the two changes both.
+            if class == "AnimationConstraint" && in_workspace(&dom, referent) {
+                if name == "Transform" {
+                    drop(dom);
+                    let mut shared = self.shared.borrow_mut();
+                    shared.animations.scripted.insert(referent);
+                    return;
+                }
+                if matches!(
+                    name,
+                    "Attachment0" | "Attachment1" | "Enabled" | "IsKinematic"
+                ) {
+                    drop(dom);
+                    self.snap(referent);
+                    self.rejoined.push(referent);
+                    self.rerig.push(referent);
+                    return;
+                }
+            }
             let switch = matches!(
                 name,
                 "Attachment0" | "Attachment1" | "Enabled" | "LimitsEnabled" | "Mode"
@@ -2800,6 +2822,19 @@ impl Simulation {
                 _ => {}
             }
         }
+    }
+
+    /// Kinematic `AnimationConstraint`s under `root` whose parts stand apart
+    /// pull them together from now on, as a rig's do (the golden's bar is in
+    /// place frames after it was put 2 studs off). A rig built in place
+    /// needs nothing.
+    fn snap(&mut self, root: Ref) {
+        let dom = self.dom.borrow();
+        let mut shared = self.shared.borrow_mut();
+        let apart = scripts::subtree(&dom, root)
+            .into_iter()
+            .filter(|&r| crate::animation::stands_apart(&dom, r));
+        shared.animations.scripted.extend(apart);
     }
 
     /// Whether `root`'s arrival or move changes the world: physical

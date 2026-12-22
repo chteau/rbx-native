@@ -269,7 +269,7 @@ pub struct Session {
     /// Parts the server moved last frame, to say when they stop.
     moving: HashSet<Ref>,
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
-    avatars: Option<std::rc::Rc<dyn crate::players::Avatars>>,
+    avatars: Option<std::sync::Arc<dyn crate::players::Avatars>>,
     services: Option<rbx_lua::server::Services>,
     /// Teleport GUIs players bring into this run, by user id, placed in
     /// their client's DataModel as they join.
@@ -1459,7 +1459,7 @@ impl Session {
 
     /// Where avatars come from, on the server and every client (a
     /// LocalScript may ask for a description and dress its own dummy).
-    pub fn set_avatars(&mut self, avatars: std::rc::Rc<dyn crate::players::Avatars>) {
+    pub fn set_avatars(&mut self, avatars: std::sync::Arc<dyn crate::players::Avatars>) {
         let avatars = match &self.trace {
             Some(trace) => trace.avatars(Some(avatars)),
             None => avatars,

@@ -595,8 +595,11 @@ impl Trace {
         })
     }
 
-    pub(crate) fn avatars(&self, inner: Option<Rc<dyn crate::Avatars>>) -> Rc<dyn crate::Avatars> {
-        Rc::new(Avatars {
+    pub(crate) fn avatars(
+        &self,
+        inner: Option<Arc<dyn crate::Avatars>>,
+    ) -> Arc<dyn crate::Avatars> {
+        Arc::new(Avatars {
             inner: inner.filter(|_| self.recording()),
             blobs: self.blobs.clone(),
         })
@@ -790,7 +793,7 @@ impl rbx_assets::AssetFetcher for Fetcher {
 
 /// Avatars: looked up and kept (as binary models), or the kept ones.
 struct Avatars {
-    inner: Option<Rc<dyn crate::Avatars>>,
+    inner: Option<Arc<dyn crate::Avatars>>,
     blobs: Blobs,
 }
 
@@ -830,10 +833,14 @@ impl crate::Avatars for Avatars {
         self.get(format!("description:{user_id}"), |a| a.description(user_id))
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
-        let bytes = rbx_binary::serialize(description).unwrap_or_default();
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        let mut bytes = rbx_binary::serialize(description).unwrap_or_default();
+        // An R15 one keeps the key it had before R6 ones were told apart.
+        if r6 {
+            bytes.push(1);
+        }
         self.get(format!("character:{:016x}", hash_bytes(&bytes)), |a| {
-            a.character(description)
+            a.character(description, r6)
         })
     }
 

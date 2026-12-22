@@ -622,7 +622,7 @@ impl rbx_sim::gui::TextFitter for DrawnText {
 }
 
 fn start_with_avatars(session: &mut rbx_sim::Session, avatars: impl rbx_sim::Avatars + 'static) {
-    session.set_avatars(std::rc::Rc::new(avatars));
+    session.set_avatars(Arc::new(avatars));
     session.start();
 }
 
@@ -1105,11 +1105,12 @@ impl Shell {
         cx.notify();
         let universe = crate::home::link_of(&self.path).map_or(0, |l| l.universe_id);
         let path = self.path.clone();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         cx.spawn(async move |this, cx| {
             let (player, badges, card) = cx
                 .background_executor()
                 .spawn(async move {
-                    let player = avatars::resolve();
+                    let player = avatars::resolve(joints);
                     let badges = badges::resolve(universe, player.0.user_id);
                     let verified = badges.verified.contains(&player.0.user_id);
                     let card = experience::resolve(universe, &path, &player.0, verified);
@@ -1192,6 +1193,7 @@ impl Shell {
         let fetcher = Arc::new(Fetcher(client));
         let seed = replay::seed();
         let (player, studio_avatars) = player.unzip();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         let (worker, started) = Worker::spawn(move || {
             let mut session = rbx_sim::Session::new(place)?;
             // Every run is recorded, for Replay and Save recording.
@@ -1208,7 +1210,7 @@ impl Shell {
             session.set_join_after(rbx_sim::JOIN_AFTER);
             start_with_avatars(
                 &mut session,
-                studio_avatars.unwrap_or_else(avatars::lookups),
+                studio_avatars.unwrap_or_else(|| avatars::lookups(joints)),
             );
             // The player's own settings, for every client that joins.
             session.act(
@@ -1846,7 +1848,8 @@ impl Shell {
                 if let Some(arriving) = self.play.live.local.arriving.as_mut() {
                     arriving.carried = carried;
                 }
-                let player = player.map(|p| (p, avatars::lookups()));
+                let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
+                let player = player.map(|p| (p, avatars::lookups(joints)));
                 let cancel = self.local_run_begin_start();
                 self.start_local_warm(cancel, player, windows, cx);
             }
@@ -2656,7 +2659,7 @@ mod tests {
             Err("no users here".into())
         }
 
-        fn character(&self, _: &WeakDom) -> Result<WeakDom, String> {
+        fn character(&self, _: &WeakDom, _: bool) -> Result<WeakDom, String> {
             let mut dom = WeakDom::new();
             let model = dom.new_instance("Model", "Built", None);
             dom.new_instance("Humanoid", "Humanoid", Some(model));
@@ -2686,9 +2689,13 @@ mod tests {
         place.take_changes();
         let mut session = rbx_sim::Session::new(place).expect("the place runs");
         super::start_with_avatars(&mut session, Builder);
-        // The build yields a frame, as Roblox's does.
+        // Built on a thread of its own, however long this machine takes.
         let mut lines: Vec<String> = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..1000 {
+            if !lines.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
             lines.extend(
                 session
                     .take_output()

@@ -49,11 +49,11 @@ fn root() -> Option<PathBuf> {
     rbx_assets::cache_root().map(|root| root.join("avatars"))
 }
 
-fn noob(note: String) -> Player {
+fn noob(joints: JointStyle, note: String) -> Player {
     Player {
         user_id: -1,
         name: "Player1".to_owned(),
-        character: rig_builder_noob(),
+        character: rig_builder_noob(joints),
         note,
     }
 }
@@ -64,9 +64,10 @@ fn noob(note: String) -> Player {
 /// description's R15 head with no `Decal`), when its meshes can be had,
 /// online or all in the asset cache. `None` otherwise, and the simulation's
 /// own blocky noob plays.
-fn rig_builder_noob() -> Option<WeakDom> {
+fn rig_builder_noob(joints: JointStyle) -> Option<WeakDom> {
     let mut options = RigOptions::rig_builder_block();
     options.colors = BodyColors::default();
+    options.joints = joints;
     if rbx_net::is_offline() {
         let cache = rbx_assets::AssetCache::new(None).ok()?;
         if !options
@@ -88,8 +89,8 @@ fn rig_builder_noob() -> Option<WeakDom> {
 /// Works out the player; blocking (network), so off the UI thread.
 /// The avatar lookups for a run that restarts (a teleport), its player
 /// already resolved.
-pub(super) fn lookups() -> StudioAvatars {
-    StudioAvatars::new(Client::signed_in())
+pub(super) fn lookups(joints: JointStyle) -> StudioAvatars {
+    StudioAvatars::new(Client::signed_in(), joints)
 }
 
 /// Edit's `Players:CreateHumanoidModelFromDescription` (the command bar's,
@@ -97,17 +98,17 @@ pub(super) fn lookups() -> StudioAvatars {
 pub(crate) fn edit_builder() -> rbx_lua::AvatarBuilder {
     std::sync::Arc::new(|description| {
         use rbx_sim::Avatars as _;
-        lookups().character(description)
+        lookups(JointStyle::AnimationConstraint).character(description, false)
     })
 }
 
-pub(super) fn resolve() -> (Player, StudioAvatars) {
-    let avatars = StudioAvatars::new(Client::signed_in());
+pub(super) fn resolve(joints: JointStyle) -> (Player, StudioAvatars) {
+    let avatars = StudioAvatars::new(Client::signed_in(), joints);
     if !avatars.client.is_signed_in()
         || std::env::var("RBX_STUDIO_LOCAL_PLAYER").is_ok_and(|v| v == "noob")
     {
         let note = t!("localrun2-noob-signed-out").to_owned();
-        return (noob(note), avatars);
+        return (noob(joints, note), avatars);
     }
     let player = match avatars.client.whoami() {
         Ok(account) => {
@@ -122,12 +123,12 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
                         &fetched,
                         &t!("localrun2-fetch-failed-cached", why = why, name = "{name}"),
                     ),
-                    None => noob(t!("localrun2-fetch-failed-noob", why = why)),
+                    None => noob(joints, t!("localrun2-fetch-failed-noob", why = why)),
                 },
             }
         }
         Err(err @ (rbx_cloud::CloudError::Http { .. } | rbx_cloud::CloudError::Refused { .. })) => {
-            noob(t!("localrun2-sign-in-refused", err = err))
+            noob(joints, t!("localrun2-sign-in-refused", err = err))
         }
         Err(_) => match last_user().and_then(|user| Some((user, avatars.cached(user)?))) {
             Some((user, fetched)) => avatars.player(
@@ -135,7 +136,7 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
                 &fetched,
                 &t!("localrun2-offline-cached", name = "{name}"),
             ),
-            None => noob(t!("localrun2-offline-noob").to_owned()),
+            None => noob(joints, t!("localrun2-offline-noob").to_owned()),
         },
     };
     (player, avatars)
@@ -152,7 +153,7 @@ pub(super) fn pack_seeds() -> (Vec<AssetRef>, String) {
         .into_iter()
         .map(AssetRef::Id)
         .collect();
-    let avatars = StudioAvatars::new(Client::signed_in());
+    let avatars = StudioAvatars::new(Client::signed_in(), JointStyle::AnimationConstraint);
     if !avatars.client.is_signed_in() {
         return (seeds, t!("localrun2-pack-not-signed-in").to_owned());
     }
@@ -186,8 +187,8 @@ fn cached_name(user: u64) -> Option<String> {
 
 /// Our rig dressed as `fetched` says: a DOM whose one root is the model,
 /// feet at the origin. `colors` overrides the avatar's body colours.
-fn build(fetched: &Fetched, colors: Option<BodyColors>) -> WeakDom {
-    let mut options = options_for(&fetched.avatar, JointStyle::Motor6D, [0.0; 3], None);
+fn build(fetched: &Fetched, joints: JointStyle, colors: Option<BodyColors>) -> WeakDom {
+    let mut options = options_for(&fetched.avatar, joints, [0.0; 3], None);
     // What Studio calls a model built from a description, R6 or R15.
     options.name = "Player".into();
     apply_packages(&mut options, &fetched.worn);
@@ -208,15 +209,18 @@ fn build(fetched: &Fetched, colors: Option<BodyColors>) -> WeakDom {
 /// avatar cache when they can't be reached.
 pub(super) struct StudioAvatars {
     client: Client,
+    /// What the place's R15 characters are joined with.
+    joints: JointStyle,
     /// Asset types seen on fetched avatars, so a description's ids are
     /// dressed as what they are.
     types: Mutex<HashMap<u64, u32>>,
 }
 
 impl StudioAvatars {
-    fn new(client: Client) -> Self {
+    fn new(client: Client, joints: JointStyle) -> Self {
         StudioAvatars {
             client,
+            joints,
             types: Mutex::new(HashMap::new()),
         }
     }
@@ -227,7 +231,7 @@ impl StudioAvatars {
             user_id: user as i64,
             note: note.replace("{name}", &name),
             name,
-            character: Some(build(fetched, None)),
+            character: Some(build(fetched, self.joints, None)),
         }
     }
 
@@ -519,18 +523,25 @@ impl rbx_sim::Avatars for StudioAvatars {
         description_of(&gather(avatar, |asset| self.download(asset)))
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
         let root = *description.root_refs().first().ok_or("no description")?;
-        let avatar = self.avatar_of(description, root);
+        let mut avatar = self.avatar_of(description, root);
+        if r6 {
+            avatar.avatar_type = "R6".to_owned();
+        }
         let fetched = gather(avatar, |asset| self.download(asset));
-        Ok(build(&fetched, Some(colors_of(description, root))))
+        Ok(build(
+            &fetched,
+            self.joints,
+            Some(colors_of(description, root)),
+        ))
     }
 }
 
 /// The `HumanoidDescription` our rig dressed as `fetched` gets, alone in a
 /// DOM.
 fn description_of(fetched: &Fetched) -> Result<WeakDom, String> {
-    let model = build(fetched, None);
+    let model = build(fetched, JointStyle::Motor6D, None);
     let rig = *model.root_refs().first().ok_or("no rig was built")?;
     let description = find(&model, rig, "Humanoid")
         .and_then(|humanoid| find(&model, humanoid, "HumanoidDescription"))
@@ -566,7 +577,8 @@ mod tests {
                     .into(),
             ),
         );
-        let avatar = StudioAvatars::new(Client::anonymous()).avatar_of(&dom, description);
+        let avatar = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint)
+            .avatar_of(&dom, description);
         let worn: Vec<(u64, u32)> = avatar
             .assets
             .iter()
@@ -583,7 +595,7 @@ mod tests {
         let mut dom = WeakDom::new();
         let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
         let _ = dom.set_property(description, "Head", Variant::Int64(128395669365885));
-        let avatars = StudioAvatars::new(Client::anonymous());
+        let avatars = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint);
         let avatar = avatars.avatar_of(&dom, description);
         let worn: Vec<(u64, u32)> = avatar
             .assets
@@ -609,8 +621,13 @@ mod tests {
     fn a_model_built_from_a_description_is_called_player() {
         let mut dom = WeakDom::new();
         let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
-        let avatar = StudioAvatars::new(Client::anonymous()).avatar_of(&dom, description);
-        let model = build(&gather(avatar, |_| Err("offline".into())), None);
+        let avatar = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint)
+            .avatar_of(&dom, description);
+        let model = build(
+            &gather(avatar, |_| Err("offline".into())),
+            JointStyle::AnimationConstraint,
+            None,
+        );
         let root = model.root_refs()[0];
         assert_eq!(model.get(root).unwrap().name(), "Player");
     }

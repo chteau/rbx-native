@@ -124,6 +124,23 @@ const MANNEQUIN_PACKAGES: [i64; 6] = [
     127_365_802_091_028,
 ];
 
+/// A joint's friction per unit of its limb's mass on every body but the
+/// Mannequin (Studio 0.751, the same at seven body shapes).
+const FRICTION_PER_MASS: [(&str, f32); 8] = [
+    ("Neck", 48.784),
+    ("Waist", 17.473),
+    ("Shoulder", 54.993),
+    ("Elbow", 71.226),
+    ("Wrist", 72.322),
+    ("Hip", 26.076),
+    ("Knee", 76.462),
+    ("Ankle", 114.489),
+];
+
+/// Plastic's density, and how much of its box the block body's head weighs.
+const DENSITY: f32 = 0.7;
+const HEAD_FILL: f32 = 0.69443;
+
 /// Body part slots of a `HumanoidDescription`, one `BodyPartDescription` each.
 const BODY_PARTS: u32 = 6;
 
@@ -184,7 +201,23 @@ pub(crate) fn build_rig(dom: &mut WeakDom, options: &RigOptions, parent: Ref) ->
             rig_nodes.get(&(joint.part1.clone(), joint.name.clone())),
         );
         if let (true, (Some(&a0), Some(&a1))) = (upgraded, nodes) {
-            constraints(dom, host, &joint.name, a0, a1);
+            let mass = layout
+                .parts
+                .iter()
+                .find(|spec| options.block && spec.name == joint.host)
+                .map(|spec| {
+                    let block = spec
+                        .mesh
+                        .as_ref()
+                        .is_some_and(|m| m.family == Family::Block);
+                    let fill = if block && spec.name == "Head" {
+                        HEAD_FILL
+                    } else {
+                        1.
+                    };
+                    spec.size.iter().product::<f32>() * DENSITY * fill
+                });
+            constraints(dom, host, &joint.name, a0, a1, mass);
             continue;
         }
         let motor = dom.new_instance("Motor6D", &joint.name, Some(host));
@@ -533,8 +566,9 @@ fn no_collisions(dom: &mut WeakDom, parts: &BTreeMap<&str, Ref>) {
 
 /// An R15 joint the way Studio's upgraded rigs make it: the
 /// `AnimationConstraint` animation drives, and the `BallSocketConstraint`
-/// that holds the limb to its range when the character is ragdolled.
-fn constraints(dom: &mut WeakDom, host: Ref, joint: &str, a0: Ref, a1: Ref) {
+/// that holds the limb to its range when the character is ragdolled. `mass`
+/// is the limb's, unset on the Mannequin.
+fn constraints(dom: &mut WeakDom, host: Ref, joint: &str, a0: Ref, a1: Ref, mass: Option<f32>) {
     let drive = dom.new_instance("AnimationConstraint", joint, Some(host));
     set(dom, drive, "Attachment0", Variant::Ref(a0));
     set(dom, drive, "Attachment1", Variant::Ref(a1));
@@ -555,6 +589,17 @@ fn constraints(dom: &mut WeakDom, host: Ref, joint: &str, a0: Ref, a1: Ref) {
     else {
         return;
     };
+    let friction = mass
+        .and_then(|mass| {
+            let (_, per_mass) = FRICTION_PER_MASS.iter().find(|(name, _)| *name == kind)?;
+            Some(per_mass * mass)
+        })
+        .unwrap_or(friction);
+    let (a0, a1) = if mass.is_some() && kind == "Shoulder" {
+        shoulder_frames(dom, a0, a1, joint.starts_with("Left"))
+    } else {
+        (a0, a1)
+    };
     let socket = dom.new_instance(
         "BallSocketConstraint",
         &format!("{joint}BallSocket"),
@@ -570,6 +615,34 @@ fn constraints(dom: &mut WeakDom, host: Ref, joint: &str, a0: Ref, a1: Ref) {
     set(dom, socket, "MaxFrictionTorque", Variant::Float32(friction));
     set(dom, socket, "Radius", Variant::Float32(0.15));
     set(dom, socket, "Restitution", Variant::Float32(0.));
+}
+
+/// The `JointRotation` attachments a shoulder's socket turns about, under
+/// the rig's own.
+fn shoulder_frames(dom: &mut WeakDom, a0: Ref, a1: Ref, left: bool) -> (Ref, Ref) {
+    let (torso, arm) = if left {
+        (
+            [-1., 0., 0., 0., 1., 0., 0., 0., -1.],
+            [0., -1., 0., -1., 0., 0., 0., 0., -1.],
+        )
+    } else {
+        (
+            [1., 0., 0., 0., 1., 0., 0., 0., 1.],
+            [0., 1., 0., -1., 0., 0., 0., 0., 1.],
+        )
+    };
+    let mut frame = |on: Ref, rotation: [f32; 9]| {
+        let node = dom.new_instance("Attachment", "JointRotation", Some(on));
+        let position = vec3([0.; 3]);
+        set(
+            dom,
+            node,
+            "CFrame",
+            Variant::CFrame(rbx_dom::CFrameData { position, rotation }),
+        );
+        node
+    };
+    (frame(a0, torso), frame(a1, arm))
 }
 
 fn humanoid(dom: &mut WeakDom, model: Ref, rig: RigType, layout: &Layout, scales: &Scales) {

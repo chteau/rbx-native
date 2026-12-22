@@ -33,6 +33,11 @@ pub enum Shape {
     },
 }
 
+/// The mesh of the head every unset avatar wears, and how much of its box
+/// it weighs: 0.69443 in Studio 0.751 at any size, renamed or out of its
+/// character, where a bought head and the block limbs weigh their whole box.
+const BLOCK_HEAD: (&str, f64) = ("123480233606534", 0.69443);
+
 pub(crate) struct PartData {
     pub(crate) referent: Ref,
     pub(super) shape: Shape,
@@ -165,11 +170,12 @@ impl PartData {
 
     /// The part's volume as Roblox counts it for `Mass`: exact for blocks,
     /// wedges, balls; the cylinder as its solid of revolution.
-    /// A `MeshPart` counts as its `Size` box whatever its fidelity: the
-    /// mesh's own volume is not computed.
+    /// A `MeshPart` counts as its `Size` box whatever its fidelity, but for
+    /// the block body's head ([`BLOCK_HEAD`]).
     pub(super) fn volume(&self) -> f64 {
         let [x, y, z] = [self.size.x, self.size.y, self.size.z].map(f64::from);
         match self.shape {
+            Shape::Mesh if self.mesh_id.ends_with(BLOCK_HEAD.0) => x * y * z * BLOCK_HEAD.1,
             Shape::Block | Shape::Mesh | Shape::Union(..) => x * y * z,
             Shape::Operation { volume, extent, .. } => {
                 let scale = self.operation_scale(extent);
@@ -401,7 +407,12 @@ impl Joint {
         instance: &Instance,
     ) -> Option<Joint> {
         let class = instance.class();
-        if class == "RigidConstraint" {
+        // A kinematic `AnimationConstraint` (an upgraded rig's joint) makes
+        // one assembly of its parts as a Motor6D does (Studio 0.751: a
+        // character of 15 weighs 14.255 as a whole), its `Transform` a pose
+        // `animation::lay_out` puts them in. Any other is a drive.
+        let kinematic = class == "AnimationConstraint" && flag(db, instance, "IsKinematic", false);
+        if class == "RigidConstraint" || kinematic {
             return Self::rigid(dom, db, instance);
         }
         if !(db.is_subclass_of(class, "JointInstance") || class == "WeldConstraint") {
@@ -428,7 +439,8 @@ impl Joint {
     }
 
     /// A `RigidConstraint` (what `Humanoid:AddAccessory` holds a handle
-    /// with) welds its attachments' parts where they stand.
+    /// with) or a kinematic `AnimationConstraint` welds its attachments'
+    /// parts where they stand.
     fn rigid(
         dom: &rbx_dom::WeakDom,
         db: &ReflectionDatabase,

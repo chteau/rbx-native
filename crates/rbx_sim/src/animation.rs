@@ -113,7 +113,8 @@ struct JointsUnder {
 type Found = HashMap<(Ref, bool), Rc<[Ref]>>;
 
 impl JointsUnder {
-    /// The Motor6Ds under `model`, or with `welds` the C0/C1 welds too.
+    /// The Motor6Ds and `AnimationConstraint`s under `model`, or with
+    /// `welds` the C0/C1 welds too.
     fn under(&self, dom: &WeakDom, model: Ref, welds: bool) -> Rc<[Ref]> {
         if self.at.get() != Some(dom.tree_version()) {
             self.found.borrow_mut().clear();
@@ -124,6 +125,7 @@ impl JointsUnder {
             let classes: &[&str] = match welds {
                 true => &[
                     "Motor6D",
+                    "AnimationConstraint",
                     "Weld",
                     "ManualWeld",
                     "Snap",
@@ -131,7 +133,7 @@ impl JointsUnder {
                     "Motor",
                     "RigidConstraint",
                 ],
-                false => &["Motor6D"],
+                false => &["Motor6D", "AnimationConstraint"],
             };
             of_classes(dom, model, classes).into()
         });
@@ -817,8 +819,8 @@ const IDENTITY: CFrameData = CFrameData {
     rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
 };
 
-/// Writes the blended pose to the `Transform` of each Motor6D whose `Part1`
-/// a track poses. A joint no track poses keeps the last one (AnimationTrack
+/// Writes the blended pose to the `Transform` of each Motor6D or
+/// `AnimationConstraint` whose `Part1` (`Attachment1`'s part) a track poses. A joint no track poses keeps the last one (AnimationTrack
 /// `rest_hip`: a sliver of the walk's last faded frame, not the rest pose).
 /// Not logged: `Transform` changes every frame and fires no `Changed`.
 fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animator) {
@@ -830,7 +832,9 @@ fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animat
         return;
     }
     for &motor in joints.under(dom, model, false).iter() {
-        let Some(part1) = reference(dom, motor, "Part1") else {
+        let part1 = reference(dom, motor, "Part1")
+            .or_else(|| dom.parent(reference(dom, motor, "Attachment1")?));
+        let Some(part1) = part1 else {
             continue;
         };
         let Some(frame) = dom.get(part1).and_then(|i| pose.get(i.name())) else {
@@ -848,9 +852,43 @@ fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animat
     }
 }
 
+/// Whether `joint` is a kinematic `AnimationConstraint` whose parts aren't
+/// where it holds them.
+pub(crate) fn stands_apart(dom: &WeakDom, joint: Ref) -> bool {
+    let apart = || {
+        let instance = dom.get(joint)?;
+        let on = |key: &str| instance.properties().get(key);
+        if instance.class() != "AnimationConstraint"
+            || !matches!(on("IsKinematic"), Some(Variant::Bool(true)))
+            || matches!(on("Enabled"), Some(Variant::Bool(false)))
+        {
+            return None;
+        }
+        let frame = |at: Ref, key: &str| match dom.get(at)?.properties().get(key) {
+            Some(Variant::CFrame(c)) => Some(*c),
+            _ => None,
+        };
+        let world = |key: &str| {
+            let attachment = reference(dom, joint, key)?;
+            let part = frame(dom.parent(attachment)?, "CFrame")?;
+            let at = frame(attachment, "CFrame").unwrap_or(IDENTITY);
+            Some(mul(&part, &at))
+        };
+        let transform = frame(joint, "Transform").unwrap_or(IDENTITY);
+        let held = mul(&world("Attachment0")?, &transform);
+        let stands = world("Attachment1")?;
+        let far = |a: f32, b: f32| (a - b).abs() > 1e-3;
+        let (p, q) = (held.position, stands.position);
+        let turned = (held.rotation.iter().zip(&stands.rotation)).any(|(a, b)| far(*a, *b));
+        Some(far(p.x, q.x) || far(p.y, q.y) || far(p.z, q.z) || turned)
+    };
+    apart().unwrap_or(false)
+}
+
 /// Lays the parts of every animated model out through their joints, from
-/// the parts no Motor6D moves down: a Motor6D puts
-/// `Part1 = Part0 * C0 * Transform * C1⁻¹`, and a weld (an accessory's
+/// the parts no such joint moves down: a Motor6D puts
+/// `Part1 = Part0 * C0 * Transform * C1⁻¹`, a kinematic
+/// `AnimationConstraint` its attachments' parts likewise, and a weld (an accessory's
 /// `AccessoryWeld`, its handle as `Part0`) holds its two parts the same way
 /// with no `Transform`, whichever side is reached first. Where the renderer
 /// and scripts see the limbs and what they wear. Not logged: returns the
@@ -895,15 +933,27 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
                     Some(Variant::CFrame(c)) => Some(*c),
                     _ => None,
                 };
+                // A drive's parts are where physics puts them.
+                let animated = instance.class() == "AnimationConstraint";
+                let kinematic = instance.properties().get("IsKinematic");
+                if animated && !matches!(kinematic, Some(Variant::Bool(true))) {
+                    return None;
+                }
                 // `Humanoid:AddAccessory`'s RigidConstraint holds its
-                // attachments' parts with the attachments together.
-                if instance.class() == "RigidConstraint" {
+                // attachments' parts with the attachments together, an
+                // upgraded rig's joint a `Transform` apart.
+                if animated || instance.class() == "RigidConstraint" {
                     let a0 = reference(dom, j, "Attachment0")?;
                     let a1 = reference(dom, j, "Attachment1")?;
                     let (p0, p1) = (dom.parent(a0)?, dom.parent(a1)?);
                     let c0 = frame(a0, "CFrame").unwrap_or(IDENTITY);
                     let c1 = frame(a1, "CFrame").unwrap_or(IDENTITY);
-                    return Some((p0, p1, mul(&c0, &inverse(&c1)), false));
+                    let t = match animated {
+                        true => frame(j, "Transform").unwrap_or(IDENTITY),
+                        false => IDENTITY,
+                    };
+                    let offset = mul(&mul(&c0, &t), &inverse(&c1));
+                    return Some((p0, p1, offset, animated));
                 }
                 let p0 = reference(dom, j, "Part0")?;
                 let p1 = reference(dom, j, "Part1")?;

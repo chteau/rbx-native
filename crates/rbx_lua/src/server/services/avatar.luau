@@ -205,8 +205,97 @@ function HUMANOID.ReplaceBodyPartR15(self, bodyPart, part)
 	return true
 end
 
--- Motor6Ds between parts whose RigAttachments share a name, from the root
--- outwards, each in its child part.
+-- What Studio 0.751 puts on an upgraded rig's joints: a socket's cone and
+-- twist range in degrees, and its friction per unit of the limb's mass (the
+-- same at seven body shapes).
+local SOCKETS = {
+	Neck = { 45, -40, 40, 48.784 },
+	Waist = { 20, -40, 20, 17.473 },
+	Shoulder = { 110, -85, 85, 54.993 },
+	Elbow = { 20, 5, 120, 71.226 },
+	Wrist = { 30, -10, 10, 72.322 },
+	Hip = { 40, -5, 80, 26.076 },
+	Knee = { 5, -120, -5, 76.462 },
+	Ankle = { 10, -10, 10, 114.489 },
+}
+
+local UNCOLLIDED = {
+	Head = { "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" },
+	LeftUpperArm = { "LeftHand" },
+	LeftUpperLeg = { "LeftFoot", "RightUpperLeg" },
+	LowerTorso = { "LeftLowerLeg", "LeftUpperArm", "RightLowerLeg", "RightUpperArm" },
+	RightUpperArm = { "RightHand" },
+	RightUpperLeg = { "RightFoot" },
+	UpperTorso = {
+		"HumanoidRootPart",
+		"LeftLowerArm",
+		"LeftLowerLeg",
+		"LeftUpperLeg",
+		"RightLowerArm",
+		"RightLowerLeg",
+		"RightUpperLeg",
+	},
+}
+
+-- The shoulders' sockets turn about frames of their own.
+local function shoulderFrame(attachment, turn)
+	local frame = attachment:FindFirstChild("JointRotation")
+	if not frame then
+		frame = Instance.new("Attachment")
+		frame.Name = "JointRotation"
+		frame.CFrame = turn
+		frame.Parent = attachment
+	end
+	return frame
+end
+
+local function constrain(joint, a, b, part)
+	local drive = Instance.new("AnimationConstraint")
+	drive.Name = joint
+	drive.IsKinematic = true
+	drive.MaxForce, drive.MaxTorque = 0, 3000
+	drive.LinearStrength, drive.LinearDamping = 1, 1
+	drive.AngularStrength, drive.AngularDamping = 1, 1
+	drive.Attachment0, drive.Attachment1 = a, b
+	drive.Parent = part
+	local kind = string.gsub(string.gsub(joint, "^Left", ""), "^Right", "")
+	local limits = SOCKETS[kind]
+	if not limits then
+		return
+	end
+	if kind == "Shoulder" then
+		local side = if string.find(joint, "^Left") then CFrame.Angles(0, math.pi, 0) else CFrame.identity
+		a = shoulderFrame(a, side)
+		b = shoulderFrame(b, side * CFrame.Angles(0, 0, -math.pi / 2))
+	end
+	local socket = Instance.new("BallSocketConstraint")
+	socket.Name = joint .. "BallSocket"
+	socket.LimitsEnabled, socket.TwistLimitsEnabled = true, true
+	socket.UpperAngle, socket.TwistLowerAngle, socket.TwistUpperAngle = limits[1], limits[2], limits[3]
+	socket.MaxFrictionTorque = limits[4] * part:GetMass()
+	socket.Restitution, socket.Radius = 0, 0.15
+	socket.Attachment0, socket.Attachment1 = a, b
+	socket.Parent = part
+end
+
+local function uncollide(model)
+	for host, others in UNCOLLIDED do
+		local part0 = model:FindFirstChild(host)
+		for _, other in others do
+			local part1 = model:FindFirstChild(other)
+			if part0 and part1 and not part0:FindFirstChild(other .. "NoCollision") then
+				local pair = Instance.new("NoCollisionConstraint")
+				pair.Name = other .. "NoCollision"
+				pair.Part0, pair.Part1 = part0, part1
+				pair.Parent = part0
+			end
+		end
+	end
+end
+
+-- Joints between parts whose RigAttachments share a name, from the root
+-- outwards, each in its child part: `AnimationConstraint`s with their
+-- sockets, or Motor6Ds where the place turned the upgrade off.
 function HUMANOID.BuildRigFromAttachments(self)
 	local model = self.Parent
 	local root = model and model:FindFirstChild("HumanoidRootPart")
@@ -218,6 +307,10 @@ function HUMANOID.BuildRigFromAttachments(self)
 		if child:IsA("BasePart") then
 			table.insert(parts, child)
 		end
+	end
+	local upgraded = self["BuildRigFromAttachments#upgraded"](self)
+	if upgraded then
+		uncollide(model)
 	end
 	local done = { [root] = true }
 	local queue = { root }
@@ -231,16 +324,24 @@ function HUMANOID.BuildRigFromAttachments(self)
 					if b and b:IsA("Attachment") then
 						done[part] = true
 						local old = part:FindFirstChild(joint)
-						if old and old:IsA("Motor6D") then
+						if old and (old:IsA("Motor6D") or old:IsA("AnimationConstraint")) then
 							old:Destroy()
 						end
-						local motor = Instance.new("Motor6D")
-						motor.Name = joint
-						motor.Part0 = parent
-						motor.Part1 = part
-						motor.C0 = a.CFrame
-						motor.C1 = b.CFrame
-						motor.Parent = part
+						local socket = part:FindFirstChild(joint .. "BallSocket")
+						if socket then
+							socket:Destroy()
+						end
+						if upgraded then
+							constrain(joint, a, b, part)
+						else
+							local motor = Instance.new("Motor6D")
+							motor.Name = joint
+							motor.Part0 = parent
+							motor.Part1 = part
+							motor.C0 = a.CFrame
+							motor.C1 = b.CFrame
+							motor.Parent = part
+						end
 						table.insert(queue, part)
 					end
 				end
@@ -257,6 +358,13 @@ local function description(value)
 		fail("Argument 1 is invalid: expected 'HumanoidDescription' instance type")
 	end
 	return value
+end
+
+-- A character is built for it on the side; nothing changes until it has.
+function HUMANOID.ApplyDescription(self, value)
+	while not self["ApplyDescription#apply"](self, value) do
+		task.wait()
+	end
 end
 
 local function applyAsync(self, value)

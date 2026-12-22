@@ -614,9 +614,14 @@ fn has_neck(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> bool {
     descendants(dom, model).into_iter().any(|r| {
         dom.get(r).is_some_and(|i| {
             i.name() == "Neck"
-                && is_joint(db, i.class())
-                && reference(dom, r, "Part0").is_some()
-                && reference(dom, r, "Part1").is_some()
+                && if i.class() == "AnimationConstraint" {
+                    reference(dom, r, "Attachment0").is_some()
+                        && reference(dom, r, "Attachment1").is_some()
+                } else {
+                    is_joint(db, i.class())
+                        && reference(dom, r, "Part0").is_some()
+                        && reference(dom, r, "Part1").is_some()
+                }
         })
     })
 }
@@ -1181,11 +1186,18 @@ impl Humanoids {
                 }
             }
         }
-        if flag(dom, db, id, "BreakJointsOnDeath") {
-            for r in descendants(dom, model) {
-                if dom.get(r).is_some_and(|i| breaks_on_death(db, i.class())) {
-                    self.destroy.push(r);
-                }
+        // An upgraded rig (Studio 0.751, a frame after `Health` 0): broken,
+        // its sockets are switched off with the joints gone; kept whole, its
+        // joints are switched off and the sockets leave it a ragdoll.
+        let breaks = flag(dom, db, id, "BreakJointsOnDeath");
+        for r in descendants(dom, model) {
+            let class = dom.get(r).map(|i| i.class()).unwrap_or_default();
+            if breaks && breaks_on_death(db, class) {
+                self.destroy.push(r);
+            } else if class == "BallSocketConstraint" && breaks
+                || class == "AnimationConstraint" && !breaks
+            {
+                set(dom, db, r, "Enabled", Variant::Bool(false));
             }
         }
     }

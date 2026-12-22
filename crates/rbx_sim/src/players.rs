@@ -5,6 +5,7 @@
 //! SpawnLocation docs and the PlayersCharacter golden.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
@@ -21,13 +22,16 @@ const SPAWN_MARGIN: f64 = 3.0;
 /// Builds characters and descriptions from avatars: what the app knows
 /// about signed-in users (public avatar endpoints, the asset cache). The
 /// headless simulation has none and falls back to the noob.
-pub trait Avatars {
+///
+/// Asked on a thread of their own ([`Jobs`]): a look is a handful of
+/// downloads, and only the script that wants it waits.
+pub trait Avatars: Send + Sync {
     /// `Players:GetHumanoidDescriptionFromUserId`: a DOM whose one root is
     /// a `HumanoidDescription`.
     fn description(&self, user_id: i64) -> Result<WeakDom, String>;
     /// A character model (the DOM's one root) dressed as `description`
-    /// says, facing -Z with its feet at the origin.
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String>;
+    /// says, facing -Z with its feet at the origin; an R6 one with `r6`.
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String>;
     /// `Players:GetHumanoidDescriptionFromOutfitId`: like `description`,
     /// for a saved outfit or a bundle's.
     fn outfit(&self, outfit_id: i64) -> Result<WeakDom, String> {
@@ -62,7 +66,8 @@ pub struct Players {
     pub local: Option<Ref>,
     /// The character for players who bring none.
     pub template: Option<WeakDom>,
-    pub avatars: Option<std::rc::Rc<dyn Avatars>>,
+    pub avatars: Option<Arc<dyn Avatars>>,
+    pub(crate) jobs: Jobs,
     /// Record or replay: spawn points draw from it.
     pub(crate) tape: Option<rbx_lua::tape::Tape>,
     /// Old characters to destroy, once their removal has been seen.
@@ -81,11 +86,122 @@ pub struct Players {
     /// The last characters `CreateHumanoidModelFromDescription` built, by
     /// their description's bytes: a crowd of NPCs in a few looks copies
     /// one instead of building each again (some 50 ms a build).
-    built: Vec<(Vec<u8>, WeakDom)>,
+    built: Vec<(Vec<u8>, Arc<WeakDom>)>,
 }
 
 /// How many built characters `Players::built` keeps.
 const BUILT_KEPT: usize = 16;
+
+/// How many looks are fetched at once; the rest wait their turn, so a crowd
+/// spawning doesn't take every core and connection from the run.
+const JOBS_AT_ONCE: usize = 4;
+
+/// The avatar lookups and builds under way, by what they're for.
+#[derive(Default)]
+pub(crate) struct Jobs {
+    running: HashMap<String, Job>,
+    started: u64,
+    /// Recording or replaying: the frame each one lands on.
+    pub(crate) gate: Option<crate::replay::Gate>,
+}
+
+struct Job {
+    number: u64,
+    receiver: std::sync::mpsc::Receiver<Result<WeakDom, String>>,
+    /// What came back, and the frame it did.
+    landed: Option<(u64, Result<Arc<WeakDom>, String>)>,
+}
+
+impl Jobs {
+    /// What `look` finds, `None` until it has: a script polls this once a
+    /// frame. Everyone asking for `key` meanwhile shares the answer, and
+    /// whoever asks after the next frame starts another.
+    fn poll(
+        &mut self,
+        avatars: Option<&Arc<dyn Avatars>>,
+        frame: u64,
+        key: String,
+        look: impl FnOnce(&dyn Avatars) -> Result<WeakDom, String> + Send + 'static,
+    ) -> Result<Option<Arc<WeakDom>>, String> {
+        let avatars = avatars.ok_or("Avatars are not available offline")?;
+        self.running
+            .retain(|_, job| !matches!(job.landed, Some((at, _)) if at + 1 < frame));
+        if !self.running.contains_key(&key) {
+            let busy = self.running.values().filter(|j| j.landed.is_none());
+            if busy.count() >= JOBS_AT_ONCE {
+                return Ok(None);
+            }
+            let (send, receiver) = std::sync::mpsc::channel();
+            let avatars = avatars.clone();
+            std::thread::spawn(move || {
+                let _ = send.send(look(avatars.as_ref()));
+            });
+            self.started += 1;
+            let job = Job {
+                number: self.started,
+                receiver,
+                landed: None,
+            };
+            self.running.insert(key.clone(), job);
+        }
+        let Some(job) = self.running.get_mut(&key) else {
+            return Ok(None);
+        };
+        if job.landed.is_none() {
+            let name = || format!("avatar:{}", job.number);
+            let done = crate::replay::Gate::take(&self.gate, name, &job.receiver);
+            job.landed = done.map(|got| (frame, got.map(Arc::new)));
+        }
+        match &job.landed {
+            Some((_, got)) => got.clone().map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+impl Players {
+    /// The character `description` (in `dom`) asks for, `None` while it's
+    /// being built.
+    fn dressed(
+        &mut self,
+        dom: &WeakDom,
+        description: Ref,
+        r6: bool,
+    ) -> Result<Option<Arc<WeakDom>>, String> {
+        // Alone, with no reference out of it (an AccessoryDescription's
+        // `Instance`, the accessory it was worn as).
+        let mut alone = WeakDom::new();
+        graft_with(&mut alone, dom, description, None, &mut |_| None);
+        // Keyed by the description's bytes; one that won't save is built
+        // every time.
+        let key = rbx_binary::serialize(&alone).ok().map(|mut key| {
+            key.push(u8::from(r6));
+            key
+        });
+        let kept = key
+            .as_ref()
+            .and_then(|key| self.built.iter().find(|(k, _)| k == key));
+        if let Some((_, built)) = kept {
+            return Ok(Some(built.clone()));
+        }
+        let name = match &key {
+            Some(key) => format!("character:{:016x}", crate::replay::hash_bytes(key)),
+            None => format!("character of {description:?}"),
+        };
+        let built = self
+            .jobs
+            .poll(self.avatars.as_ref(), self.frame, name, move |avatars| {
+                avatars.character(&alone, r6)
+            })?;
+        if let (Some(key), Some(built)) = (key, &built) {
+            if self.built.len() >= BUILT_KEPT {
+                self.built.remove(0);
+            }
+            self.built.push((key, built.clone()));
+        }
+        Ok(built)
+    }
+}
 
 const PLAYERS_METHODS: &[&str] = &[
     "GetPlayers",
@@ -99,7 +215,12 @@ const PLAYERS_METHODS: &[&str] = &[
     // `helpers.luau` makes yield as Roblox's does.
     "CreateHumanoidModelFromDescription#build",
 ];
-const HUMANOID_METHODS: &[&str] = &["ApplyDescription", "GetAppliedDescription"];
+const HUMANOID_METHODS: &[&str] = &[
+    // The build behind `ApplyDescription` (`avatar.luau` waits for it).
+    "ApplyDescription#apply",
+    "GetAppliedDescription",
+    "BuildRigFromAttachments#upgraded",
+];
 /// What `ApplyDescription` swaps on a character: what it wears and its
 /// colours.
 const WORN: &[&str] = &["Accessory", "Shirt", "Pants", "ShirtGraphic", "BodyColors"];
@@ -240,31 +361,49 @@ fn insert(
     map[&root]
 }
 
+/// `StarterPlayer.AvatarJointUpgrade`: whether R15 characters are joined by
+/// `AnimationConstraint`s, as they are unless a place turns it off.
+pub fn joints_upgraded(dom: &WeakDom) -> bool {
+    const DISABLED: u32 = 1;
+    !dom.root_refs().iter().any(|r| {
+        dom.get(*r).is_some_and(|i| {
+            i.class() == "StarterPlayer"
+                && ["AvatarJointUpgrade_SerializedRollout", "AvatarJointUpgrade"]
+                    .iter()
+                    .any(|key| i.properties().get(*key) == Some(&Variant::Enum(DISABLED)))
+        })
+    })
+}
+
 /// `Humanoid:ApplyDescription`: the app's avatars dress a fresh character
 /// as `description` says, and its accessories, clothing and body colours
 /// replace the character's own, each accessory put where it sat on the
 /// fresh one relative to the same part. The body takes the fresh one's
 /// shape too (see [`reshape`]). A copy of the description goes under the
 /// humanoid for `GetAppliedDescription`.
+///
+/// `false` while the fresh character is still being built.
 fn apply_description(
-    players: &Players,
+    players: &mut Players,
     dom: &mut WeakDom,
     humanoid: Ref,
     description: Ref,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if dom.get(description).map(|i| i.class()) != Some("HumanoidDescription") {
         return Err("Argument 1 must be a HumanoidDescription".into());
     }
     let model = dom
         .parent(humanoid)
         .ok_or("the Humanoid has no character")?;
-    let avatars = players
-        .avatars
-        .as_ref()
-        .ok_or("Avatars are not available offline")?;
-    let mut alone = WeakDom::new();
-    graft(&mut alone, dom, description, None);
-    let fresh = avatars.character(&alone)?;
+    let r6 = matches!(
+        dom.get(humanoid)
+            .and_then(|h| h.properties().get("RigType")),
+        Some(Variant::Enum(0))
+    );
+    let Some(fresh) = players.dressed(dom, description, r6)? else {
+        return Ok(false);
+    };
+    let fresh = fresh.as_ref();
     let fresh_model = *fresh.root_refs().first().ok_or("no character was built")?;
     let worn = |dom: &WeakDom, model: Ref| -> Vec<Ref> {
         dom.get(model)
@@ -274,7 +413,7 @@ fn apply_description(
             .filter(|c| dom.get(*c).is_some_and(|i| WORN.contains(&i.class())))
             .collect()
     };
-    reshape(dom, &fresh, fresh_model, model);
+    reshape(dom, fresh, fresh_model, model);
     for old in worn(dom, model) {
         dom.remove(old);
     }
@@ -285,23 +424,23 @@ fn apply_description(
         .into_iter()
         .filter_map(|c| dom.get(c).map(|i| (i.name().to_owned(), c)))
         .collect();
-    for item in worn(&fresh, fresh_model) {
+    for item in worn(fresh, fresh_model) {
         let mut seated = None;
-        let copy = graft_with(dom, &fresh, item, Some(model), &mut |r| {
+        let copy = graft_with(dom, fresh, item, Some(model), &mut |r| {
             let name = fresh.get(r)?.name();
             let target = parts.iter().find(|(n, _)| n == name)?.1;
             seated.get_or_insert((r, target));
             Some(target)
         });
         if let Some((on, target)) = seated {
-            reseat(dom, &fresh, copy, on, target);
+            reseat(dom, fresh, copy, on, target);
         }
     }
     if let Some(old) = child_of_class(dom, humanoid, "HumanoidDescription") {
         dom.remove(old);
     }
     copy(dom, description, Some(humanoid));
-    Ok(())
+    Ok(true)
 }
 
 /// What of the humanoid a description decides: its scales and the hip
@@ -1113,14 +1252,18 @@ pub(crate) fn call(
                 Some(Arg::Number(n)) => *n as i64,
                 _ => return Err("Argument 1 missing or nil".into()),
             };
-            let avatars = players
-                .avatars
-                .as_ref()
-                .ok_or("Avatars are not available offline")?;
-            let description = if method.contains("Outfit") {
-                avatars.outfit(id)?
-            } else {
-                avatars.description(id)?
+            let outfit = method.contains("Outfit");
+            let key = format!("{}:{id}", if outfit { "outfit" } else { "description" });
+            let avatars = players.avatars.as_ref();
+            let frame = players.frame;
+            let found = players
+                .jobs
+                .poll(avatars, frame, key, move |avatars| match outfit {
+                    true => avatars.outfit(id),
+                    false => avatars.description(id),
+                })?;
+            let Some(description) = found else {
+                return Ok(CallReply::value(Arg::Nil));
             };
             let root = description
                 .root_refs()
@@ -1130,8 +1273,6 @@ pub(crate) fn call(
             let copy = graft(dom, &description, root, None);
             Ok(CallReply::value(Arg::Instance(copy)))
         }
-        // The rig type argument isn't honoured yet: the avatar builder makes
-        // the rig the description's packages imply.
         ("Players", "CreateHumanoidModelFromDescription#build") => {
             let Some(Arg::Instance(description)) = args.first() else {
                 return Err("Argument 1 missing or nil".into());
@@ -1139,43 +1280,13 @@ pub(crate) fn call(
             if dom.get(*description).map(|i| i.class()) != Some("HumanoidDescription") {
                 return Err("Argument 1 must be a HumanoidDescription".into());
             }
-            let avatars = players
-                .avatars
-                .as_ref()
-                .ok_or("Avatars are not available offline")?;
-            // Alone, with no reference out of it (an AccessoryDescription's
-            // `Instance`, the accessory it was worn as).
-            let mut alone = WeakDom::new();
-            graft_with(&mut alone, dom, *description, None, &mut |_| None);
-            // Keyed by the description's bytes; one that won't save is
-            // built every time. Each call gets its own copy of the build,
-            // never the kept one.
-            let key = rbx_binary::serialize(&alone).ok();
-            let kept = key
-                .as_ref()
-                .and_then(|key| players.built.iter().position(|(k, _)| k == key));
-            let fresh;
-            let built = match kept {
-                Some(at) => &players.built[at].1,
-                None => {
-                    let built = avatars.character(&alone)?;
-                    match key {
-                        Some(key) => {
-                            if players.built.len() >= BUILT_KEPT {
-                                players.built.remove(0);
-                            }
-                            players.built.push((key, built));
-                            &players.built[players.built.len() - 1].1
-                        }
-                        None => {
-                            fresh = built;
-                            &fresh
-                        }
-                    }
-                }
+            let r6 = matches!(args.get(1), Some(Arg::Bool(true)));
+            // Each call gets its own copy of the build, never the kept one.
+            let Some(built) = players.dressed(dom, *description, r6)? else {
+                return Ok(CallReply::value(Arg::Nil));
             };
             let root = *built.root_refs().first().ok_or("no character was built")?;
-            let model = graft(dom, built, root, None);
+            let model = graft(dom, &built, root, None);
             if let Some(humanoid) = child_of_class(dom, model, "Humanoid") {
                 if let Some(old) = child_of_class(dom, humanoid, "HumanoidDescription") {
                     dom.remove(old);
@@ -1236,17 +1347,20 @@ pub(crate) fn call(
         }
         // A client may dress a humanoid it made itself (a lobby's dummy),
         // not one the server replicated.
-        ("Humanoid", "ApplyDescription")
+        ("Humanoid", "ApplyDescription#apply")
             if players.client && !crate::ownership::client_made(referent) =>
         {
             Err("Humanoid::ApplyDescription() can only be called by the backend server".into())
         }
-        ("Humanoid", "ApplyDescription") => {
+        ("Humanoid", "ApplyDescription#apply") => {
             let Some(Arg::Instance(description)) = args.first() else {
                 return Err("Argument 1 missing or nil".into());
             };
-            apply_description(players, dom, referent, *description)?;
-            Ok(CallReply::default())
+            let done = apply_description(players, dom, referent, *description)?;
+            Ok(CallReply::value(Arg::Bool(done)))
+        }
+        ("Humanoid", "BuildRigFromAttachments#upgraded") => {
+            Ok(CallReply::value(Arg::Bool(joints_upgraded(dom))))
         }
         ("Humanoid", "GetAppliedDescription") => {
             let applied = child_of_class(dom, referent, "HumanoidDescription");

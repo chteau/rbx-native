@@ -156,11 +156,19 @@ function PLAYERS.GetFriendsAsync(self, id)
 end
 
 -- A web call on Roblox: it yields, so a script that fetches one inside a
--- RemoteEvent handler sees what arrived alongside the event first.
+-- RemoteEvent handler sees what arrived alongside the event first. The app
+-- looks avatars up on the side; `method` answers nil until it has.
+local function awaited(self, method, ...)
+	local found
+	repeat
+		task.wait()
+		found = self[method](self, ...)
+	until found
+	return found
+end
+
 function PLAYERS.GetHumanoidDescriptionFromUserId(self, id)
-	id = userId(id)
-	task.wait()
-	return self["GetHumanoidDescriptionFromUserId#fetch"](self, id)
+	return awaited(self, "GetHumanoidDescriptionFromUserId#fetch", userId(id))
 end
 
 function PLAYERS.GetHumanoidDescriptionFromUserIdAsync(self, id)
@@ -168,9 +176,8 @@ function PLAYERS.GetHumanoidDescriptionFromUserIdAsync(self, id)
 end
 
 -- Yields, as Roblox's does: the build is a web call there.
-function PLAYERS.CreateHumanoidModelFromDescription(self, description, rigType, assetTypeVerification)
-	task.wait()
-	return self["CreateHumanoidModelFromDescription#build"](self, description, rigType, assetTypeVerification)
+function PLAYERS.CreateHumanoidModelFromDescription(self, description, rigType)
+	return awaited(self, "CreateHumanoidModelFromDescription#build", description, rigType == Enum.HumanoidRigType.R6)
 end
 
 function PLAYERS.CreateHumanoidModelFromDescriptionAsync(self, description, rigType, assetTypeVerification)

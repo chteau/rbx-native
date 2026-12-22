@@ -19,14 +19,15 @@ impl Avatars for OneUser {
         Ok(dom)
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
         let root = description.root_refs()[0];
         let hat = matches!(
             description.get(root).and_then(|d| d.properties().get("HatAccessory")),
             Some(Variant::String(s)) if s == "123"
         );
         let mut dom = WeakDom::new();
-        let model = dom.new_instance("Model", "Fresh", None);
+        let name = if r6 { "Fresh R6" } else { "Fresh" };
+        let model = dom.new_instance("Model", name, None);
         let head = part(&mut dom, "Head", model, 10.0);
         // A bigger head than the noob's: the body takes the description's
         // shape as well as its clothes.
@@ -107,7 +108,7 @@ print("done")
     );
     dom.take_changes();
     let mut sim = Simulation::new(dom).expect("the place runs");
-    sim.set_avatars(std::rc::Rc::new(OneUser));
+    sim.set_avatars(std::sync::Arc::new(OneUser));
     sim.join("Player1", 1, None);
     sim.start();
     let mut lines = Vec::new();
@@ -165,7 +166,7 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
     );
     dom.take_changes();
     let mut session = rbx_sim::Session::new(dom).expect("the place runs");
-    session.set_avatars(std::rc::Rc::new(OneUser));
+    session.set_avatars(std::sync::Arc::new(OneUser));
     session.start();
     session.join("Player1", 1, None).expect("joins");
     let mut lines = Vec::new();
@@ -184,16 +185,16 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
 }
 
 /// Counts the characters it builds.
-struct Counting(std::rc::Rc<std::cell::Cell<u32>>);
+struct Counting(std::sync::Arc<std::sync::atomic::AtomicU32>);
 
 impl Avatars for Counting {
     fn description(&self, user_id: i64) -> Result<WeakDom, String> {
         OneUser.description(user_id)
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
-        self.0.set(self.0.get() + 1);
-        OneUser.character(description)
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        OneUser.character(description, r6)
     }
 }
 
@@ -228,15 +229,16 @@ local first = Players:CreateHumanoidModelFromDescription(description)
 print("yielded", ran)
 local second = Players:CreateHumanoidModelFromDescription(description:Clone())
 print("two", first ~= second, second:FindFirstChild("Hat") ~= nil)
+print("r6", first.Name, Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6).Name)
 print("done")
 "#
             .into(),
         ),
     );
     dom.take_changes();
-    let builds = std::rc::Rc::new(std::cell::Cell::new(0));
+    let builds = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let mut sim = Simulation::new(dom).expect("the place runs");
-    sim.set_avatars(std::rc::Rc::new(Counting(builds.clone())));
+    sim.set_avatars(std::sync::Arc::new(Counting(builds.clone())));
     sim.start();
     sim.set_script_timeout(std::time::Duration::from_secs(86_400));
     let mut lines = Vec::new();
@@ -247,7 +249,13 @@ print("done")
     let has = |want: &str| lines.iter().any(|l| l == want);
     assert!(has("yielded true"), "{lines:#?}");
     assert!(has("two true true"), "{lines:#?}");
-    assert_eq!(builds.get(), 1, "{lines:#?}");
+    // The rig type is part of what is asked for: a build of its own.
+    assert!(has("r6 Fresh Fresh R6"), "{lines:#?}");
+    assert_eq!(
+        builds.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "{lines:#?}"
+    );
 }
 
 /// Dresses as `OneUser` does, the hat's handle carrying a legacy
@@ -259,8 +267,8 @@ impl Avatars for LegacyHat {
         OneUser.description(user_id)
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
-        let mut dom = OneUser.character(description)?;
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        let mut dom = OneUser.character(description, r6)?;
         let model = dom.root_refs()[0];
         let hat = dom.get(model).unwrap().children().to_vec();
         for at in hat {
@@ -314,7 +322,7 @@ print("done")
     dom.take_changes();
     let mut session = rbx_sim::Session::new(dom).expect("the place runs");
     session.record(1);
-    session.set_avatars(std::rc::Rc::new(LegacyHat));
+    session.set_avatars(std::sync::Arc::new(LegacyHat));
     session.start();
     let mut lines = Vec::new();
     for _ in 0..60 {
@@ -415,4 +423,63 @@ print("done")
     assert!(has("outside false false"), "{lines:#?}");
     assert!(has("inside true true"), "{lines:#?}");
     assert!(has("followed 3 3 1"), "{lines:#?}");
+}
+
+/// Takes its time over every look, as downloading one does.
+struct Slow(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+impl Avatars for Slow {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        OneUser.character(description, r6)
+    }
+}
+
+/// A character that takes a while to fetch holds the script that asked and
+/// nothing else, and two scripts asking for one look share it.
+#[test]
+fn a_slow_look_holds_only_the_scripts_waiting_for_it() {
+    let mut dom = conformance::bare_place();
+    let service = *dom
+        .root_refs()
+        .iter()
+        .find(|r| {
+            dom.get(**r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Waits", Some(service));
+    let source = r#"
+local Players = game:GetService("Players")
+for _, who in { "a", "b" } do
+	task.spawn(function()
+		print("built", Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription")).Name)
+	end)
+end
+"#;
+    let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    dom.take_changes();
+    let builds = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.set_avatars(std::sync::Arc::new(Slow(builds.clone())));
+    sim.set_script_timeout(std::time::Duration::from_secs(86_400));
+    sim.start();
+    let mut lines: Vec<String> = Vec::new();
+    let mut frames = 0;
+    let started = std::time::Instant::now();
+    while lines.len() < 2 && started.elapsed().as_secs() < 60 {
+        sim.step();
+        frames += 1;
+        lines.extend(sim.take_output().lines().iter().cloned());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(lines, ["built Fresh", "built Fresh"]);
+    assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // Held by the fetch, the game would have stepped a handful of times.
+    assert!(frames > 5, "{frames} frames went by");
 }

@@ -638,11 +638,12 @@ impl Shell {
         });
         let (own_name, own_id) = (self.presence_name(), self.presence_user_id().unwrap_or(0));
         cx.notify();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         cx.spawn(async move |this, cx| {
             let ask = cx
                 .background_executor()
                 .spawn(async move {
-                    let (player, _) = avatars::resolve();
+                    let (player, _) = avatars::resolve(joints);
                     let template = player
                         .character
                         .as_ref()

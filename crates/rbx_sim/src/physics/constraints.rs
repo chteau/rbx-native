@@ -17,8 +17,9 @@
 //!   the attachments, applied as an impulse every substep (the Spring
 //!   golden).
 //! - `AnimationConstraint` holds `Attachment1` at `Attachment0 * Transform`:
-//!   a stiff spring within `MaxForce`/`MaxTorque`, or rigidly when
-//!   `IsKinematic`; its parts don't collide either.
+//!   a stiff spring within `MaxForce`/`MaxTorque`; its parts don't collide
+//!   either. An `IsKinematic` one is a rigid joint (`Joint::read`), not one
+//!   of these.
 //! - `AlignPosition`/`AlignOrientation` pull like a critically damped
 //!   spring whose natural frequency is half the `Responsiveness`, fitted to
 //!   the AlignPosition and AlignOrientation goldens (both follow the same
@@ -121,7 +122,6 @@ enum Drive {
     },
     Animation {
         transform: Pose,
-        kinematic: bool,
         max_force: Real,
         max_torque: Real,
     },
@@ -369,6 +369,10 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
     if !flag(db, instance, "Enabled", true) {
         return None;
     }
+    // A rigid joint, not a drive: see `Joint::read`.
+    if instance.class() == "AnimationConstraint" && flag(db, instance, "IsKinematic", false) {
+        return None;
+    }
     let omega = |rigid: bool| {
         if rigid {
             RIGID_RESPONSIVENESS / 2.0
@@ -391,7 +395,6 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
                 Some(Variant::CFrame(cf)) => pose_of(cf),
                 _ => Pose::IDENTITY,
             },
-            kinematic: flag(db, instance, "IsKinematic", false),
             max_force: cap(num(db, instance, "MaxForce", 10000.0)),
             max_torque: cap(num(db, instance, "MaxTorque", 10000.0)),
         },
@@ -643,11 +646,23 @@ impl World {
         if !db.is_subclass_of(instance.class(), "Attachment") {
             return None;
         }
-        let placed = self.parts.get(&dom.parent(attachment)?)?;
-        let local = match prop(db, instance, "CFrame") {
+        let mut local = match prop(db, instance, "CFrame") {
             Some(Variant::CFrame(cf)) => pose_of(cf),
             _ => Pose::IDENTITY,
         };
+        // One in another attachment (an upgraded rig's `JointRotation`) is
+        // in that one's frame.
+        let mut on = dom.parent(attachment)?;
+        while let Some(outer) = dom
+            .get(on)
+            .filter(|i| db.is_subclass_of(i.class(), "Attachment"))
+        {
+            if let Some(Variant::CFrame(cf)) = prop(db, outer, "CFrame") {
+                local = pose_of(cf) * local;
+            }
+            on = dom.parent(on)?;
+        }
+        let placed = self.parts.get(&on)?;
         Some(End {
             body: self.assemblies[placed.assembly].body,
             frame: placed.offset * local,
@@ -969,22 +984,14 @@ impl World {
             }
             Drive::Animation {
                 transform,
-                kinematic,
                 max_force,
                 max_torque,
             } => {
-                let mask = if *kinematic {
-                    JointAxesMask::LOCKED_FIXED_AXES
-                } else {
-                    JointAxesMask::empty()
-                };
-                let mut joint = GenericJointBuilder::new(mask)
+                let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
                     .local_frame1(ends[0].frame * *transform)
                     .local_frame2(ends[1].frame)
                     .build();
-                if !kinematic {
-                    hold(&mut joint, *max_force, *max_torque);
-                }
+                hold(&mut joint, *max_force, *max_torque);
                 joint
             }
             Drive::Rope { length } => RopeJointBuilder::new(*length)
@@ -1044,7 +1051,6 @@ impl World {
             if let (
                 Drive::Animation {
                     transform,
-                    kinematic,
                     max_force,
                     max_torque,
                 },
@@ -1056,9 +1062,7 @@ impl World {
                         joint
                             .data
                             .set_local_frame1(constraint.ends[0].frame * transform);
-                        if !kinematic {
-                            hold(&mut joint.data, max_force, max_torque);
-                        }
+                        hold(&mut joint.data, max_force, max_torque);
                     }
                 }
             }

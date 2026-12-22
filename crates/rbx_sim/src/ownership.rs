@@ -211,7 +211,7 @@ fn joints_in(dom: &WeakDom, db: &ReflectionDatabase) -> std::rc::Rc<Vec<Ref>> {
                 };
                 stack.extend(instance.children().iter().copied());
                 let class = instance.class();
-                if class == "RigidConstraint"
+                if matches!(class, "RigidConstraint" | "AnimationConstraint")
                     || class == "WeldConstraint"
                     || db.is_subclass_of(class, "JointInstance")
                 {
