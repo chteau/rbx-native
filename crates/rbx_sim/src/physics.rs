@@ -740,12 +740,14 @@ impl EventHandler for Events {
 }
 
 /// The contact hook: surfaces by collider, and the bodies that are free
-/// (on adaptive stepping) this frame.
+/// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
+/// which don't land as a block does.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
     Option<Quiet<'a>>,
     Unnoticed<'a>,
+    &'a HashSet<RigidBodyHandle>,
 );
 
 /// What a sleeping assembly doesn't notice: an anchored part a script
@@ -860,6 +862,32 @@ impl Mixer<'_> {
     }
 }
 
+/// How far from `at`, the middle of a face landing at `points`, its friction
+/// is to act. The one contact standing for the face pushes up at its middle
+/// only, so friction there tips a sliding box over, where the face itself
+/// leans on its front edge: it takes up to half its length of the friction's
+/// torque, and a flat box lands flat whatever its speed, as in Studio 0.751.
+fn steadied(
+    points: &[Vector],
+    at: Vector,
+    center: Vector,
+    normal: Vector,
+    sliding: Vector,
+    friction: Real,
+) -> Vector {
+    let height = (center - at).dot(normal);
+    let along = sliding - normal * normal.dot(sliding);
+    let speed = along.length();
+    if speed < 1.0e-6 || friction <= 0.0 {
+        return Vector::ZERO;
+    }
+    let half = points
+        .iter()
+        .map(|p| (*p - at).dot(along / speed).abs())
+        .fold(0.0, Real::max);
+    normal * height.signum() * height.abs().min(half / friction)
+}
+
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
         (!self.3.ignores(context) && self.wanted(context))
@@ -917,6 +945,18 @@ impl PhysicsHooks for Mixer<'_> {
                 .map_or(Vector::ZERO, |b| b.velocity_at_point(at))
         };
         let (body1, body2) = (context.rigid_body1, context.rigid_body2);
+        // The one body free to tip, when what it meets doesn't move.
+        let landing = {
+            let free = |h: Option<RigidBodyHandle>| {
+                h.and_then(|h| context.bodies.get(h))
+                    .filter(|b| b.is_dynamic())
+                    .map(|b| (b.center_of_mass(), b.linvel()))
+            };
+            match (free(body1), free(body2)) {
+                (Some(b), None) | (None, Some(b)) => Some(b),
+                _ => None,
+            }
+        };
         let Some(rigid) = context.rigid_mut() else {
             return;
         };
@@ -936,7 +976,9 @@ impl PhysicsHooks for Mixer<'_> {
             b.elasticity_weight,
         ));
         let count = rigid.solver_contacts.len();
-        if *rigid.restitution <= 0.0 || count < 2 {
+        let held_up = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.4.contains(&b));
+        let block = !held_up(body1) && !held_up(body2);
+        if count < 2 || (!block && *rigid.restitution <= 0.0) {
             return;
         }
         let n = count as Real;
@@ -949,11 +991,28 @@ impl PhysicsHooks for Mixer<'_> {
         }
         let approach = (velocity(body1, at1) - velocity(body2, at2)).dot(*rigid.normal);
         if approach > IMPACT_SPEED {
+            let normal = *rigid.normal;
+            let lift = landing
+                .filter(|_| block)
+                .map(|(center, sliding)| {
+                    let points: Vec<Vector> =
+                        rigid.solver_contacts.iter().map(|c| c.anchor1).collect();
+                    steadied(&points, at1, center, normal, sliding, *rigid.friction)
+                })
+                .unwrap_or(Vector::ZERO);
             rigid.solver_contacts.truncate(1);
             let contact = &mut rigid.solver_contacts[0];
-            contact.anchor1 = at1;
-            contact.anchor2 = at2;
+            contact.anchor1 = at1 + lift;
+            contact.anchor2 = at2 + lift;
             contact.dist = dist;
+            // Friction is solved against the push that stops the body; the
+            // one that throws it back rubs as much (Studio 0.751: a block
+            // sliding into a bounce loses `friction * (1 + elasticity)` of
+            // the speed it lands with).
+            if block {
+                let rub = 1.0 + *rigid.restitution;
+                *rigid.friction *= rub;
+            }
         }
     }
 }
@@ -2704,7 +2763,7 @@ impl World {
                 touching: &touching,
                 ghosts: &self.ghosts,
             };
-            let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed);
+            let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed, &driven);
             pool::install(|| {
                 self.pipeline.step(
                     g,
