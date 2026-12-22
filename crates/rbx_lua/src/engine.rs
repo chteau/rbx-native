@@ -20,6 +20,7 @@ pub(crate) mod scheduler;
 pub(crate) mod signal;
 pub(crate) mod simulation;
 pub(crate) mod thread_error;
+pub(crate) mod variant_physics;
 
 use std::cell::RefCell;
 use std::rc::Rc;

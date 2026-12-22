@@ -133,6 +133,28 @@ fn frame_events_fire_every_frame_while_something_listens() {
     assert!(matches!(last.state, RunState::Finished));
 }
 
+/// Studio 0.751 in Edit: `a100 b200 d200 c300 stepped pre`.
+#[test]
+fn bound_render_steps_run_by_priority_before_the_events() {
+    let output = runtime()
+        .run(
+            "local RunService = game:GetService('RunService') \
+             local seen = {} \
+             local function note(name) return function() table.insert(seen, name) end end \
+             RunService.RenderStepped:Connect(note('stepped')) \
+             RunService.PreRender:Connect(note('pre')) \
+             RunService:BindToRenderStep('b', 200, note('b200')) \
+             RunService:BindToRenderStep('a', 100, note('a100')) \
+             RunService:BindToRenderStep('c', 300, note('c300')) \
+             RunService:BindToRenderStep('d', 200, note('d200')) \
+             RunService.Heartbeat:Wait() task.wait() \
+             for _, name in { 'a', 'b', 'c', 'd' } do RunService:UnbindFromRenderStep(name) end \
+             print(table.concat(seen, ' ', 1, 6))",
+        )
+        .expect("the run finishes");
+    assert_eq!(output.lines(), ["a100 b200 d200 c300 stepped pre"]);
+}
+
 #[test]
 fn a_run_waits_on_a_frame_event_but_not_for_a_connection_left_over() {
     let output = runtime()

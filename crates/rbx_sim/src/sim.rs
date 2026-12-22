@@ -56,6 +56,8 @@ const STRUCTURAL: &[&str] = &[
     "CanTouch",
     "Massless",
     "Material",
+    "MaterialVariant",
+    "MaterialVariantSerialized",
     "CustomPhysicalProperties",
     "CollisionGroup",
     "CollisionGroupId",
@@ -2541,6 +2543,7 @@ impl Simulation {
                         _ => None,
                     };
                     self.wear(referent, moved, &changes[i + 1..]);
+                    self.dirty |= self.is_variant(referent);
                     if !in_workspace(&self.dom.borrow(), referent) {
                         let dom = self.dom.borrow();
                         self.removed.extend(
@@ -2568,6 +2571,7 @@ impl Simulation {
                     self.start_scripts_under(referent);
                 }
                 Change::Removed(referent) => {
+                    self.dirty |= self.is_variant(referent);
                     if self.world.is_part(referent) || self.world.is_joint(referent) {
                         self.removed.push(referent);
                     }
@@ -2576,6 +2580,15 @@ impl Simulation {
             }
         }
         self.shared.borrow_mut().placed_alone.clear();
+    }
+
+    /// A `MaterialVariant`, also one just destroyed: the parts that use it
+    /// weigh something else once it comes or goes.
+    fn is_variant(&self, referent: Ref) -> bool {
+        self.dom
+            .borrow()
+            .get_or_destroyed(referent)
+            .is_some_and(|i| i.class() == "MaterialVariant")
     }
 
     /// An accessory a server script parented to a character is put on, as
@@ -2677,6 +2690,11 @@ impl Simulation {
                 }
                 self.rerig.extend(on);
             }
+            return;
+        }
+        // What parts of that material weigh and how they slide.
+        if class == "MaterialVariant" || (class == "MaterialService" && name.ends_with("Name")) {
+            self.dirty = true;
             return;
         }
         if !(is_part || is_joint) {

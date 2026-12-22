@@ -99,6 +99,9 @@ impl PartData {
         let mut data = PartData::read(db, dom.get(part)?)?;
         data.worn = crate::accessories::is_worn(dom, db, part);
         data.massless |= data.worn;
+        if let Some(custom) = rbx_lua::variant_physics(dom, db, part) {
+            data.physics = values(&custom).unwrap_or(data.physics);
+        }
         Some(data)
     }
 
@@ -375,24 +378,32 @@ fn hull(points: &[[Real; 3]]) -> Option<ColliderBuilder> {
     ColliderBuilder::convex_hull(&points)
 }
 
-/// `CustomPhysicalProperties` when set, else the material's defaults
-/// (`rbx_materials::physics`, from the creator-docs table).
-fn physics(db: &ReflectionDatabase, instance: &Instance) -> [f32; 5] {
-    if let Some(Variant::PhysicalProperties(PhysicalProperties::Custom {
-        density,
-        friction,
-        elasticity,
-        friction_weight,
-        elasticity_weight,
-    })) = read(db, instance, "CustomPhysicalProperties")
-    {
-        return [
+fn values(custom: &PhysicalProperties) -> Option<[f32; 5]> {
+    match custom {
+        PhysicalProperties::Custom {
+            density,
+            friction,
+            elasticity,
+            friction_weight,
+            elasticity_weight,
+        } => Some([
             *density,
             *friction,
             *elasticity,
             *friction_weight,
             *elasticity_weight,
-        ];
+        ]),
+        PhysicalProperties::Default => None,
+    }
+}
+
+/// `CustomPhysicalProperties` when set, else the material's defaults
+/// (`rbx_materials::physics`, from the creator-docs table).
+fn physics(db: &ReflectionDatabase, instance: &Instance) -> [f32; 5] {
+    if let Some(Variant::PhysicalProperties(own)) = read(db, instance, "CustomPhysicalProperties") {
+        if let Some(values) = values(own) {
+            return values;
+        }
     }
     let material = match read(db, instance, "Material") {
         Some(Variant::Enum(raw)) => db.enum_name("Material", *raw),

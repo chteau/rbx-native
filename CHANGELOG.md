@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Places saved by today's Studio keep their asset ids for scripts.** Studio now writes a mesh, image or sound link only under its new `Content` name, so once such a place was opened here a script read `MeshId`, `TextureID`, `Image` and `SoundId` as empty, and none of its sounds loaded. Both names are filled in when the file is read now (@chteau)
+- **A `MaterialVariant`'s physical properties count.** A part using a variant with its own density or friction weighed and slid like the plain material. It now takes the variant's, in Edit and in Local Run, also when the variant overrides the material for the whole place (@chteau)
+- **`BindToRenderStep` goes by priority in Edit.** Functions bound from the command bar or `execute_luau` ran in the order you bound them, and after `RenderStepped`. They run lowest priority first and before it, like Studio's (@chteau)
 - **Local Run can't freeze waiting on its own physics.** Once in a long while a physics step waited for a background task that no thread had been woken up for, and the game hung for good. A step that takes long now makes sure one is awake (@chteau)
 - **A ragdoll lies on the floor instead of sinking into it.** Put a character in the `Physics`, `Ragdoll` or `FallingDown` state and Studio lets its arms and legs collide until it gets back up. Ours only did that on death, so a knocked out NPC sat upright with its legs through the floor (@chteau)
 - **A block that lands while it slides stays flat.** Landing at speed tipped a flat block over and made it hop, and a fast one on a grippy floor leapt right off it. It lands flat now and loses the speed Studio takes from it, so a crate dropped on a ramp slides down it like in Studio (@chteau)

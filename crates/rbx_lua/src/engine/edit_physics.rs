@@ -62,7 +62,8 @@ pub(crate) fn member(
     Ok(Some(Value::Number(mass())))
 }
 
-/// The part's `CustomPhysicalProperties` when set, else its material's.
+/// The part's `CustomPhysicalProperties` when set, else its material
+/// variant's, else its material's.
 fn current(ctx: &Ctx, referent: Ref) -> LuaPhysicalProperties {
     let dom = ctx.dom();
     let db = ctx.database();
@@ -71,6 +72,9 @@ fn current(ctx: &Ctx, referent: Ref) -> LuaPhysicalProperties {
         read("CustomPhysicalProperties")
     {
         return LuaPhysicalProperties(*custom, 1.0);
+    }
+    if let Some(custom) = super::variant_physics::variant_physics(&dom, db, referent) {
+        return LuaPhysicalProperties(custom, 1.0);
     }
     let material = match read("Material") {
         Some(Variant::Enum(raw)) => db.enum_name("Material", *raw),

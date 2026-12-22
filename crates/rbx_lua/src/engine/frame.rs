@@ -17,19 +17,25 @@ const EVENTS: [&str; 7] = [
     "PostSimulation",
 ];
 
+/// Not a member scripts see: what `BindToRenderStep` connects to.
+const BOUND: &str = "BindToRenderStep";
+
 fn key(event: &str) -> SignalKey {
     SignalKey::new(Owner::Service("RunService"), event)
 }
 
 /// Whether anything in `signals` hears the next frame.
 pub(crate) fn listened(signals: &Signals) -> bool {
-    EVENTS.iter().any(|event| signals.has(&key(event)))
+    EVENTS
+        .iter()
+        .chain([&BOUND])
+        .any(|event| signals.has(&key(event)))
 }
 
 /// One frame, `dt` seconds after the last: every event in turn, each one's
 /// outcome handed to `report`. The newer names fire beside the old ones they
 /// stand for: PostSimulation is Heartbeat, PreSimulation is Stepped and
-/// PreRender is RenderStepped.
+/// PreRender is RenderStepped. The bound functions run right before those.
 pub(crate) fn fire(lua: &Lua, now: f64, dt: f64, mut report: impl FnMut(Result<()>)) {
     let mut fire = |event: &str, args: &[Arg]| report(signal::fire(lua, &key(event), args));
     fire("Heartbeat", &[Arg::Number(dt)]);
@@ -38,6 +44,7 @@ pub(crate) fn fire(lua: &Lua, now: f64, dt: f64, mut report: impl FnMut(Result<(
     for event in [
         "PreSimulation",
         "PreAnimation",
+        BOUND,
         "RenderStepped",
         "PreRender",
     ] {
@@ -59,25 +66,41 @@ pub(crate) fn member(lua: &Lua, name: &str) -> Result<Option<Value>> {
 }
 
 /// `BindToRenderStep(name, priority, fn)` / `UnbindFromRenderStep(name)`:
-/// named `RenderStepped` connections (priority is not ordered).
+/// connections of their own event, made again in priority order whenever one
+/// is added.
 fn render_step(lua: &Lua, unbind: bool) -> Result<Value> {
     const KEY: &str = "rbxn.render_step";
     let pair: Table = match lua.named_registry_value::<Option<Table>>(KEY)? {
         Some(pair) => pair,
         None => {
-            let stepped = LuaSignal(key("RenderStepped"));
+            let stepped = LuaSignal(key(BOUND));
             let pair: Table = lua
                 .load(
                     r#"
                     local stepped = ...
                     local bound = {}
-                    local function bind(_, name, _, fn)
-                        if bound[name] then bound[name]:Disconnect() end
-                        bound[name] = stepped:Connect(fn)
-                    end
                     local function unbind(_, name)
-                        if bound[name] then bound[name]:Disconnect() end
-                        bound[name] = nil
+                        for i, step in bound do
+                            if step.name == name then
+                                step.connection:Disconnect()
+                                table.remove(bound, i)
+                                return
+                            end
+                        end
+                    end
+                    local function bind(_, name, priority, fn)
+                        unbind(nil, name)
+                        local at = #bound + 1
+                        while at > 1 and bound[at - 1].priority > priority do
+                            at -= 1
+                        end
+                        table.insert(bound, at, { name = name, priority = priority, fn = fn })
+                        -- The last one connected runs first.
+                        for i = at, 1, -1 do
+                            local step = bound[i]
+                            if step.connection then step.connection:Disconnect() end
+                            step.connection = stepped:Connect(step.fn)
+                        end
                     end
                     return { bind, unbind }
                     "#,
