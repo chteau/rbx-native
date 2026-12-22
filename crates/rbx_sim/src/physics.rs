@@ -257,9 +257,41 @@ impl Shared {
     fn unbuilt_mass(&self, part: Ref) -> Option<f64> {
         let queries = self.queries.as_ref()?;
         let dom = queries.dom.try_borrow().ok()?;
-        let data = PartData::read(queries.db, dom.get(part)?)?;
-        Some(data.volume() * f64::from(data.physics[0]))
+        part_mass(&dom, queries.db, part)
     }
+}
+
+/// A part's volume times its density, read from the DOM.
+fn part_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f64> {
+    let data = PartData::read(db, dom.get(part)?)?;
+    Some(data.volume() * f64::from(data.physics[0]))
+}
+
+/// The mass of the assembly the DOM's joints put `part` in. An anchored
+/// assembly is immovable: its mass reads as inf. A massless part weighs
+/// nothing unless it is the root.
+fn assembly_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f64> {
+    let (parts, _) = crate::ownership::assembly_in_dom(dom, db, part);
+    let root = crate::joints::root_of(dom, db, &parts);
+    parts.iter().try_fold(0.0, |sum, &p| {
+        let data = PartData::read(db, dom.get(p)?)?;
+        if data.anchored {
+            return Some(f64::INFINITY);
+        }
+        if data.massless && Some(p) != root {
+            return Some(sum);
+        }
+        Some(sum + data.volume() * f64::from(data.physics[0]))
+    })
+}
+
+/// Gives scripts in Edit the masses a run works out before its world is
+/// built.
+pub fn serve_edit_masses() {
+    rbx_lua::set_edit_masses(rbx_lua::EditMasses {
+        part: |dom, db, part| mesh::unremembered(|| part_mass(dom, db, part)),
+        assembly: |dom, db, part| mesh::unremembered(|| assembly_mass(dom, db, part)),
+    });
 }
 
 /// An assembly's mass, centre of mass and inertia tensor about that
@@ -444,20 +476,7 @@ impl Physics for Bridge {
         let built = shared.masses.get(&part).map(|m| m.1);
         let fresh = shared.queries.as_ref().and_then(|queries| {
             let dom = queries.dom.try_borrow().ok()?;
-            let (parts, _) = crate::ownership::assembly_in_dom(&dom, queries.db, part);
-            let root = crate::joints::root_of(&dom, queries.db, &parts);
-            // An anchored assembly is immovable: its mass reads as inf. A
-            // massless part weighs nothing unless it is the root.
-            parts.iter().try_fold(0.0, |sum, &p| {
-                let data = PartData::read(queries.db, dom.get(p)?)?;
-                if data.anchored {
-                    return Some(f64::INFINITY);
-                }
-                if data.massless && Some(p) != root {
-                    return Some(sum);
-                }
-                Some(sum + data.volume() * f64::from(data.physics[0]))
-            })
+            assembly_mass(&dom, queries.db, part)
         });
         fresh.or(built).or_else(|| shared.unbuilt_mass(part))
     }

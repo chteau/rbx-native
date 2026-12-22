@@ -10,6 +10,7 @@ mod attribute_types;
 pub(crate) mod changes;
 pub(crate) mod collection;
 pub(crate) mod edit;
+pub(crate) mod edit_physics;
 pub(crate) mod events;
 pub(crate) mod frame;
 pub(crate) mod json;

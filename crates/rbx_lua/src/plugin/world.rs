@@ -118,6 +118,9 @@ pub(crate) fn class_member(
     if let Some(value) = standin::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
+    if let Some(value) = crate::engine::edit_physics::member(lua, ctx, referent, class, key)? {
+        return Ok(Some(value));
+    }
     if let Some(value) = members::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
