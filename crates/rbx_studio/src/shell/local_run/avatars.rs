@@ -19,7 +19,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use rbx_assets::AssetRef;
-use rbx_cloud::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client};
+use rbx_cloud::{
+    AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client, CloudError,
+};
 use rbx_dom::{Ref, Variant, WeakDom};
 use serde::{Deserialize, Serialize};
 
@@ -241,6 +243,10 @@ pub(super) struct StudioAvatars {
     /// Asset types seen on fetched avatars, so a description's ids are
     /// dressed as what they are.
     types: Mutex<HashMap<u64, u32>>,
+    /// Assets Roblox won't hand to this account, and what it said: the answer
+    /// stays the same for as long as a run lasts, and a game that dresses a
+    /// crowd asks for the same body part over and over.
+    refused: Mutex<HashMap<u64, String>>,
 }
 
 impl StudioAvatars {
@@ -249,6 +255,7 @@ impl StudioAvatars {
             client,
             joints,
             types: Mutex::new(HashMap::new()),
+            refused: Mutex::new(HashMap::new()),
         }
     }
 
@@ -315,8 +322,8 @@ impl StudioAvatars {
             .map(|root| root.join("assets").join(format!("{id}.rbxm")));
         let bytes = match legacy.and_then(|file| fs::read(file).ok()) {
             Some(bytes) => bytes,
-            None => match self.client.asset_as(id, format) {
-                Ok(content) => content.bytes,
+            None => match self.ask(id, format) {
+                Ok(bytes) => bytes,
                 // Offline with only the source kept: the head, if not its face.
                 Err(_) if format.is_some() => {
                     return self.download(&AvatarAsset {
@@ -327,13 +334,34 @@ impl StudioAvatars {
                         ..asset.clone()
                     })
                 }
-                Err(err) => return Err(format!("asset {id}: {err}")),
+                Err(err) => return Err(err),
             },
         };
         if let Some(cache) = cache {
             let _ = cache.put_id_as(id, format, &bytes);
         }
         Ok(bytes)
+    }
+
+    /// An asset from Roblox, unless it already refused it.
+    fn ask(&self, id: u64, format: Option<&str>) -> Result<Vec<u8>, String> {
+        let refused = || self.refused.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(why) = refused().get(&id) {
+            return Err(why.clone());
+        }
+        self.client
+            .asset_as(id, format)
+            .map(|content| content.bytes)
+            .map_err(|err| {
+                let why = format!("asset {id}: {err}");
+                if matches!(
+                    err,
+                    CloudError::AuthRequired { .. } | CloudError::AssetRefused { .. }
+                ) {
+                    refused().insert(id, why.clone());
+                }
+                why
+            })
     }
 
     /// What `description` asks for, as the avatar endpoint would say it.
@@ -642,6 +670,32 @@ mod tests {
         let _ = dom.set_property(part, "AssetId", Variant::Int64(137288379255043));
         let avatar = avatars.avatar_of(&dom, description);
         assert_eq!(avatar.assets[0].asset_type.id, 79);
+    }
+
+    /// A game that dresses a crowd asks for the same body part for every NPC:
+    /// one Roblox refuses is asked for once in a run.
+    #[test]
+    fn a_refused_asset_is_asked_for_once() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let root = format!("http://{}/", listener.local_addr().expect("its address"));
+        let (asked, asks) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = asked.send(());
+                let _ = stream
+                    .write_all(b"HTTP/1.1 401 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            }
+        });
+        let client = Client::anonymous().with_asset_delivery_roots(root.clone(), root);
+        let avatars = StudioAvatars::new(client, JointStyle::AnimationConstraint);
+        // An id no cache can hold.
+        let id = 9_000_000_000_000_001;
+        let first = avatars.ask(id, None).expect_err("refused");
+        assert!(first.contains("needs signing in"), "{first}");
+        assert_eq!(avatars.ask(id, None), Err(first));
+        assert_eq!(asks.try_iter().count(), 1);
     }
 
     #[test]

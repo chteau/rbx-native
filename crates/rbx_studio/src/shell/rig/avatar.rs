@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use rbx_cloud::{AssetRefusal, Avatar, AvatarAsset, Client, CloudError};
 use rbx_dom::{BrickColor, Content, Ref, Variant, WeakDom, DEFAULT_BRICK_COLOR};
@@ -178,10 +179,10 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
     };
     let signed = client.is_signed_in();
     let avatar = client.avatar(id).map_err(|err| user_error(&err, id))?;
-    let log = std::cell::RefCell::new(vec![route_header(signed)]);
+    let log = Mutex::new(vec![route_header(signed)]);
     let fetched = ready(avatar, id, |asset| download(&client, asset, signed, &log))?;
     Ok(Fetched {
-        log: log.into_inner(),
+        log: log.into_inner().unwrap_or_else(|e| e.into_inner()),
         ..fetched
     })
 }
@@ -214,7 +215,7 @@ fn download(
     client: &Client,
     asset: &AvatarAsset,
     signed: bool,
-    log: &std::cell::RefCell<Vec<String>>,
+    log: &Mutex<Vec<String>>,
 ) -> Result<Vec<u8>, String> {
     let id = asset.id;
     let format = rbx_cloud::avatar_format(asset.asset_type.id);
@@ -222,7 +223,9 @@ fn download(
     loop {
         match client.asset_as(id, format) {
             Ok(content) => {
-                log.borrow_mut().push(served_line(id, content.signed));
+                log.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(served_line(id, content.signed));
                 return Ok(content.bytes);
             }
             Err(err) if attempt < DOWNLOAD_ATTEMPTS && is_transient(&err) => {
@@ -231,8 +234,11 @@ fn download(
             }
             Err(err) => {
                 let why = download_error(&err, signed);
-                log.borrow_mut()
-                    .push(t!("rig2-asset-failed", id = id, why = &why));
+                log.lock().unwrap_or_else(|e| e.into_inner()).push(t!(
+                    "rig2-asset-failed",
+                    id = id,
+                    why = &why
+                ));
                 return Err(why);
             }
         }
@@ -308,7 +314,7 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
             None if std::env::var_os(MOCK_LIVE_VARIABLE).is_some() => {
                 let client = Client::signed_in();
                 let signed = client.is_signed_in();
-                download(&client, worn, signed, &std::cell::RefCell::new(Vec::new()))
+                download(&client, worn, signed, &Mutex::new(Vec::new()))
             }
             None => Err(format!("asset {asset}: no {asset}.rbxm beside {mock}")),
         }
@@ -334,7 +340,7 @@ fn simulated(status: &str) -> CloudError {
 fn ready(
     avatar: Avatar,
     user: u64,
-    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String> + Sync,
 ) -> Result<Fetched, String> {
     if avatar.assets.is_empty() {
         return Err(if user == 0 {
@@ -346,21 +352,40 @@ fn ready(
     Ok(gather(avatar, download))
 }
 
+/// How many of an avatar's assets are asked for at the same time.
+const DOWNLOADS_AT_ONCE: usize = 6;
+
+/// `avatar` with what `download` gives for each asset it wears, a few side by
+/// side: a look is a dozen small downloads, and one after another they take
+/// seconds.
 pub(crate) fn gather(
     avatar: Avatar,
-    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String> + Sync,
 ) -> Fetched {
-    let worn = avatar
+    let used: Vec<&AvatarAsset> = avatar
         .assets
         .iter()
         .filter(|a| is_used(a.asset_type.id))
-        .map(|asset| Worn {
-            asset: asset.clone(),
-            dom: download(asset).and_then(|bytes| {
-                read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
-            }),
-        })
         .collect();
+    let mut worn = Vec::with_capacity(used.len());
+    for some in used.chunks(DOWNLOADS_AT_ONCE) {
+        let downloads: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = some
+                .iter()
+                .map(|asset| scope.spawn(|| download(asset)))
+                .collect();
+            running.into_iter().map(|d| d.join()).collect()
+        });
+        for (asset, bytes) in some.iter().zip(downloads) {
+            let bytes = bytes.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            worn.push(Worn {
+                asset: (*asset).clone(),
+                dom: bytes.and_then(|bytes| {
+                    read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
+                }),
+            });
+        }
+    }
     Fetched {
         avatar,
         worn,
