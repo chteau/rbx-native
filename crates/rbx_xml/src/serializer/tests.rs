@@ -429,3 +429,25 @@ fn disagreeing_twins_are_written_agreeing() {
     assert_eq!(uri(props.get("TextureID")), "rbxassetid://2");
     assert_eq!(uri(props.get("TextureContent")), "rbxassetid://2");
 }
+
+#[test]
+fn an_instance_attribute_is_saved_until_its_target_is_gone() {
+    let mut dom = WeakDom::new();
+    let a = dom.new_instance("Part", "A", None);
+    let b = dom.new_instance("Part", "B", None);
+    let blob = rbx_dom::attributes::set_attribute(None, "Target", Some(&Variant::Ref(b)), None);
+    dom.set_property(a, "AttributesSerialize", blob.unwrap())
+        .unwrap();
+
+    let xml = serialize(&dom).unwrap();
+    let back = crate::deserialize(&xml).unwrap();
+    let roots = back.root_refs();
+    assert_eq!(
+        back.get(roots[0]).unwrap().attributes().get("Target"),
+        Some(&Variant::Ref(roots[1]))
+    );
+
+    dom.remove(b);
+    let xml = serialize(&dom).unwrap();
+    assert!(!xml.contains("__attrRef_"), "{xml}");
+}

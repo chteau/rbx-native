@@ -133,7 +133,7 @@ pub(crate) fn archivable(dom: &WeakDom, referent: Ref) -> bool {
 
 /// Copies a subtree under fresh referents, the way `Instance:Clone` does: a
 /// reference to an instance inside the copied subtree (a joint's `Part0`, a
-/// model's `PrimaryPart`) points at its copy; one outside stays as it was,
+/// model's `PrimaryPart`, an `Instance` attribute) points at its copy; one outside stays as it was,
 /// and so does one to a descendant left out for not being `Archivable`.
 /// Returns the copy, and each original's copy.
 pub(crate) fn deep_clone(
@@ -147,10 +147,14 @@ pub(crate) fn deep_clone(
         let Some(instance) = dom.get_mut(*new) else {
             continue;
         };
-        for value in instance.properties_mut().values_mut() {
+        for (name, value) in instance.properties_mut().iter_mut() {
+            let moved = |target: Ref| copies.get(&target).copied().unwrap_or(target);
             if let rbx_dom::Variant::Ref(target) = value {
-                if let Some(moved) = copies.get(target) {
-                    *target = *moved;
+                *target = moved(*target);
+            } else if name == "AttributesSerialize" {
+                let blob = rbx_dom::attributes::remap_refs(value, |target| Some(moved(target)));
+                if let Some(blob) = blob {
+                    *value = blob;
                 }
             }
         }

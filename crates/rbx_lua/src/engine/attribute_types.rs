@@ -1,7 +1,9 @@
 //! The attribute types a plugin argument (`Arg`) has no case for: `CFrame`,
-//! `UDim`, `UDim2`, `NumberRange`, `NumberSequence`, `ColorSequence`, `Rect`
-//! and `Font`. Studio stores and hands back every one of them, so they go
-//! through the property converters instead.
+//! `UDim`, `UDim2`, `NumberRange`, `NumberSequence`, `ColorSequence`, `Rect`,
+//! `Font`, and an `Instance`, which an `Arg` would only carry one way. Studio
+//! stores and hands back every one of them, so they go through the property
+//! converters instead: an `Instance` attribute reads like an
+//! `ObjectValue.Value`, nil once its target is destroyed.
 
 use mlua::{Lua, Result, Value};
 use rbx_dom::Variant;
@@ -13,6 +15,7 @@ use crate::datatypes::misc::LuaNumberRange;
 use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{LuaColorSequence, LuaNumberSequence};
 use crate::datatypes::udim::{LuaUDim, LuaUDim2};
+use crate::instance::LuaInstance;
 use crate::property::{from_lua, to_lua};
 
 /// The value a script reads for `variant`, when it is one of these types.
@@ -25,7 +28,8 @@ pub(super) fn to_value(lua: &Lua, ctx: &Ctx, variant: &Variant) -> Result<Option
         | Variant::NumberSequence(_)
         | Variant::ColorSequence(_)
         | Variant::Rect(_)
-        | Variant::Font(_) => to_lua::variant_to_lua(lua, ctx, "", "", variant).map(Some),
+        | Variant::Font(_)
+        | Variant::Ref(_) => to_lua::variant_to_lua(lua, ctx, "", "", variant).map(Some),
         _ => Ok(None),
     }
 }
@@ -51,6 +55,8 @@ pub(super) fn from_value(ctx: &Ctx, name: &str, value: &Value) -> Result<Option<
         "Rect"
     } else if data.is::<LuaFont>() {
         "Font"
+    } else if data.is::<LuaInstance>() || ctx.handle_referent(data).is_some() {
+        "Instance"
     } else {
         return Ok(None);
     };

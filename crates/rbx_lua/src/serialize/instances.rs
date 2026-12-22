@@ -280,9 +280,10 @@ fn copy_trees(
         let properties = instance
             .properties()
             .iter()
-            .filter_map(|(key, value)| match value {
-                Variant::Ref(target) => copies.get(target).map(|&copy| (*key, Variant::Ref(copy))),
-                other => Some((*key, other.clone())),
+            .filter_map(|(key, value)| {
+                let copied =
+                    rbx_dom::attributes::copied_value(key, value, |r| copies.get(&r).copied());
+                Some((*key, copied?))
             })
             .collect();
         if let Some(copy) = dst.get_mut(new) {
