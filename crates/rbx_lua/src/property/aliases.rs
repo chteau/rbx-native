@@ -10,7 +10,8 @@
 //!   `DeviceSafeInsets`, off `CoreUISafeInsets`, and it reads on for every
 //!   inset but `CoreUISafeInsets`.
 //! - `WeldConstraint.Enabled` is saved as `State`, 3 on and 0 off.
-//! - `Model.WorldPivot` is saved as `WorldPivotData`.
+//! - `Model.WorldPivot` is saved as `WorldPivotData`, and reads the
+//!   `PrimaryPart`'s pivot while there is one.
 
 use mlua::{Lua, Result, Value};
 use rbx_dom::{Ref, UDim, Variant};
@@ -96,20 +97,11 @@ pub(super) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             Some(Variant::Int32(state)) => state != WELD_OFF,
             _ => !matches!(stored(ctx, referent, "Enabled"), Some(Variant::Bool(false))),
         })),
+        // What `GetPivot` says: the primary part's pivot over anything the
+        // model stores itself, and for one a script built and never pivoted
+        // its parts' bounding-box centre.
         Alias::WorldPivot => {
-            match stored(ctx, referent, "WorldPivot")
-                .or_else(|| stored(ctx, referent, "WorldPivotData"))
-            {
-                Some(Variant::OptionalCFrame(Some(frame))) => Some(Variant::CFrame(frame)),
-                // One a script built and never pivoted reads its parts'
-                // bounding-box centre, as `GetPivot` does.
-                None | Some(Variant::OptionalCFrame(None))
-                    if stored(ctx, referent, "PrimaryPart").is_none() =>
-                {
-                    crate::pivot::pivot(&ctx.dom(), ctx.database(), referent).map(Variant::CFrame)
-                }
-                other => other,
-            }
+            crate::pivot::pivot(&ctx.dom(), ctx.database(), referent).map(Variant::CFrame)
         }
     };
     match variant {
