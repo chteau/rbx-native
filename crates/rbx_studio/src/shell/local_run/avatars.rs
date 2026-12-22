@@ -13,7 +13,7 @@
 //! `RBX_STUDIO_LOCAL_PLAYER=noob` plays as the noob whatever the key, for a
 //! capture of the signed-out look.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -92,13 +92,32 @@ pub(super) fn lookups() -> StudioAvatars {
     StudioAvatars::new(Client::signed_in())
 }
 
-/// Edit's `Players:CreateHumanoidModelFromDescription` (the command bar's,
-/// a plugin's): built as a Local Run builds, from the same caches.
+/// Edit's avatars for `Players` (the command bar's, a plugin's): looked up
+/// and built as a Local Run does, from the same caches.
 pub(crate) fn edit_builder() -> rbx_lua::AvatarBuilder {
-    std::sync::Arc::new(|description| {
-        use rbx_sim::Avatars as _;
-        lookups().character(description)
-    })
+    use rbx_sim::Avatars as _;
+
+    /// Each call looks up as whoever is signed in by then, so all that is
+    /// kept between two is the asset types an avatar came with, for the
+    /// model built from its description next.
+    fn with<T>(call: impl FnOnce(&StudioAvatars) -> T) -> T {
+        static TYPES: Mutex<BTreeMap<u64, u32>> = Mutex::new(BTreeMap::new());
+        let kept = || TYPES.lock().unwrap_or_else(|e| e.into_inner());
+        let avatars = lookups();
+        if let Ok(mut types) = avatars.types.lock() {
+            types.extend(kept().iter());
+        }
+        let got = call(&avatars);
+        if let Ok(types) = avatars.types.lock() {
+            kept().extend(types.iter());
+        }
+        got
+    }
+
+    rbx_lua::AvatarBuilder {
+        describe: Box::new(|user| with(|avatars| avatars.description(user))),
+        build: Box::new(|description| with(|avatars| avatars.character(description))),
+    }
 }
 
 pub(super) fn resolve() -> (Player, StudioAvatars) {

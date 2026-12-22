@@ -150,13 +150,6 @@ impl Shell {
         let settings_dir =
             crate::settings::default_config_dir().map(|dir| dir.join("plugin-settings"));
         let mut host = PluginHost::new(self.database.clone(), settings_dir);
-        rbx_lua::set_asset_source(rbx_sim::asset_source(std::sync::Arc::new(
-            super::local_run::EditFetcher,
-        )));
-        rbx_lua::set_asset_owners(
-            super::local_run::owners::shared(),
-            super::local_run::owners::cache_dir(),
-        );
         host.set_permissions(self.permissions.clone());
         host.set_log_history(self.output.log_history());
         let mut wasm = Vec::new();

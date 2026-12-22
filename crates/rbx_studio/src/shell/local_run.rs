@@ -537,7 +537,14 @@ fn say_sign_in_once(id: u64) {
 
 /// The editor's own downloads for `AssetService` in the command bar and
 /// plugins, with whatever key is set when the call comes.
-pub(in crate::shell) struct EditFetcher;
+struct EditFetcher;
+
+/// Gives the command bar and plugins the asset download and the permission
+/// check a run has. Before any script can run.
+pub(crate) fn serve_edit_assets() {
+    rbx_lua::set_asset_source(rbx_sim::asset_source(std::sync::Arc::new(EditFetcher)));
+    rbx_lua::set_asset_owners(owners::shared(), owners::cache_dir());
+}
 
 impl rbx_assets::AssetFetcher for EditFetcher {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {

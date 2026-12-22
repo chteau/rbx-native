@@ -308,12 +308,17 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
-    // `InsertService:LoadAsset` and `game:GetObjects` in Edit download what
-    // the Toolbox would insert, for the Command Bar and for a plugin that
-    // runs before any command has; nothing is ever uploaded.
+    // `game:GetObjects` in Edit downloads what the Toolbox would insert, and
+    // `InsertService:LoadAsset` what a run's may load, for the Command Bar
+    // and for a plugin that runs before any command has; nothing is ever
+    // uploaded.
     rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
         mcp::toolbox_fetch(id).map(|(dom, _)| dom)
     }));
+    rbx_lua::set_model_reader(std::sync::Arc::new(|bytes| {
+        mcp::read_model(bytes, "the asset".as_ref())
+    }));
+    shell::local_run::serve_edit_assets();
     // And `Players:CreateHumanoidModelFromDescription` builds as in a run.
     rbx_lua::set_avatar_builder(shell::local_run::avatars::edit_builder());
     // Clears the last update's leftovers and starts the launch check, on its
