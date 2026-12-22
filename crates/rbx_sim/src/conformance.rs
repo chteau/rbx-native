@@ -1536,7 +1536,8 @@ pub fn aggregate(passes: &[Value]) -> (Value, Value) {
 
 /// Runs the suite in [`Simulation`], [`PASSES`] times like the goldens,
 /// and folds the passes the same way ([`aggregate`]); `Err` with what it
-/// printed when the runner never finished within `limit` s of game time.
+/// printed when the runner never finished within `limit` s of game time and
+/// [`REAL_LIMIT`].
 pub fn run_in_sim(limit: f64) -> Result<BTreeMap<String, Value>, String> {
     run_some_in_sim(limit, &[], None)
 }
@@ -1837,6 +1838,11 @@ impl rbx_assets::AssetFetcher for Fixtures {
 
 const OFFLINE_THUMB: &[u8] = include_bytes!("../conformance/assets/thumb-150.png");
 
+/// How long a session gets in real time, whatever game time it has reached:
+/// some tests wait on `os.clock` (`PredictionRadius` close to four minutes a
+/// pass), and a fast machine steps through hours of game time meanwhile.
+const REAL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1200);
+
 fn run_session(
     limit: f64,
     only: &[String],
@@ -1873,7 +1879,8 @@ fn run_session(
     session.join("Player1", -1, None)?;
     let mut lines = Vec::new();
     let mut gestures = std::collections::VecDeque::new();
-    while session.time() < limit {
+    let started = std::time::Instant::now();
+    while session.time() < limit || started.elapsed() < REAL_LIMIT {
         for input in gestures.pop_front().unwrap_or_default() {
             session.input(0, input);
         }
