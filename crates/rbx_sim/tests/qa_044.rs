@@ -460,7 +460,8 @@ print("sizes", inner.AbsoluteSize.Y, outer.AbsoluteSize.Y)
 }
 
 /// `Lighting:GetSunDirection()` answers a Vector3 on both sides: noon at the
-/// tropic is straight up, 6:00 is due +X.
+/// tropic is straight up, 6:00 is due +X. The moon's has X and Y turned round
+/// and Z kept.
 #[test]
 fn the_sun_direction_is_a_vector_on_the_client_and_the_server() {
     let probe = r#"
@@ -471,6 +472,10 @@ local noon = L:GetSunDirection()
 L.ClockTime = 6
 local dawn = L:GetSunDirection()
 print(SIDE, typeof(noon), math.round(noon.Y * 100), math.round(dawn.X * 100))
+L.GeographicLatitude = 0
+L.ClockTime = 0
+local moon = L:GetMoonDirection()
+print(SIDE, "moon", math.round(moon.Y * 100), math.round(moon.Z * 100))
 "#;
     let dom = place_with(
         &probe.replace("SIDE", "'server'"),
@@ -482,8 +487,9 @@ print(SIDE, typeof(noon), math.round(noon.Y * 100), math.round(dawn.X * 100))
     session.run_for(1.0);
     let out = lines(&mut session);
     for side in ["server", "client"] {
-        let line = format!("{side} Vector3 100 100");
-        assert!(out.contains(&line), "{out:#?}");
+        for line in ["Vector3 100 100", "moon 92 -40"] {
+            assert!(out.contains(&format!("{side} {line}")), "{out:#?}");
+        }
     }
 }
 

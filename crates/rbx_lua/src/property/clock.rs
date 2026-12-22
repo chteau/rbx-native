@@ -52,8 +52,9 @@ pub(super) fn method(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<
                 .map(|seconds| seconds as f64 / 60.0))
             })?
         }
-        "GetSunDirection" => {
+        "GetSunDirection" | "GetMoonDirection" => {
             let ctx = ctx.clone();
+            let moon = name == "GetMoonDirection";
             lua.create_function(move |_, _: AnyUserData| {
                 let dom = ctx.dom();
                 let instance = dom.get(referent);
@@ -68,7 +69,11 @@ pub(super) fn method(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<
                     _ => 0.0,
                 };
                 let [x, y, z] = sun_direction(clock, latitude);
-                Ok(LuaVector3::new(x, y, z))
+                // The moon stands across the pole from the sun, not opposite it.
+                Ok(match moon {
+                    true => LuaVector3::new(-x, -y, z),
+                    false => LuaVector3::new(x, y, z),
+                })
             })?
         }
         "SetMinutesAfterMidnight" => {

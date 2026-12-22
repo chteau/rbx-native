@@ -29,6 +29,7 @@ struct LightingUniform {
     // x: fog start, y: fog end, z: atmosphere density, w: 1 under water.
     fog_range: vec4<f32>,
     atmosphere_color: vec4<f32>,
+    // How fast the glare falls off round the sun, per channel, from `Decay`.
     atmosphere_decay: vec4<f32>,
     // xyz: the eye, in world space.
     camera: vec4<f32>,
@@ -490,5 +491,5 @@ fn shade(surface: Surface) -> vec3<f32> {
     );
     color *= lighting.tuning.x;
 
-    return max(fade(color, distance), vec3<f32>(0.0));
+    return max(fade(color, to_eye, distance), vec3<f32>(0.0));
 }

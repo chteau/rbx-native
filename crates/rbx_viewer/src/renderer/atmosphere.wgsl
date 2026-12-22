@@ -28,8 +28,6 @@ const HAZE_THIN: f32 = 0.016;
 const HAZE_DENSE: f32 = 1.42;
 // Below this a slider at 0, which clears the sky, eases in.
 const HAZE_LEAST: f32 = 0.1;
-// `Glare` lights the haze round the sun, this tight.
-const GLARE_EXPONENT: f32 = 16.0;
 const GLARE_STRENGTH: f32 = 0.88;
 
 /// How much of the sky shows through the haze at this sine of elevation. None
@@ -49,31 +47,37 @@ fn sky_transmittance(up: f32) -> f32 {
 /// reflection, so a floor mirroring the horizon at a grazing angle mirrors
 /// its haze too.
 ///
-/// The haze is `Color` lit by the whole sky, plus what `Glare` adds: `Decay`
-/// everywhere (at Glare 0 it shows nowhere) and the sun's own glow round the
-/// sun. That light crosses the haze twice, so it goes with the square of how
-/// much haze there is.
+/// The haze is `Color` lit by the whole sky, plus what `Glare` adds: a glow
+/// round the sun that `Decay` spreads, each channel on its own, from the
+/// tight one at 0 to the whole sky at 255 (`atmosphere_decay` holds the
+/// falloffs, see `renderer::lighting`; within 8% of nine greys at every angle).
+/// That light crosses the haze twice, so it goes with the square of how much
+/// haze there is.
 fn hazed_sky(color: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
     let clear = sky_transmittance(direction.y);
     let haze = 1.0 - clear;
-    let toward_sun = saturate(dot(direction, normalize(lighting.sun_direction.xyz)));
-    let glare = lighting.atmosphere_decay.rgb + vec3<f32>(pow(toward_sun, GLARE_EXPONENT));
+    let toward_sun = 0.5 + 0.5 * dot(direction, normalize(lighting.sun_direction.xyz));
+    let glare = pow(vec3<f32>(max(toward_sun, 1.0e-4)), lighting.atmosphere_decay.rgb);
     let lit = lighting.atmosphere_color.rgb * sky_flat() * haze
         + glare * (lighting.atmosphere_extra.x * GLARE_STRENGTH * haze * haze);
     return color * clear + lit * lighting.sky_tint.rgb;
 }
 
-/// What a far part fades to: the hazed sky blurred into one colour. Haze
-/// covers everything under the horizon, so at most half of it is still bare
-/// sky once there is any.
-fn distance_color() -> vec3<f32> {
+/// What a far part `toward` the eye's far side fades to: the hazed sky
+/// blurred until only a lean toward the sun is left of its glare. Haze covers
+/// everything under the horizon, so at most half of it is still bare sky once
+/// there is any.
+fn distance_color(toward: vec3<f32>) -> vec3<f32> {
     let sky = sky_flat();
     if lighting.atmosphere_extra.y <= 0.0 {
         return sky * lighting.sky_tint.rgb;
     }
     let bare = 0.5 * sky_transmittance(0.14);
+    let falloff = lighting.atmosphere_decay.rgb;
+    let sunward = dot(toward, normalize(lighting.sun_direction.xyz));
+    let glare = (1.0 + falloff / (falloff + 2.0) * sunward) / (falloff + 1.0);
     let haze = lighting.atmosphere_color.rgb * sky
-        + lighting.atmosphere_decay.rgb * (lighting.atmosphere_extra.x * GLARE_STRENGTH);
+        + glare * (lighting.atmosphere_extra.x * GLARE_STRENGTH);
     return mix(haze, sky, bare) * lighting.sky_tint.rgb;
 }
 
@@ -90,12 +94,12 @@ fn transmittance(studs: f32) -> vec3<f32> {
 /// whole parts past it (`cull.rs` does the same), so a baseplate reaching
 /// past the distance is still drawn whole. Fading per pixel washed the far
 /// half of one into the sky at the low levels.
-fn fade(color: vec3<f32>, distance: f32) -> vec3<f32> {
+fn fade(color: vec3<f32>, to_eye: vec3<f32>, distance: f32) -> vec3<f32> {
     var faded: vec3<f32>;
     if lighting.fog_color.w > 0.5 {
         // `Atmosphere.StartDistance` (`fog_range.x`) holds the haze back.
         let visible = transmittance(max(distance - lighting.fog_range.x, 0.0));
-        faded = mix(distance_color(), color, visible);
+        faded = mix(distance_color(-to_eye), color, visible);
     } else {
         let water = lighting.fog_range.w > 0.5;
         // Murky water closes in at once: no stud of slack there.

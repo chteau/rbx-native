@@ -120,15 +120,14 @@ impl Calibration {
 /// flat silhouette. Roblox feeds it from its own constant buffer; a tenth of the
 /// sun, tinted cool, is what lands the shaded side of that same 163-grey part
 /// between Studio's (94, 110, 137) and (108, 122, 147) once the sky irradiance
-/// is in, under `Voxel` (the `game_retro_room` scene). The filmic look takes
-/// half of that, its sky's light from above lifted instead (see `sky_ambient`
-/// in `lighting.wgsl`): what lands the shaded fronts and the floor in shadow
-/// of `studio_lighting` nearest the real client's.
+/// is in, under `Voxel` (the `game_retro_room` scene). The filmic look has
+/// no such lamp: with no ambient or environment light a face turned from the
+/// sun is black in Studio 0.751.
 const FILL_FRACTION: f32 = 0.10;
-const FILMIC_FILL_FRACTION: f32 = 0.05;
 const FILL_TINT: Vec3 = Vec3::new(0.82, 0.9, 1.0);
-/// Moonlight, once the sun is below the horizon: same lamp, 0.21 as bright
-/// and as white as the sun, fitted to the lit tops of the `night` scene.
+/// Voxel's moonlight, once the sun is below the horizon: same lamp, 0.21 as
+/// bright and as white as the sun, times [`VOXEL_MOON`]. The filmic look's is
+/// [`sun::light_at`]'s.
 const MOON_FRACTION: f32 = 0.21;
 const MOON_TINT: Vec3 = Vec3::ONE;
 /// Half-width, in `sun_direction.y`, of the band the sun hands the fill lamp
@@ -197,6 +196,8 @@ pub(crate) struct Lighting {
     /// Local lights are kept in Roblox's voxel grid, which is every
     /// `Technology` but `Future` (see `renderer/lights.wgsl`).
     pub(crate) voxel_locals: bool,
+    /// Whether the fill lamp, as the moon, is the one that casts shadows.
+    pub(crate) moonlit: bool,
     /// `Lighting.ShadowSoftness`, 0 (hard edge) to 1 (very soft). Drives the
     /// PCF kernel radius, nothing else.
     pub(crate) shadow_softness: f32,
@@ -412,6 +413,7 @@ impl Lighting {
         let mut lighting = Lighting::assemble(&defaults, None, Effects::default(), None);
         let lamp = SUN_BASE * DEFAULT_BRIGHTNESS;
         lighting.sun_direction = NEUTRAL_KEY.normalize();
+        lighting.moonlit = false;
         // Untinted, unlike a real afternoon's cool bounce: neutral is the
         // whole point.
         lighting.sun_color = Vec3::splat(lamp);
@@ -475,27 +477,39 @@ impl Lighting {
         let sun_direction = sun_direction(read.clock, read.latitude);
         // 1 in full daylight, 0 once the sun is a hair below the horizon.
         let day = ((sun_direction.y + TWILIGHT_BAND) / (2.0 * TWILIGHT_BAND)).clamp(0.0, 1.0);
-        let (sun_base, ambient_scale, moon, fill) = if filmic {
+        let (sun_base, ambient_scale) = if filmic {
             if effects.tonemap == Tonemap::Default {
                 effects.tonemap = Tonemap::Filmic;
             }
-            (FILMIC_SUN, FILMIC_AMBIENT, 1.0, FILMIC_FILL_FRACTION)
+            (FILMIC_SUN, FILMIC_AMBIENT)
         } else {
             let ambient = VOXEL_NIGHT_AMBIENT + (1.0 - VOXEL_NIGHT_AMBIENT) * day;
-            (VOXEL_SUN, ambient, VOXEL_MOON, FILL_FRACTION)
+            (VOXEL_SUN, ambient)
         };
         let lamp = sun_base * read.brightness.max(0.0);
+        let light = lamp * sun::light_at(read.clock, read.environment_diffuse);
+        // Voxel's fill lamp does two jobs: a bounce opposite the sun by day,
+        // the moon by night (see `Lighting::fill_direction`). The filmic look
+        // has one light at a time, the sun's until the moon takes it over,
+        // and `ColorShift_Bottom` does nothing to it.
+        let (moonlit, sun_color, fill_color) = if filmic {
+            let moonlit = sun_direction.y < sun::MOONRISE;
+            match moonlit {
+                true => (moonlit, Vec3::ZERO, light),
+                false => (moonlit, light, Vec3::ZERO),
+            }
+        } else {
+            let moon = VOXEL_MOON * MOON_FRACTION * MOON_TINT * (1.0 - day);
+            let fill =
+                lamp * (FILL_FRACTION * FILL_TINT * day + moon) * (Vec3::ONE + read.shift_bottom);
+            (sun_direction.y < 0.0, light * day, fill)
+        };
 
         Lighting {
             sun_direction,
-            sun_color: Vec3::splat(lamp * day)
-                * sun::transmittance(sun_direction.y)
-                * hue_shift(read.shift_top),
-            // One lamp does both jobs: a bounce opposite the sun by day, the
-            // moon by night (see `Lighting::fill_direction`).
-            fill_color: Vec3::splat(lamp)
-                * (fill * FILL_TINT * day + moon * MOON_FRACTION * MOON_TINT * (1.0 - day))
-                * (Vec3::ONE + read.shift_bottom),
+            moonlit,
+            sun_color: sun_color * hue_shift(read.shift_top),
+            fill_color,
             ambient: read.ambient * ambient_scale,
             indoor_ambient: read.indoor_ambient.min(read.ambient) * ambient_scale,
             exposure: read.exposure.exp2(),

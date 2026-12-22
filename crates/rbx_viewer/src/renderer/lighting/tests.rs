@@ -398,3 +398,15 @@ fn the_calibration_row_carries_the_tuned_constants_and_scales_both_lamps() {
         assert!((raw.fill_color[channel] - tuned.fill_color[channel] * 2.0).abs() < 1e-6);
     }
 }
+
+#[test]
+fn decay_spreads_the_glare_from_a_tight_glow_to_the_whole_sky() {
+    let falloff =
+        |grey: f32| glare_falloff(Vec3::splat(crate::scene::srgb_to_linear(grey / 255.0))).x;
+    // As fitted to Studio's frames, one grey at a time.
+    for (grey, measured) in [(0.0, 31.0), (64.0, 11.0), (128.0, 3.8), (192.0, 1.1)] {
+        let ours = falloff(grey);
+        assert!((ours / measured - 1.0).abs() < 0.1, "{grey}: {ours}");
+    }
+    assert!(falloff(255.0).abs() < 1e-3);
+}

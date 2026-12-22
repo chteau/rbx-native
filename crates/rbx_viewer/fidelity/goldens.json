@@ -9,17 +9,17 @@
   },
   "atmosphere": {
     "about": "Atmosphere Density 0.45, Offset 0.3, Glare 0.6, Haze 1.5 toward a 17:00 sun",
-    "delta_e": 1.811,
-    "delta_e_p90": 4.402,
-    "ssim": 0.983,
-    "tolerance_delta_e": 0.2716533839702606,
+    "delta_e": 1.54,
+    "delta_e_p90": 3.666,
+    "ssim": 0.986,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "atmosphere_floor": {
     "about": "Atmosphere Density 0.4, Haze 2, Glare 0.5 over a grey floor seen at a shallow angle",
-    "delta_e": 1.526,
-    "delta_e_p90": 2.841,
-    "ssim": 0.992,
+    "delta_e": 1.38,
+    "delta_e_p90": 2.709,
+    "ssim": 0.994,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
@@ -97,18 +97,18 @@
   },
   "game_day_effects": {
     "about": "A white path in the sun under a game's stack of effects: blue Atmosphere, saturated ColorCorrection, strong Bloom, DepthOfField",
-    "delta_e": 1.919,
-    "delta_e_p90": 2.907,
-    "ssim": 0.978,
-    "tolerance_delta_e": 0.2878147065639496,
+    "delta_e": 1.514,
+    "delta_e_p90": 2.188,
+    "ssim": 0.988,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "game_retro_room": {
     "about": "A lobby's look: Voxel mid-morning, Brightness 0.6, no environment light, a grey ColorCorrection and a Retro ColorGradingEffect, inside a room with a doorway",
-    "delta_e": 1.813,
-    "delta_e_p90": 3.283,
-    "ssim": 0.784,
-    "tolerance_delta_e": 0.2719714939594269,
+    "delta_e": 1.431,
+    "delta_e_p90": 2.695,
+    "ssim": 0.818,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "game_voxel_night": {
@@ -265,26 +265,26 @@
   },
   "light_surface_future": {
     "about": "SurfaceLight Range 16 Brightness 2 Angle 90 on a wall's Right face",
-    "delta_e": 1.251,
-    "delta_e_p90": 4.075,
-    "ssim": 0.77,
+    "delta_e": 1.114,
+    "delta_e_p90": 4.099,
+    "ssim": 0.775,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "local_lights": {
     "about": "Point, spot and surface lights with shadows at night",
-    "delta_e": 3.45,
-    "delta_e_p90": 7.103,
-    "ssim": 0.949,
-    "tolerance_delta_e": 0.5174669027328491,
+    "delta_e": 2.974,
+    "delta_e_p90": 6.621,
+    "ssim": 0.955,
+    "tolerance_delta_e": 0.44613197445869446,
     "tolerance_ssim": 0.019999999552965164
   },
   "local_lights_future": {
     "about": "local_lights under Technology Future",
-    "delta_e": 4.267,
-    "delta_e_p90": 4.536,
-    "ssim": 0.922,
-    "tolerance_delta_e": 0.6000000238418579,
+    "delta_e": 1.927,
+    "delta_e_p90": 3.214,
+    "ssim": 0.969,
+    "tolerance_delta_e": 0.2890475392341614,
     "tolerance_ssim": 0.019999999552965164
   },
   "material_variant_anchor": {
@@ -329,9 +329,9 @@
   },
   "night": {
     "about": "ClockTime 0: moon, stars and the night ambient",
-    "delta_e": 1.507,
-    "delta_e_p90": 2.866,
-    "ssim": 0.976,
+    "delta_e": 0.991,
+    "delta_e_p90": 1.769,
+    "ssim": 0.983,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },

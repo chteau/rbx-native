@@ -975,7 +975,7 @@ impl Renderer {
         let sky_grid = if fullbright || self.isolated {
             [[0.0; 4]; 2]
         } else {
-            let toward = if lighting.sun_direction.y >= 0.0 {
+            let toward = if !lighting.moonlit {
                 lighting.sun_direction
             } else {
                 lighting.fill_direction()
@@ -1283,7 +1283,7 @@ impl Renderer {
             return (Lamp::None, Fit::unfitted());
         }
 
-        let (light, lamp) = if lighting.sun_direction.y >= 0.0 {
+        let (light, lamp) = if !lighting.moonlit {
             (lighting.sun_direction, Lamp::Sun)
         } else {
             (lighting.fill_direction(), Lamp::Fill)

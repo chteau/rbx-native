@@ -196,6 +196,28 @@ const FUTURE_POINT: f32 = 0.95;
 const FUTURE_SPOT: f32 = 0.8;
 const FUTURE_SURFACE: f32 = 1.15;
 
+/// Under Future a `SurfaceLight` also lights the face it's on, and whatever
+/// else stands just in front of it within its outline, whichever way that
+/// turns and whatever its Range and Angle: whole out to a stud, gone at two.
+/// Measured in Studio 0.751 on white and black plates 0 to 8 studs out.
+const OWN_FACE: f32 = 0.95;
+const OWN_FACE_REACH: f32 = 2.0;
+const OWN_FACE_POWER: f32 = 1.75;
+/// How far behind the face, or past its edge, still counts as on it.
+const OWN_FACE_SLACK: f32 = 0.01;
+
+/// Its highlight, over what the same light would leave from further off.
+const OWN_FACE_SPECULAR: f32 = 0.55;
+
+/// How much of it a point takes: `out` is how far in front of the face it is,
+/// `beside` how far past the face's outline.
+fn own_face(out: f32, beside: f32) -> f32 {
+    if out < -OWN_FACE_SLACK || beside > OWN_FACE_SLACK {
+        return 0.0;
+    }
+    return OWN_FACE * pow(saturate(OWN_FACE_REACH - out), OWN_FACE_POWER);
+}
+
 /// What the place's own lights add to a surface, split the way `shade` uses it.
 struct LocalTerms {
     diffuse: vec3<f32>,
@@ -263,6 +285,15 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
         }
         let to_light = offset / max(distance, 1e-4);
         let facing = dot(receiver.normal, to_light);
+        if !voxel && extent_u > 0.0 && dot(receiver.normal, light.direction_cone.xyz) > 0.0 {
+            let out = dot(from_centre, light.direction_cone.xyz);
+            let beside = length(source + light.direction_cone.xyz * out - receiver.position);
+            let near = light.color_face.rgb * own_face(out, beside);
+            let half_vector = normalize(light.direction_cone.xyz + receiver.to_eye);
+            terms.diffuse += near;
+            terms.specular += near * (OWN_FACE_SPECULAR * receiver.spec_strength
+                * exp2(receiver.shininess * (dot(receiver.normal, half_vector) - 1.0)));
+        }
         if !voxel && facing <= 0.0 {
             continue;
         }

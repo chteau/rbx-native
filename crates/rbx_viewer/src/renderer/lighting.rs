@@ -211,9 +211,20 @@ fn fog(fog: &Fog) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
             [0.0, 0.0, 0.0, 1.0],
             [start, 0.0, density, 0.0],
             vec4(color, 0.0),
-            vec4(decay, 0.0),
+            vec4(glare_falloff(decay), 0.0),
         ),
     }
+}
+
+/// How fast `Glare` falls off round the sun for a (linear) `Decay`, as the
+/// power of `(1 + cos) / 2` it follows: fitted in Studio 0.751 to nine greys
+/// at every angle to the sun.
+fn glare_falloff(decay: Vec3) -> Vec3 {
+    let falloff = |channel: f32| {
+        let encoded = crate::scene::linear_to_srgb(channel.clamp(0.0, 1.0));
+        0.633 * (50.0_f32.powf(1.0 - encoded) - 1.0)
+    };
+    Vec3::new(falloff(decay.x), falloff(decay.y), falloff(decay.z))
 }
 
 fn vec4(value: Vec3, w: f32) -> [f32; 4] {
