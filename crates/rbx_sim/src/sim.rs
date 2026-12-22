@@ -2516,7 +2516,7 @@ impl Simulation {
             );
         }
 
-        for change in changes {
+        for (i, change) in changes.iter().cloned().enumerate() {
             match change {
                 // A character can arrive before the player's `Character`
                 // names it (a respawn): its LocalScripts start then.
@@ -2540,7 +2540,7 @@ impl Simulation {
                         Change::Parent { old, .. } => Some(old),
                         _ => None,
                     };
-                    self.wear(referent, moved);
+                    self.wear(referent, moved, &changes[i + 1..]);
                     if !in_workspace(&self.dom.borrow(), referent) {
                         let dom = self.dom.borrow();
                         self.removed.extend(
@@ -2581,7 +2581,8 @@ impl Simulation {
     /// An accessory a server script parented to a character is put on, as
     /// `AddAccessory` would, and one it moved out (`moved`: from where) is
     /// taken off. A client is sent what holds it.
-    fn wear(&mut self, referent: Ref, moved: Option<Option<Ref>>) {
+    /// `after` is what changed since.
+    fn wear(&mut self, referent: Ref, moved: Option<Option<Ref>>, after: &[Change]) {
         let put_on = !self.shared.borrow().players.client
             && crate::accessories::is_accessory(&self.dom.borrow(), self.db, referent);
         if put_on {
@@ -2589,7 +2590,13 @@ impl Simulation {
             if let Some(old) = moved {
                 crate::accessories::let_go(&mut dom, self.db, referent, old);
             }
-            crate::accessories::hold(&mut dom, self.db, referent);
+            let since = |joint| {
+                after.iter().any(|change| {
+                    matches!(change, Change::Added(r) | Change::Parent { referent: r, .. } if *r == joint)
+                })
+            };
+            let own = crate::accessories::held_since(&dom, self.db, referent, since);
+            crate::accessories::hold(&mut dom, self.db, referent, moved.is_some() && !own);
         }
     }
 

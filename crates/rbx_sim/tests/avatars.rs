@@ -577,3 +577,100 @@ print("done")
          R6 weld weld true\n0 0 false false 7\n56 false 2 nil\ntrue\ndone"
     );
 }
+
+/// Studio 0.751: an accessory takes its body part's scale over that part's
+/// `OriginalSize`, one made for other proportions theirs on top, and starts
+/// from its own first size on the next character. A joint it comes in with
+/// gives way to the engine's; one a script adds afterwards stays.
+#[test]
+fn an_accessory_is_sized_to_the_body_and_held_by_the_engine() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local function character(scale)
+	local model = Instance.new("Model")
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1) * scale
+	head.Anchored = true
+	head.Parent = model
+	local original = Instance.new("Vector3Value", head)
+	original.Name = "OriginalSize"
+	original.Value = Vector3.new(1, 1, 1)
+	Instance.new("Attachment", head).Name = "HatAttachment"
+	Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType.R15
+	model.Parent = workspace
+	return model
+end
+local function hat(kind)
+	local hat = Instance.new("Accessory")
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(2, 2, 2)
+	handle.Parent = hat
+	local at = Instance.new("Attachment", handle)
+	at.Name = "HatAttachment"
+	at.Position = Vector3.new(0, 1, 0)
+	local value = Instance.new("StringValue", handle)
+	value.Name = "AvatarPartScaleType"
+	value.Value = kind
+	return hat
+end
+local function weld(hat, head)
+	local weld = Instance.new("Weld")
+	weld.Name = "Mine"
+	weld.Part0, weld.Part1 = hat.Handle, head
+	weld.Parent = hat.Handle
+end
+local big, small = character(2), character(0.5)
+local one = hat("Classic")
+big.Humanoid:AddAccessory(one)
+print(one.Handle.Size, one.Handle.HatAttachment.Position)
+one.Parent = small
+task.wait()
+print(one.Handle.Size, one.Handle.HatAttachment.Position, one.Handle.OriginalSize.Value)
+local two = hat("ProportionsNormal")
+weld(two, big.Head)
+two.Parent = big
+task.wait()
+print(two.Handle.Size.X * 10 // 1, two.Handle:FindFirstChild("Mine"), two.Handle.AccessoryRigidConstraint.Name)
+local three = hat("Classic")
+three.Parent = big
+weld(three, big.Head)
+task.wait()
+print(three.Handle.Mine.Name)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        session.step();
+        for (_, output) in session.take_output() {
+            lines.push(output.text().to_owned());
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    assert_eq!(
+        lines.join("\n"),
+        "4, 4, 4 0, 2, 0\n1, 1, 1 0, 0.5, 0 2, 2, 2\n\
+         64 nil AccessoryRigidConstraint\nMine\ndone"
+    );
+}

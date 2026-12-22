@@ -14,6 +14,9 @@ use rbx_reflection::ReflectionDatabase;
 
 use crate::humanoid::{cframe, identity, inverse, mul, reference};
 
+mod fit;
+pub use fit::fit;
+
 /// The engine half of `Humanoid:AddAccessory` (`avatar.luau` checks what it
 /// was given and parents it).
 pub(crate) const HOLD: &str = "AddAccessory#hold";
@@ -62,10 +65,19 @@ fn held_to(dom: &WeakDom, joint: Ref, handle: Ref) -> Option<Ref> {
     .find(|&end| end != handle)
 }
 
-fn own_joints(dom: &WeakDom, handle: Ref) -> impl Iterator<Item = Ref> + '_ {
-    [RIGID, WELD]
-        .into_iter()
-        .filter_map(move |name| named(dom, handle, name))
+/// What in `handle` holds it to a part outside `accessory`.
+fn own_joints(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    accessory: Ref,
+    handle: Ref,
+) -> Vec<(Ref, Ref)> {
+    children(dom, handle)
+        .iter()
+        .filter(|&&j| is_a(dom, db, j, "JointInstance") || is_a(dom, db, j, "RigidConstraint"))
+        .filter_map(|&j| Some((j, held_to(dom, j, handle)?)))
+        .filter(|&(_, part)| dom.parent(part) != Some(accessory))
+        .collect()
 }
 
 fn head_weld(dom: &WeakDom, model: Ref, handle: Ref) -> Option<Ref> {
@@ -76,12 +88,15 @@ fn head_weld(dom: &WeakDom, model: Ref, handle: Ref) -> Option<Ref> {
     })
 }
 
-/// Whether `model`'s body holds `handle`, a part of an accessory in it. A
-/// clone of a worn hat comes with a joint to the body it was cloned off.
-fn is_held(dom: &WeakDom, model: Ref, handle: Ref) -> bool {
-    let on_body =
-        |joint| held_to(dom, joint, handle).is_some_and(|part| dom.parent(part) == Some(model));
-    own_joints(dom, handle).any(on_body) || head_weld(dom, model, handle).is_some()
+/// Whether a character's body holds `handle`, a part of `accessory` it wears.
+/// A clone of a worn hat comes with a joint to the body it was cloned off.
+fn is_held(dom: &WeakDom, db: &ReflectionDatabase, accessory: Ref, handle: Ref) -> bool {
+    let Some((model, _)) = wearer(dom, accessory) else {
+        return false;
+    };
+    let to_body = |&(_, part): &(Ref, Ref)| dom.parent(part) == Some(model);
+    own_joints(dom, db, accessory, handle).iter().any(to_body)
+        || head_weld(dom, model, handle).is_some()
 }
 
 /// Whether `part` is the handle of an accessory a character holds: it weighs
@@ -89,8 +104,7 @@ fn is_held(dom: &WeakDom, model: Ref, handle: Ref) -> bool {
 pub(crate) fn is_worn(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> bool {
     dom.parent(part)
         .filter(|&accessory| is_accessory(dom, db, accessory))
-        .and_then(|accessory| wearer(dom, accessory))
-        .is_some_and(|(model, _)| is_held(dom, model, part))
+        .is_some_and(|accessory| is_held(dom, db, accessory, part))
 }
 
 /// The attachment called `name` on `model`'s body, out of what it wears.
@@ -116,8 +130,10 @@ pub(crate) fn let_go(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref,
     else {
         return;
     };
-    let stale: Vec<Ref> = own_joints(dom, handle)
-        .filter(|&joint| held_to(dom, joint, handle).is_some_and(|part| dom.parent(part) != now))
+    let stale: Vec<Ref> = own_joints(dom, db, accessory, handle)
+        .into_iter()
+        .filter(|&(_, part)| dom.parent(part) != now)
+        .map(|(joint, _)| joint)
         .chain(
             old.filter(|_| old != now)
                 .and_then(|model| head_weld(dom, model, handle)),
@@ -140,9 +156,27 @@ fn moved(by: [f32; 3]) -> CFrameData {
     }
 }
 
-/// Puts `accessory` on the character it is in, unless it is held already (a
-/// character out of a file) or has nothing to hold it by.
-pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref) {
+/// Whether a script held `accessory` on its body itself, `after` telling what
+/// it put in the handle since it parented it: that joint stays, where one the
+/// accessory came with is replaced.
+pub(crate) fn held_since(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    accessory: Ref,
+    after: impl Fn(Ref) -> bool,
+) -> bool {
+    named(dom, accessory, "Handle").is_some_and(|handle| {
+        own_joints(dom, db, accessory, handle)
+            .iter()
+            .any(|&(joint, _)| after(joint))
+    })
+}
+
+/// Puts `accessory` on the character it is in, sized to the part it goes on,
+/// unless it has nothing to hold it by. One something holds already is left as
+/// it is, or with `afresh` only when that is what the engine would hold it
+/// with: Studio drops any other joint a hat is parented in with.
+pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref, afresh: bool) {
     let Some((model, humanoid)) = wearer(dom, accessory) else {
         return;
     };
@@ -151,11 +185,21 @@ pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref) {
     else {
         return;
     };
-    if is_held(dom, model, handle) {
+    let r15 = dom
+        .get(humanoid)
+        .and_then(|h| db.stored_or_default(h, "RigType"))
+        .is_some_and(|(_, rig)| matches!(rig, Variant::Enum(1)));
+    let kept = if r15 { RIGID } else { WELD };
+    let held = own_joints(dom, db, accessory, handle)
+        .into_iter()
+        .filter(|&(_, part)| dom.parent(part) == Some(model));
+    let ours = |joint: Ref| dom.get(joint).is_some_and(|i| i.name() == kept);
+    if head_weld(dom, model, handle).is_some() || held.clone().any(|(j, _)| !afresh || ours(j)) {
         return;
     }
-    // A clone's joint to the body it was cloned off.
-    let_go(dom, db, accessory, None);
+    for (joint, _) in own_joints(dom, db, accessory, handle) {
+        dom.remove(joint);
+    }
     let pair = children(dom, handle).iter().find_map(|&own| {
         let own_name = dom.get(own).filter(|i| i.class() == "Attachment")?.name();
         Some((own, seat(dom, db, model, own_name)?))
@@ -166,13 +210,10 @@ pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref) {
             let Some(part) = dom.parent(on) else {
                 return;
             };
+            fit(dom, db, handle, Some(part));
             let (c0, c1) = (at(dom, own), at(dom, on));
             let seated = mul(&mul(&at(dom, part), &c1), &inverse(&c0));
             let _ = dom.set_property(handle, "CFrame", Variant::CFrame(seated));
-            let r15 = dom
-                .get(humanoid)
-                .and_then(|h| db.stored_or_default(h, "RigType"))
-                .is_some_and(|(_, rig)| matches!(rig, Variant::Enum(1)));
             if r15 {
                 let rigid = dom.new_instance("RigidConstraint", RIGID, None);
                 let _ = dom.set_property(rigid, "Attachment0", Variant::Ref(own));
@@ -188,6 +229,7 @@ pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref) {
             else {
                 return;
             };
+            fit(dom, db, handle, None);
             let c0 = moved([0.0, 0.5, 0.0]);
             let c1 = match dom
                 .get(accessory)
@@ -202,17 +244,6 @@ pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref) {
         }
     };
     let _ = dom.set_property(handle, "CanCollide", Variant::Bool(false));
-    if named(dom, handle, "OriginalSize").is_none() {
-        let size = dom
-            .get(handle)
-            .and_then(|h| db.stored_or_default(h, "Size"))
-            .map(|(_, size)| size.clone());
-        let noted = dom.new_instance("Vector3Value", "OriginalSize", None);
-        if let Some(size) = size {
-            let _ = dom.set_property(noted, "Value", size);
-        }
-        dom.set_parent(noted, Some(handle));
-    }
     dom.set_parent(joint.0, Some(joint.1));
 }
 

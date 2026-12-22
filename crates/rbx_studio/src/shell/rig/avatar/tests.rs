@@ -156,7 +156,15 @@ fn a_cap_is_welded_to_the_head_attachment_and_clothing_is_copied() {
     // HatAttachment: the handle centre is half a stud above that.
     let head = cframe_of(&dom, part1);
     let hat_at = child_named(&dom, part1, "HatAttachment").unwrap();
-    let wanted = head.mul(&cframe_of(&dom, hat_at)).p[1] + 0.5;
+    // The cap grows with the head, and so does that half stud.
+    let vector = |node: Ref, key: &str| match dom.get(node).unwrap().properties().get(key) {
+        Some(Variant::Vector3(v)) => v.y,
+        _ => panic!("no {key}"),
+    };
+    let original = child_named(&dom, part1, "OriginalSize").unwrap();
+    let grown = vector(part1, "size") / vector(original, "Value");
+    assert!((grown - 1.).abs() > 1e-3);
+    let wanted = head.mul(&cframe_of(&dom, hat_at)).p[1] + 0.5 * grown;
     assert!((cframe_of(&dom, handle).p[1] - wanted).abs() < 1e-3);
     // build_rig makes no Shirt, so the worn one is created.
     let shirts = children_of(&dom, rig, "Shirt");

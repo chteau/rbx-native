@@ -957,6 +957,8 @@ fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> 
     let body =
         seat(dom, rig, &wanted).ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
     let part = dom.parent(body).ok_or(t!("rig2-attachment-no-part"))?;
+    let db = rbx_reflection::ReflectionDatabase::shared();
+    rbx_sim::accessories::fit(dom, db, handle, Some(part));
     let c0 = own.map_or(Cf::at([0.; 3]), |a| cframe_of(dom, a));
     let c1 = cframe_of(dom, body);
     let at = cframe_of(dom, part).joined(&c1, &c0);

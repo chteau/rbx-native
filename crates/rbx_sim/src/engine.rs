@@ -112,7 +112,7 @@ pub(crate) fn call(
     }
     if method == crate::accessories::HOLD {
         if let Some(Arg::Instance(accessory)) = args.first() {
-            crate::accessories::hold(&mut dom, db, *accessory);
+            crate::accessories::hold(&mut dom, db, *accessory, true);
         }
         return Ok(CallReply::default());
     }
