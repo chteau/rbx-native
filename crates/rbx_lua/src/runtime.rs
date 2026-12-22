@@ -54,6 +54,10 @@ pub enum RunState {
     /// A thread sleeps (`task.wait`, `task.delay`) or was deferred: resume
     /// again once `wake_in` has passed.
     Pending { wake_in: Duration },
+    /// Everything the run started is over but its connections to
+    /// `RunService`'s frame events, which hear a frame at the
+    /// [`Runtime::resume`] after `wake_in`, until they are disconnected.
+    Listening { wake_in: Duration },
     /// A run's main chunk raised this error; every other thread was
     /// cancelled with it.
     Failed(LuaError),
@@ -96,6 +100,9 @@ pub struct Runtime {
     budget: Duration,
     /// `start_reported` runs still waiting for their answer, by thread.
     reported: Vec<(mlua::Thread, Reported)>,
+    /// When `RunService`'s frame events last fired, on the host's clock;
+    /// `None` while nothing listens.
+    last_frame: Option<f64>,
 }
 
 /// How long one resume of a run may go on: Studio's 10 seconds. It is a
@@ -150,6 +157,7 @@ impl Runtime {
             host,
             budget: BUDGET,
             reported: Vec::new(),
+            last_frame: None,
         })
     }
 
@@ -191,7 +199,9 @@ impl Runtime {
 
     /// Runs a script and every thread it starts to completion, sleeping
     /// while they wait, on the runtime's own DOM. Threads still waiting
-    /// after 30 seconds are abandoned, with a warning in the output.
+    /// after 30 seconds are abandoned, with a warning in the output. A
+    /// connection to `RunService`'s frames is no thread: one left over
+    /// doesn't keep the run going.
     pub fn run(&mut self, source: &str) -> Result<Output, RunError> {
         self.run_for(source, RUN_LIMIT)
     }
@@ -206,7 +216,7 @@ impl Runtime {
             let step = self.resume();
             output.extend(step.output);
             match step.state {
-                RunState::Finished => return Ok(output),
+                RunState::Finished | RunState::Listening { .. } => return Ok(output),
                 RunState::Failed(error) => {
                     return Err(RunError {
                         output: Box::new(output),
@@ -291,6 +301,7 @@ impl Runtime {
             host,
             budget: _,
             reported,
+            last_frame: _,
         } = self;
         drop(reported);
         // Closing the VM drops every userdata still holding a handle on the DOM,

@@ -11,6 +11,7 @@ pub(crate) mod changes;
 pub(crate) mod collection;
 pub(crate) mod edit;
 pub(crate) mod events;
+pub(crate) mod frame;
 pub(crate) mod json;
 pub(crate) mod parallel;
 pub(crate) mod require;

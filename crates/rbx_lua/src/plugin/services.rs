@@ -306,45 +306,8 @@ fn selection(lua: &Lua, key: &str) -> Result<Value> {
 
 type MultiValueRest = mlua::Variadic<Value>;
 
-/// `BindToRenderStep(name, priority, fn)` / `UnbindFromRenderStep(name)`:
-/// named `RenderStepped` connections (priority is not ordered).
-fn render_step(lua: &Lua, unbind: bool) -> Result<Value> {
-    const KEY: &str = "rbxn.render_step";
-    let pair: Table = match lua.named_registry_value::<Option<Table>>(KEY)? {
-        Some(pair) => pair,
-        None => {
-            let stepped = signal(lua, "RunService", "RenderStepped")?;
-            let pair: Table = lua
-                .load(
-                    r#"
-                    local stepped = ...
-                    local bound = {}
-                    local function bind(_, name, _, fn)
-                        if bound[name] then bound[name]:Disconnect() end
-                        bound[name] = stepped:Connect(fn)
-                    end
-                    local function unbind(_, name)
-                        if bound[name] then bound[name]:Disconnect() end
-                        bound[name] = nil
-                    end
-                    return { bind, unbind }
-                    "#,
-                )
-                .set_name("=RunService")
-                .call(stepped)?;
-            lua.set_named_registry_value(KEY, pair.clone())?;
-            pair
-        }
-    };
-    pair.get(if unbind { 2 } else { 1 })
-}
-
 fn run_service(lua: &Lua, key: &str) -> Result<Value> {
     match key {
-        "BindToRenderStep" => render_step(lua, false),
-        "UnbindFromRenderStep" => render_step(lua, true),
-        "Heartbeat" | "RenderStepped" | "Stepped" | "PreRender" | "PreAnimation"
-        | "PreSimulation" | "PostSimulation" => signal(lua, "RunService", key),
         "Run" | "Pause" | "Stop" => {
             use crate::plugin::api::StudioAction;
             let action = match key {

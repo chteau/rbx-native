@@ -522,7 +522,7 @@ fn drive(
         ran.output.extend(step.output);
         printed.set(ran.output.lines().len());
         match step.state {
-            RunState::Finished => break,
+            RunState::Finished | RunState::Listening { .. } => break,
             RunState::Failed(error) => {
                 ran.harness_error = Some(error.to_string());
                 break;
