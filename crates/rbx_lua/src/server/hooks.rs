@@ -1182,10 +1182,38 @@ impl Hooks for ServerHooks {
         // already its own when `ChildAdded` runs).
         let binding = crate::engine::simulation::active(lua)
             && crate::engine::simulation::server_authority(lua);
+        let hat = self.moved_accessory(lua);
         if !deferred_signals(lua) || (reparented() && !binding) {
             fire_fresh(lua, &self.fired)?;
         }
+        // A character has its hat on by the time `hat.Parent = character`
+        // returns, after `ChildAdded` ran (Studio 0.751).
+        if let Some((accessory, old)) = hat {
+            let args = old.map(Arg::Instance).into_iter().collect();
+            let _ = self
+                .physics
+                .call(accessory, "Accoutrement", "Accoutrement#moved", args);
+        }
         Ok(())
+    }
+}
+
+impl ServerHooks {
+    /// The accessory the write that just went through moved, and where from.
+    fn moved_accessory(&self, lua: &Lua) -> Option<(Ref, Option<Ref>)> {
+        let ctx = engine_ctx(lua);
+        let dom = ctx.dom();
+        let changes = dom.changes();
+        if changes.len() <= self.fired.get() {
+            return None;
+        }
+        let Some(rbx_dom::Change::Parent { referent, old, .. }) = changes.last() else {
+            return None;
+        };
+        let class = dom.get(*referent)?.class();
+        ctx.database()
+            .is_subclass_of(class, "Accoutrement")
+            .then_some((*referent, *old))
     }
 }
 

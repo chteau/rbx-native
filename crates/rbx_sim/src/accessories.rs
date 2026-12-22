@@ -20,6 +20,9 @@ pub use fit::fit;
 /// The engine half of `Humanoid:AddAccessory` (`avatar.luau` checks what it
 /// was given and parents it).
 pub(crate) const HOLD: &str = "AddAccessory#hold";
+/// What the scripts' engine calls when a script moved an accessory, with
+/// where from.
+pub(crate) const MOVED: &str = "Accoutrement#moved";
 const RIGID: &str = "AccessoryRigidConstraint";
 const WELD: &str = "AccessoryWeld";
 const HEAD_WELD: &str = "HeadWeld";

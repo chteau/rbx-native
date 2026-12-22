@@ -110,6 +110,17 @@ pub(crate) fn call(
     if class == "Model" && method == "MoveTo" {
         return crate::players::model_move_to(&mut dom, db, referent, &args);
     }
+    if method == crate::accessories::MOVED {
+        if !shared.borrow().players.client {
+            let old = args.first().and_then(|arg| match arg {
+                Arg::Instance(old) => Some(*old),
+                _ => None,
+            });
+            crate::accessories::let_go(&mut dom, db, referent, old);
+            crate::accessories::hold(&mut dom, db, referent, true);
+        }
+        return Ok(CallReply::default());
+    }
     if method == crate::accessories::HOLD {
         if let Some(Arg::Instance(accessory)) = args.first() {
             crate::accessories::hold(&mut dom, db, *accessory, true);

@@ -530,7 +530,10 @@ for _, rig in { "R15", "R6" } do
 	Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType[rig]
 	model.Parent = workspace
 	local first, one = hat("HatAttachment")
+	local early
+	model.ChildAdded:Once(function() early = #one:GetChildren() end)
 	first.Parent = model
+	print("at once", one:FindFirstChildWhichIsA(rig == "R15" and "RigidConstraint" or "Weld") ~= nil, early)
 	local second, two = hat("HatAttachment")
 	second.Parent = model
 	local loose, three = hat()
@@ -544,6 +547,7 @@ for _, rig in { "R15", "R6" } do
 	print(rig, held(one), held(two), head.HeadWeld.Part1 == three)
 	print(one.Mass, three.Mass, one.CanCollide, three.CanCollide, math.round(head.AssemblyMass * 10))
 	first.Parent = workspace
+	print("off at once", one:FindFirstChildWhichIsA(rig == "R15" and "RigidConstraint" or "Weld") == nil)
 	loose.Parent = workspace
 	local copy = second:Clone()
 	local other = model:Clone()
@@ -573,8 +577,8 @@ print("done")
     lines.retain(|line| !line.is_empty());
     assert_eq!(
         lines.join("\n"),
-        "R15 rigid rigid true\n0 0 false false 7\n56 true 2 nil\ntrue\n\
-         R6 weld weld true\n0 0 false false 7\n56 false 2 nil\ntrue\ndone"
+        "at once true 1\nR15 rigid rigid true\n0 0 false false 7\noff at once true\n56 true 2 nil\ntrue\n\
+         at once true 1\nR6 weld weld true\n0 0 false false 7\noff at once true\n56 false 2 nil\ntrue\ndone"
     );
 }
 
