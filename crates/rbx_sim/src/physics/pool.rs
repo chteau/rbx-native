@@ -11,9 +11,16 @@
 //! place and leaves the rest to the renderer, the editor and, on a small
 //! machine, everything else running.
 
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
+
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
 const MAX_THREADS: usize = 4;
+
+/// How long a step runs before its pool is nudged, and between nudges.
+/// Longer than most steps, so they pay nothing for it.
+const NUDGE: Duration = Duration::from_millis(4);
 
 thread_local! {
     /// One pool per thread that steps a world, not one for the process.
@@ -40,18 +47,48 @@ fn threads(cores: usize) -> usize {
 
 /// Runs `step` with rapier's parallel loops on this thread's physics pool,
 /// or on rayon's global one if the pool could not be started.
+///
+/// The task rapier hands to a spare worker (see [`POOL`]) goes on the
+/// caller's own queue, and rayon doesn't promise to wake a worker for that:
+/// one that is just falling asleep can miss it, as the caller is expected to
+/// get to the task itself. Rapier's caller blocks instead, and the step
+/// would hang for good with every worker asleep. A task sent from outside
+/// the pool always wakes one, which then finds the other task too, so a step
+/// that takes long gets an empty one now and then.
 pub(super) fn install<R: Send>(step: impl FnOnce() -> R + Send) -> R {
     POOL.with(|pool| match pool {
-        Some(pool) => pool.install(step),
+        Some(pool) => nudged(pool, |pool| pool.spawn(|| ()), step),
         None => step(),
     })
+}
+
+/// Runs `step` on `pool`, calling `nudge` every [`NUDGE`] until it's over.
+fn nudged<R: Send>(
+    pool: &ThreadPool,
+    nudge: impl Fn(&ThreadPool),
+    step: impl FnOnce() -> R + Send,
+) -> R {
+    let mut result = None;
+    pool.in_place_scope(|scope| {
+        let (running, over) = channel::<()>();
+        let result = &mut result;
+        scope.spawn(move |_| {
+            // Dropped at the end, also when the step panics.
+            let _running = running;
+            *result = Some(step());
+        });
+        while over.recv_timeout(NUDGE) == Err(RecvTimeoutError::Timeout) {
+            nudge(pool);
+        }
+    });
+    result.expect("the scope passes on a step's panic")
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::{mpsc, Arc, Barrier};
 
-    use super::{install, threads, MAX_THREADS};
+    use super::{install, nudged, threads, MAX_THREADS};
 
     /// What rapier does mid-step: a task on a spare worker, waited for
     /// with a plain blocking `recv` (or run inline on a one-worker pool).
@@ -82,6 +119,29 @@ mod tests {
         for handle in handles {
             handle.join().unwrap();
         }
+    }
+
+    /// A step blocked in the pool is nudged from outside until it's over:
+    /// this one can't end before that.
+    #[test]
+    fn a_blocked_step_is_nudged() {
+        let (nudge, wait) = mpsc::channel();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap();
+        let freed = nudged(
+            &pool,
+            |pool| {
+                let nudge = nudge.clone();
+                pool.spawn(move || drop(nudge.send(())));
+            },
+            move || {
+                wait.recv_timeout(std::time::Duration::from_secs(30))
+                    .is_ok()
+            },
+        );
+        assert!(freed, "nothing reached the pool while its step was blocked");
     }
 
     #[test]
