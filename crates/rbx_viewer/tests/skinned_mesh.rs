@@ -471,6 +471,24 @@ fn the_gpu_bends_the_mesh_as_the_cpu_does() {
     assert_at_rest(&frame(&mut headless));
 }
 
+/// A game steps faster than the view draws: of the poses taken between two
+/// frames the last is the one shown.
+#[test]
+fn the_last_of_several_poses_between_frames_is_drawn() {
+    let Some(mut headless) = headless() else {
+        return;
+    };
+    let mut dom = place();
+    headless.reload(&dom).expect("the DOM rebuilds");
+    settle(&mut headless);
+    headless.open_at([0.0, 0.0, -9.0], [0.0, 0.0, 0.0], 70.0);
+    for _ in 0..40 {
+        turn(&mut headless, &mut dom, Ref::new(ARM + 2), false);
+        turn(&mut headless, &mut dom, Ref::new(ARM + 2), true);
+    }
+    assert_bent(&frame(&mut headless));
+}
+
 /// A selected skinned mesh is outlined where it is drawn, bent, not where
 /// its rest pose would be: the selection mask is posed with it, on either
 /// path.

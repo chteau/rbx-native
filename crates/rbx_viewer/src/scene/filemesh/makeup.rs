@@ -107,6 +107,28 @@ pub(super) fn key(entry: &Entry, images: &HashMap<AssetRef, Arc<Image>>) -> Opti
     )))
 }
 
+/// [`composite`], painted once: `key` names all that goes into it but for a
+/// colour map still on its way, so one made without it is not held.
+pub(super) fn made_up(
+    entry: &Entry,
+    key: &AssetRef,
+    images: &HashMap<AssetRef, Arc<Image>>,
+) -> Arc<Image> {
+    if let Some((image, _)) = super::Derived::get(key) {
+        return image;
+    }
+    let image = Arc::new(composite(entry, images));
+    let under = match (&entry.texture, &entry.appearance) {
+        (Some(texture), _) => Some(texture),
+        (None, Some(appearance)) => appearance.maps[0].as_ref(),
+        (None, None) => None,
+    };
+    if under.is_none_or(|under| images.contains_key(under)) {
+        super::Derived::put(key.clone(), image.clone(), Arc::default());
+    }
+    image
+}
+
 /// `entry`'s colour map with the makeup laid over it, source-over, lowest
 /// layer first. A head without a colour map is painted in its own colour.
 pub(super) fn composite(entry: &Entry, images: &HashMap<AssetRef, Arc<Image>>) -> Image {
@@ -242,6 +264,54 @@ mod tests {
         let at = |x: usize, y: usize| head.pixels[(y * 4 + x) * 4];
         assert_eq!((at(3, 0), at(2, 1)), (255, 255));
         assert_eq!((at(0, 0), at(3, 3), at(2, 2)), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_made_up_head_is_painted_once_its_colour_map_is_in() {
+        let (mut dom, head) = decal([0.; 2], [1.; 2]);
+        let uri = |id: &str| Variant::Content(Content::Uri(format!("rbxassetid://{id}")));
+        let props = dom.get_mut(head).unwrap().properties_mut();
+        props.insert("MeshId".into(), uri("6"));
+        props.insert("TextureID".into(), uri("7"));
+        props.insert(
+            "size".into(),
+            Variant::Vector3(rbx_dom::Vector3Data {
+                x: 1.0,
+                y: 1.0,
+                z: 1.0,
+            }),
+        );
+        props.insert(
+            "CFrame".into(),
+            Variant::CFrame(rbx_dom::CFrameData {
+                position: rbx_dom::Vector3Data {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            }),
+        );
+        let database = rbx_reflection::ReflectionDatabase::embedded();
+        let mut materials = scene::material::Catalog::new(&dom, &database);
+        let entry = super::super::from_mesh_part(&dom, &database, head, &mut materials).unwrap();
+        let grey = |v: u8| {
+            Arc::new(Image {
+                width: 1,
+                height: 1,
+                pixels: vec![v, v, v, 255],
+            })
+        };
+        let mut images = HashMap::from([(parsed(), grey(9))]);
+        let paint = |images: &HashMap<_, _>| {
+            let key = key(&entry, images).unwrap();
+            made_up(&entry, &key, images)
+        };
+        assert_eq!(paint(&images).width, FALLBACK_SIZE);
+        images.insert(AssetRef::Id(7), grey(1));
+        let first = paint(&images);
+        assert_eq!(first.width, 1, "painted again over the map that came in");
+        assert!(Arc::ptr_eq(&first, &paint(&images)), "and then kept");
     }
 
     fn parsed() -> AssetRef {

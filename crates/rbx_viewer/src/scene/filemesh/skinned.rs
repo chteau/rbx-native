@@ -329,6 +329,11 @@ impl Poses {
         std::mem::take(&mut self.dirty)
     }
 
+    /// Where `referent` stands at rest, for a part a skin could bind to.
+    pub(super) fn rest(&self, referent: Ref) -> Option<Mat4> {
+        self.rest.get(&referent).copied()
+    }
+
     fn current(&self, referent: Ref) -> Option<Mat4> {
         self.current.get(&referent).copied()
     }

@@ -87,6 +87,11 @@ pub(crate) struct Plan {
     pub(crate) rebound: Vec<AssetRef>,
     /// The `HiddenSurfaceRemovalAsset`s read so far, see `wrap::hsr`.
     pub(crate) surfaces: HashMap<AssetRef, Arc<Hsr>>,
+    /// Drawn without its skins posed (a `ViewportFrame`), so clothing is
+    /// fitted to the body as it stands.
+    unposed: bool,
+    /// Each dressed character's clothing as last fitted.
+    kept: wrap::kept::Kept,
 }
 
 /// One instance ready for the renderer: which downloaded mesh/texture it
@@ -360,6 +365,7 @@ pub(crate) fn plan_under(
     Plan {
         entries,
         poses,
+        unposed: true,
         ..Plan::default()
     }
 }
@@ -423,7 +429,8 @@ pub(crate) fn resolve(
     let mut meshes = meshes;
     let mut images = images;
     let dressed = clothing::derive(&plan.entries, &meshes, &images);
-    let wrapped = wrap::derive(&plan.entries, &meshes, &plan.surfaces);
+    let poses = (!plan.unposed).then_some(&plan.poses);
+    let wrapped = wrap::derive(&plan.entries, &meshes, &plan.surfaces, &plan.kept, poses);
 
     for entry in &plan.entries {
         let Some(mesh) = meshes.get(&entry.mesh).cloned() else {
@@ -491,7 +498,7 @@ pub(crate) fn resolve(
         let mut made_up = false;
         if let Some(key) = makeup::key(entry, &images) {
             if !images.contains_key(&key) {
-                images.insert(key.clone(), Arc::new(makeup::composite(entry, &images)));
+                images.insert(key.clone(), makeup::made_up(entry, &key, &images));
             }
             if entry.texture.is_none() {
                 color = [1.0; 3];

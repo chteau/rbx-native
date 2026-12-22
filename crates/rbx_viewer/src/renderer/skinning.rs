@@ -4,7 +4,8 @@
 //! selection masks, so all of them follow the same pose.
 //!
 //! The rest vertices and the influences are uploaded once per rig; a pose
-//! change writes only the bone matrices (two `mat4` per bone). A buffer is
+//! change writes only the bone matrices (two `mat4` per bone), all the rigs'
+//! in one upload ahead of the frame that shows them. A buffer is
 //! re-skinned when its rig's pose changed since it was last written, or when
 //! it is new (a rebuild or a patch made it from the rest mesh).
 //!
@@ -66,6 +67,8 @@ struct Rig {
     rest: wgpu::Buffer,
     influences: wgpu::Buffer,
     palette: wgpu::Buffer,
+    /// The matrices the palette is still owed, until the next [`Skinner::run`].
+    owed: Option<Vec<u8>>,
     count: u32,
     /// Which upload of the buffers above this is, for a target's bind group
     /// to notice it was made against older ones.
@@ -89,6 +92,8 @@ pub(super) struct Skinner {
     layout: wgpu::BindGroupLayout,
     rigs: HashMap<AssetRef, Rig>,
     targets: HashMap<wgpu::Buffer, Target>,
+    /// Where the poses owed are written before each is copied to its rig.
+    upload: Option<wgpu::Buffer>,
     /// Counter behind every `build` and `pose`.
     serial: u64,
 }
@@ -143,6 +148,7 @@ impl Skinner {
             layout,
             rigs: HashMap::new(),
             targets: HashMap::new(),
+            upload: None,
             serial: 0,
         }
     }
@@ -154,11 +160,12 @@ impl Skinner {
 
     /// Takes the rig drawn under `key` at the pose `palette` (one native-space
     /// matrix per global bone): its rest buffers are uploaded again only when
-    /// `source` is another mesh.
+    /// `source` is another mesh, and the pose goes up with the next
+    /// [`Skinner::run`], a game stepping faster than the view draws costing
+    /// nothing.
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
         key: &AssetRef,
         source: &Arc<rbx_mesh::SkinnedMesh>,
         palette: &[Mat4],
@@ -167,7 +174,7 @@ impl Skinner {
         let pose = self.next();
         if let Some(rig) = self.rigs.get_mut(key) {
             if Arc::ptr_eq(&rig.source, source) && rig.palette.size() == bytes.len() as u64 {
-                queue.write_buffer(&rig.palette, 0, &bytes);
+                rig.owed = Some(bytes);
                 rig.pose = pose;
                 return;
             }
@@ -195,6 +202,7 @@ impl Skinner {
                 contents: &bytes,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             }),
+            owed: None,
             count,
             build,
             pose,
@@ -271,6 +279,7 @@ impl Skinner {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rbxview skinning"),
         });
+        self.upload_poses(device, queue, &mut encoder);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("rbxview skinning"),
@@ -287,6 +296,44 @@ impl Skinner {
             }
         }
         queue.submit([encoder.finish()]);
+    }
+
+    /// Sends every pose owed in a single write, then copies each to its rig
+    /// in `encoder`. A write of its own per rig makes and frees a buffer
+    /// each: with a crowd that is thousands a second, and Metal takes whole
+    /// tenths of a second over some of them.
+    fn upload_poses(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut copies = Vec::new();
+        for rig in self.rigs.values_mut() {
+            if let Some(owed) = rig.owed.take() {
+                copies.push((rig.palette.clone(), bytes.len() as u64, owed.len() as u64));
+                bytes.extend_from_slice(&owed);
+            }
+        }
+        if bytes.is_empty() {
+            return;
+        }
+        let size = bytes.len() as u64;
+        let upload = match self.upload.take().filter(|buffer| buffer.size() >= size) {
+            Some(buffer) => buffer,
+            None => device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("rbxview skinning poses"),
+                size: size.next_power_of_two(),
+                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+        };
+        queue.write_buffer(&upload, 0, &bytes);
+        for (palette, at, size) in copies {
+            encoder.copy_buffer_to_buffer(&upload, at, &palette, 0, size);
+        }
+        self.upload = Some(upload);
     }
 }
 

@@ -26,6 +26,11 @@ use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
 use pending::Pending;
 
+/// How many patches may wait for a frame to carry them. The buffer each write
+/// went through is only let go by a submission after it, and a game running
+/// behind a hidden window is patched sixty times a second with no frame drawn.
+const PATCHES_PER_SUBMIT: u32 = 30;
+
 impl Headless {
     /// Brings the picture in line with `dom` for every instance `changes`
     /// names, and only those, patching each in place. A `Change` is read
@@ -79,6 +84,11 @@ impl Headless {
         match ran {
             Ok(bounds) => {
                 self.redress();
+                self.unsent += 1;
+                if self.unsent >= PATCHES_PER_SUBMIT {
+                    self.unsent = 0;
+                    self.offscreen.with_renderer(|_, _, queue| queue.submit([]));
+                }
                 if let Some(bounds) = bounds {
                     // The controller reads these every tick; unlike a reload,
                     // nothing about the camera is started over for them.

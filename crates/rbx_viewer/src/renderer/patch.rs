@@ -138,7 +138,7 @@ impl Renderer {
         if let (true, Some(skinner)) = (resolved.skins_on_gpu, self.skinner.as_mut()) {
             for key in meshes {
                 match resolved.rigs.values().find(|rig| rig.key == *key) {
-                    Some(rig) => skinner.update(device, queue, key, rig.source(), rig.applied()),
+                    Some(rig) => skinner.update(device, key, rig.source(), rig.applied()),
                     None => skinner.remove(key),
                 }
             }

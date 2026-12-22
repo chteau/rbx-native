@@ -695,6 +695,35 @@ fn a_layered_garment_follows_the_part_it_wraps() {
     assert!(resolved.rigs.get(&HANDLE).is_some_and(Rig::wraps));
 }
 
+#[test]
+fn a_garment_landing_mid_pose_is_fitted_to_the_body_at_rest() {
+    let mut dom = dressed_arm();
+    let mut plan = planned(&dom);
+    let meshes = HashMap::from([
+        (AssetRef::Id(30), points(&[[0.0; 3]])),
+        (AssetRef::Id(31), points(&column(0.0, -1.0, 1.0, 0.25))),
+        (AssetRef::Id(32), points(&column(0.5, -2.0, 2.0, 0.5))),
+        (AssetRef::Id(33), points(&column(0.0, -2.0, 2.0, 0.25))),
+    ]);
+    let fitted = |plan: &Plan| {
+        let resolved = resolve(plan, meshes.clone(), HashMap::new()).0;
+        resolved.rigs[&HANDLE].source().clone()
+    };
+    let rest = fitted(&plan);
+
+    dom.get_mut(LOWER)
+        .unwrap()
+        .properties_mut()
+        .insert("CFrame".into(), cframe(Vec3::new(1.0, 5.0, 0.0), QUARTER_Z));
+    plan.poses.track(&dom, LOWER);
+    plan.entries = planned(&dom).entries;
+    let posed = fitted(&plan);
+    assert!(
+        Arc::ptr_eq(&rest, &posed),
+        "the fit it had, its skin does the bending"
+    );
+}
+
 /// Half a turn about +Y, row-major.
 const HALF_Y: [f32; 9] = [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0];
 

@@ -73,6 +73,9 @@ pub struct Headless {
     /// the rebuild waits for the next draw, so a burst of patches between
     /// two frames (every pose step moving a billboard) costs one.
     gui_owed: bool,
+    /// Patches applied since the GPU last heard from them, see
+    /// `Headless::patched`.
+    unsent: u32,
     /// A patch left clothing to join again (a limb new to a dressed model,
     /// a garment changed): that join resolves every mesh of the place and
     /// uploads the scene again, so it is spaced like an asset swap-in (see
@@ -415,6 +418,7 @@ impl Headless {
         });
         let mut headless = Headless {
             gui_owed: false,
+            unsent: 0,
             clothing_owed: false,
             offscreen,
             quality: QualityLevel::Level(built.level),
