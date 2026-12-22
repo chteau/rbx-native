@@ -29,9 +29,7 @@ ribbon-stats-waiting = Warten auf den ersten Bericht.
 # Testen › Wiedergabesteuerung
 ribbon-play = Spielen
 ribbon-play-offline-tooltip = Sie sind offline, und der alte Sober- / Roséline-Client benötigt die Server von Roblox. Stellen Sie Einstellungen › Dateien & Rettung › Spiel-Client auf Local Run, um offline zu spielen.
-ribbon-leave = Verlassen
 ribbon-leave-tooltip = Diese Sitzung verlassen; nur ihr Host kann sie beenden.
-ribbon-end-session = Beenden
 ribbon-end-session-tooltip = Den Server und alle Client-Fenster schließen.
 ribbon-stop = Stoppen
 ribbon-invite = Einladen

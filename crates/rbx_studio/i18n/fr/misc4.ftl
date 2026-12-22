@@ -18,7 +18,6 @@ misc4-reset = Réinitialiser
 
 # Editor window
 misc4-assets-offline = { $count } ressource(s) absente(s) du cache, impossible(s) à récupérer hors ligne. { $reason }.
-misc4-search = Rechercher
 misc4-search-wally = Rechercher sur Wally
 misc4-layout-name-placeholder = Nom de la disposition
 misc4-rig-user-placeholder = UserId, ex. 156

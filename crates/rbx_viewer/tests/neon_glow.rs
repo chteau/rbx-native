@@ -348,10 +348,10 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
         near(halos[3][0], full[0], 8),
         "Q12 glows as Q21 does: {halos:?}"
     );
-    assert!(
-        off[0][0] < 12 && off[1][2] < 30,
-        "no glow at level 1: {off:?}"
-    );
+    // The wall over the parts is grey under the sun's own highlight: a glow
+    // would tint it.
+    let grey = |[r, g, b]: [u8; 3]| r.abs_diff(g) <= 2 && g.abs_diff(b) <= 2 && r < 30;
+    assert!(grey(off[0]) && grey(off[1]), "no glow at level 1: {off:?}");
     // Studio (180, 98, 22) and (7, 30, 181).
     assert!(
         near(full[0], [180, 98, 22], 30),

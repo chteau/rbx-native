@@ -106,6 +106,10 @@ fn a_session_of_playtests_painting_editable_images_keeps_its_vram_flat() {
     let Some((device, queue)) = own_device() else {
         return;
     };
+    if by_label(&device).is_none() {
+        eprintln!("skipped: this backend keeps no allocator report (Metal, GL)");
+        return;
+    }
     let edit = place();
     let mut headless = Headless::build(
         &edit,

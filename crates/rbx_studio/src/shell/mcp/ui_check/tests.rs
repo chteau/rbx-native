@@ -196,7 +196,10 @@ fn viewport_frames_and_uploaded_images_draw_their_assets() {
         let _ = std::fs::remove_dir_all(&dir);
         return;
     }
-    assert_eq!(settle(&mut viewer, &[screen]), Ok(0), "every asset lands");
+    // The materials come out of Roblox's content packages, which this cache
+    // of its own has yet to download: a slow connection takes a few waits.
+    let landed = (0..6).any(|_| settle(&mut viewer, &[screen]) == Ok(0));
+    assert!(landed, "every asset lands");
     let (cells, _) = draw(&mut viewer, &dom, &[screen]).expect("draws");
     let _ = std::fs::remove_dir_all(&dir);
     // The tablet: the phone lays the screen out clear of its notch.

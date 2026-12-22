@@ -152,7 +152,8 @@ pub(crate) struct Renderer {
     lights_buffer: wgpu::Buffer,
     /// How many entries of the local light buffer the shader has to read.
     lights: usize,
-    /// The lights the buffer holds, in its order: the first `lights` of
+    /// The lights the level shows, of which each view uploads the ones it can
+    /// see (see `lighting::reaching`): the first `lights` of
     /// `all_lights`, or once there are more than the level allows, the ones
     /// nearest the camera (see `lighting::nearest`).
     shown: Vec<LocalLight>,
@@ -954,6 +955,18 @@ impl Renderer {
         } else {
             0
         };
+        if self.all_lights.len() > self.lights {
+            let shown = lighting::nearest(&self.all_lights, eye, self.lights);
+            if shown != self.shown {
+                self.shown = shown;
+                self.shadows.forget_points();
+            }
+        }
+        // Every fragment loops over the lights uploaded, so a view gets only
+        // the ones reaching into it.
+        let seen = lighting::reaching(&self.shown[..lights], &frustum);
+        let uploaded: Vec<LocalLight> = seen.iter().map(|&index| self.shown[index]).collect();
+        lighting::local_lights_write(queue, &self.lights_buffer, &uploaded);
         let (lamp, fit) = self.sun_shadow(&lighting, from, aspect);
         // An isolated or fullbright view is open to the sky everywhere: the
         // grid stays where it is, unread. The low-end level still reads it, a
@@ -984,7 +997,7 @@ impl Renderer {
                     eye,
                     &probe,
                     (lamp, &fit),
-                    lights,
+                    seen.len(),
                     &lit_quality,
                     &self.calibration,
                 )
@@ -996,24 +1009,20 @@ impl Renderer {
         // it is the lights nearest *it* that earn a map (see
         // `shadow::local::select`). Written whether or not any light was
         // selected, so a level whose cap just dropped clears out last frame's.
-        if self.all_lights.len() > self.lights {
-            let shown = lighting::nearest(&self.all_lights, eye, self.lights);
-            if shown != self.shown {
-                lighting::local_lights_write(queue, &self.lights_buffer, &shown);
-                self.shown = shown;
-                self.shadows.forget_points();
-            }
-        }
         // Voxel-lit lights cast no map of their own (see `lights.wgsl`).
         let casting = if lighting.voxel_locals { 0 } else { lights };
         let selected = shadow::local::select(&self.shown[..casting], eye, self.shadows.local_cap());
         // A `PointLight` has no axis to point one map down, so it takes six
         // see `renderer::shadow::point`.
         let points = shadow::point::select(&self.shown[..casting], eye, self.shadows.point_cap());
+        // Chosen by a light's place in `shown`, which the maps are kept by, and
+        // written by its place in what this view uploaded.
+        let records = shadow::local::pack(self.lights, &selected, &points);
+        let records: Vec<_> = seen.iter().map(|&index| records[index]).collect();
         queue.write_buffer(
             &self.light_shadows_buffer,
             0,
-            bytemuck::cast_slice(&shadow::local::pack(self.lights, &selected, &points)),
+            bytemuck::cast_slice(&records),
         );
 
         let rotation_only = self.camera.view_rotation_projection(from, aspect);

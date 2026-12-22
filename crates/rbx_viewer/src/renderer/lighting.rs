@@ -3,7 +3,9 @@
 
 mod local;
 
-pub(super) use local::{buffer as local_lights_buffer, nearest, write as local_lights_write};
+pub(super) use local::{
+    buffer as local_lights_buffer, nearest, reaching, write as local_lights_write,
+};
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;

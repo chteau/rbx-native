@@ -91,4 +91,4 @@ robloxpublish-rename-label = Renommer le libellé
 robloxpublish-open = Ouvrir
 robloxpublish-restore-ellipsis = Restaurer…
 robloxpublish-new-command = Publier comme nouvelle expérience
-robloxpublish-new-signed-out = Connectez-vous d’abord avec Roblox (Paramètres › Compte) : seul un compte connecté peut créer une expérience.
+robloxpublish-new-signed-out = Connectez-vous d’abord avec Roblox (Paramètres › Compte) : seul un compte connecté peut créer une expérience.

@@ -465,6 +465,8 @@ mod tests {
             (200, "", r#"{"universeId":11,"rootPlaceId":22}"#),
             (200, "", "{}"),
             (200, "", "{}"),
+            // The upload asks for its token with an empty request first.
+            (403, "x-csrf-token: u\r\n", "{}"),
             (
                 200,
                 "",
@@ -497,8 +499,9 @@ mod tests {
             serde_json::json!(["Computer", "Phone"])
         );
         assert!(requests[3].starts_with("PATCH /v2/places/22 "));
-        assert!(requests[4].starts_with("PATCH /assets/user-auth/v1/assets/22 "));
-        assert!(requests[4].contains("<roblox!bin"));
+        assert!(requests[4].contains("content-length: 0"));
+        assert!(requests[5].starts_with("PATCH /assets/user-auth/v1/assets/22 "));
+        assert!(requests[5].contains("<roblox!bin"));
         assert_eq!(
             done.created,
             CreatedExperience {

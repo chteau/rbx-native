@@ -313,6 +313,15 @@ for _, name in order do
 end
 "#;
 
+/// What [`FLOORS`] printed about a floor with any state change on it. Without
+/// Roblox's own assets at hand the output also says an animation didn't load.
+fn flickers(out: &[String]) -> Vec<&String> {
+    out.iter()
+        .filter(|l| !l.starts_with("Failed to load animation"))
+        .filter(|l| l.split(' ').nth(1).is_some_and(|n| n != "0"))
+        .collect()
+}
+
 /// Bug 8: a character standing still on a flat anchored floor stays
 /// Running, whatever the floor: no Freefall and Landed back and forth.
 #[test]
@@ -326,11 +335,7 @@ fn standing_still_stays_running_on_any_floor() {
     session.run_for(7.0);
     let out = lines(&mut session);
     println!("{out:#?}");
-    let flickers: Vec<&String> = out
-        .iter()
-        .filter(|l| l.split(' ').nth(1).is_some_and(|n| n != "0"))
-        .collect();
-    assert!(flickers.is_empty(), "{out:#?}");
+    assert!(flickers(&out).is_empty(), "{out:#?}");
 }
 
 /// Bug 8, a player's own character, which its client simulates.
@@ -346,11 +351,7 @@ fn a_player_standing_still_stays_running_on_any_floor() {
     session.run_for(55.0);
     let out = lines(&mut session);
     println!("{out:#?}");
-    let flickers: Vec<&String> = out
-        .iter()
-        .filter(|l| l.split(' ').nth(1).is_some_and(|n| n != "0"))
-        .collect();
-    assert!(flickers.is_empty(), "{out:#?}");
+    assert!(flickers(&out).is_empty(), "{out:#?}");
 }
 
 /// Bug 4: a prompt on an NPC's root, two studs away, held for 1.7 s with a

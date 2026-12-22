@@ -18,7 +18,6 @@ misc4-reset = Zurücksetzen
 
 # Editor window
 misc4-assets-offline = { $count } Asset(s) sind nicht im Cache und können offline nicht abgerufen werden. { $reason }.
-misc4-search = Suchen
 misc4-search-wally = Wally durchsuchen
 misc4-layout-name-placeholder = Neuer Layoutname
 misc4-rig-user-placeholder = UserId, z. B. 156

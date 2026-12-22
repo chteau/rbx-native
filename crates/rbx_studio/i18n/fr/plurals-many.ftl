@@ -102,7 +102,6 @@ misc8-notes-many = { $n } de remarques
 misc8-warnings-many = { $n } d’avertissements
 misc9-style-properties-many = { $n } de propriétés
 misc9-style-sheets-many = { $n } de feuilles de style
-output-runs-many = { $n } d’exécutions
 output-table-more-many = … { $n } d’autres
 placemerge-conflicts-many = { $n } de conflits lors de la fusion de { $label }
 play2-preflight-incomplete-many = { $n } d’instances { $class } risquent d’être publiées incomplètes.

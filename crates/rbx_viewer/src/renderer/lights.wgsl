@@ -230,6 +230,19 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
     terms.specular = vec3<f32>(0.0);
 
     for (var index = 0u; index < count; index++) {
+        // Most of a big place's lights are nowhere near this fragment, so
+        // they are turned away on their position alone, before the rest of
+        // the record is read. The face is at most its two half extents nearer
+        // than the centre the distance is taken from.
+        let position_range = local_lights[index].position_range;
+        let apart = receiver.position - position_range.xyz;
+        let reach_out = position_range.w * select(1.0, VOXEL_REACH, voxel)
+            + length(local_lights[index].cone_face.yzw)
+            + local_lights[index].color_face.w;
+        if dot(apart, apart) >= reach_out * reach_out {
+            continue;
+        }
+
         let light = local_lights[index];
         let extent_u = length(light.cone_face.yzw);
         let across_u = light.cone_face.yzw / max(extent_u, 1e-6);
