@@ -308,6 +308,8 @@ pub struct Character {
     approach: f64,
     /// The frame it died on.
     pub died_at: Option<u64>,
+    /// Its limbs collide, the state having let go of the body.
+    limp: bool,
     /// The frame it last left a seat: a seat it is still touching doesn't
     /// take it back straight away (HumanoidSeat `jump_sit`).
     left_seat: Option<u64>,
@@ -652,6 +654,20 @@ fn keeps_colliding(rig: Rig, name: &str) -> bool {
     }
 }
 
+/// Whether the limbs, which pass through things while the humanoid holds the
+/// body up, collide: all but the head, torso and root.
+fn limbs_collide(dom: &mut WeakDom, db: &ReflectionDatabase, model: Ref, rig: Rig, collide: bool) {
+    let children = dom.get(model).map(|m| m.children().to_vec());
+    for part in children.unwrap_or_default() {
+        let limb = dom.get(part).is_some_and(|i| {
+            db.is_subclass_of(i.class(), "BasePart") && !keeps_colliding(rig, i.name())
+        });
+        if limb {
+            set(dom, db, part, "CanCollide", Variant::Bool(collide));
+        }
+    }
+}
+
 /// Whether `humanoid` sits in a model in Workspace with a root part: its
 /// model and root.
 fn rig_of(dom: &WeakDom, db: &ReflectionDatabase, humanoid: Ref) -> Option<(Ref, Ref)> {
@@ -837,20 +853,7 @@ impl Humanoids {
                 stand = f64::from(root_cf.position.y) - feet + hip;
             }
         }
-        let parts: Vec<Ref> = dom
-            .get(model)
-            .map(|m| m.children().to_vec())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|c| {
-                dom.get(*c).is_some_and(|i| {
-                    db.is_subclass_of(i.class(), "BasePart") && !keeps_colliding(rig, i.name())
-                })
-            })
-            .collect();
-        for part in parts {
-            set(dom, db, part, "CanCollide", Variant::Bool(false));
-        }
+        limbs_collide(dom, db, model, rig, false);
         let had_neck = has_neck(dom, db, model) || self.necked.remove(&humanoid);
         // Taken over again on a new root (the old one fell off the map): a
         // dead one stays dead and doesn't die twice.
@@ -888,6 +891,7 @@ impl Humanoids {
                 half: [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0],
                 launch: None,
                 approach: 0.0,
+                limp: false,
                 died_at: dead.then(|| self.deaths.get(&model).copied()).flatten(),
                 left_seat: None,
                 seated_here: false,
@@ -1090,12 +1094,14 @@ impl Humanoids {
                 .is_some_and(|c| world.is_remote(c.root))
             {
                 self.floor(dom, db, world, id);
+                self.limbs(dom, db, id);
                 continue;
             }
             self.arrive(dom, db, world, id);
             self.steer(dom, db, id);
             self.properties(dom, db, id);
             self.machine(dom, db, world, terrain, id, gravity);
+            self.limbs(dom, db, id);
             let Some(c) = self.characters.get_mut(&id) else {
                 continue;
             };
@@ -1110,6 +1116,26 @@ impl Humanoids {
             drives.push(self.drive(dom, db, id, seated));
         }
         drives
+    }
+
+    /// The limbs collide for as long as the state leaves the body to physics
+    /// (every state measured in Studio 0.751; `PlatformStanding` doesn't).
+    /// Without it a ragdoll's legs sink in the floor. Death has its own rule
+    /// ([`Self::fall_apart`]).
+    fn limbs(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref) {
+        let Some(c) = self.characters.get_mut(&id) else {
+            return;
+        };
+        let limp = matches!(
+            c.state,
+            State::Physics | State::FallingDown | State::Ragdoll
+        );
+        if c.state == State::Dead || limp == c.limp {
+            return;
+        }
+        c.limp = limp;
+        let (model, rig) = (c.model, c.rig);
+        limbs_collide(dom, db, model, rig, limp);
     }
 
     /// [`has_neck`] for character `id`, kept until an edit to its model.
@@ -1171,19 +1197,8 @@ impl Humanoids {
         // part reads CanCollide true after Died, and an unbroken body
         // stands on its feet).
         if collidable_on_death(dom, db) {
-            let rig = self.characters.get(&id).map(|c| c.rig);
-            for part in dom
-                .get(model)
-                .map(|m| m.children().to_vec())
-                .unwrap_or_default()
-            {
-                let limb = dom.get(part).is_some_and(|i| {
-                    db.is_subclass_of(i.class(), "BasePart")
-                        && rig.is_some_and(|rig| !keeps_colliding(rig, i.name()))
-                });
-                if limb {
-                    set(dom, db, part, "CanCollide", Variant::Bool(true));
-                }
+            if let Some(rig) = self.characters.get(&id).map(|c| c.rig) {
+                limbs_collide(dom, db, model, rig, true);
             }
         }
         // An upgraded rig (Studio 0.751, a frame after `Health` 0): broken,
