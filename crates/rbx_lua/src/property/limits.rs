@@ -35,23 +35,55 @@ pub(super) fn settle(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> 
         ("BorderSizePixel" | "ScrollBarThickness", Variant::Int32(size)) if is("GuiObject") => {
             Variant::Int32(size.max(0))
         }
+        ("ZIndex", Variant::Int32(index)) if is("UIStroke") => Variant::Int32(index.max(0)),
+        ("TweenTime", Variant::Float32(time)) if is("UIPageLayout") => {
+            Variant::Float32(time.max(0.01))
+        }
+        // One that isn't a number leaves the volume where it was.
+        ("Volume", Variant::Float32(volume)) if is("AudioPlayer") => {
+            Variant::Float32(if volume.is_nan() {
+                stored(ctx, referent, "Volume", 1.0)
+            } else {
+                volume.clamp(0.0, 10.0)
+            })
+        }
         ("StarCount", Variant::Int32(count)) if is("Sky") => Variant::Int32(count.max(0)),
         ("Segments", Variant::Int32(count)) if is("Beam") => Variant::Int32(count.max(1)),
-        ("Health", Variant::Float32(health)) if is("Humanoid") => {
-            Variant::Float32(health.min(max_health(ctx, referent)).max(0.0))
-        }
+        ("Health", Variant::Float32(health)) if is("Humanoid") => Variant::Float32(
+            health
+                .min(stored(ctx, referent, "MaxHealth", 100.0))
+                .max(0.0),
+        ),
         (_, variant) => variant,
     }
 }
 
-fn max_health(ctx: &Ctx, humanoid: Ref) -> f32 {
+/// The number in `referent`'s property `name`, or `unset`.
+fn stored(ctx: &Ctx, referent: Ref, name: &str, unset: f32) -> f32 {
     let dom = ctx.dom();
     let stored = dom
-        .get_or_destroyed(humanoid)
-        .and_then(|i| ctx.database().stored_or_default(i, "MaxHealth"));
+        .get_or_destroyed(referent)
+        .and_then(|i| ctx.database().stored_or_default(i, name));
     match stored {
-        Some((_, Variant::Float32(max))) => *max,
-        _ => 100.0,
+        Some((_, Variant::Float32(value))) => *value,
+        _ => unset,
+    }
+}
+
+/// The few properties Studio raises for rather than settling.
+pub(super) fn refuse(ctx: &Ctx, referent: Ref, name: &str, variant: &Variant) -> mlua::Result<()> {
+    let grid = || {
+        ctx.dom()
+            .get_or_destroyed(referent)
+            .is_some_and(|i| i.class() == "UIGridLayout")
+    };
+    match (name, variant) {
+        ("FillDirectionMaxCells", Variant::Int32(count)) if *count < 0 && grid() => {
+            Err(mlua::Error::runtime(
+                "UIGridLayout.FillDirectionMaxCells must be set to a non-negative number",
+            ))
+        }
+        _ => Ok(()),
     }
 }
 

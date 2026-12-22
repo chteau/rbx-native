@@ -287,3 +287,48 @@ fn edit_signals_call_the_newest_connection_first() {
     );
     assert_eq!(out[0], "c,once,a,c,a");
 }
+
+#[test]
+fn ui_and_sound_values_stop_where_studio_stops_them() {
+    let out = lines(
+        r#"
+        local function try(class, property, values)
+            for _, value in values do
+                local made = Instance.new(class)
+                local ok, message = pcall(function() made[property] = value end)
+                local read = made[property]
+                print(if not ok then message elseif type(read) == "number"
+                    then math.round(read * 100) / 100 else read)
+            end
+        end
+        try("UIStroke", "ZIndex", { -5, 1.5 })
+        try("AudioPlayer", "Volume", { -1, 11, 0 / 0 })
+        try("UIPageLayout", "TweenTime", { -10, 100, 0 / 0 })
+        try("UIGridLayout", "FillDirectionMaxCells", { -1, 3 })
+        try("Part", "Shape", { 0.6, 2.5, -0.4, -1, 99.5, 0 / 0 })
+        "#,
+    );
+    let refused =
+        |n: i32| format!("Unable to assign property Shape. Invalid value {n} for enum PartType");
+    assert_eq!(
+        out,
+        [
+            "0",
+            "1",
+            "0",
+            "10",
+            "1",
+            "0.01",
+            "100",
+            "0.01",
+            "UIGridLayout.FillDirectionMaxCells must be set to a non-negative number",
+            "3",
+            "Enum.PartType.Ball",
+            "Enum.PartType.Cylinder",
+            "Enum.PartType.Ball",
+            &refused(-1),
+            &refused(99),
+            "Enum.PartType.Ball",
+        ]
+    );
+}

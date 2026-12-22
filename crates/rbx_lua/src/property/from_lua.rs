@@ -183,16 +183,18 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
             Ok(Variant::Enum(item.value()))
         }
         // Roblox accepts the ordinal and the item name as well as the EnumItem,
-        // but only an ordinal the enum has.
+        // but only an ordinal the enum has. A fraction is cut to a whole
+        // number first, and one that isn't a number is 0.
         Value::Integer(_) | Value::Number(_) => {
             let ordinal = match value {
                 Value::Integer(n) => *n as f64,
                 Value::Number(n) => *n,
                 _ => f64::NAN,
             };
-            u32::try_from(ordinal as i64)
+            let ordinal = ordinal as i32;
+            u32::try_from(ordinal)
                 .ok()
-                .filter(|n| ordinal.fract() == 0.0 && ctx.database().enum_name(enum_name, *n).is_some())
+                .filter(|n| ctx.database().enum_name(enum_name, *n).is_some())
                 .map(Variant::Enum)
                 .ok_or_else(|| {
                     mlua::Error::runtime(format!(

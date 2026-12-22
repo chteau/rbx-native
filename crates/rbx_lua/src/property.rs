@@ -230,6 +230,7 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
         return Ok(true);
     }
     let variant = from_lua::lua_to_variant(ctx, name, &value_type, value)?;
+    limits::refuse(ctx, referent, name, &variant)?;
     let variant = keep_representation(
         existing.as_ref(),
         limits::settle(ctx, referent, name, variant),
