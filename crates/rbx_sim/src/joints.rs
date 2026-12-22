@@ -271,7 +271,7 @@ pub(crate) fn root_of(dom: &WeakDom, db: &ReflectionDatabase, parts: &[Ref]) -> 
         let named = dom.get(*r).is_some_and(|i| i.name() == "HumanoidRootPart");
         (
             flag(dom, db, *r, "Anchored"),
-            !flag(dom, db, *r, "Massless"),
+            !flag(dom, db, *r, "Massless") && !crate::accessories::is_worn(dom, db, *r),
             priority,
             named,
             (volume * 1000.0) as i64,

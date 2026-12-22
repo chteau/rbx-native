@@ -422,13 +422,34 @@ fn apply_description(
         .into_iter()
         .filter_map(|c| dom.get(c).map(|i| (i.name().to_owned(), c)))
         .collect();
+    let standing: Vec<(Ref, String, Ref)> = parts
+        .iter()
+        .flat_map(|(_, part)| {
+            let own = dom.get(*part).map(|i| i.children()).unwrap_or_default();
+            own.iter()
+                .filter_map(|a| Some((*part, dom.get(*a)?.name().to_owned(), *a)))
+        })
+        .collect();
     for item in worn(fresh, fresh_model) {
         let mut seated = None;
         let copy = graft_with(dom, fresh, item, Some(model), &mut |r| {
+            let part_of = |r: Ref| {
+                let name = fresh.get(r)?.name();
+                Some(parts.iter().find(|(n, _)| n == name)?.1)
+            };
+            if let Some(target) = part_of(r) {
+                seated.get_or_insert((r, target));
+                return Some(target);
+            }
+            // The body's attachment an R15 accessory's constraint holds on to.
+            let on = fresh.parent(r)?;
+            let target = part_of(on)?;
+            seated.get_or_insert((on, target));
             let name = fresh.get(r)?.name();
-            let target = parts.iter().find(|(n, _)| n == name)?.1;
-            seated.get_or_insert((r, target));
-            Some(target)
+            standing
+                .iter()
+                .find(|(p, n, _)| *p == target && n == name)
+                .map(|(.., a)| *a)
         });
         if let Some((on, target)) = seated {
             reseat(dom, fresh, copy, on, target);

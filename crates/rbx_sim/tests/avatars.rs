@@ -378,7 +378,7 @@ neck.Part0 = torso
 neck.Part1 = head
 neck.C0 = CFrame.new(0, 1.5, 0)
 neck.Parent = torso
-Instance.new("Humanoid", model)
+Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType.R15
 local at = Instance.new("Attachment")
 at.Name = "HatAttachment"
 at.Position = Vector3.new(0, 0.5, 0)
@@ -482,4 +482,98 @@ end
     assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 1);
     // Held by the fetch, the game would have stepped a handful of times.
     assert!(frames > 5, "{frames} frames went by");
+}
+
+/// Studio 0.751: a hat is on once it is in the character, `AddAccessory` or
+/// not, held by a `Weld` on an R6 body and by the head when no attachment
+/// matches. Worn, it collides with nothing and weighs nothing; off, it is a
+/// part like any other.
+#[test]
+fn an_accessory_parented_to_a_character_is_worn_and_weighs_nothing() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local function hat(attachment)
+	local hat = Instance.new("Accessory")
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(2, 2, 2)
+	handle.Parent = hat
+	if attachment then
+		Instance.new("Attachment", handle).Name = attachment
+	end
+	return hat, handle
+end
+for _, rig in { "R15", "R6" } do
+	local model = Instance.new("Model")
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1)
+	head.Position = Vector3.new(0, 50, 0)
+	head.Parent = model
+	local at = Instance.new("Attachment", head)
+	at.Name = "HatAttachment"
+	at.Position = Vector3.new(0, 0.5, 0)
+	Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType[rig]
+	model.Parent = workspace
+	local first, one = hat("HatAttachment")
+	first.Parent = model
+	local second, two = hat("HatAttachment")
+	second.Parent = model
+	local loose, three = hat()
+	model.Humanoid:AddAccessory(loose)
+	task.wait()
+	local function held(handle)
+		local rigid = handle:FindFirstChild("AccessoryRigidConstraint")
+		local weld = handle:FindFirstChild("AccessoryWeld")
+		return rigid and rigid.Attachment1 == at and "rigid" or weld and weld.Part1 == head and "weld"
+	end
+	print(rig, held(one), held(two), head.HeadWeld.Part1 == three)
+	print(one.Mass, three.Mass, one.CanCollide, three.CanCollide, math.round(head.AssemblyMass * 10))
+	first.Parent = workspace
+	loose.Parent = workspace
+	local copy = second:Clone()
+	local other = model:Clone()
+	other:FindFirstChildWhichIsA("Accessory"):Destroy()
+	other.Parent = workspace
+	copy.Parent = other
+	task.wait()
+	print(math.round(one.Mass * 10), one.CanCollide, #one:GetChildren(), head:FindFirstChild("HeadWeld"))
+	local joint = copy.Handle:FindFirstChild("AccessoryRigidConstraint")
+	print((joint and joint.Attachment1.Parent or copy.Handle.AccessoryWeld.Part1) == other.Head)
+end
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        session.step();
+        for (_, output) in session.take_output() {
+            lines.push(output.text().to_owned());
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    assert_eq!(
+        lines.join("\n"),
+        "R15 rigid rigid true\n0 0 false false 7\n56 true 2 nil\ntrue\n\
+         R6 weld weld true\n0 0 false false 7\n56 false 2 nil\ntrue\ndone"
+    );
 }

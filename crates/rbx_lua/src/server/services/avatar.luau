@@ -54,67 +54,14 @@ function HUMANOID.GetAccessories(self)
 	return accessories(self.Parent)
 end
 
--- The attachment on the character an accessory's handle attachment names,
--- outside any accessory.
-local function matching(model, name)
-	for _, d in model:GetDescendants() do
-		if d:IsA("Attachment") and d.Name == name and not d:FindFirstAncestorWhichIsA("Accoutrement") then
-			return d
-		end
-	end
-end
-
-local function weld(parent, name, part0, part1, c0, c1)
-	local w = Instance.new("Weld")
-	w.Name = name
-	w.C0 = c0
-	w.C1 = c1
-	w.Part0 = part0
-	w.Part1 = part1
-	w.Parent = parent
-	return w
-end
-
 function HUMANOID.AddAccessory(self, accessory)
 	if not instanceOf(accessory, "Accoutrement") then
 		fail("AddAccessory should be passed a valid Accessory object.")
 	end
-	local model = self.Parent
-	accessory.Parent = model
-	local handle = accessory:FindFirstChild("Handle")
-	if not (model and handle and handle:IsA("BasePart")) then
-		return
-	end
-	for _, attachment in handle:GetChildren() do
-		if attachment:IsA("Attachment") then
-			local target = matching(model, attachment.Name)
-			if target then
-				-- A live server moves the handle onto the attachment, holds
-				-- it with a RigidConstraint and notes the handle's size
-				-- (AvatarApi `acc_new`, `acc_handle_pos`).
-				handle.CFrame = target.WorldCFrame * attachment.CFrame:Inverse()
-				local size = Instance.new("Vector3Value")
-				size.Name = "OriginalSize"
-				size.Value = handle.Size
-				size.Parent = handle
-				local rigid = Instance.new("RigidConstraint")
-				rigid.Name = "AccessoryRigidConstraint"
-				rigid.Attachment0 = attachment
-				rigid.Attachment1 = target
-				rigid.Parent = handle
-				return
-			end
-		end
-	end
-	-- No matching attachment (or none at all): the head holds it by
-	-- AttachmentPoint, with a "HeadWeld" in the head (AvatarApi
-	-- `acc_add_legacy`, `acc_add_unmatched`).
-	local head = model:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		local c0 = CFrame.new(0, 0.5, 0)
-		handle.CFrame = head.CFrame * c0 * accessory.AttachmentPoint:Inverse()
-		weld(head, "HeadWeld", head, handle, c0, accessory.AttachmentPoint)
-	end
+	accessory.Parent = self.Parent
+	-- The engine seats and holds it (`rbx_sim::accessories`), as it does for
+	-- one a script only parents to the character.
+	self["AddAccessory#hold"](self, accessory)
 end
 
 function HUMANOID.RemoveAccessories(self)

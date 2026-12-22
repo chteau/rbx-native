@@ -5,6 +5,7 @@
 //!
 //! The plan, the sources and what's left: `docs/research/local-run/`.
 
+mod accessories;
 pub mod animation;
 pub mod audio;
 mod audio_api;

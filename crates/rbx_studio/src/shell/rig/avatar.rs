@@ -180,7 +180,10 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
     let signed = client.is_signed_in();
     let avatar = client.avatar(id).map_err(|err| user_error(&err, id))?;
     let log = Mutex::new(vec![route_header(signed)]);
-    let fetched = ready(avatar, id, |asset| download(&client, asset, signed, &log))?;
+    let r15 = own_type(&avatar) == RigType::R15;
+    let fetched = ready(avatar, id, |asset| {
+        download(&client, asset, r15, signed, &log)
+    })?;
     Ok(Fetched {
         log: log.into_inner().unwrap_or_else(|e| e.into_inner()),
         ..fetched
@@ -214,11 +217,12 @@ const DOWNLOAD_ATTEMPTS: u32 = 3;
 fn download(
     client: &Client,
     asset: &AvatarAsset,
+    r15: bool,
     signed: bool,
     log: &Mutex<Vec<String>>,
 ) -> Result<Vec<u8>, String> {
     let id = asset.id;
-    let format = rbx_cloud::avatar_format(asset.asset_type.id);
+    let format = rbx_cloud::avatar_format(asset.asset_type.id, r15);
     let mut attempt = 1;
     loop {
         match client.asset_as(id, format) {
@@ -314,7 +318,7 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
             None if std::env::var_os(MOCK_LIVE_VARIABLE).is_some() => {
                 let client = Client::signed_in();
                 let signed = client.is_signed_in();
-                download(&client, worn, signed, &Mutex::new(Vec::new()))
+                download(&client, worn, true, signed, &Mutex::new(Vec::new()))
             }
             None => Err(format!("asset {asset}: no {asset}.rbxm beside {mock}")),
         }
@@ -874,6 +878,12 @@ fn layered_part(kind: u32) -> &'static str {
 /// and would seat it a torso-length off.
 fn weld_layered(dom: &mut WeakDom, rig: Ref, worn: Ref, kind: u32) -> Result<(), String> {
     let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
+    // An upgraded rig holds it by its attachment like any other accessory
+    // (Studio 0.751); the fit draws it on the body wherever the handle is.
+    let by_attachment = child_of_class(dom, handle, "Attachment").is_some();
+    if by_attachment && is_upgraded(dom, rig) && weld_accessory(dom, rig, worn).is_ok() {
+        return Ok(());
+    }
     let name = layered_part(kind);
     let part = child_named(dom, rig, name).ok_or_else(|| t!("rig2-no-part", part = name))?;
     let at = cframe_of(dom, part);
@@ -912,7 +922,31 @@ fn wear_makeup(dom: &mut WeakDom, rig: Ref, source: &WeakDom, r15: bool) -> Resu
     Ok(())
 }
 
-/// Welds the grafted accessory to the rig attachment named like its own.
+/// Whether `rig`'s joints are the upgraded ones, whose accessories are held
+/// by a `RigidConstraint` between the two attachments.
+fn is_upgraded(dom: &WeakDom, rig: Ref) -> bool {
+    child_named(dom, rig, "UpperTorso")
+        .is_some_and(|torso| child_of_class(dom, torso, "AnimationConstraint").is_some())
+}
+
+/// The attachment called `name` on `rig`'s own body: the first hat's is
+/// called the same, and a second one hung on it went where the first did.
+fn seat(dom: &WeakDom, rig: Ref, name: &str) -> Option<Ref> {
+    let parts = dom.get(rig)?.children().iter();
+    parts
+        .filter(|&&part| {
+            dom.get(part)
+                .is_some_and(|i| !matches!(i.class(), "Accessory" | "Hat"))
+        })
+        .flat_map(|&part| dom.get(part).map(|i| i.children()).unwrap_or_default())
+        .copied()
+        .find(|&a| {
+            dom.get(a)
+                .is_some_and(|i| i.class() == "Attachment" && i.name() == name)
+        })
+}
+
+/// Holds the grafted accessory to the rig attachment named like its own.
 fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> {
     let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
     // A legacy hat has no attachment of its own and sits on the head.
@@ -920,21 +954,21 @@ fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> 
     let wanted = own
         .and_then(|a| dom.get(a).map(|i| i.name().to_owned()))
         .unwrap_or_else(|| "HatAttachment".into());
-    let on_accessory = descendants(dom, worn);
-    let body = descendants(dom, rig)
-        .into_iter()
-        .find(|r| {
-            !on_accessory.contains(r)
-                && dom
-                    .get(*r)
-                    .is_some_and(|i| i.class() == "Attachment" && i.name() == wanted)
-        })
-        .ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
+    let body =
+        seat(dom, rig, &wanted).ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
     let part = dom.parent(body).ok_or(t!("rig2-attachment-no-part"))?;
     let c0 = own.map_or(Cf::at([0.; 3]), |a| cframe_of(dom, a));
     let c1 = cframe_of(dom, body);
     let at = cframe_of(dom, part).joined(&c1, &c0);
     set(dom, handle, "CFrame", Variant::CFrame(at.data()));
+    // What a character wears collides with nothing.
+    set(dom, handle, "CanCollide", Variant::Bool(false));
+    if let Some(own) = own.filter(|_| is_upgraded(dom, rig)) {
+        let rigid = dom.new_instance("RigidConstraint", "AccessoryRigidConstraint", Some(handle));
+        set(dom, rigid, "Attachment0", Variant::Ref(own));
+        set(dom, rigid, "Attachment1", Variant::Ref(body));
+        return Ok(());
+    }
     let weld = dom.new_instance("Weld", "AccessoryWeld", Some(handle));
     set(dom, weld, "Part0", Variant::Ref(handle));
     set(dom, weld, "Part1", Variant::Ref(part));

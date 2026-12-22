@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Places saved by today's Studio keep their asset ids for scripts.** Studio now writes a mesh, image or sound link only under its new `Content` name, so once such a place was opened here a script read `MeshId`, `TextureID`, `Image` and `SoundId` as empty, and none of its sounds loaded. Both names are filled in when the file is read now (@chteau)
+- **Hats sit, weigh and collide like Studio's.** A second hat was hung on the first one instead of the head, every hat added its weight to the character, and worn hats bumped into things. They all go on the body now, weigh nothing and don't collide while they're worn, and a hat a script just parents to a character is put on, as `AddAccessory` does. Taken off, it's a normal part again. R15 characters hold them with a `RigidConstraint` and have a `MeshPart` for a handle, R6 ones a `Weld` (@chteau)
 - **Dawn, dusk and night are lit like Studio's.** The sun now goes by the clock the way Studio's does: full from 6:30 to 17:30, yellow through dawn, gone within a quarter of an hour at dusk, with a dim moon later on. Moonlight was about three times too bright in a place with no environment light, and the side of a part turned from the sun got a bit of light that Studio doesn't give it. With `EnvironmentDiffuseScale` over a half, nights stay brighter, as they do in Studio (@chteau)
 - **A `SurfaceLight` lights the face it's on.** Under Future the face stayed black while everything in front of it lit up. It glows with the light's own colour and `Brightness` now, whatever its `Range` and `Angle` (@chteau)
 - **`Lighting:GetMoonDirection()` works.** It returned nil in Edit and in Local Run (@chteau)

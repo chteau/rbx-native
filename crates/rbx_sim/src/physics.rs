@@ -263,7 +263,10 @@ impl Shared {
 
 /// A part's volume times its density, read from the DOM.
 fn part_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f64> {
-    let data = PartData::read(db, dom.get(part)?)?;
+    let data = PartData::read_in(dom, db, part)?;
+    if data.worn {
+        return Some(0.0);
+    }
     Some(data.volume() * f64::from(data.physics[0]))
 }
 
@@ -274,7 +277,7 @@ fn assembly_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f6
     let (parts, _) = crate::ownership::assembly_in_dom(dom, db, part);
     let root = crate::joints::root_of(dom, db, &parts);
     parts.iter().try_fold(0.0, |sum, &p| {
-        let data = PartData::read(db, dom.get(p)?)?;
+        let data = PartData::read_in(dom, db, p)?;
         if data.anchored {
             return Some(f64::INFINITY);
         }
@@ -312,7 +315,7 @@ pub(crate) fn mass_props(
 ) -> Option<MassProps> {
     let data: Vec<PartData> = parts
         .iter()
-        .filter_map(|p| PartData::read(db, dom.get(*p)?))
+        .filter_map(|p| PartData::read_in(dom, db, *p))
         .collect();
     // All massless, the root alone weighs.
     let all_massless = data.iter().all(|d| d.massless);
@@ -1379,7 +1382,7 @@ impl World {
                 continue;
             };
             stack.extend(instance.children().iter().rev());
-            if let Some(part) = PartData::read(db, instance) {
+            if let Some(part) = PartData::read_in(dom, db, at) {
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
                 joints.push(joint);
@@ -1473,7 +1476,7 @@ impl World {
             if self.parts.contains_key(&at) || self.joints.contains(&at) {
                 continue;
             }
-            if let Some(part) = PartData::read(db, instance) {
+            if let Some(part) = PartData::read_in(dom, db, at) {
                 if self.jointed.contains(&at) {
                     return false;
                 }
@@ -1548,7 +1551,7 @@ impl World {
             .iter()
             .flat_map(|&i| self.assemblies[i].parts.iter().copied())
             .filter(|&p| present(p))
-            .map(|p| PartData::read(db, dom.get(p)?))
+            .map(|p| PartData::read_in(dom, db, p))
             .collect::<Option<Vec<_>>>()
         else {
             return false;
@@ -1597,7 +1600,7 @@ impl World {
             let Some(data) = self.assemblies[i]
                 .parts
                 .iter()
-                .map(|p| PartData::read(db, dom.get(*p)?))
+                .map(|p| PartData::read_in(dom, db, *p))
                 .collect::<Option<Vec<_>>>()
             else {
                 return false;
@@ -1676,7 +1679,7 @@ impl World {
         let Some(data) = assemblies
             .iter()
             .flat_map(|&i| self.assemblies[i].parts.iter())
-            .map(|p| PartData::read(db, dom.get(*p)?))
+            .map(|p| PartData::read_in(dom, db, *p))
             .collect::<Option<Vec<_>>>()
         else {
             return false;
@@ -1915,11 +1918,12 @@ impl World {
             };
             let assembly = &self.assemblies[placed.assembly];
             // A massless part reads 0 unless it is the root (Studio).
-            let own = if part.massless && assembly.parts.first() != Some(&part.referent) {
-                0.0
-            } else {
-                part.volume() * f64::from(part.physics[0])
-            };
+            let own =
+                if part.worn || part.massless && assembly.parts.first() != Some(&part.referent) {
+                    0.0
+                } else {
+                    part.volume() * f64::from(part.physics[0])
+                };
             let total = if assembly.anchored {
                 f64::INFINITY
             } else {

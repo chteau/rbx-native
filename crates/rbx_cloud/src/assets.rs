@@ -193,9 +193,15 @@ impl Client {
 /// source is a `SpecialMesh` on a static mesh whose face never moves.
 /// Studio 0.751: `CreateHumanoidModelFromDescription` with the Silly Fun
 /// head builds the `MeshPart` form's mesh, and `JawDrop` opens its mouth
-/// but not the `SpecialMesh` form's.
-pub fn avatar_format(asset_type: u32) -> Option<&'static str> {
-    (asset_type == 79).then_some("avatar_meshpart_head")
+/// but not the `SpecialMesh` form's. A rigid accessory (8, 41 to 47) an R15
+/// character wears has a `MeshPart` for its handle there too, where an R6 one
+/// keeps the source's `Part` and `SpecialMesh`.
+pub fn avatar_format(asset_type: u32, r15: bool) -> Option<&'static str> {
+    match asset_type {
+        79 => Some("avatar_meshpart_head"),
+        8 | 41..=47 if r15 => Some("avatar_meshpart_accessory"),
+        _ => None,
+    }
 }
 
 /// Asks for `format` (see [`Client::asset_as`]) on a delivery request.
@@ -682,12 +688,12 @@ mod tests {
                 _ => (500, None, vec![]),
             }
         });
-        let head = super::avatar_format(79);
+        let head = super::avatar_format(79, true);
         let signed_out = mock_client(&root, false);
         assert_eq!(signed_out.asset_as(1, head).unwrap().bytes, b"meshpart");
         assert_eq!(
             signed_out
-                .asset_as(1, super::avatar_format(8))
+                .asset_as(1, super::avatar_format(8, false))
                 .unwrap()
                 .bytes,
             b"source"

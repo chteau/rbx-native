@@ -139,18 +139,23 @@ fn a_cap_is_welded_to_the_head_attachment_and_clothing_is_copied() {
     let weld = all
         .iter()
         .copied()
-        .find(|&r| dom.get(r).is_some_and(|i| i.name() == "AccessoryWeld"))
+        .find(|&r| {
+            dom.get(r)
+                .is_some_and(|i| i.name() == "AccessoryRigidConstraint")
+        })
         .unwrap();
-    let Some(Variant::Ref(part1)) = dom.get(weld).unwrap().properties().get("Part1") else {
-        panic!("weld has no Part1");
-    };
-    assert_eq!(dom.get(*part1).unwrap().name(), "Head");
+    let part1 = held_to(&dom, weld);
+    assert_eq!(dom.get(part1).unwrap().name(), "Head");
     let handle = dom.parent(weld).unwrap();
+    assert_eq!(
+        dom.get(handle).unwrap().properties().get("CanCollide"),
+        Some(&Variant::Bool(false))
+    );
     assert_eq!(dom.get(handle).unwrap().name(), "Handle");
     // The cap's attachment sits 0.5 under its handle's centre, on the head's
     // HatAttachment: the handle centre is half a stud above that.
-    let head = cframe_of(&dom, *part1);
-    let hat_at = child_named(&dom, *part1, "HatAttachment").unwrap();
+    let head = cframe_of(&dom, part1);
+    let hat_at = child_named(&dom, part1, "HatAttachment").unwrap();
     let wanted = head.mul(&cframe_of(&dom, hat_at)).p[1] + 0.5;
     assert!((cframe_of(&dom, handle).p[1] - wanted).abs() < 1e-3);
     // build_rig makes no Shirt, so the worn one is created.
@@ -163,6 +168,41 @@ fn a_cap_is_welded_to_the_head_attachment_and_clothing_is_copied() {
             .get("ShirtTemplate"),
         Some(&uri("rbxassetid://55"))
     );
+}
+
+/// The body part an accessory's `RigidConstraint` holds it to.
+fn held_to(dom: &WeakDom, rigid: Ref) -> Ref {
+    let Some(Variant::Ref(on)) = dom.get(rigid).unwrap().properties().get("Attachment1") else {
+        panic!("held to nothing");
+    };
+    dom.parent(*on).unwrap()
+}
+
+/// Two hats are both on the head: the second was hung on the first, whose
+/// handle has a `HatAttachment` too. An R6 rig welds them.
+#[test]
+fn a_second_hat_sits_on_the_head_and_not_on_the_first() {
+    for (kind, joint) in [("R15", "AccessoryRigidConstraint"), ("R6", "AccessoryWeld")] {
+        let avatar = Avatar::from_json(&avatar_json(kind, "")).unwrap();
+        let (mut dom, rig, _) = rig_of(&avatar);
+        dress(
+            &mut dom,
+            rig,
+            &[worn_asset(1, 8, cap()), worn_asset(2, 8, cap())],
+        );
+        let head = child_named(&dom, rig, "Head").unwrap();
+        let hats = children_of(&dom, rig, "Accessory");
+        assert_eq!(hats.len(), 2);
+        for hat in hats {
+            let handle = child_named(&dom, hat, "Handle").unwrap();
+            let held = child_named(&dom, handle, joint).unwrap();
+            let on = match dom.get(held).unwrap().properties().get("Part1") {
+                Some(Variant::Ref(part)) => *part,
+                _ => held_to(&dom, held),
+            };
+            assert_eq!(on, head, "{kind}");
+        }
+    }
 }
 
 fn children_of(dom: &WeakDom, parent: Ref, class: &str) -> Vec<Ref> {
@@ -226,11 +266,8 @@ fn a_layered_accessory_keeps_its_wrap_layer_and_sits_on_its_attachment() {
         .find(|&r| dom.get(r).is_some_and(|i| i.name() == "Handle"))
         .unwrap();
     assert_eq!(children_of(&dom, handle, "WrapLayer").len(), 1);
-    let weld = child_named(&dom, handle, "AccessoryWeld").unwrap();
-    let Some(Variant::Ref(part)) = dom.get(weld).unwrap().properties().get("Part1") else {
-        panic!("weld has no Part1");
-    };
-    assert_eq!(dom.get(*part).unwrap().name(), "UpperTorso");
+    let held = child_named(&dom, handle, "AccessoryRigidConstraint").unwrap();
+    assert_eq!(dom.get(held_to(&dom, held)).unwrap().name(), "UpperTorso");
 }
 
 #[test]
@@ -894,11 +931,8 @@ fn a_dynamic_head_keeps_a_neutral_face_controls_takes_face_accessories_and_recor
         Some(&Variant::String("rbxassetid://13".into()))
     );
     let handle = child_named(&dom, child_named(&dom, rig, "Glasses").unwrap(), "Handle").unwrap();
-    let weld = child_named(&dom, handle, "AccessoryWeld").unwrap();
-    assert_eq!(
-        dom.get(weld).unwrap().properties().get("Part1"),
-        Some(&Variant::Ref(head))
-    );
+    let held = child_named(&dom, handle, "AccessoryRigidConstraint").unwrap();
+    assert_eq!(held_to(&dom, held), head);
 }
 
 #[test]

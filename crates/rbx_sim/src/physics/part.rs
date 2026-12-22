@@ -48,6 +48,8 @@ pub(crate) struct PartData {
     pub(crate) can_collide: bool,
     pub(super) can_touch: bool,
     pub(super) massless: bool,
+    /// An accessory a character holds: weighs nothing, even alone.
+    pub(super) worn: bool,
     pub(crate) collision_group: String,
     /// Density, friction, elasticity, friction weight, elasticity weight.
     pub(super) physics: [f32; 5],
@@ -88,6 +90,18 @@ fn vector(db: &ReflectionDatabase, instance: &Instance, names: &[&str]) -> Vecto
 }
 
 impl PartData {
+    /// [`PartData::read`], and what the part is to the instances around it.
+    pub(super) fn read_in(
+        dom: &rbx_dom::WeakDom,
+        db: &ReflectionDatabase,
+        part: Ref,
+    ) -> Option<PartData> {
+        let mut data = PartData::read(db, dom.get(part)?)?;
+        data.worn = crate::accessories::is_worn(dom, db, part);
+        data.massless |= data.worn;
+        Some(data)
+    }
+
     pub(crate) fn read(db: &ReflectionDatabase, instance: &Instance) -> Option<PartData> {
         let class = instance.class();
         // Terrain is a BasePart with voxels, not a shape: not simulated yet.
@@ -153,6 +167,7 @@ impl PartData {
             can_collide: flag(db, instance, "CanCollide", true),
             can_touch: flag(db, instance, "CanTouch", true),
             massless: flag(db, instance, "Massless", false),
+            worn: false,
             collision_group,
             physics: physics(db, instance),
             mesh_id: mesh_id(db, instance),

@@ -51,6 +51,7 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
         || (is_seat(class) && key == "Sit")
         || crate::players::is_method(class, key)
         || crate::gui::is_method(class, key)
+        || (class == "Humanoid" && key == crate::accessories::HOLD)
         || crate::tools::is_method(class, key)
         || crate::sound::is_method(class, key)
         || crate::audio_api::is_method(class, key)
@@ -108,6 +109,12 @@ pub(crate) fn call(
     let mut dom = dom.borrow_mut();
     if class == "Model" && method == "MoveTo" {
         return crate::players::model_move_to(&mut dom, db, referent, &args);
+    }
+    if method == crate::accessories::HOLD {
+        if let Some(Arg::Instance(accessory)) = args.first() {
+            crate::accessories::hold(&mut dom, db, *accessory);
+        }
+        return Ok(CallReply::default());
     }
     let mut shared = shared.borrow_mut();
     if crate::gui::is_method(class, method) {

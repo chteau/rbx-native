@@ -2536,6 +2536,11 @@ impl Simulation {
                 }
                 Change::Property { referent, name } => self.property_changed(referent, &name),
                 Change::Added(referent) | Change::Parent { referent, .. } => {
+                    let moved = match change {
+                        Change::Parent { old, .. } => Some(old),
+                        _ => None,
+                    };
+                    self.wear(referent, moved);
                     if !in_workspace(&self.dom.borrow(), referent) {
                         let dom = self.dom.borrow();
                         self.removed.extend(
@@ -2571,6 +2576,21 @@ impl Simulation {
             }
         }
         self.shared.borrow_mut().placed_alone.clear();
+    }
+
+    /// An accessory a server script parented to a character is put on, as
+    /// `AddAccessory` would, and one it moved out (`moved`: from where) is
+    /// taken off. A client is sent what holds it.
+    fn wear(&mut self, referent: Ref, moved: Option<Option<Ref>>) {
+        let put_on = !self.shared.borrow().players.client
+            && crate::accessories::is_accessory(&self.dom.borrow(), self.db, referent);
+        if put_on {
+            let mut dom = self.dom.borrow_mut();
+            if let Some(old) = moved {
+                crate::accessories::let_go(&mut dom, self.db, referent, old);
+            }
+            crate::accessories::hold(&mut dom, self.db, referent);
+        }
     }
 
     fn property_changed(&mut self, referent: Ref, name: &str) {

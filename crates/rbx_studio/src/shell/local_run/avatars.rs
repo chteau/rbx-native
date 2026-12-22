@@ -26,8 +26,8 @@ use rbx_dom::{Ref, Variant, WeakDom};
 use serde::{Deserialize, Serialize};
 
 use crate::shell::rig::{
-    apply_packages, build_rig, describe_avatar, dress, gather, options_for, BodyColors, Fetched,
-    JointStyle, RigOptions,
+    apply_packages, build_rig, describe_avatar, dress, gather, options_for, own_type, BodyColors,
+    Fetched, JointStyle, RigOptions, RigType,
 };
 
 /// The player a run is played as.
@@ -294,7 +294,8 @@ impl StudioAvatars {
                 let _ = fs::write(root.join("last_user"), user.to_string());
             }
         }
-        Ok(gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        Ok(gather(avatar, |asset| self.download(asset, r15)))
     }
 
     /// The avatar as the cache last saw it.
@@ -302,7 +303,8 @@ impl StudioAvatars {
         let dir = root()?.join(user.to_string());
         let avatar = Avatar::from_json(&fs::read(dir.join("avatar.json")).ok()?).ok()?;
         self.learn(&avatar);
-        Some(gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        Some(gather(avatar, |asset| self.download(asset, r15)))
     }
 
     /// An asset, in the form Studio loads it (see
@@ -310,9 +312,9 @@ impl StudioAvatars {
     /// there (an id's content doesn't change; older builds kept avatar
     /// assets under `avatars/assets/`, still read), else from Roblox, kept
     /// for next time.
-    fn download(&self, asset: &AvatarAsset) -> Result<Vec<u8>, String> {
+    fn download(&self, asset: &AvatarAsset, r15: bool) -> Result<Vec<u8>, String> {
         let id = asset.id;
-        let format = rbx_cloud::avatar_format(asset.asset_type.id);
+        let format = rbx_cloud::avatar_format(asset.asset_type.id, r15);
         let cache = rbx_assets::AssetCache::new(None).ok();
         if let Some(bytes) = cache.as_ref().and_then(|c| c.get_id_as(id, format)) {
             return Ok(bytes);
@@ -326,13 +328,16 @@ impl StudioAvatars {
                 Ok(bytes) => bytes,
                 // Offline with only the source kept: the head, if not its face.
                 Err(_) if format.is_some() => {
-                    return self.download(&AvatarAsset {
-                        asset_type: AssetType {
-                            id: 0,
-                            name: String::new(),
+                    return self.download(
+                        &AvatarAsset {
+                            asset_type: AssetType {
+                                id: 0,
+                                name: String::new(),
+                            },
+                            ..asset.clone()
                         },
-                        ..asset.clone()
-                    })
+                        r15,
+                    )
                 }
                 Err(err) => return Err(err),
             },
@@ -575,7 +580,8 @@ impl rbx_sim::Avatars for StudioAvatars {
         let id = u64::try_from(outfit_id).map_err(|_| format!("Outfit {outfit_id} not found"))?;
         let avatar = self.client.outfit(id).map_err(|err| err.to_string())?;
         self.learn(&avatar);
-        description_of(&gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        description_of(&gather(avatar, |asset| self.download(asset, r15)))
     }
 
     fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
@@ -584,7 +590,8 @@ impl rbx_sim::Avatars for StudioAvatars {
         if r6 {
             avatar.avatar_type = "R6".to_owned();
         }
-        let fetched = gather(avatar, |asset| self.download(asset));
+        let r15 = own_type(&avatar) == RigType::R15;
+        let fetched = gather(avatar, |asset| self.download(asset, r15));
         Ok(build(
             &fetched,
             self.joints,
