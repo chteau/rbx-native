@@ -7,8 +7,10 @@
 //! one, like any newer dump, spells them `ContentId`. Whichever spelling the
 //! dump uses is the one matched here.
 
+use std::collections::{BTreeSet, HashMap};
+
 use rbx_dom::twin::{agreed_uri, twin_shaped, twin_uri};
-use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
+use rbx_dom::{Content, Instance, PropName, Ref, Variant, WeakDom};
 
 use crate::class::ClassDescriptor;
 use crate::database::ReflectionDatabase;
@@ -182,6 +184,53 @@ impl ReflectionDatabase {
         fixed
     }
 
+    /// Gives every instance that holds only the `Content` half of a pair its
+    /// ContentId too, for a file just read: Studio saves `MeshContent` and
+    /// `AudioContent` alone now, while scripts and most of what draws or
+    /// plays an asset ask for `MeshId` and `SoundId`. Returns each class and
+    /// ContentId it filled in, once. Unlogged, as a file being read is.
+    pub fn fill_content_ids(&self, dom: &mut WeakDom) -> Vec<(String, String)> {
+        // A place holds thousands of instances of a few dozen classes.
+        let mut ids: HashMap<String, HashMap<PropName, Option<PropName>>> = HashMap::new();
+        let mut filled = BTreeSet::new();
+        let mut stack = dom.root_refs().to_vec();
+        while let Some(referent) = stack.pop() {
+            let Some(instance) = dom.get_mut(referent) else {
+                continue;
+            };
+            stack.extend(instance.children().iter().copied());
+            let mut missing: Vec<(PropName, Variant)> = Vec::new();
+            for (key, value) in instance.properties().iter() {
+                if !matches!(value, Variant::Content(_)) || !key.as_str().ends_with("Content") {
+                    continue;
+                }
+                let class = instance.class();
+                if !ids.contains_key(class) {
+                    ids.insert(class.to_owned(), HashMap::new());
+                }
+                let id = ids.get_mut(class).and_then(|of_class| {
+                    *of_class.entry(*key).or_insert_with(|| {
+                        let id = self.content_id_of_twin(class, key.as_str())?;
+                        Some(id.as_str().into())
+                    })
+                });
+                if let (Some(id), Some(uri)) = (id, twin_uri(value)) {
+                    if !instance.properties().contains_key(id.as_str()) {
+                        missing.push((id, Variant::String(uri.to_owned())));
+                    }
+                }
+            }
+            for (id, value) in missing {
+                filled.insert((instance.class().to_owned(), id));
+                instance.properties_mut().insert(id, value);
+            }
+        }
+        filled
+            .into_iter()
+            .map(|(class, id)| (class, id.to_string()))
+            .collect()
+    }
+
     /// Every `Content` property `class` saves to a file, its own and
     /// inherited, with what a fresh instance holds there: its default, or
     /// none. Studio writes each one into a place, set or not.
@@ -344,6 +393,61 @@ mod tests {
         assert!(db
             .saved_contents("MeshPart")
             .all(|(_, content)| content == Content::None));
+    }
+
+    /// How Studio 0.751 saves a `Sound` and a `MeshPart`.
+    #[test]
+    fn an_instance_with_only_the_content_half_gets_its_content_id() {
+        let mut dom = WeakDom::new();
+        let uri = |s: &str| Variant::Content(Content::Uri(s.to_owned()));
+        let mut add = |class: &str, pairs: Vec<(&str, Variant)>| {
+            let referent = Ref::new(dom.next_ref());
+            let mut instance = Instance::new(referent, class, class);
+            for (name, value) in pairs {
+                instance.properties_mut().insert(name.into(), value);
+            }
+            dom.insert(instance);
+            referent
+        };
+        let sound = add("Sound", vec![("AudioContent", uri("rbxassetid://1"))]);
+        let mesh = add(
+            "MeshPart",
+            vec![
+                ("MeshContent", uri("rbxassetid://2")),
+                ("TextureContent", Variant::Content(Content::None)),
+            ],
+        );
+        let both = add(
+            "Decal",
+            vec![
+                ("Texture", Variant::String("rbxassetid://3".into())),
+                ("TextureContent", uri("rbxassetid://3")),
+            ],
+        );
+        let filled = ReflectionDatabase::shared().fill_content_ids(&mut dom);
+        let pair = |class: &str, id: &str| (class.to_owned(), id.to_owned());
+        assert_eq!(
+            filled,
+            [
+                pair("MeshPart", "MeshId"),
+                pair("MeshPart", "TextureID"),
+                pair("Sound", "SoundId")
+            ]
+        );
+        let held = |referent, name: &str| dom.get(referent).unwrap().properties()[name].clone();
+        assert_eq!(
+            held(sound, "SoundId"),
+            Variant::String("rbxassetid://1".into())
+        );
+        assert_eq!(
+            held(mesh, "MeshId"),
+            Variant::String("rbxassetid://2".into())
+        );
+        assert_eq!(held(mesh, "TextureID"), Variant::String(String::new()));
+        assert_eq!(
+            held(both, "Texture"),
+            Variant::String("rbxassetid://3".into())
+        );
     }
 
     #[test]

@@ -46,8 +46,9 @@ pub fn deserialize_with_names(
     let (classes, class_names) = insert_instances(&mut dom, &chunks)?;
     let shared = shared_strings(&chunks)?;
 
-    let names = apply_properties(&mut dom, &chunks, &classes, &class_names, &shared);
+    let mut names = apply_properties(&mut dom, &chunks, &classes, &class_names, &shared);
     apply_parents(&mut dom, &chunks)?;
+    names.extend(rbx_reflection::ReflectionDatabase::shared().fill_content_ids(&mut dom));
 
     Ok((dom, names))
 }
