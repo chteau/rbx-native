@@ -18,6 +18,7 @@
 
 mod labels;
 mod layout;
+mod settled;
 mod text;
 mod translations;
 
@@ -206,6 +207,9 @@ pub struct Gui {
     pub(crate) laid: Vec<Laid>,
     /// Text measured by earlier layouts.
     texts: Texts,
+    settled: settled::Settled,
+    /// Times the GUI was laid out, for tests.
+    pub(crate) layouts: u64,
     mouse: [f32; 2],
     hover: Vec<Ref>,
     /// The GuiButton each mouse button went down on.
@@ -244,6 +248,8 @@ impl Default for Gui {
             safe_insets: [0.0; 4],
             laid: Vec::new(),
             texts: Texts::default(),
+            settled: settled::Settled::default(),
+            layouts: 0,
             mouse: [0.0; 2],
             hover: Vec::new(),
             pressed: [None; 2],
@@ -401,7 +407,37 @@ impl Gui {
         }
     }
 
+    ///
+    /// Nothing is laid out again while nothing in `root` changed.
     pub(crate) fn relayout(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
+        let given = (root, self.viewport, self.safe_insets, text::generation());
+        if !self.settled.holds(dom, given) {
+            self.lay_out(dom, db, root);
+            let follows = self.laid.iter().any(|l| {
+                l.screen
+                    && dom
+                        .get(l.referent)
+                        .is_some_and(|i| i.class() == "BillboardGui")
+            });
+            self.settled.laid(dom, given, follows);
+            self.layouts += 1;
+        }
+        // A box a script focused while it was hidden loses it all the same.
+        if self
+            .focus
+            .is_some_and(|f| !self.laid.iter().any(|l| l.referent == f && l.shown))
+        {
+            self.focus = None;
+        }
+    }
+
+    /// Takes note of `changes`, drained from the DOM's log (numbered from
+    /// `first`): a layout still stands while none touch it.
+    pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[rbx_dom::Change]) {
+        self.settled.note(dom, first, changes);
+    }
+
+    fn lay_out(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
         let (laid, writes) = layout::layout(
             dom,
             db,
@@ -437,12 +473,6 @@ impl Gui {
                     let _ = dom.set_property(laid.referent, name, value);
                 }
             }
-        }
-        if self
-            .focus
-            .is_some_and(|f| !self.laid.iter().any(|l| l.referent == f && l.shown))
-        {
-            self.focus = None;
         }
     }
 

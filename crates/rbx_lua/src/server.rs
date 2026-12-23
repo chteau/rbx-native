@@ -1277,8 +1277,9 @@ impl ServerVm {
         f: impl FnOnce(&Lua) -> mlua::Result<()>,
     ) -> Vec<Change> {
         let deadline = crate::engine::scheduler::Deadline::arm(&self.lua, self.budget);
+        let spent = crate::engine::scheduler::Deadline::spent(deadline);
         self.lua.set_interrupt(move |_| {
-            if Instant::now() >= deadline.get() {
+            if spent() {
                 Err(mlua::Error::runtime(TIMEOUT))
             } else {
                 Ok(VmState::Continue)

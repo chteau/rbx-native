@@ -405,6 +405,9 @@ pub(crate) fn reset_rounds(lua: &Lua) {
     engine(lua).scheduler.borrow_mut().causes = Default::default();
 }
 
+/// Interrupts between two looks at the clock.
+const TURNS: u32 = 64;
+
 /// The script timeout's deadline, which the VM's interrupt reads: as in
 /// Roblox, each resumption of a script thread gets the whole budget, and a
 /// thread that runs past it dies alone, the threads after it still run.
@@ -422,6 +425,24 @@ impl Deadline {
             budget,
         });
         at
+    }
+
+    /// What the VM's interrupt asks: whether the time armed in `at` is up.
+    /// Luau interrupts on every loop turn and call, so the clock is read
+    /// once in [`TURNS`]: reading it each time took a busy script a tenth
+    /// of its time. Once it is up it stays so, whatever catches the error.
+    pub(crate) fn spent(at: Rc<Cell<Instant>>) -> impl Fn() -> bool {
+        let turns = Cell::new(0);
+        move || {
+            let turn = turns.get();
+            if turn > 0 {
+                turns.set(turn - 1);
+                return false;
+            }
+            let spent = Instant::now() >= at.get();
+            turns.set(if spent { 0 } else { TURNS });
+            spent
+        }
     }
 
     /// Runs `f`, a thread's resumption, with the whole budget, and gives

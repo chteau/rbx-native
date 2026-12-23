@@ -1,6 +1,6 @@
 //! Starting a chunk, resuming its threads from the host, cancelling them.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mlua::{Function, MultiValue, Table, Value, VmState};
 use rbx_dom::WeakDom;
@@ -101,8 +101,9 @@ impl Runtime {
     /// every change a run made.
     pub fn resume(&mut self) -> Step {
         let deadline = Deadline::arm(&self.lua, self.budget);
+        let spent = Deadline::spent(deadline);
         self.lua.set_interrupt(move |_| {
-            if Instant::now() >= deadline.get() {
+            if spent() {
                 Err(mlua::Error::runtime(TIMEOUT))
             } else {
                 Ok(VmState::Continue)

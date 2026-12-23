@@ -303,6 +303,7 @@ fn touching(physics: &dyn Physics, dom: &WeakDom, db: &ReflectionDatabase, part:
     };
     let filter = QueryFilter {
         parts: [part].into_iter().collect(),
+        under: Default::default(),
         include: false,
         respect_can_collide: false,
         collision_group: "Default".into(),

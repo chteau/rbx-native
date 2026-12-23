@@ -88,3 +88,20 @@ fn resolve_error_raises_in_thread() {
         .unwrap()
         .contains("nope"));
 }
+
+/// The clock is read once in a while, but no later than `TURNS` turns, and
+/// a spent budget stays spent until it is armed again.
+#[test]
+fn a_spent_budget_is_noticed_within_a_few_turns() {
+    let now = std::time::Instant::now();
+    let later = now + std::time::Duration::from_secs(3600);
+    let at = std::rc::Rc::new(std::cell::Cell::new(later));
+    let spent = super::Deadline::spent(at.clone());
+    assert!(!spent());
+    at.set(now);
+    let turns = (0..1000).take_while(|_| !spent()).count();
+    assert_eq!(turns, super::TURNS as usize);
+    assert!(spent() && spent());
+    at.set(later);
+    assert!(!spent());
+}

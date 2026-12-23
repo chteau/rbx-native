@@ -113,10 +113,15 @@ pub(crate) struct Texts {
     known: HashMap<Ref, Known>,
 }
 
+/// The faces text is measured in now (see [`TextFitter::generation`]).
+pub(super) fn generation() -> u64 {
+    fitter().map_or(0, |fitter| fitter.generation())
+}
+
 impl Texts {
     /// Forgets objects gone from `dom`, and everything once a face lands.
     pub(crate) fn begin(&mut self, dom: &WeakDom) {
-        let generation = fitter().map_or(0, |fitter| fitter.generation());
+        let generation = generation();
         if generation != self.generation {
             self.generation = generation;
             self.known.clear();

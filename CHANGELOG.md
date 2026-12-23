@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local Run: scripts, raycasts and big interfaces cost less.** The script timeout read the clock on every turn of every loop, a raycast that ignores a whole crowd listed everybody in it first, and your screen's interface was laid out again 60 times a second even when nothing in it had moved. A busy city's step takes about a third less time (@chteau)
 - **Local Run: a folder a script puts away really goes, and comes back whole.** Setting `Parent = nil` on a folder or model full of parts took it out of the game but left its parts drawn in the viewport, so a map that swaps a building's far version for its near one showed both at once. And when the script parented it back later, it came back empty in the viewport and the Explorer. Both work now (@chteau)
 - **Local Run: a joint no animation moves goes back to rest, like Studio.** While any animation plays on a character, every joint it doesn't touch (a tool's or an accessory's `Motor6D` included) is put back to its rest pose each frame, and your own character's are even with nothing playing. Ours kept whatever a script last wrote to `Transform`, so a pose set once stuck here and vanished in Studio. A rig inside the character with its own `Humanoid` or `AnimationController` is left alone (@chteau)
 - **Local Run: `StarterPlayer.LoadCharacterAppearance` works.** Turned off, players still spawned in their avatar. They spawn as Studio's plain grey body now, and `CharacterAppearanceLoaded` doesn't fire (@chteau)

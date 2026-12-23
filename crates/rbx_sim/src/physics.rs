@@ -242,6 +242,7 @@ impl Shared {
     /// `first`), for the indexes kept up from its edits.
     pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[rbx_dom::Change]) {
         self.humanoids.note(dom, first, changes);
+        self.gui.note(dom, first, changes);
         if let Some(q) = &self.queries {
             q.spatial.borrow_mut().note(dom, q.db, first, changes);
         }
@@ -358,7 +359,7 @@ pub(crate) fn mass_props(
 pub struct Bridge(pub Rc<RefCell<Shared>>);
 
 impl Bridge {
-    fn query<R>(&self, f: impl FnOnce(&Spatial, &CollisionGroups) -> R) -> Option<R> {
+    fn query<R>(&self, f: impl FnOnce(&Spatial, &WeakDom, &CollisionGroups) -> R) -> Option<R> {
         let (dom, db, groups, spatial, moved) = {
             let mut shared = self.0.borrow_mut();
             let moved = std::mem::take(&mut shared.moved);
@@ -375,18 +376,23 @@ impl Bridge {
         let mut spatial = spatial.borrow_mut();
         spatial.refresh(&dom, db, moved);
         let groups = groups.borrow();
-        Some(f(&spatial, &groups))
+        Some(f(&spatial, &dom, &groups))
     }
 }
 
 impl Bridge {
     /// Whether a query's filter lets it hit terrain.
     fn terrain_allowed(&self, filter: &QueryFilter) -> bool {
-        let shared = self.0.borrow();
-        shared
-            .terrain
-            .referent
-            .is_some_and(|t| filter.parts.contains(&t) == filter.include)
+        let (terrain, dom) = {
+            let shared = self.0.borrow();
+            let dom = shared.queries.as_ref().map(|q| q.dom.clone());
+            match (shared.terrain.referent, dom) {
+                (Some(terrain), Some(dom)) => (terrain, dom),
+                _ => return false,
+            }
+        };
+        let named = filter.names(&dom.borrow(), terrain);
+        named == filter.include
     }
 }
 
@@ -404,7 +410,7 @@ impl Physics for Bridge {
         direction: [f64; 3],
         filter: &QueryFilter,
     ) -> Option<QueryHit> {
-        let part = self.query(|s, g| s.raycast(origin, direction, filter, g))?;
+        let part = self.query(|s, d, g| s.raycast(origin, direction, filter, d, g))?;
         let terrain = self
             .terrain_allowed(filter)
             .then(|| {
@@ -425,7 +431,7 @@ impl Physics for Bridge {
         direction: [f64; 3],
         filter: &QueryFilter,
     ) -> Option<QueryHit> {
-        let part = self.query(|s, g| s.shapecast(shape, from, direction, filter, g))?;
+        let part = self.query(|s, d, g| s.shapecast(shape, from, direction, filter, d, g))?;
         let terrain = self
             .terrain_allowed(filter)
             .then(|| {
@@ -444,7 +450,7 @@ impl Physics for Bridge {
         exact: bool,
         filter: &QueryFilter,
     ) -> Vec<Ref> {
-        self.query(|s, g| s.overlap(shape, at, exact, filter, g))
+        self.query(|s, d, g| s.overlap(shape, at, exact, filter, d, g))
             .unwrap_or_default()
     }
 

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use mlua::{AnyUserData, Lua, Result, Value};
-use rbx_dom::{CFrameData, Ref, Vector3Data};
+use rbx_dom::{CFrameData, Ref, Vector3Data, WeakDom};
 
 use super::Physics;
 use crate::ctx::Ctx;
@@ -19,8 +19,10 @@ const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 /// Which parts a query may return.
 #[derive(Debug, Clone)]
 pub struct QueryFilter {
-    /// Every `BasePart` at or under the instances the params list.
+    /// The parts it names.
     pub parts: HashSet<Ref>,
+    /// The instances the params list: it names every part at or under one.
+    pub under: HashSet<Ref>,
     /// `true` for an `Include` filter, `false` for `Exclude`.
     pub include: bool,
     pub respect_can_collide: bool,
@@ -29,6 +31,28 @@ pub struct QueryFilter {
     pub max_parts: usize,
     /// `RaycastParams.IgnoreWater`: rays go through terrain water.
     pub ignore_water: bool,
+}
+
+impl QueryFilter {
+    /// Whether the filter names `part`. Asked of the few parts a query comes
+    /// near, from the part up: listing all that is under the instances cost
+    /// a game that excludes its whole crowd more than the ray itself.
+    pub fn names(&self, dom: &WeakDom, part: Ref) -> bool {
+        if self.parts.contains(&part) {
+            return true;
+        }
+        if self.under.is_empty() {
+            return false;
+        }
+        let mut at = Some(part);
+        while let Some(here) = at {
+            if self.under.contains(&here) {
+                return true;
+            }
+            at = dom.parent(here);
+        }
+        false
+    }
 }
 
 /// The shape a query sweeps or tests.
@@ -56,25 +80,7 @@ fn array(v: Vector3Data) -> [f64; 3] {
     [f64::from(v.x), f64::from(v.y), f64::from(v.z)]
 }
 
-fn expand(ctx: &Ctx, roots: &[Ref]) -> HashSet<Ref> {
-    let db = ctx.database();
-    let dom = ctx.dom();
-    let mut found = HashSet::new();
-    let mut stack = roots.to_vec();
-    while let Some(at) = stack.pop() {
-        let Some(instance) = dom.get(at) else {
-            continue;
-        };
-        if db.is_subclass_of(instance.class(), "BasePart") {
-            found.insert(at);
-        }
-        stack.extend(instance.children().iter().copied());
-    }
-    found
-}
-
 fn make_filter(
-    ctx: &Ctx,
     listed: &[Ref],
     include: bool,
     collision_group: String,
@@ -82,7 +88,8 @@ fn make_filter(
     max_parts: usize,
 ) -> QueryFilter {
     QueryFilter {
-        parts: expand(ctx, listed),
+        parts: HashSet::new(),
+        under: listed.iter().copied().collect(),
         include,
         respect_can_collide,
         collision_group,
@@ -91,14 +98,13 @@ fn make_filter(
     }
 }
 
-fn raycast_filter(ctx: &Ctx, params: &Option<AnyUserData>) -> Result<QueryFilter> {
+fn raycast_filter(params: &Option<AnyUserData>) -> Result<QueryFilter> {
     match params {
         Some(data) => {
             let p = data.borrow::<LuaRaycastParams>()?;
             Ok(QueryFilter {
                 ignore_water: p.ignore_water,
                 ..make_filter(
-                    ctx,
                     &p.filter,
                     p.include,
                     p.collision_group.clone(),
@@ -107,16 +113,15 @@ fn raycast_filter(ctx: &Ctx, params: &Option<AnyUserData>) -> Result<QueryFilter
                 )
             })
         }
-        None => Ok(make_filter(ctx, &[], false, "Default".to_owned(), false, 0)),
+        None => Ok(make_filter(&[], false, "Default".to_owned(), false, 0)),
     }
 }
 
-fn overlap_filter(ctx: &Ctx, params: &Option<AnyUserData>) -> Result<QueryFilter> {
+fn overlap_filter(params: &Option<AnyUserData>) -> Result<QueryFilter> {
     match params {
         Some(data) => {
             let p = data.borrow::<LuaOverlapParams>()?;
             Ok(make_filter(
-                ctx,
                 &p.filter,
                 p.include,
                 p.collision_group.clone(),
@@ -124,7 +129,7 @@ fn overlap_filter(ctx: &Ctx, params: &Option<AnyUserData>) -> Result<QueryFilter
                 p.max_parts as usize,
             ))
         }
-        None => Ok(make_filter(ctx, &[], false, "Default".to_owned(), false, 0)),
+        None => Ok(make_filter(&[], false, "Default".to_owned(), false, 0)),
     }
 }
 
@@ -263,7 +268,7 @@ pub(super) fn member(
                 LuaVector3,
                 Option<AnyUserData>,
             )| {
-                let filter = raycast_filter(&ctx, &params)?;
+                let filter = raycast_filter(&params)?;
                 let hit = physics.raycast(array(origin.0), array(direction.0), &filter);
                 hit_value(lua, &ctx, hit)
             },
@@ -277,7 +282,7 @@ pub(super) fn member(
                 LuaVector3,
                 Option<AnyUserData>,
             )| {
-                let filter = raycast_filter(&ctx, &params)?;
+                let filter = raycast_filter(&params)?;
                 let hit = physics.shapecast(
                     &QueryShape::Box(array(size.0)),
                     &cframe.0,
@@ -296,7 +301,7 @@ pub(super) fn member(
                 LuaVector3,
                 Option<AnyUserData>,
             )| {
-                let filter = raycast_filter(&ctx, &params)?;
+                let filter = raycast_filter(&params)?;
                 let hit = physics.shapecast(
                     &QueryShape::Ball(radius),
                     &cframe_at(position.0),
@@ -316,7 +321,7 @@ pub(super) fn member(
             )| {
                 let part = part_ref(&part)?;
                 let from = cframe_of_part(lua, &ctx, part)?;
-                let filter = raycast_filter(&ctx, &params)?;
+                let filter = raycast_filter(&params)?;
                 let hit =
                     physics.shapecast(&QueryShape::Part(part), &from, array(direction.0), &filter);
                 hit_value(lua, &ctx, hit)
@@ -330,7 +335,7 @@ pub(super) fn member(
                 LuaVector3,
                 Option<AnyUserData>,
             )| {
-                let filter = overlap_filter(&ctx, &params)?;
+                let filter = overlap_filter(&params)?;
                 let found =
                     physics.overlap(&QueryShape::Box(array(size.0)), &cframe.0, false, &filter);
                 instances(lua, &ctx, found)
@@ -345,7 +350,7 @@ pub(super) fn member(
                     f64,
                     Option<AnyUserData>,
                 )| {
-                    let filter = overlap_filter(&ctx, &params)?;
+                    let filter = overlap_filter(&params)?;
                     let found = physics.overlap(
                         &QueryShape::Ball(radius),
                         &cframe_at(position.0),
@@ -360,7 +365,7 @@ pub(super) fn member(
             move |lua, (_, part, params): (Value, AnyUserData, Option<AnyUserData>)| {
                 let part = part_ref(&part)?;
                 let at = cframe_of_part(lua, &ctx, part)?;
-                let filter = overlap_filter(&ctx, &params)?;
+                let filter = overlap_filter(&params)?;
                 let found = physics.overlap(&QueryShape::Part(part), &at, true, &filter);
                 instances(lua, &ctx, found)
             },

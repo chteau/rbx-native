@@ -98,6 +98,7 @@ pub(crate) fn blast(
         radius * number(dom, db, explosion, "DestroyJointRadiusPercent").clamp(0.0, 1.0);
     let filter = QueryFilter {
         parts: HashSet::new(),
+        under: Default::default(),
         include: false,
         respect_can_collide: false,
         collision_group: "Default".into(),

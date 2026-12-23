@@ -121,6 +121,7 @@ fn to_array(v: Vector) -> [f64; 3] {
 fn allowed(
     entry: &Entry,
     filter: &QueryFilter,
+    dom: &WeakDom,
     groups: &CollisionGroups,
     skip: Option<Ref>,
 ) -> bool {
@@ -130,7 +131,7 @@ fn allowed(
         && Some(entry.referent) != skip
         && (!filter.respect_can_collide || entry.can_collide)
         && groups.collides(&entry.group, &filter.collision_group)
-        && filter.parts.contains(&entry.referent) == filter.include
+        && filter.names(dom, entry.referent) == filter.include
 }
 
 impl Spatial {
@@ -490,6 +491,7 @@ impl Spatial {
         origin: [f64; 3],
         direction: [f64; 3],
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Option<QueryHit> {
         let (origin, dir) = (to_vec(origin), to_vec(direction));
@@ -502,7 +504,7 @@ impl Spatial {
         for entry in self
             .near(|node| node.cast_ray(&ray, 1.0) < Real::MAX)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, None))
+            .filter(|e| allowed(e, filter, dom, groups, None))
         {
             let shape: &dyn Shape = &*entry.shape;
             let Some(hit) = shape.cast_ray_and_get_normal(&entry.pose, &ray, 1.0, true) else {
@@ -529,6 +531,7 @@ impl Spatial {
         from: &rbx_dom::CFrameData,
         direction: [f64; 3],
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Option<QueryHit> {
         let (moving, skip) = self.resolve(shape)?;
@@ -551,7 +554,7 @@ impl Spatial {
         for entry in self
             .near_box(&swept)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, skip))
+            .filter(|e| allowed(e, filter, dom, groups, skip))
         {
             let target: &dyn Shape = &*entry.shape;
             let overlapping = intersection_test(&start, moving, &entry.pose, target)
@@ -596,6 +599,7 @@ impl Spatial {
         at: &rbx_dom::CFrameData,
         exact: bool,
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Vec<Ref> {
         let Some((query, skip)) = self.resolve(shape) else {
@@ -613,7 +617,7 @@ impl Spatial {
         let area = query.compute_aabb(&pose);
         self.near_box(&area)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, skip))
+            .filter(|e| allowed(e, filter, dom, groups, skip))
             .filter(|entry| {
                 let hit = if exact {
                     intersection_test(&pose, query, &entry.pose, &*entry.shape)
@@ -655,6 +659,7 @@ mod tests {
     fn filter() -> QueryFilter {
         QueryFilter {
             parts: HashSet::new(),
+            under: Default::default(),
             include: false,
             respect_can_collide: false,
             collision_group: "Default".to_owned(),
@@ -680,6 +685,7 @@ mod tests {
                 [0.0; 3],
                 [0.0, 0.0, 30.0],
                 &filter(),
+                &WeakDom::new(),
                 &CollisionGroups::default(),
             )
             .expect("hit");
@@ -696,6 +702,7 @@ mod tests {
             [0.0, 0.0, 10.0],
             [0.0, 0.0, 30.0],
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert!(hit.is_none());
@@ -709,6 +716,7 @@ mod tests {
             &cframe(0.0, 0.0, 0.0),
             [0.0, 0.0, 30.0],
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert!(hit.is_none());
@@ -724,8 +732,42 @@ mod tests {
             &cframe(2.5, 0.0, 0.0),
             false,
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert_eq!(parts, vec![found]);
+    }
+
+    /// An excluded character's parts are passed through whether they were
+    /// in it when the params were made or put on since.
+    #[test]
+    fn a_filter_names_what_is_under_its_instances_now() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Crowd", None);
+        let limb = dom.new_instance("Part", "Limb", Some(model));
+        let hat = dom.new_instance("Part", "Hat", None);
+        let entry = |referent, z| Entry {
+            referent,
+            ..block([0.0, 0.0, z], [4.0; 3])
+        };
+        let spatial = Spatial::from_entries(vec![entry(limb, 10.0), entry(hat, 20.0)]);
+        let crowd = |include| QueryFilter {
+            under: [model].into(),
+            include,
+            ..filter()
+        };
+        let hit = |dom: &WeakDom, include| {
+            let groups = CollisionGroups::default();
+            spatial
+                .raycast([0.0; 3], [0.0, 0.0, 50.0], &crowd(include), dom, &groups)
+                .map(|hit| hit.part)
+        };
+        assert_eq!(hit(&dom, false), Some(hat));
+        assert_eq!(hit(&dom, true), Some(limb));
+        dom.set_parent(hat, Some(limb));
+        assert_eq!(hit(&dom, false), None);
+        dom.set_parent(limb, None);
+        assert_eq!(hit(&dom, true), None);
+        assert_eq!(hit(&dom, false), Some(limb));
     }
 }

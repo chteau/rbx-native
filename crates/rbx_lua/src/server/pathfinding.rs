@@ -396,6 +396,7 @@ fn bottom_of(
     z: f64,
 ) -> Option<f64> {
     let only = QueryFilter {
+        under: Default::default(),
         parts: [part].into_iter().collect(),
         include: true,
         ..filter.clone()
@@ -424,6 +425,7 @@ fn build<'a>(physics: &'a dyn Physics, ctx: &'a Ctx, request: &PathRequest) -> G
     let top = s[1].max(g[1]) + 48.0;
     let bottom = s[1].min(g[1]) - 64.0;
     let filter = QueryFilter {
+        under: Default::default(),
         parts: HashSet::new(),
         include: false,
         respect_can_collide: true,
@@ -957,6 +959,7 @@ pub fn occlusion(
     height: f64,
 ) -> i64 {
     let mut filter = QueryFilter {
+        under: Default::default(),
         parts: HashSet::new(),
         include: false,
         respect_can_collide: true,

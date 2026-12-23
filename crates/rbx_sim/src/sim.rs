@@ -809,6 +809,7 @@ impl Simulation {
                 &|from, to, parts| {
                     let filter = rbx_lua::server::QueryFilter {
                         parts,
+                        under: Default::default(),
                         include: false,
                         respect_can_collide: false,
                         collision_group: "Default".into(),
@@ -2408,6 +2409,11 @@ impl Simulation {
         self.world.rebuild(&dom, self.db, &groups);
         self.dirty = false;
         self.full_rebuilds += 1;
+    }
+
+    /// How many times the client laid its GUI out, for tests.
+    pub fn gui_layouts(&self) -> u64 {
+        self.shared.borrow().gui.layouts
     }
 
     /// How many times the whole physics world was built again rather than
