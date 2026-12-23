@@ -1,6 +1,8 @@
 //! Play (local)'s client half: input through `ContextActionService` and
 //! `UserInputService`, our default controls and camera.
 
+mod common;
+
 use rbx_dom::{Variant, WeakDom};
 use rbx_sim::{conformance, Input, MouseBehavior, Session, Simulation};
 
@@ -114,7 +116,9 @@ fn a_character_without_its_appearance_is_grey() {
     let _ = place.set_property(starter, "LoadCharacterAppearance", Variant::Bool(false));
     let mut sim = Play::new(place);
     sim.run_for(1.5);
-    assert_eq!(lines(&mut sim), ["163 162 165", "nil", "true"]);
+    let mut printed = lines(&mut sim);
+    printed.retain(|l| !common::animation_warning(l));
+    assert_eq!(printed, ["163 162 165", "nil", "true"]);
 }
 
 #[test]

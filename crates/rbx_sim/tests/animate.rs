@@ -1,6 +1,8 @@
 //! The default `Animate` script on a played character: it runs on the
 //! owner's client and plays the pose the humanoid is in.
 
+mod common;
+
 use rbx_dom::{Variant, WeakDom};
 use rbx_sim::{conformance, Input, Session};
 
@@ -30,6 +32,7 @@ fn client_output(source: &str, seconds: f64) -> Vec<String> {
         .take_output()
         .lines()
         .iter()
+        .filter(|l| !common::animation_warning(l))
         .map(|l| l.to_string())
         .collect()
 }

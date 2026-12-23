@@ -1,6 +1,7 @@
-# These two hold Local Run to the wall clock, so a runner busy with the rest
-# of the suite can fail them with nothing wrong. Another go tells the two
-# apart: a real slowdown fails them all.
+# These two hold Local Run to the wall clock, so a machine busy with the rest
+# of the suite fails them with nothing wrong. They run with nothing beside
+# them, and get another go: a real slowdown fails them all.
 [[profile.default.overrides]]
 filter = 'package(rbx_sim) and (test(=a_slow_client_frame_keeps_the_fall_on_the_wall_clock) or test(=streaming_default))'
+threads-required = "num-test-threads"
 retries = { backoff = "fixed", count = 2, delay = "5s" }
