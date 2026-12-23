@@ -288,6 +288,39 @@ fn child_named(dom: &WeakDom, parent: Ref, name: &str) -> Option<Ref> {
         .find(|c| dom.get(*c).is_some_and(|i| i.name() == name))
 }
 
+/// `StarterPlayer.LoadCharacterAppearance`: whether characters wear their
+/// player's avatar. Off, `CharacterAppearanceLoaded` never fires either.
+pub(crate) fn dresses(dom: &WeakDom, db: &ReflectionDatabase) -> bool {
+    service(dom, "StarterPlayer").is_none_or(|s| flag(dom, db, s, "LoadCharacterAppearance"))
+}
+
+/// Takes a new character's clothes, accessories and colours off: Studio
+/// 0.751 spawns it all medium stone grey, with no `BodyColors` and no
+/// `HumanoidDescription` in it.
+fn undress(dom: &mut WeakDom, db: &ReflectionDatabase, model: Ref) {
+    let description = child_of_class(dom, model, "Humanoid")
+        .and_then(|h| child_of_class(dom, h, "HumanoidDescription"));
+    if let Some(description) = description {
+        dom.remove(description);
+    }
+    let children = dom.get(model).map(|i| i.children().to_vec());
+    for child in children.unwrap_or_default() {
+        let Some(class) = dom.get(child).map(|i| i.class().to_owned()) else {
+            continue;
+        };
+        if WORN.contains(&class.as_str()) {
+            dom.remove(child);
+        } else if db.is_subclass_of(&class, "BasePart") {
+            let grey = rbx_dom::Color3Data {
+                r: 163.0 / 255.0,
+                g: 162.0 / 255.0,
+                b: 165.0 / 255.0,
+            };
+            set(dom, db, child, "Color", Variant::Color3(grey));
+        }
+    }
+}
+
 /// Copies `root` of `from` (and everything under it) under `parent` in
 /// `to`; references inside the copy point into the copy.
 pub fn graft(to: &mut WeakDom, from: &WeakDom, root: Ref, parent: Option<Ref>) -> Ref {
@@ -907,7 +940,9 @@ impl Players {
         dom.set_parent(character, Some(workspace));
         let mut first = false;
         if let Some(member) = self.members.iter_mut().find(|m| m.player == player) {
-            member.appearance.push((frame + 1, character));
+            if dresses(dom, db) {
+                member.appearance.push((frame + 1, character));
+            }
             first = !std::mem::replace(&mut member.spawned, true);
         }
         self.refill_gui(dom, db, player, first);
@@ -986,6 +1021,9 @@ impl Players {
             },
             (None, None) => crate::character::noob(dom, &local.name, None),
         };
+        if starter.is_none() && !dresses(dom, db) {
+            undress(dom, db, model);
+        }
         let _ = dom.set_name(model, &local.name);
         // A character is not Archivable: `Clone` on it gives nil until a
         // script turns that on.

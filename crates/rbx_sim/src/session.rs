@@ -2304,14 +2304,17 @@ impl Client {
             return;
         }
         self.characters.retain(|x| !ready.contains(x));
+        let dressed = crate::players::dresses(&self.sim.dom(), self.sim.db());
         for (player, character) in ready {
             self.sim
                 .fire_signal(player, "CharacterAdded", vec![Arg::Instance(character)]);
-            self.sim.fire_signal(
-                player,
-                "CharacterAppearanceLoaded",
-                vec![Arg::Instance(character)],
-            );
+            if dressed {
+                self.sim.fire_signal(
+                    player,
+                    "CharacterAppearanceLoaded",
+                    vec![Arg::Instance(character)],
+                );
+            }
         }
     }
 

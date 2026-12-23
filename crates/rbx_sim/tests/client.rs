@@ -90,6 +90,33 @@ fn lines(sim: &mut Play) -> Vec<String> {
     sim.take_output().lines().to_vec()
 }
 
+/// `StarterPlayer.LoadCharacterAppearance` off (Studio 0.751): a grey body
+/// with no colours or clothes of its own, and no `CharacterAppearanceLoaded`.
+#[test]
+fn a_character_without_its_appearance_is_grey() {
+    let mut place = place(
+        r#"
+        local player = game:GetService("Players").LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        player.CharacterAppearanceLoaded:Connect(function() print("loaded") end)
+        task.wait(0.5)
+        local head = character:WaitForChild("Head").Color
+        print(math.round(head.R * 255), math.round(head.G * 255), math.round(head.B * 255))
+        print(character:FindFirstChildOfClass("BodyColors"))
+        print(player:HasAppearanceLoaded())
+        "#,
+    );
+    let starter = *place
+        .root_refs()
+        .iter()
+        .find(|r| place.get(**r).is_some_and(|i| i.class() == "StarterPlayer"))
+        .expect("StarterPlayer");
+    let _ = place.set_property(starter, "LoadCharacterAppearance", Variant::Bool(false));
+    let mut sim = Play::new(place);
+    sim.run_for(1.5);
+    assert_eq!(lines(&mut sim), ["163 162 165", "nil", "true"]);
+}
+
 #[test]
 fn w_walks_away_from_the_camera() {
     let mut sim = playing("");
