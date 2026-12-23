@@ -4,6 +4,7 @@
 //! DataModel come up to date through `rbx_dom`'s snapshots (instances
 //! shared copy-on-write), never by reading the session's tree.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use rbx_dom::{CFrameData, Change, Ref, WeakDom};
@@ -299,6 +300,44 @@ pub(super) fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snaps
             }
         })
         .collect()
+}
+
+/// `changes` with everything under what left the game's tree (parented to
+/// nil, or under something that is) named as removed, and everything under
+/// what came back into it named as added. The log names only the top of
+/// such a subtree, while the shown copy drops the whole of it (see
+/// [`snapshots`]) and the picture takes out each instance it is told of: a
+/// script keeping a folder of parts aside left them drawn, and got the
+/// folder back empty.
+pub(super) fn whole_moves(dom: &WeakDom, changes: Vec<Change>) -> Vec<Change> {
+    let mut seen = HashSet::new();
+    let mut out = changes;
+    for at in 0..out.len() {
+        let Change::Parent { referent, old, .. } = out[at] else {
+            continue;
+        };
+        let gone = super::hidden(dom, referent);
+        // Moved within the tree: the copy has what it carries. (A parent
+        // destroyed since says nothing of where it was, so it counts as out.)
+        if !gone && old.is_some_and(|old| dom.in_tree(old)) {
+            continue;
+        }
+        let mut stack = vec![referent];
+        while let Some(at) = stack.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            for &child in dom.get(at).map(|i| i.children()).unwrap_or_default() {
+                out.push(if gone {
+                    Change::Removed(child)
+                } else {
+                    Change::Added(child)
+                });
+                stack.push(child);
+            }
+        }
+    }
+    out
 }
 
 /// `snapshots` as the copy `dom` takes them: what a script made at the
@@ -599,7 +638,12 @@ impl Side {
                     };
                     (Some(dom), changes)
                 }
-                None => (None, changes_of(ask.peer)),
+                None => {
+                    let changes = changes_of(ask.peer);
+                    let left = (self.session.sim(ask.peer))
+                        .map(|sim| whole_moves(&sim.dom(), changes.clone()));
+                    (None, left.unwrap_or(changes))
+                }
             };
             if let (true, Peer::Client(i)) = (ask.clear_authority, ask.peer) {
                 self.session.clear_authority_stats(i);
@@ -716,7 +760,8 @@ impl Side {
                 let tree = match (self.session.sim(peer), shown) {
                     (Some(_), Some(shown)) if synced => McpTree::Changed(shown),
                     (Some(sim), _) if synced => {
-                        McpTree::Changed(snapshots(&sim.dom(), &changes_of(peer)))
+                        let dom = sim.dom();
+                        McpTree::Changed(snapshots(&dom, &whole_moves(&dom, changes_of(peer))))
                     }
                     _ => McpTree::Whole(self.shown(peer)),
                 };
