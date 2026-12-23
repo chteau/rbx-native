@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local Run: a busy streaming place doesn't hitch when things spawn.** With `StreamingEnabled`, any part or model that came or went had the server look through the whole of Workspace again to decide what to send, 40 ms or more in a big city, several times a second. Only what changed is looked at now. Raycasts and overlap queries got the same treatment: a moved part is filed again by itself (@chteau)
 - **Local Run: scripts, raycasts and big interfaces cost less.** The script timeout read the clock on every turn of every loop, a raycast that ignores a whole crowd listed everybody in it first, and your screen's interface was laid out again 60 times a second even when nothing in it had moved. A busy city's step takes about a third less time (@chteau)
 - **Local Run: dressing characters no longer freezes a big place.** An R15 accessory hangs on a `RigidConstraint`, and every write to one built the physics of the whole place again: a crowd of dressed NPCs spawning in a city stopped the game for up to a second and a half at a time. Only the character it holds is built again now (@chteau)
 - **Local Run: a folder a script puts away really goes, and comes back whole.** Setting `Parent = nil` on a folder or model full of parts took it out of the game but left its parts drawn in the viewport, so a map that swaps a building's far version for its near one showed both at once. And when the script parented it back later, it came back empty in the viewport and the Explorer. Both work now (@chteau)

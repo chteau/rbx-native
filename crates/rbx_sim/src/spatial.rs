@@ -59,10 +59,16 @@ struct Built {
     entry: Option<Entry>,
 }
 
+/// Studs a moved part's box in the tree is larger than the part: it is only
+/// filed again once it leaves that. Each goes in where it fits by itself, so
+/// a car driving off costs its own way down the tree and not a pass over a
+/// whole city's.
+const SLACK: Real = 0.5;
+
 #[derive(Default)]
 pub struct Spatial {
     entries: Vec<Entry>,
-    /// The entries' world boxes, so a query only tests the parts near it.
+    /// Boxes round the entries' own, so a query only tests the parts near it.
     tree: Bvh,
     /// Per part, what its entry was last built from.
     built_from: HashMap<Ref, Built>,
@@ -77,9 +83,6 @@ pub struct Spatial {
     /// The touched parts with an edit to what their shape is built from;
     /// the others only moved.
     reshaped: HashSet<Ref>,
-    /// Leaves moved in place since the tree was last built: past a few
-    /// times the entry count, it is built again rather than refit.
-    drift: usize,
     /// Roots of subtrees with parts that came or went.
     moved: Vec<Ref>,
     structural: bool,
@@ -139,6 +142,7 @@ impl Spatial {
     #[cfg(test)]
     pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
         let mut spatial = Spatial {
+            slots: entries.iter().map(|e| e.referent).zip(0..).collect(),
             entries,
             ..Default::default()
         };
@@ -284,7 +288,6 @@ impl Spatial {
                 }
             }
         }
-        self.drift += touched.len();
         for referent in touched {
             let Some(instance) = dom.get(referent) else {
                 return false;
@@ -322,18 +325,11 @@ impl Spatial {
                     aabb
                 }
             };
-            if self
-                .tree
-                .update_partially_if_present(aabb, slot as u32, 0.0)
-                .is_none()
-            {
-                self.tree.insert(aabb, slot as u32);
-            }
+            self.tree
+                .reinsert_or_update_with_change_detection(aabb, slot as u32, SLACK);
         }
-        if changed * 8 >= self.entries.len() || self.drift >= 4 * self.entries.len() {
+        if changed * 8 >= self.entries.len() {
             self.index();
-        } else {
-            self.tree.refit_without_opt();
         }
         true
     }
@@ -440,7 +436,6 @@ impl Spatial {
     }
 
     fn index(&mut self) {
-        self.drift = 0;
         self.tree = Bvh::from_iter(
             BvhBuildStrategy::Binned,
             self.entries
@@ -471,7 +466,7 @@ impl Spatial {
     }
 
     fn entry(&self, part: Ref) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.referent == part)
+        self.slots.get(&part).map(|&slot| &self.entries[slot])
     }
 
     /// The query shape, and the part it must never hit.
@@ -769,5 +764,57 @@ mod tests {
         dom.set_parent(limb, None);
         assert_eq!(hit(&dom, true), None);
         assert_eq!(hit(&dom, false), Some(limb));
+    }
+
+    /// Parts that move about, come and go leave the index answering as one
+    /// built from the same Workspace does.
+    #[test]
+    fn a_kept_index_answers_like_a_new_one() {
+        let db = ReflectionDatabase::shared();
+        let mut state = 9u32;
+        let mut roll = |below: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 9) % below
+        };
+        let mut dom = WeakDom::new();
+        let ws = dom.new_instance("Workspace", "Workspace", None);
+        let mut parts = Vec::new();
+        let mut kept = Spatial::default();
+        let groups = CollisionGroups::default();
+        for step in 0..60 {
+            for _ in 0..if step == 0 { 300 } else { roll(4) } {
+                parts.push(dom.new_instance("Part", "Part", Some(ws)));
+                let r = parts[parts.len() - 1];
+                let _ = dom.set_property(r, "CFrame", Variant::CFrame(cframe(0.0, 0.0, 0.0)));
+            }
+            for _ in 0..40 {
+                let r = parts[roll(parts.len() as u32) as usize];
+                let near = |v: u32| v as f32 / 10.0 - 40.0;
+                let at = cframe(near(roll(800)), near(roll(800)), near(roll(800)));
+                let _ = dom.set_property(r, "CFrame", Variant::CFrame(at));
+            }
+            for _ in 0..roll(4) {
+                dom.remove(parts.swap_remove(roll(parts.len() as u32) as usize));
+            }
+            kept.refresh(&dom, db, HashSet::new());
+            let mut new = Spatial::default();
+            new.refresh(&dom, db, HashSet::new());
+            for _ in 0..20 {
+                let from = [0; 3].map(|_| f64::from(roll(800)) / 10.0 - 40.0);
+                let way = [0; 3].map(|_| f64::from(roll(800)) / 5.0 - 80.0);
+                let hit = |s: &Spatial| {
+                    s.raycast(from, way, &filter(), &dom, &groups)
+                        .map(|h| (h.part, h.distance))
+                };
+                assert_eq!(hit(&kept), hit(&new), "step {step}");
+                let [x, y, z] = from.map(|v| v as f32);
+                let mut found = [&kept, &new].map(|s| {
+                    let shape = QueryShape::Ball(6.0);
+                    s.overlap(&shape, &cframe(x, y, z), true, &filter(), &dom, &groups)
+                });
+                found.iter_mut().for_each(|f| f.sort_unstable());
+                assert_eq!(found[0], found[1], "step {step}");
+            }
+        }
     }
 }

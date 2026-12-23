@@ -1661,10 +1661,14 @@ impl Client {
             _ => None,
         };
         let mut kept = std::mem::take(&mut stream.units);
-        let (units, unit_set, grid) =
-            kept.get(&sdom, server.db(), self.player, &characters, &|model| {
-                server.persistent_players(model)
-            });
+        let streaming::Look {
+            units,
+            index: unit_set,
+            grid,
+            persistent,
+        } = kept.get(&sdom, server.db(), self.player, &characters, &|model| {
+            server.persistent_players(model)
+        });
         let settings = stream.settings;
         let foci = streaming::foci(&sdom, self.player, &server.replication_foci(self.player));
         if full {
@@ -1678,12 +1682,13 @@ impl Client {
             stream.paused = !first
                 && settings.integrity != Integrity::Disabled
                 && streaming::character_root(&sdom, self.player).is_some_and(|f| {
-                    grid.near(&[(f, settings.min)]).into_iter().any(|at| {
+                    let missing = grid.near(&[(f, settings.min)], |at| {
                         let u = &units[at];
                         u.kind == Kind::Spatial
                             && !stream.have.contains(&u.root)
                             && u.reach(f) <= settings.min
-                    })
+                    });
+                    !missing.is_empty()
                 });
             stream.recent.retain(|(_, until)| *until > frame);
             for focus in &foci {
@@ -1727,13 +1732,15 @@ impl Client {
         // out of the walk below as wanted or going: the rest are left
         // alone, in the same order (a city's 100k units were measured on
         // every look).
-        let mut measured = grid.near(&areas);
+        let mut measured = grid.near(&areas, |at| {
+            !keep_all || !stream.have.contains(&units[at].root)
+        });
         if !keep_all {
             measured.extend(stream.have.iter().filter_map(|r| unit_set.get(r)));
         }
         measured.extend(own.and_then(|r| unit_set.get(&r)));
         if full {
-            measured.extend((0..units.len()).filter(|&at| units[at].kind == Kind::Persistent));
+            measured.extend(persistent);
         }
         measured.sort_unstable();
         measured.dedup();
