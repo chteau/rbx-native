@@ -871,6 +871,7 @@ impl Session {
                 trace.frames.push(hash.clone());
             }
             trace.last = last;
+            crate::laps::lap("recording");
         }
         self.last_step = started.elapsed();
     }
@@ -939,6 +940,7 @@ impl Session {
                 self.server.apply_inputs(client.player, &inputs);
             }
         }
+        crate::laps::lap("network in");
         self.server.step();
 
         let sent = self.server.frame();
@@ -1115,15 +1117,20 @@ impl Session {
 
             let client_started = std::time::Instant::now();
             let client_cpu = thread_cpu();
+            crate::laps::lap("replication");
+            crate::laps::of_client(true);
             for frame in client.down.due(sent) {
                 client.apply(frame);
             }
+            crate::laps::lap("replication");
             if authority {
                 client.predict_ahead(sent, &network);
             } else {
                 client.sim.step();
             }
             client.collect(sent, &network, server, log.as_mut(), time);
+            crate::laps::lap("replication");
+            crate::laps::of_client(false);
             clients_time += client_started.elapsed();
             if let (Some(after), Some(before)) = (thread_cpu(), client_cpu) {
                 clients_cpu += after.saturating_sub(before);

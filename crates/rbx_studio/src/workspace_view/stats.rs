@@ -293,10 +293,24 @@ const LATE_TICK: Duration = Duration::from_millis(33);
 pub(crate) fn stepped(time: f64, took: Duration) {
     if took >= LATE_TICK && requested() {
         eprintln!(
-            "rbxstudio: slow game step {:.0} ms at {time:.1} s",
-            took.as_secs_f64() * 1e3
+            "rbxstudio: slow game step {:.0} ms at {time:.1} s: {}",
+            took.as_secs_f64() * 1e3,
+            phases(&rbx_sim::laps::take())
         );
     }
+}
+
+/// The phases that took a millisecond or more, as `name ms, name ms`.
+fn phases(laps: &[(bool, &'static str, Duration)]) -> String {
+    let long: Vec<String> = laps
+        .iter()
+        .filter(|(.., took)| took.as_millis() >= 1)
+        .map(|(client, phase, took)| {
+            let whose = if *client { "client " } else { "" };
+            format!("{whose}{phase} {:.0}", took.as_secs_f64() * 1e3)
+        })
+        .collect();
+    long.join(", ")
 }
 
 impl Slow {

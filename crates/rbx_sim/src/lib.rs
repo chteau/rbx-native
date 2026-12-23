@@ -36,6 +36,7 @@ pub mod integration;
 mod jobs;
 mod joints;
 mod journal;
+pub mod laps;
 pub mod link;
 pub mod live;
 pub mod load;

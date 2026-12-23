@@ -1370,6 +1370,7 @@ impl Simulation {
         if self.inputs.is_some() {
             self.gui_layout();
         }
+        crate::laps::lap("edits and gui");
         // After a frame that overran (wall clock pacing only), the step
         // the events report is the frame's real length, while the world
         // moves on at most `CATCH_UP` frames: the rest is skipped (the
@@ -1414,14 +1415,18 @@ impl Simulation {
         let changes = self.vm.tween_step(world_dt);
         self.apply(changes);
         self.sound_step(world_dt);
+        crate::laps::lap("tweens and sound");
         self.fire(Event::RunService("PreAnimation", vec![dt]));
+        crate::laps::lap("scripts");
         self.animate(world_dt);
+        crate::laps::lap("animations");
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
         // CPU time, not wall: the radius follows what the step costs, not
         // how busy the rest of the machine is.
         let simulation_started = rbx_lua::profiler::thread_cpu();
         self.simulation_phase(started, dt);
+        crate::laps::lap("scripts");
 
         let physics_started = std::time::Instant::now();
         let mut touches = Vec::new();
@@ -1435,11 +1440,15 @@ impl Simulation {
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
         self.fire(Event::RunService("Heartbeat", vec![dt]));
+        crate::laps::lap("scripts");
         self.fire_touches(touches);
+        crate::laps::lap("touched");
         self.resume();
+        crate::laps::lap("scripts");
         self.collect_output();
         self.client_frame(dt);
         self.vm.leak_tick();
+        crate::laps::lap("client frame");
         let wall = step_started.elapsed();
         self.costs.total += wall;
         self.last_wall = wall;
@@ -1913,9 +1922,11 @@ impl Simulation {
                 _ => std::mem::take(&mut self.facing),
             };
         }
+        crate::laps::lap("humanoids");
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
         self.rebuild_if_changed();
+        crate::laps::lap("rebuild");
         let mut drives: Vec<Drive> = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
@@ -1929,11 +1940,14 @@ impl Simulation {
             )
         };
         self.humanoid_events();
+        crate::laps::lap("humanoids");
         // Deaths and seats can break or make joints: rebuild now.
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
         self.rebuild_if_changed();
+        crate::laps::lap("rebuild");
         self.sync_ownership();
+        crate::laps::lap("ownership");
         let steps = (PHYSICS_HZ / FRAME_HZ).round() as u32;
         self.world.refresh_constraints(&self.dom.borrow(), self.db);
         if self.role == Role::Client {
@@ -1944,6 +1958,7 @@ impl Simulation {
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
+        crate::laps::lap("physics");
         let reached = std::mem::take(&mut self.shared.borrow_mut().reached);
         for owner in reached {
             self.fire(Event::Signal {
@@ -1953,6 +1968,7 @@ impl Simulation {
             });
         }
         self.lay_out_rigs();
+        crate::laps::lap("limbs");
         self.shared
             .borrow_mut()
             .humanoids
@@ -1985,6 +2001,7 @@ impl Simulation {
             let changes = self.vm.destroy(part);
             self.apply(changes);
         }
+        crate::laps::lap("humanoids");
         touches
     }
 

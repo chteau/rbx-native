@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Local Run: a crowd of characters draws about twice as fast.** An arm or a leg that only moved was worked out from scratch every step, skin, decals and all, where a plain block was just put somewhere else. It's just put somewhere else now too, and what a frame moved goes to the graphics card in one trip instead of one per kind of part (@chteau)
+- **Reading and writing properties is faster everywhere.** An instance keeps its properties in one flat list instead of a tree, so scripts, physics, animations and the viewport all spend less time looking them up, and a clone is one copy (@chteau)
+- **Automatic quality doesn't freeze the view when it turns anti-aliasing on or off.** That switch compiled every shader again on the spot, over 3 s on a Mac the first time. They're compiled in the background as the place opens now (@chteau)
+- **`RBX_STUDIO_STATS=1` says why a step was slow.** The line for a late Local Run step now lists where the time went: scripts, physics, replication and so on, for the server and the client (@chteau)
 - **A character or an asset coming into a running game costs that character, not the place**: a mesh, a texture, a garment or a decal that lands is now drawn on the parts that use it and nothing else is touched. Before, each batch of them worked out and uploaded every mesh in the place again, which froze the view for a quarter of a second at a time in a busy city. Classic clothes on R6 limbs also follow the limb between two of those. (@chteau)
 - **Local Run: characters coming and going don't freeze the place.** A part that arrived after the joint naming it (a character streaming in), or an attachment taken away once its constraint was gone, had the physics of the whole place built again, half a second or more in a big one. Only what they join is built now (@chteau)
 - **`Vector3.Magnitude` and `.Unit` are much faster in scripts.** Every read called a function written in Luau, where the axes are read by the VM itself. They're native now, so a script that measures distances between a lot of things runs about twice as fast (@chteau)

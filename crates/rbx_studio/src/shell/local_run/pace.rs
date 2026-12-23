@@ -263,6 +263,7 @@ impl Side {
             ask.clear_authority = false;
         }
         let began = Instant::now();
+        rbx_sim::laps::start();
         let mut frame = self.step(step);
         crate::workspace_view::game_stepped(self.session.time(), began.elapsed());
         let now_on = self.session.server.frame();
