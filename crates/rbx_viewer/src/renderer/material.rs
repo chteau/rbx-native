@@ -14,7 +14,7 @@ use crate::gpu::DeviceKey;
 use rbx_assets::AssetRef;
 use rbx_materials::MapKind;
 
-use super::texture;
+use super::texture::{self, Chain, Upload};
 use crate::assets::Image;
 use crate::quality::QualityProfile;
 use crate::scene::{Catalog, Maps};
@@ -328,7 +328,7 @@ fn array(
 
     // Built once and shared by every layer that lacks this map, which is most
     // of them for metalness.
-    let mut blank: Option<Vec<Image>> = None;
+    let mut blank: Option<(Image, Chain)> = None;
     for layer in 0..layers {
         if let Some((source, from)) = held(layer as usize) {
             for level in 0..levels {
@@ -341,24 +341,32 @@ fn array(
             }
             continue;
         }
-        let chain = match catalog.image(layer as usize, kind) {
+        match catalog.image(layer as usize, kind) {
             Some(image) => {
-                let mut fitted = fit(image, resolution);
                 let map = maps
                     .get(layer as usize)
                     .and_then(|maps| maps[kind.index()].as_ref());
-                if let (MapKind::Color, Some(AssetRef::Id(id))) = (kind, map) {
-                    if let Some(grade) = rbx_materials::grade_for(*id) {
-                        regrade(&mut fitted, grade);
-                    }
-                }
-                texture::mip_chain(&fitted)
+                let grade = match (kind, map) {
+                    (MapKind::Color, Some(AssetRef::Id(id))) => rbx_materials::grade_for(*id),
+                    _ => None,
+                };
+                let upload = Upload::Layer {
+                    side: resolution,
+                    graded: grade.is_some(),
+                };
+                let made =
+                    texture::take(image, upload).unwrap_or_else(|| chain(image, resolution, grade));
+                write(queue, &texture, layer, &made.levels(image));
             }
-            None => blank
-                .get_or_insert_with(|| texture::mip_chain(&solid(neutral(kind), resolution)))
-                .clone(),
-        };
-        write(queue, &texture, layer, &chain);
+            None => {
+                let (image, chain) = blank.get_or_insert_with(|| {
+                    let blank = solid(neutral(kind), resolution);
+                    let chain = Chain::of(None, &blank);
+                    (blank, chain)
+                });
+                write(queue, &texture, layer, &chain.levels(image));
+            }
+        }
     }
 
     texture
@@ -377,7 +385,16 @@ fn layer_copy(texture: &wgpu::Texture, layer: u32, level: u32) -> wgpu::TexelCop
     }
 }
 
-fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, layer: u32, chain: &[Image]) {
+/// A map's levels as its layer holds them: `side` texels square, regraded.
+pub(super) fn chain(image: &Image, side: u32, grade: Option<rbx_materials::Grade>) -> Chain {
+    let mut base = fit(image, side);
+    if let Some(grade) = grade {
+        regrade(base.get_or_insert_with(|| image.clone()), grade);
+    }
+    Chain::of(base, image)
+}
+
+fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, layer: u32, chain: &[&Image]) {
     for (level, mip) in chain.iter().enumerate() {
         queue.write_texture(
             layer_copy(texture, layer, u32::try_from(level).unwrap_or(0)),
@@ -451,14 +468,15 @@ fn linear_to_srgb(linear: f32) -> f32 {
     }
 }
 
-/// Nearest-neighbour resampling to the array's own size.
+/// Nearest-neighbour resampling to the array's own size, `None` for an
+/// image that has it.
 ///
 /// Only a hand-authored `MaterialVariant` map, or a quality level that caps the
 /// array below the packs' own 1024, ever needs it: a tiling pattern rescaled by
 /// a factor near 1 loses nothing a box filter would have saved.
-fn fit(image: &Image, resolution: u32) -> Image {
+fn fit(image: &Image, resolution: u32) -> Option<Image> {
     if image.width == resolution && image.height == resolution {
-        return image.clone();
+        return None;
     }
 
     let mut pixels = Vec::with_capacity((resolution * resolution) as usize * CHANNELS);
@@ -474,11 +492,11 @@ fn fit(image: &Image, resolution: u32) -> Image {
         }
     }
 
-    Image {
+    Some(Image {
         width: resolution,
         height: resolution,
         pixels,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -678,7 +696,7 @@ mod tests {
                 4, 4, 4, 255,
             ],
         };
-        let fitted = fit(&small, RESOLUTION);
+        let fitted = fit(&small, RESOLUTION).unwrap();
 
         assert_eq!(fitted.width, RESOLUTION);
         assert_eq!(fitted.height, RESOLUTION);
@@ -694,7 +712,7 @@ mod tests {
     #[test]
     fn an_image_already_the_right_size_is_left_alone() {
         let exact = solid([7, 8, 9, 255], RESOLUTION);
-        assert_eq!(fit(&exact, RESOLUTION), exact);
+        assert_eq!(fit(&exact, RESOLUTION), None);
     }
 
     #[test]

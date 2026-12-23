@@ -43,6 +43,7 @@ mod sun;
 mod switch;
 mod terrain;
 mod texture;
+pub(crate) use texture::prepare as prepare_upload;
 mod textured;
 mod trail;
 mod translucent;

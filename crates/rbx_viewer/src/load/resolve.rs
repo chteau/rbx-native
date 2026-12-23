@@ -176,7 +176,7 @@ impl Loaded {
             Vec::new()
         };
         self.want(&references);
-        let (images, warnings) = resident.images(&references);
+        let (images, warnings) = resident.material_maps(&references);
         self.scene.resolve_materials(images);
         warnings
     }

@@ -141,12 +141,25 @@ impl Resident {
         &mut self,
         references: &[AssetRef],
     ) -> (HashMap<AssetRef, Arc<Image>>, Vec<String>) {
+        self.images_as(references, Want::Image)
+    }
+
+    /// [`Resident::images`] for the materials' maps.
+    pub(crate) fn material_maps(
+        &mut self,
+        references: &[AssetRef],
+    ) -> (HashMap<AssetRef, Arc<Image>>, Vec<String>) {
+        self.images_as(references, Want::MaterialMap)
+    }
+
+    fn images_as(
+        &mut self,
+        references: &[AssetRef],
+        want: Want,
+    ) -> (HashMap<AssetRef, Arc<Image>>, Vec<String>) {
         self.images.drop_stale_editables();
         match &self.fetcher {
-            Some(fetcher) => (
-                self.images.take(references, Want::Image, fetcher),
-                Vec::new(),
-            ),
+            Some(fetcher) => (self.images.take(references, want, fetcher), Vec::new()),
             None => self
                 .images
                 .fetch(references, |missing| shared(assets::load_images(missing))),

@@ -45,6 +45,8 @@ pub(crate) use web::Fetcher;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Want {
     Image,
+    /// An image too, bound for the material arrays.
+    MaterialMap,
     Mesh,
     Bytes,
 }
@@ -175,7 +177,13 @@ impl Drop for Fetcher {
 fn work(queue: &Queue, source: &dyn Source, done: &Sender<Landed>) {
     while let Some((want, reference)) = next(queue) {
         let landed = match want {
-            Want::Image => Landed::Image(reference.clone(), source.image(&reference).map(Arc::new)),
+            Want::Image | Want::MaterialMap => {
+                let image = source.image(&reference).map(Arc::new);
+                if let Ok(image) = &image {
+                    crate::renderer::prepare_upload(image, &reference, want == Want::MaterialMap);
+                }
+                Landed::Image(reference, image)
+            }
             Want::Mesh => Landed::Mesh(reference.clone(), source.mesh(&reference).map(Arc::new)),
             Want::Bytes => Landed::Bytes(reference.clone(), source.bytes(&reference)),
         };

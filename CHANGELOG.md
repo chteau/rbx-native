@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Textures landing don't freeze the view.** The smaller versions of a texture, and a material's colours, were worked out on the thread that draws, in one go for everything that had just landed. The threads that load them do it now, and a frame uploads fewer of them when they're big (@chteau)
 - **`RBX_STUDIO_STATS=1` prints late frames too.** Any viewport frame or Local Run step over 33 ms gets its own line on stderr, with when it happened (@chteau)
 - **Local Run: a script loading an asset only stops that script.** `CreateMeshPartAsync`, `CreateEditableMeshAsync` and `CreateEditableImageAsync`, `require` of an asset id, an animation's keyframes and `VideoPlayer:LoadAsync` downloaded and read their file in the middle of the game's own step, up to 10 seconds for a video, and `InsertService:LoadAsset` read its model there. All of it happens on the side now: the game goes on, the script picks up its asset when it's in (@chteau)
 - **Local Run: a detailed mesh coming into the game doesn't hold it up.** Working out what a mesh or a union collides as takes up to a tenth of a second for a detailed one, and the game stood still for it every time a script cloned one in, copies of the same mesh included. That's done on the side now, from the moment you press Play, for everything a place keeps in `ReplicatedStorage`, `ServerStorage` and the like, and for a character along with its avatar. The same mesh is only worked out once (@chteau)
