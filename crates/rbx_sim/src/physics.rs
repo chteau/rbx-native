@@ -1515,9 +1515,9 @@ impl World {
     }
 
     /// Builds what is new under `roots` (in Workspace) as new assemblies,
-    /// leaving the rest of the world as it is. `false`, with nothing
-    /// changed, when that isn't enough and the world needs a rebuild: a
-    /// joint to a built part, a part a built joint names, a constraint.
+    /// leaving the rest of the world as it is. The joints between them and
+    /// parts already built go to `later`, for [`World::rejoin`], and the
+    /// constraints to `rig`.
     pub fn add(
         &mut self,
         dom: &WeakDom,
@@ -1526,7 +1526,7 @@ impl World {
         roots: &[Ref],
         later: &mut Vec<Ref>,
         rig: &mut Vec<Ref>,
-    ) -> bool {
+    ) {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
         let mut seen = HashSet::new();
@@ -1542,9 +1542,11 @@ impl World {
                 continue;
             }
             if let Some(part) = PartData::read_in(dom, db, at) {
-                if self.jointed.contains(&at) {
-                    return false;
-                }
+                // A joint that came first and waited for it (a character
+                // streams in piece by piece) is made once it is built.
+                let mut waiting = self.joints_of(at);
+                waiting.sort_unstable();
+                later.extend(waiting);
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
                 // Joined to what's built: its assemblies are built again
@@ -1559,12 +1561,11 @@ impl World {
             }
         }
         if parts.is_empty() && joints.is_empty() {
-            return true;
+            return;
         }
         self.add_assemblies(&parts, &joints, groups);
         self.shared.borrow_mut().generation += 1;
         self.fresh = true;
-        true
     }
 
     /// Takes out the parts and joints in `gone` (no longer in Workspace),
@@ -1572,8 +1573,8 @@ impl World {
     /// of its parts is built again from the ones that stay, grouped by the
     /// joints left between them. A joint between two parts that stay goes
     /// to `later`, for [`World::rejoin`]. `false`, with nothing changed in
-    /// the world, when it needs a rebuild: a joint a constraint's
-    /// attachments hang on, a part that stays but can't be read.
+    /// the world, when it needs a rebuild: a part that stays but can't be
+    /// read.
     #[allow(clippy::too_many_arguments)]
     pub fn remove(
         &mut self,
@@ -1599,11 +1600,7 @@ impl World {
             } else if self.is_rigged(r) {
                 rig.push(r);
             } else if self.joints.contains(&r) {
-                let on = self.rigged_on(r);
-                if on.is_empty() {
-                    return false;
-                }
-                rig.extend(on);
+                rig.extend(self.rigged_on(r));
             }
         }
         let (split, assemblies): (
@@ -2123,8 +2120,15 @@ impl World {
 
     /// Whether a `WeldConstraint` holds `part`.
     pub fn weld_constrained(&self, dom: &WeakDom, part: Ref) -> bool {
+        self.joints_of(part)
+            .iter()
+            .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
+    }
+
+    /// The joints that name `part`, whether it is built or not.
+    fn joints_of(&self, part: Ref) -> Vec<Ref> {
         if !self.jointed.contains(&part) {
-            return false;
+            return Vec::new();
         }
         let mut index = self.joints_by_part.borrow_mut();
         let index = index.get_or_insert_with(|| {
@@ -2135,11 +2139,7 @@ impl World {
             }
             index
         });
-        index.get(&part).is_some_and(|joints| {
-            joints
-                .iter()
-                .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
-        })
+        index.get(&part).cloned().unwrap_or_default()
     }
 
     /// A script's velocity write.

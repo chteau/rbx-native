@@ -2395,15 +2395,16 @@ impl Simulation {
                 &mut rejoined,
                 &mut rig,
             ) && self.world.refit(&dom, self.db, &groups, &refit, &mut rig)
-                && self
-                    .world
-                    .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig)
-                && self
+            {
+                self.world
+                    .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig);
+                if self
                     .world
                     .rejoin(&dom, self.db, &groups, &rejoined, present, &mut rig)
-            {
-                self.world.rig(&dom, self.db, &rig, present);
-                return;
+                {
+                    self.world.rig(&dom, self.db, &rig, present);
+                    return;
+                }
             }
         }
         self.world.rebuild(&dom, self.db, &groups);

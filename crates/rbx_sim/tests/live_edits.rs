@@ -269,3 +269,61 @@ fn a_rigid_constraint_joins_and_lets_go_without_a_whole_rebuild() {
     assert_eq!(lines, ["ready", "held true", "let go true", "done"]);
     assert_eq!(builds, Some(0));
 }
+
+/// A joint whose part comes after it (a character streaming in piece by
+/// piece), and an attachment taken away once nothing hangs on it, only
+/// touch what they join.
+#[test]
+fn a_late_part_and_a_spent_attachment_need_no_whole_rebuild() {
+    let (lines, builds) = run(
+        r#"
+        local function part(name, x, anchored)
+            local p = Instance.new("Part")
+            p.Name = name
+            p.Size = Vector3.new(2, 2, 2)
+            p.Position = Vector3.new(x, 50, 0)
+            p.Anchored = anchored
+            return p
+        end
+        local held = part("Held", 2, false)
+        local holder = part("Holder", 0, true)
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1 = holder, held
+        local hook = Instance.new("Attachment")
+        hook.Parent = holder
+        task.wait(0.2)
+        print("ready")
+        held.Parent = workspace
+        weld.Parent = held
+        holder.Parent = workspace
+        task.wait(0.5)
+        print("held", math.abs(held.Position.Y - 50) < 0.01)
+
+        local bob = part("Bob", 0, false)
+        bob.Position = Vector3.new(0, 45, 0)
+        local eye = Instance.new("Attachment")
+        eye.Parent = bob
+        local rope = Instance.new("RopeConstraint")
+        rope.Attachment0, rope.Attachment1, rope.Length = hook, eye, 6
+        rope.Parent = bob
+        bob.Parent = workspace
+        task.wait(1)
+        print("hangs", bob.Position.Y > 42)
+        rope:Destroy()
+        task.wait(0.1)
+        eye:Destroy()
+        hook:Destroy()
+        task.wait(1)
+        print("falls", bob.Position.Y < 40)
+        weld:Destroy()
+        task.wait(0.5)
+        print("let go", held.Position.Y < 49.5)
+        print("done")
+        "#,
+        5.0,
+    );
+    for want in ["held true", "hangs true", "falls true", "let go true"] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+    assert_eq!(builds, Some(0), "{lines:?}");
+}
