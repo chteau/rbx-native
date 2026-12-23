@@ -29,6 +29,7 @@ mod tests;
 mod union;
 mod warm;
 
+pub(crate) use mesh::warm_mesh;
 pub(crate) use warm::warm_model;
 pub use warm::{warm, warm_storages, Warming};
 
@@ -205,6 +206,9 @@ pub struct Shared {
     /// `require(assetId)`'s modules, by asset id: a second require of the
     /// same id gets the same module (and so its cached result).
     pub(crate) modules: HashMap<u64, Ref>,
+    /// The assets scripts wait on whole: `require(assetId)`'s and the
+    /// animation providers'.
+    pub(crate) fetches: crate::jobs::Jobs,
     pub(crate) audio: crate::audio_api::Audio,
     pub(crate) terrain: crate::terrain::Terrain,
     /// The fired `RocketPropulsion`s, each with whether it has reached its

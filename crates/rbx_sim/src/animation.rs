@@ -257,6 +257,44 @@ fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Vec<u8>, Str
     Ok(bytes)
 }
 
+/// `GetKeyframeSequenceAsync` and `GetAnimationClipAsync`: the asset's own
+/// KeyframeSequence or CurveAnimation, unparented, nil while it's on its
+/// way; `animation.luau` waits and words the failure.
+pub(crate) fn fetched(
+    shared: &mut crate::physics::Shared,
+    dom: &mut WeakDom,
+    method: &str,
+    args: &[Arg],
+) -> Result<CallReply, String> {
+    let id = match args.first() {
+        Some(Arg::String(text)) => content_id(text),
+        Some(Arg::Number(n)) => Some(*n as u64),
+        _ => None,
+    }
+    .ok_or("no asset")?;
+    let (frame, fetcher) = (shared.players.frame, shared.animations.fetcher.clone());
+    let key = format!("animation:{id}");
+    let found = shared.fetches.poll("fetch", frame, key, move || {
+        crate::load::parse_place(&fetch(id, fetcher)?)
+    })?;
+    let Some(model) = found else {
+        return Ok(CallReply::value(Arg::Nil));
+    };
+    let wanted: &[&str] = if method.starts_with("GetKeyframe") {
+        &["KeyframeSequence"]
+    } else {
+        &["KeyframeSequence", "CurveAnimation"]
+    };
+    let root = model
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| model.get(*r).is_some_and(|i| wanted.contains(&i.class())))
+        .ok_or("not an animation")?;
+    let copy = crate::players::graft(dom, &model, root, None);
+    Ok(CallReply::value(Arg::Instance(copy)))
+}
+
 impl Animations {
     fn track_of(&self, track: Ref) -> Result<&TrackRef, String> {
         self.tracks
@@ -402,31 +440,6 @@ impl Animations {
                     .map(|(r, _)| *r)
                     .min();
                 Ok(CallReply::value(found.map_or(Arg::Nil, Arg::Instance)))
-            }
-            // The asset's own KeyframeSequence or CurveAnimation, unparented;
-            // `animation.luau` words the failure.
-            (_, "GetKeyframeSequenceAsync#fetch" | "GetAnimationClipAsync#fetch") => {
-                let id = match args.first() {
-                    Some(Arg::String(text)) => content_id(text),
-                    Some(Arg::Number(n)) => Some(*n as u64),
-                    _ => None,
-                }
-                .ok_or("no asset")?;
-                let bytes = fetch(id, self.fetcher.clone())?;
-                let model = crate::load::parse_place(&bytes)?;
-                let wanted: &[&str] = if method.starts_with("GetKeyframe") {
-                    &["KeyframeSequence"]
-                } else {
-                    &["KeyframeSequence", "CurveAnimation"]
-                };
-                let root = model
-                    .root_refs()
-                    .iter()
-                    .copied()
-                    .find(|r| model.get(*r).is_some_and(|i| wanted.contains(&i.class())))
-                    .ok_or("not an animation")?;
-                let copy = crate::players::graft(dom, &model, root, None);
-                Ok(CallReply::value(Arg::Instance(copy)))
             }
             ("KeyframeSequenceProvider", "RegisterKeyframeSequence") => {
                 // A running server refuses it (AnimationTrack `register`).

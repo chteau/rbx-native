@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{FromLua, Function, IntoLua, Lua, Result, Table, Thread, Value};
+use mlua::{FromLua, Function, Lua, Result, Table, Thread, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
@@ -262,6 +262,7 @@ impl Hooks for CommandBarHooks {
             "AssetService" => crate::editable::member(
                 lua,
                 &std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?),
+                None,
                 key,
             ),
             "MeshPart" => {
@@ -339,14 +340,18 @@ pub(crate) fn install_require(lua: &Lua) -> Result<()> {
             }
             Value::Integer(_) | Value::Number(_) => {
                 let id = f64::from_lua(target.clone(), lua)?;
-                crate::hooks::hooks(lua)
+                let found = crate::hooks::hooks(lua)
                     .ok_or_else(|| mlua::Error::runtime("Unable to require an asset id here"))?
                     .require_asset(id)
-                    .map_err(mlua::Error::runtime)?
+                    .map_err(mlua::Error::runtime)?;
+                match found {
+                    Some(module) => module,
+                    None => return Ok(None),
+                }
             }
             other => require::module_ref(lua, other)?,
         };
-        LuaInstance::new(module, engine(lua).ctx.clone()).into_lua(lua)
+        Ok(Some(LuaInstance::new(module, engine(lua).ctx.clone())))
     })?;
     let compile = lua.create_function(|lua, module: Value| compile(lua, &module))?;
     require::install(lua, resolve, compile)?;

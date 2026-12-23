@@ -429,7 +429,7 @@ impl Hooks for PluginHooks {
             "AssetService" | "MeshPart" => {
                 let editables = std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?);
                 let found = match class {
-                    "AssetService" => crate::editable::member(lua, &editables, key)?,
+                    "AssetService" => crate::editable::member(lua, &editables, None, key)?,
                     _ => crate::editable::mesh_part_member(lua, &editables, referent, key)?,
                 };
                 if found.is_some() {

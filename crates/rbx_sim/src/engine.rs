@@ -199,6 +199,9 @@ pub(crate) fn call(
         }
         return Ok(CallReply::default());
     }
+    if method.ends_with("Async#fetch") && crate::animation::is_method(class, method) {
+        return crate::animation::fetched(&mut shared, &mut dom, method, &args);
+    }
     if crate::animation::is_method(class, method) {
         return shared
             .animations

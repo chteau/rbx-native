@@ -899,12 +899,14 @@ impl Hooks for ServerHooks {
         true
     }
 
-    fn require_asset(&self, id: f64) -> std::result::Result<Ref, String> {
+    fn require_asset(&self, id: f64) -> std::result::Result<Option<Ref>, String> {
         let reply =
             self.physics
                 .call(Ref::new(0), "require", "LoadModule", vec![Arg::Number(id)])?;
         match reply.values.first() {
-            Some(Arg::Instance(module)) => Ok(*module),
+            Some(Arg::Instance(module)) => Ok(Some(*module)),
+            // Still on its way down.
+            Some(Arg::Nil) => Ok(None),
             _ => Err(format!("Unable to load module asset {id}")),
         }
     }
@@ -1032,7 +1034,10 @@ impl Hooks for ServerHooks {
                 self.physics_service(lua, key)
             }
             "HttpService" => json::member(lua, key),
-            "AssetService" => crate::editable::member(lua, &self.editables(ctx), key),
+            "AssetService" => {
+                let background = super::services::Background::of(&self.services);
+                crate::editable::member(lua, &self.editables(ctx), Some(&background), key)
+            }
             "MeshPart" if key == "ApplyMesh" => {
                 crate::editable::mesh_part_member(lua, &self.editables(ctx), referent, key)
             }

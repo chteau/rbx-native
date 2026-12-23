@@ -1313,6 +1313,7 @@ impl Simulation {
         shared.players.tape = Some(tape);
         shared.sounds.gate = Some(gate.clone());
         shared.players.jobs.gate = Some(gate.clone());
+        shared.fetches.gate = Some(gate.clone());
         shared.animations.gate = Some(gate.clone());
         shared.images.gate = Some(gate.clone());
         shared.videos.gate = Some(gate);
@@ -3026,6 +3027,20 @@ impl rbx_lua::server::AssetSource for Models {
 
     fn fetch_thumb(&self, spec: &str) -> Result<Vec<u8>, String> {
         self.0.fetch_thumb(spec).map_err(|e| e.to_string())
+    }
+
+    fn warm_mesh(
+        &self,
+        vertices: Vec<[f32; 3]>,
+        triangles: Vec<[u32; 3]>,
+        size: [f32; 3],
+        fidelity: &str,
+    ) {
+        crate::physics::warm_mesh(vertices, triangles, size, fidelity);
+    }
+
+    fn warm_model(&self, model: &WeakDom) {
+        crate::physics::warm_model(model);
     }
 
     /// Content shipped with the client (`rbxasset://`) and thumbnails are

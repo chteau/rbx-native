@@ -158,6 +158,22 @@ fn carved(instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
     }))
 }
 
+/// Works out the shape a part made from this mesh collides with, once
+/// [`register`]ed.
+pub(crate) fn warm_mesh(
+    vertices: Vec<[f32; 3]>,
+    triangles: Vec<[u32; 3]>,
+    size: [f32; 3],
+    fidelity: &str,
+) {
+    let geometry = Geometry {
+        id: content_id(&vertices, &triangles),
+        vertices,
+        triangles,
+    };
+    let _ = shape(&geometry, size, Fidelity::from_name(fidelity));
+}
+
 /// Works out the shape `part` (read from `instance`) collides with, for a
 /// part some world may hold later. Remembers nothing by `Ref`, as it may be
 /// of a DOM the run only copies from, and nothing about a mesh that isn't

@@ -10,15 +10,16 @@
 use mlua::{IntoLua, Lua, ObjectLike, Result, Table, Value};
 use rbx_dom::{Content, Ref, Variant};
 
-use super::assets::{download, error, snapshot_mesh};
+use super::assets::{error, snapshot_mesh, Reach};
 use super::mesh::{vector, MeshData, V3};
+use super::prepare::{prepare, Call, Prepared};
 use super::{as_mesh, target, Env, Target};
 use crate::instance::LuaInstance;
 use crate::lua_enum::LuaEnumItem;
 
 const FIDELITIES: [&str; 3] = ["CollisionFidelity", "RenderFidelity", "FluidFidelity"];
 
-fn options(options: &Option<Table>) -> Result<Vec<(&'static str, Value)>> {
+pub(super) fn options(options: &Option<Table>) -> Result<Vec<(&'static str, Value)>> {
     let mut out = Vec::new();
     let Some(options) = options else {
         return Ok(out);
@@ -56,6 +57,24 @@ fn geometry(data: &MeshData) -> (Vec<V3>, Vec<[u32; 3]>) {
         }
     }
     (vertices, triangles)
+}
+
+/// The `CollisionFidelity` a call's options ask for, by name.
+pub(super) fn fidelity_name(given: &Option<Table>) -> String {
+    let given = options(given).unwrap_or_default();
+    let collision = given.iter().find(|(name, _)| *name == FIDELITIES[0]);
+    collision
+        .and_then(|(_, value)| value.as_userdata()?.borrow::<LuaEnumItem>().ok())
+        .map_or("Default".to_owned(), |item| item.item_name().to_owned())
+}
+
+/// Has the simulation work out what a part made from `data` collides as,
+/// on this thread rather than in the step that places it.
+pub(super) fn warm(reach: &Reach, data: &MeshData, fidelity: &str) {
+    if let Some(source) = &reach.assets {
+        let (vertices, triangles) = geometry(data);
+        source.warm_mesh(vertices, triangles, size_of(data), fidelity);
+    }
 }
 
 fn size_of(data: &MeshData) -> V3 {
@@ -98,14 +117,17 @@ pub(super) fn create_mesh_part(
     env: &Env,
     content: &Value,
     opts: Option<Table>,
+    ready: Option<Prepared>,
 ) -> Result<Value> {
     let fidelities = options(&opts)?;
     let failed = || error("Failed to load mesh asset.");
     let (data, mesh_id, bound) = match target(content)? {
         Target::Uri(uri) => {
-            let bytes = download(env, &uri, false).map_err(|_| failed())?;
-            let data = super::mesh::load::from_file(&bytes).ok_or_else(failed)?;
-            (data, uri.clone(), Content::Uri(uri))
+            let ready = ready.unwrap_or_else(|| prepare(&env.reach(), Call::MeshPart, &uri, None));
+            let Prepared::Mesh(Ok(Some(data))) = ready else {
+                return Err(failed());
+            };
+            (*data, uri.clone(), Content::Uri(uri))
         }
         Target::Object(object) => match as_mesh(&object) {
             Some(mesh) => (
