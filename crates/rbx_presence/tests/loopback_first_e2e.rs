@@ -284,6 +284,8 @@ fn the_plugin_holds_off_ntfy() {
     let lua = plugin(&ntfy, &secret, true);
     for _ in 0..5 {
         assert_eq!(looks(&lua), "ok");
+        // The host refuses two posts stamped with one millisecond.
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert_eq!(
         seen.load(Ordering::SeqCst),
