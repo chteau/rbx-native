@@ -311,3 +311,66 @@ print('playing', playing(a))"
         "{output:#?}"
     );
 }
+
+/// The `Animator` rests the joints no track poses, over what a script wrote:
+/// while a track plays, and on the played character even with none playing.
+/// A rig inside the character and a copy of the character keep theirs.
+#[test]
+fn joints_no_track_poses_rest() {
+    let script = r#"
+local RS = game:GetService("RunService")
+local wrote = CFrame.Angles(math.rad(40), 0, 0)
+local function limb(name, from, parent)
+    local p = Instance.new("Part")
+    p.Name, p.CanCollide, p.CFrame, p.Parent = name, false, from.CFrame, parent
+    local m = Instance.new("Motor6D")
+    m.Part0, m.Part1, m.Parent = from, p, p
+    return m
+end
+local muscle = Instance.new("AnimationConstraint")
+muscle.IsKinematic, muscle.Enabled = false, false
+muscle.Attachment0 = Instance.new("Attachment", c.PrimaryPart)
+muscle.Attachment1 = Instance.new("Attachment", limb("Muscled", c.Head, c).Parent)
+muscle.Parent = c
+local rig = Instance.new("Model", c)
+local own = limb("Own", c.Head, rig)
+Instance.new("AnimationController", rig)
+c.Archivable = true
+local copy = c:Clone()
+for _, d in copy:GetDescendants() do
+    if d:IsA("LuaSourceContainer") then d:Destroy() end
+end
+copy.Parent = workspace
+local joints = {
+    extra = limb("Extra", c.Head, c), muscle = muscle, nested = own,
+    copied = copy:FindFirstChildWhichIsA("Motor6D", true),
+}
+local function check(when)
+    for _, j in joints do j.Transform = wrote end
+    local read
+    RS.PreSimulation:Once(function()
+        read = {}
+        for name, j in joints do
+            local _, angle = j.Transform:ToAxisAngle()
+            table.insert(read, name .. "=" .. math.round(math.deg(angle)))
+        end
+    end)
+    repeat RS.Heartbeat:Wait() until read
+    table.sort(read)
+    print(when, #a:GetPlayingAnimationTracks() > 0, table.concat(read, " "))
+end
+task.wait(1)
+check("idle")
+c.Animate.Enabled = false
+for _, t in a:GetPlayingAnimationTracks() do t:Stop(0) end
+task.wait(0.3)
+check("stopped")
+"#;
+    let output = client_output(&format!("{PLAYING}{script}"), 3.0);
+    let kept = "copied=40 extra=0 muscle=0 nested=40";
+    assert_eq!(
+        output,
+        [format!("idle true {kept}"), format!("stopped false {kept}")],
+        "{output:#?}"
+    );
+}

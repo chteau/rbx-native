@@ -23,6 +23,7 @@ use rbx_reflection::ReflectionDatabase;
 use crate::humanoid::{inverse, mul, reference, set};
 
 mod faces;
+mod pose;
 
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
@@ -655,8 +656,9 @@ impl Animations {
 
     /// One frame: finished loads join their tracks, every rig steps by
     /// `dt` and its pose goes to its joints' `Transform`s, and with `faces`
-    /// (a client) to its head's `FaceControls`.
-    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool) {
+    /// (a client) to its head's `FaceControls`. `own` is the character a client
+    /// plays.
+    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool, own: Option<Ref>) {
         let done: Vec<(u64, Result<Clip, String>)> = self
             .loading
             .iter()
@@ -756,18 +758,28 @@ impl Animations {
                 }
                 self.events.push(Event::Signal { owner, name, args });
             }
-            pose_rig(dom, &self.joints, *animator, &rig.animator);
+            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
             if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
                 faces::pose(dom, model, &rig.animator, &mut self.faced);
             }
         }
+        self.rest_own(dom, own);
     }
 
     /// Writes every rig's current pose to its joints' `Transform`s again,
     /// without stepping: over what scripts wrote since the last step.
-    pub(crate) fn repose(&self, dom: &mut WeakDom) {
+    pub(crate) fn repose(&self, dom: &mut WeakDom, own: Option<Ref>) {
         for (animator, rig) in &self.rigs {
-            pose_rig(dom, &self.joints, *animator, &rig.animator);
+            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
+        }
+        self.rest_own(dom, own);
+    }
+
+    /// The played character's joints, when its `Animator` never had a track.
+    fn rest_own(&self, dom: &mut WeakDom, own: Option<Ref>) {
+        let animator = own.and_then(|model| pose::animator_of(dom, model));
+        if let Some(animator) = animator.filter(|a| !self.rigs.contains_key(a)) {
+            pose::write(dom, &self.joints, animator, None, own);
         }
     }
 }
@@ -818,39 +830,6 @@ const IDENTITY: CFrameData = CFrameData {
     },
     rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
 };
-
-/// Writes the blended pose to the `Transform` of each Motor6D or
-/// `AnimationConstraint` whose `Part1` (`Attachment1`'s part) a track poses. A joint no track poses keeps the last one (AnimationTrack
-/// `rest_hip`: a sliver of the walk's last faded frame, not the rest pose).
-/// Not logged: `Transform` changes every frame and fires no `Changed`.
-fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animator) {
-    let Some(model) = model_of(dom, animator) else {
-        return;
-    };
-    let pose = rig.pose();
-    if pose.is_empty() {
-        return;
-    }
-    for &motor in joints.under(dom, model, false).iter() {
-        let part1 = reference(dom, motor, "Part1")
-            .or_else(|| dom.parent(reference(dom, motor, "Attachment1")?));
-        let Some(part1) = part1 else {
-            continue;
-        };
-        let Some(frame) = dom.get(part1).and_then(|i| pose.get(i.name())) else {
-            continue;
-        };
-        let transform = Variant::CFrame(frame.to_data());
-        if let Some(props) = dom.get_mut(motor).map(|i| i.properties_mut()) {
-            match props.get_mut("Transform") {
-                Some(old) => *old = transform,
-                None => {
-                    props.insert("Transform".into(), transform);
-                }
-            }
-        }
-    }
-}
 
 /// Whether `joint` is a kinematic `AnimationConstraint` whose parts aren't
 /// where it holds them.

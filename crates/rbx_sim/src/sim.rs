@@ -450,10 +450,11 @@ impl Simulation {
         // `C0`/`C1` scripts set there hold, their `Transform` gives way to
         // the animators'. The view poses from the `Transform`s it has, so
         // those scripts wrote follow the animators' there too.
+        let own = self.played();
         let scripted: Vec<Ref> = {
             let mut dom = self.dom.borrow_mut();
             let shared = self.shared.borrow();
-            shared.animations.repose(&mut dom);
+            shared.animations.repose(&mut dom, own);
             let scripted = shared.animations.scripted.iter().copied();
             scripted.filter(|r| dom.get(*r).is_some()).collect()
         };
@@ -1210,6 +1211,12 @@ impl Simulation {
             player,
             crate::humanoid::reference(&dom, player, "Character"),
         ))
+    }
+
+    /// The character this client plays.
+    fn played(&self) -> Option<Ref> {
+        let client = self.role == Role::Client;
+        client.then(|| self.local_player())?.and_then(|(_, c)| c)
     }
 
     /// Starts every script the server would run, in tree order, and runs
@@ -2159,12 +2166,13 @@ impl Simulation {
 
     /// Steps every Animator `dt` and fires what its tracks did.
     fn animate(&mut self, dt: f64) {
+        let own = self.played();
         let events = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
             shared
                 .animations
-                .step(&mut dom, dt, self.role != Role::Server);
+                .step(&mut dom, dt, self.role != Role::Server, own);
             let faced = std::mem::take(&mut shared.animations.faced);
             if let Some(kept) = self.view_changes.as_mut() {
                 kept.extend(
