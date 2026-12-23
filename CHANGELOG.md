@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`Vector3.Magnitude` and `.Unit` are much faster in scripts.** Every read called a function written in Luau, where the axes are read by the VM itself. They're native now, so a script that measures distances between a lot of things runs about twice as fast (@chteau)
 - **Local Run: a busy streaming place doesn't hitch when things spawn.** With `StreamingEnabled`, any part or model that came or went had the server look through the whole of Workspace again to decide what to send, 40 ms or more in a big city, several times a second. Only what changed is looked at now. Raycasts and overlap queries got the same treatment: a moved part is filed again by itself (@chteau)
 - **Local Run: scripts, raycasts and big interfaces cost less.** The script timeout read the clock on every turn of every loop, a raycast that ignores a whole crowd listed everybody in it first, and your screen's interface was laid out again 60 times a second even when nothing in it had moved. A busy city's step takes about a third less time (@chteau)
 - **Local Run: dressing characters no longer freezes a big place.** An R15 accessory hangs on a `RigidConstraint`, and every write to one built the physics of the whole place again: a crowd of dressed NPCs spawning in a city stopped the game for up to a second and a half at a time. Only the character it holds is built again now (@chteau)

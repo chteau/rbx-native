@@ -4,7 +4,7 @@
 -- fastcalls), which is the point of Vector3 being a value.
 local vector, error, type, typeof, select, tostring, tonumber =
 	vector, error, type, typeof, select, tostring, tonumber
-local magnitude, dot, cross, angle = vector.magnitude, vector.dot, vector.cross, vector.angle
+local dot, cross, angle = vector.dot, vector.cross, vector.angle
 local abs, floor, ceil, sign = vector.abs, vector.floor, vector.ceil, vector.sign
 local vmin, vmax = vector.min, vector.max
 local mabs, mmax = math.abs, math.max
@@ -106,25 +106,19 @@ end
 meta.__type = "Vector3"
 meta.__metatable = "The metatable is locked"
 
-function meta.__index(v, key)
-	local method = methods[key]
-	if method ~= nil then
-		return method
+-- What `index` in `vector3.rs` doesn't answer itself. It stands between
+-- this and the script that asked, so the error is the level above it's.
+local function member(v, key)
 	-- The VM reads `v.X` itself, but not `v[key]`, an import chain
 	-- (`Vector3.xAxis.X`) or a host `getfield`.
-	elseif key == "X" or key == "x" then
+	if key == "X" or key == "x" then
 		return v.x
 	elseif key == "Y" or key == "y" then
 		return v.y
 	elseif key == "Z" or key == "z" then
 		return v.z
-	elseif key == "Magnitude" or key == "magnitude" then
-		return magnitude(v)
-	elseif key == "Unit" or key == "unit" then
-		-- A zero vector's unit is NaN on every axis, as in Roblox.
-		return v / magnitude(v)
 	end
-	error(`{tostring(key)} is not a valid member of Vector3`, 2)
+	error(`{tostring(key)} is not a valid member of Vector3`, 3)
 end
 
-return meta
+return meta, methods, member

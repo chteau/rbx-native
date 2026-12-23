@@ -174,3 +174,26 @@ fn remotes_and_properties_carry_vector3s() {
         ]
     );
 }
+
+/// `Magnitude` and `Unit` are answered natively, whichever way they are
+/// spelled or asked for, and the methods and the rest as before.
+#[test]
+fn a_length_reads_the_same_however_it_is_asked() {
+    let source = "local v = Vector3.new(2, 3, 6) \
+         local key = 'Magnitude' \
+         print(v.Magnitude, v.magnitude, v[key], (v * 2).Magnitude) \
+         print(v.Unit == v / 7, v.unit == v.Unit, Vector3.zero.Unit ~= Vector3.zero.Unit) \
+         print(v['X'], v['z'], v['Dot'] == v.dot, v:Dot(v)) \
+         print(pcall(function() return v[1] end)) \
+         print(pcall(function() return v[true] end))";
+    assert_eq!(
+        run(source),
+        [
+            "7 7 7 14",
+            "true true true",
+            "2 6 true 49",
+            "false CommandBar:1: 1 is not a valid member of Vector3",
+            "false CommandBar:1: true is not a valid member of Vector3",
+        ]
+    );
+}

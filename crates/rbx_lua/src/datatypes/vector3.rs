@@ -7,7 +7,9 @@
 //! the VM's own errors (`attempt to perform arithmetic (add) on Vector3 and
 //! number`).
 
-use mlua::{FromLua, IntoLua, Lua, Result, Table, Value};
+use std::ffi::c_int;
+
+use mlua::{ffi, FromLua, Function, IntoLua, Lua, Result, Table, Value};
 use rbx_dom::Vector3Data;
 
 use super::typeof_name;
@@ -94,12 +96,57 @@ fn luau_number(n: f64) -> String {
     format!("{sign}{body}")
 }
 
+/// `Vector3`'s `__index`, over the methods (its first upvalue) and what
+/// answers the rest (its second). The VM only reads the axes itself, and
+/// `Magnitude` and `Unit` are what a game's inner loops are made of: asked
+/// of a Lua function each read ran the interpreter anew, two thirds of the
+/// time a crowd looking for its neighbours took.
+unsafe extern "C-unwind" fn index(state: *mut ffi::lua_State) -> c_int {
+    let v = ffi::lua_tovector(state, 1);
+    if !v.is_null() && ffi::lua_type(state, 2) == ffi::LUA_TSTRING {
+        let [x, y, z] = [*v, *v.add(1), *v.add(2)];
+        let magnitude = || (x * x + y * y + z * z).sqrt();
+        let mut length = 0;
+        let key = ffi::lua_tolstring(state, 2, &mut length);
+        match std::slice::from_raw_parts(key.cast::<u8>(), length) {
+            b"Magnitude" | b"magnitude" => {
+                ffi::lua_pushnumber(state, f64::from(magnitude()));
+                return 1;
+            }
+            // A zero vector's unit is NaN on every axis, as in Roblox.
+            b"Unit" | b"unit" => {
+                let m = magnitude();
+                ffi::lua_pushvector(state, x / m, y / m, z / m);
+                return 1;
+            }
+            _ => {}
+        }
+        ffi::lua_pushvalue(state, 2);
+        if ffi::lua_rawget(state, ffi::lua_upvalueindex(1)) != ffi::LUA_TNIL {
+            return 1;
+        }
+    }
+    ffi::lua_settop(state, 2);
+    ffi::lua_pushvalue(state, ffi::lua_upvalueindex(2));
+    ffi::lua_insert(state, 1);
+    ffi::lua_call(state, 2, 1);
+    1
+}
+
 /// Hangs the Vector3 members on the vector type.
 pub(crate) fn install(lua: &Lua) -> Result<()> {
-    let meta: Table = lua
+    let (meta, methods, member): (Table, Table, Function) = lua
         .load(include_str!("vector3.luau"))
         .set_name("=Vector3")
         .eval()?;
+    // SAFETY: the two values are on the stack for the closure to take, and
+    // `index` only reads its own arguments and upvalues, by their types.
+    let index: Function = unsafe {
+        lua.exec_raw((methods, member), |state| {
+            ffi::lua_pushcclosured(state, index, c"__index".as_ptr(), 2);
+        })?
+    };
+    meta.raw_set("__index", index)?;
     lua.set_type_metatable::<mlua::Vector>(Some(meta));
     Ok(())
 }
