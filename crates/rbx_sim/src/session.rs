@@ -275,6 +275,8 @@ pub struct Session {
     /// their client's DataModel as they join.
     arriving: std::collections::HashMap<i64, WeakDom>,
     script_timeout: Option<std::time::Duration>,
+    /// See [`Session::warm_storages`].
+    warming: Option<crate::physics::Warming>,
     network: Network,
     /// Recording or replaying.
     pub(crate) trace: Option<Trace>,
@@ -448,6 +450,7 @@ impl Session {
             services: None,
             arriving: std::collections::HashMap::new(),
             script_timeout: None,
+            warming: None,
             network: Network::default(),
             trace: None,
             pacing: Default::default(),
@@ -509,6 +512,13 @@ impl Session {
             }
         }
         self.record_place(seed, crate::replay::held(&place));
+    }
+
+    /// Works out, while the run goes on, the collision of what the place
+    /// keeps outside Workspace for scripts to clone in, until the session
+    /// goes. Changes when the work is done, never what it comes to.
+    pub fn warm_storages(&mut self) {
+        self.warming = Some(crate::physics::warm_storages(&self.server.dom()));
     }
 
     /// [`Session::record`] with the place as [`crate::replay::held`] gave

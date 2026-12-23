@@ -1205,6 +1205,7 @@ impl Shell {
             let mut session = rbx_sim::Session::new(place)?;
             // Every run is recorded, for Replay and Save recording.
             session.record_place(seed, held);
+            session.warm_storages();
             session.set_network(network);
             // A frame scripts overrun stretches the next one's step, as on
             // a real server.

@@ -201,6 +201,11 @@ impl Offscreen {
         offscreen
     }
 
+    /// See [`Renderer::expect_sky`].
+    pub(crate) fn expect_sky(&mut self) {
+        self.renderer.expect_sky(&self.device);
+    }
+
     /// Rebuilds the renderer around `world` on the device it already has,
     /// see [`Renderer::rebuild`] for what that keeps, and puts it back into
     /// `view`, for the same reason [`Offscreen::new`] takes one. The frame

@@ -22,6 +22,7 @@ mod query;
 mod remote;
 mod report;
 mod services;
+pub(crate) use services::Background;
 mod styles;
 pub(crate) mod terrain;
 #[cfg(test)]

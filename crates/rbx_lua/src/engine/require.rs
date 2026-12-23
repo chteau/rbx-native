@@ -154,7 +154,8 @@ impl Modules {
 
 /// Builds this VM's `require` factory. `resolve(script, target)` turns
 /// `require`'s argument into the module instance (an error when it names
-/// none); `compile(module)` gives the module's body as a function.
+/// none, `nil` while the asset it names is on its way: asked again every
+/// frame until then); `compile(module)` gives the module's body as a function.
 pub(crate) fn install(lua: &Lua, resolve: Function, compile: Function) -> Result<()> {
     let cached = lua.create_function(|lua, module: Value| {
         let module = module_ref(lua, &module)?;
@@ -241,6 +242,10 @@ pub(crate) fn install(lua: &Lua, resolve: Function, compile: Function) -> Result
             return function(script)
                 return function(target)
                     local module = resolve(script, target)
+                    while module == nil do
+                        task.wait()
+                        module = resolve(script, target)
+                    end
                     local hit, value = cached(module)
                     if hit then
                         return value

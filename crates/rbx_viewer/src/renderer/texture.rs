@@ -1,11 +1,13 @@
 //! Uploading a decoded image as a mipmapped GPU texture.
 
+mod prepared;
 mod spread;
 
+pub(crate) use prepared::prepare;
+pub(super) use prepared::{take, Chain, Upload};
 pub(super) use spread::{Pending, PER_FRAME};
 
 use crate::assets::Image;
-use crate::quality::MAX_TEXTURE_SIZE;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const CHANNELS: usize = 4;
@@ -137,9 +139,9 @@ impl Uploaded {
         image: &Image,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let capped = capped(image, MAX_TEXTURE_SIZE);
-        let image = &capped;
-        let levels = mip_chain(image);
+        let chain = take(image, Upload::Alone).unwrap_or_else(|| Chain::alone(image));
+        let levels = chain.levels(image);
+        let image = levels[0];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rbxview image"),
             size: extent(image.width, image.height),

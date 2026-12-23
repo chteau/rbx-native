@@ -43,6 +43,7 @@ mod sun;
 mod switch;
 mod terrain;
 mod texture;
+pub(crate) use texture::prepare as prepare_upload;
 mod textured;
 mod trail;
 mod translucent;
@@ -176,6 +177,8 @@ pub(crate) struct Renderer {
     sky: Option<skybox::Skybox>,
     stars: Option<Stars>,
     bodies: Option<sun::Bodies>,
+    /// See [`Renderer::expect_sky`].
+    sky_ready: rebuild::SkyReady,
     shadows: Shadows,
     /// How much sky and sun the air around the camera sees, see
     /// `crate::lighting::skylight`.
@@ -335,16 +338,24 @@ impl Renderer {
         };
         let frame = Frame::new(device, &layout, shared);
         let sky = decor.sky.as_ref().map(|panels| {
-            skybox::Skybox::new(device, queue, target, &layout, shared, panels, quality)
+            skybox::Skybox::new(
+                (device, queue),
+                target,
+                &layout,
+                shared,
+                panels,
+                quality,
+                None,
+            )
         });
         let bodies = sun::Bodies::new(
-            device,
-            queue,
+            (device, queue),
             target,
             &layout,
             shared,
             &decor.bodies,
             quality,
+            None,
         );
         let stars = Stars::new(device, target, &layout, shared, &decor.stars);
         // Read once here rather than kept as a whole `Scene`: an edit keeps
@@ -403,6 +414,7 @@ impl Renderer {
             sky,
             stars,
             bodies,
+            sky_ready: Default::default(),
             shadows,
             sky_grid,
             beams: Beams::new(device, queue, target, &scene.drawn_beams(), images, quality),

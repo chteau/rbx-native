@@ -81,6 +81,7 @@ impl Renderer {
         if let Some(bodies) = &mut self.bodies {
             bodies.set_target(device, target, &self.frame_layout);
         }
+        self.expect_sky_again(device);
         self.highlights
             .set_target(device, target, &self.frame_layout);
         self.cues.set_target(device, target, &self.frame_layout);

@@ -283,7 +283,7 @@ impl Textured {
         let previous = std::mem::take(&mut self.references);
         let still_pending: Vec<usize> = self
             .pending
-            .take(usize::MAX)
+            .take(usize::MAX, |_| 1)
             .into_iter()
             .map(|(slot, _)| slot)
             .collect();
@@ -355,7 +355,8 @@ impl Textured {
             return;
         }
         let samplers = samplers(device, quality);
-        for (slot, image) in self.pending.take(budget) {
+        let texels = |(_, image): &(usize, Arc<Image>)| (image.width * image.height) as usize;
+        for (slot, image) in self.pending.take(budget, texels) {
             let upload = texture::Uploaded::color(device, queue, &image);
             self.images[slot] = upload.bind(
                 device,

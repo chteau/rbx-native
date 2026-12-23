@@ -73,7 +73,7 @@ use pump::Pump;
 pub(crate) use pump::TerrainChunks;
 pub(crate) use scroll::{scrolled, Scroll};
 pub(crate) use stats::dock_built;
-pub(crate) use stats::requested as stats_requested;
+pub(crate) use stats::{requested as stats_requested, stepped as game_stepped};
 pub(crate) use summon::install as install_key_bindings;
 pub(crate) use terrain::{Dial, TerrainInput, TerrainPhase};
 

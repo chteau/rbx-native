@@ -12,6 +12,7 @@ use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::humanoid::{cframe, flag, inverse, mul, number, reference, set, vector};
+use crate::jobs::Jobs;
 
 /// Where a character goes when no spawn will have it (PlayersCharacter
 /// `spawn_none`: the root of an R6 at 103, so its feet at 100).
@@ -92,77 +93,12 @@ pub struct Players {
 /// How many built characters `Players::built` keeps.
 const BUILT_KEPT: usize = 16;
 
-/// How many looks are fetched at once; the rest wait their turn, so a crowd
-/// spawning doesn't take every core and connection from the run.
-const JOBS_AT_ONCE: usize = 4;
-
-/// The avatar lookups and builds under way, by what they're for.
-#[derive(Default)]
-pub(crate) struct Jobs {
-    running: HashMap<String, Job>,
-    started: u64,
-    /// Recording or replaying: the frame each one lands on.
-    pub(crate) gate: Option<crate::replay::Gate>,
-}
-
-struct Job {
-    number: u64,
-    receiver: std::sync::mpsc::Receiver<Result<WeakDom, String>>,
-    /// What came back, and the frame it did.
-    landed: Option<(u64, Result<Arc<WeakDom>, String>)>,
-}
-
-impl Jobs {
-    /// What `look` finds, `None` until it has: a script polls this once a
-    /// frame. Everyone asking for `key` meanwhile shares the answer, and
-    /// whoever asks after the next frame starts another.
-    fn poll(
-        &mut self,
-        avatars: Option<&Arc<dyn Avatars>>,
-        frame: u64,
-        key: String,
-        look: impl FnOnce(&dyn Avatars) -> Result<WeakDom, String> + Send + 'static,
-    ) -> Result<Option<Arc<WeakDom>>, String> {
-        let avatars = avatars.ok_or("Avatars are not available offline")?;
-        self.running
-            .retain(|_, job| !matches!(job.landed, Some((at, _)) if at + 1 < frame));
-        if !self.running.contains_key(&key) {
-            let busy = self.running.values().filter(|j| j.landed.is_none());
-            if busy.count() >= JOBS_AT_ONCE {
-                return Ok(None);
-            }
-            let (send, receiver) = std::sync::mpsc::channel();
-            let avatars = avatars.clone();
-            std::thread::spawn(move || {
-                let _ = send.send(look(avatars.as_ref()));
-            });
-            self.started += 1;
-            let job = Job {
-                number: self.started,
-                receiver,
-                landed: None,
-            };
-            self.running.insert(key.clone(), job);
-        }
-        let Some(job) = self.running.get_mut(&key) else {
-            return Ok(None);
-        };
-        if job.landed.is_none() {
-            let name = || format!("avatar:{}", job.number);
-            let done = crate::replay::Gate::take(&self.gate, name, &job.receiver);
-            job.landed = done.map(|got| (frame, got.map(Arc::new)));
-        }
-        match &job.landed {
-            Some((_, got)) => got.clone().map(Some),
-            None => Ok(None),
-        }
-    }
-}
+const NO_AVATARS: &str = "Avatars are not available offline";
 
 impl Players {
     /// The character `description` (in `dom`) asks for, `None` while it's
     /// being built.
-    fn dressed(
+    pub(crate) fn dressed(
         &mut self,
         dom: &WeakDom,
         description: Ref,
@@ -188,11 +124,14 @@ impl Players {
             Some(key) => format!("character:{:016x}", crate::replay::hash_bytes(key)),
             None => format!("character of {description:?}"),
         };
-        let built = self
-            .jobs
-            .poll(self.avatars.as_ref(), self.frame, name, move |avatars| {
-                avatars.character(&alone, r6)
-            })?;
+        let avatars = self.avatars.clone().ok_or(NO_AVATARS)?;
+        let built = self.jobs.poll("avatar", self.frame, name, move || {
+            let built = avatars.character(&alone, r6)?;
+            // Its accessories' decompositions, which the step that
+            // places the copy would otherwise wait for.
+            crate::physics::warm_model(&built);
+            Ok(built)
+        })?;
         if let (Some(key), Some(built)) = (key, &built) {
             if self.built.len() >= BUILT_KEPT {
                 self.built.remove(0);
@@ -1311,11 +1250,11 @@ pub(crate) fn call(
             };
             let outfit = method.contains("Outfit");
             let key = format!("{}:{id}", if outfit { "outfit" } else { "description" });
-            let avatars = players.avatars.as_ref();
+            let avatars = players.avatars.clone().ok_or(NO_AVATARS)?;
             let frame = players.frame;
             let found = players
                 .jobs
-                .poll(avatars, frame, key, move |avatars| match outfit {
+                .poll("avatar", frame, key, move || match outfit {
                     true => avatars.outfit(id),
                     false => avatars.description(id),
                 })?;

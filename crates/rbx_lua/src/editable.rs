@@ -10,21 +10,24 @@ pub(crate) mod budget;
 pub(crate) mod image;
 pub(crate) mod mesh;
 mod parts;
+mod prepare;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
-use mlua::{AnyUserData, IntoLuaMulti, Lua, Result, Table, Value};
+use mlua::{AnyUserData, IntoLua, IntoLuaMulti, Lua, Result, Table, Value};
 use rbx_dom::editable::{self, lock, Editable};
 use rbx_dom::Ref;
 
 use crate::ctx::Ctx;
 use crate::datatypes::content::{LuaContent, Source};
+use crate::server::Background;
 use crate::server::{AssetOwners, AssetSource, Physics};
 use image::LuaEditableImage;
 use mesh::LuaEditableMesh;
+use prepare::Call;
 
 /// Every editable a VM published, withdrawn when the VM goes: a run that
 /// ends must not leave its canvases behind for the next one.
@@ -236,7 +239,14 @@ fn budgeted(lua: &Lua, env: &Env, data: mesh::MeshData) -> Result<Option<LuaEdit
 }
 
 /// `AssetService`'s editable members; `None` for any other key.
-pub(crate) fn member(lua: &Lua, env: &Rc<Env>, key: &str) -> Result<Option<Value>> {
+/// `background` is where a running game's loads happen, none in Edit.
+pub(crate) fn member(
+    lua: &Lua,
+    env: &Rc<Env>,
+    background: Option<&Background>,
+    key: &str,
+) -> Result<Option<Value>> {
+    let given = env;
     let env = env.clone();
     let f = match key {
         "CreateEditableImage" => {
@@ -244,28 +254,40 @@ pub(crate) fn member(lua: &Lua, env: &Rc<Env>, key: &str) -> Result<Option<Value
                 image::create(lua, &env, options)
             })?
         }
-        "CreateEditableImageAsync" => lua.create_function(
-            move |lua, (_this, content, _options): (Value, Value, Option<Table>)| {
-                assets::image_async(lua, &env, &content)
+        "CreateEditableImageAsync" => prepare::yielding(
+            lua,
+            given,
+            background,
+            Call::Image,
+            move |lua, content, _options, ready| {
+                assets::image_async(lua, &env, &content, ready)?.into_lua(lua)
             },
         )?,
         // An empty mesh is never fixed, whatever the options ask.
         "CreateEditableMesh" => lua.create_function(move |lua, _: mlua::MultiValue| {
             budgeted(lua, &env, mesh::MeshData::default())
         })?,
-        "CreateEditableMeshAsync" => lua.create_function(
-            move |lua, (_this, content, options): (Value, Value, Option<Table>)| {
+        "CreateEditableMeshAsync" => prepare::yielding(
+            lua,
+            given,
+            background,
+            Call::Mesh,
+            move |lua, content, options, ready| {
                 let fixed = fixed_option(&options)?;
-                let mut data = assets::mesh_data(&env, &content)?;
+                let mut data = assets::mesh_data(&env, &content, ready)?;
                 data.fixed = fixed;
                 data.in_edit = env.edit;
                 data.version = 0;
-                budgeted(lua, &env, data)
+                budgeted(lua, &env, data)?.into_lua(lua)
             },
         )?,
-        "CreateMeshPartAsync" => lua.create_function(
-            move |lua, (_this, content, options): (Value, Value, Option<Table>)| {
-                parts::create_mesh_part(lua, &env, &content, options)
+        "CreateMeshPartAsync" => prepare::yielding(
+            lua,
+            given,
+            background,
+            Call::MeshPart,
+            move |lua, content, options, ready| {
+                parts::create_mesh_part(lua, &env, &content, options, ready)
             },
         )?,
         "CreateDataModelContentAsync" => {

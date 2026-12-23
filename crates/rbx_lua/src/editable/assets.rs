@@ -5,6 +5,7 @@
 //! `CreateMeshPartAsync` may use any mesh.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use mlua::{Lua, Result, Value};
 use rbx_assets::AssetRef;
@@ -12,8 +13,18 @@ use rbx_dom::editable::lock;
 
 use super::image::{self, LuaEditableImage};
 use super::mesh::{self, MeshData};
+use super::prepare::{prepare, Call, Prepared};
 use super::{target, Env, Target};
 use crate::server::{AssetOwners, AssetSource};
+
+/// What fetching an asset takes, for a thread of its own.
+#[derive(Clone)]
+pub(super) struct Reach {
+    pub(super) assets: Option<Arc<dyn AssetSource>>,
+    owners: Option<Arc<dyn AssetOwners>>,
+    universe: u64,
+    cache_dir: Option<PathBuf>,
+}
 
 pub(super) fn error(message: impl Into<String>) -> mlua::Error {
     mlua::Error::runtime(message.into())
@@ -64,12 +75,12 @@ enum Maker {
 const ROBLOX: u64 = 1;
 
 /// Whether the place may open asset `id` as an editable: its creator has
-/// to be one of the env's owners.
-fn permitted(env: &Env, id: u64) -> std::result::Result<(), Failure> {
-    let Some(owners) = &env.owners else {
+/// to be one of the place's owners.
+fn permitted(reach: &Reach, id: u64) -> std::result::Result<(), Failure> {
+    let Some(owners) = &reach.owners else {
         return Ok(());
     };
-    match maker(&**owners, env.universe, env.cache_dir.clone(), id)? {
+    match maker(&**owners, reach.universe, reach.cache_dir.clone(), id)? {
         Some(Maker::Roblox | Maker::Other) => Err(Failure::Denied),
         Some(Maker::Owner) | None => Ok(()),
     }
@@ -125,6 +136,15 @@ pub(crate) fn trusted_model(bytes: Vec<u8>) -> std::result::Result<Vec<u8>, Stri
 }
 
 impl Env {
+    pub(super) fn reach(&self) -> Reach {
+        Reach {
+            assets: self.assets(),
+            owners: self.owners.clone(),
+            universe: self.universe,
+            cache_dir: self.cache_dir.clone(),
+        }
+    }
+
     /// Model `id`'s file for Edit's `LoadAsset`; an id below 1 is no asset.
     pub(crate) fn model(&self, id: i64) -> std::result::Result<Vec<u8>, String> {
         let id = u64::try_from(id)
@@ -151,14 +171,36 @@ pub(super) enum Failure {
     Other,
 }
 
-/// `uri`'s bytes; `method` names the call for a permission error, `None`
-/// skipping the check.
-pub(super) fn download(env: &Env, uri: &str, check: bool) -> std::result::Result<Vec<u8>, Failure> {
-    let source = env.assets().ok_or(Failure::Other)?;
+impl Failure {
+    /// As a recording keeps it.
+    pub(super) fn code(&self) -> &'static str {
+        match self {
+            Failure::Missing => "missing",
+            Failure::Denied => "denied",
+            Failure::Other => "other",
+        }
+    }
+
+    pub(super) fn of_code(code: &str) -> Failure {
+        match code {
+            "missing" => Failure::Missing,
+            "denied" => Failure::Denied,
+            _ => Failure::Other,
+        }
+    }
+}
+
+/// `uri`'s bytes, the place's permission for it asked first with `check`.
+pub(super) fn download(
+    reach: &Reach,
+    uri: &str,
+    check: bool,
+) -> std::result::Result<Vec<u8>, Failure> {
+    let source = reach.assets.as_ref().ok_or(Failure::Other)?;
     match AssetRef::parse(uri) {
         Ok(AssetRef::Id(id)) => {
             if check {
-                permitted(env, id)?;
+                permitted(reach, id)?;
             }
             source.fetch(id).map_err(|e| {
                 match e.contains("404") || e.to_lowercase().contains("not found") {
@@ -176,7 +218,7 @@ pub(super) fn download(env: &Env, uri: &str, check: bool) -> std::result::Result
 /// mesh: Roblox looks the asset up by the type it wants, so it says
 /// `AssetNotFound` (recorded: `CreateEditableImageAsync` and
 /// `CreateEditableMeshAsync` on id 1, a Model, both answer that).
-fn not_a_model(bytes: Vec<u8>) -> std::result::Result<Vec<u8>, Failure> {
+pub(super) fn not_a_model(bytes: Vec<u8>) -> std::result::Result<Vec<u8>, Failure> {
     match rbx_assets::sniff(&bytes) {
         rbx_assets::AssetKind::RobloxBinaryModel | rbx_assets::AssetKind::RobloxXmlModel => {
             Err(Failure::Missing)
@@ -196,7 +238,7 @@ fn failure(method: &str, what: &str, uri: &str, failure: Failure) -> mlua::Error
 }
 
 /// The mesh `CreateEditableMeshAsync` copies or loads.
-pub(super) fn mesh_data(env: &Env, content: &Value) -> Result<MeshData> {
+pub(super) fn mesh_data(env: &Env, content: &Value, ready: Option<Prepared>) -> Result<MeshData> {
     match target(content)? {
         Target::Object(object) => match super::as_mesh(&object) {
             Some(mesh) => mesh.read(|m| Ok(m.clone())),
@@ -209,10 +251,14 @@ pub(super) fn mesh_data(env: &Env, content: &Value) -> Result<MeshData> {
         }),
         Target::None => Err(error("Failed to load mesh ")),
         Target::Uri(uri) => {
-            let bytes = download(env, &uri, true)
-                .and_then(not_a_model)
-                .map_err(|f| failure("CreateEditableMeshAsync", "mesh", &uri, f))?;
-            mesh::load::from_file(&bytes).ok_or_else(|| error(format!("Failed to load mesh {uri}")))
+            let ready = ready.unwrap_or_else(|| prepare(&env.reach(), Call::Mesh, &uri, None));
+            let read = match ready {
+                Prepared::Mesh(read) => read,
+                Prepared::Image(_) => Ok(None),
+            };
+            read.map_err(|f| failure("CreateEditableMeshAsync", "mesh", &uri, f))?
+                .map(|data| *data)
+                .ok_or_else(|| error(format!("Failed to load mesh {uri}")))
         }
     }
 }
@@ -229,7 +275,7 @@ pub(super) fn snapshot_mesh(referent: rbx_dom::Ref) -> Option<MeshData> {
     }
 }
 
-fn decode(bytes: Vec<u8>) -> Option<(u32, u32, Vec<u8>)> {
+pub(super) fn decode(bytes: Vec<u8>) -> Option<(u32, u32, Vec<u8>)> {
     let kind = rbx_assets::sniff(&bytes);
     let decoded = rbx_assets::decode_image(&rbx_assets::Asset { bytes, kind }).ok()?;
     Some((decoded.width(), decoded.height(), decoded.into_raw()))
@@ -239,6 +285,7 @@ pub(super) fn image_async(
     lua: &Lua,
     env: &Env,
     content: &Value,
+    ready: Option<Prepared>,
 ) -> Result<Option<LuaEditableImage>> {
     const WRONG: &str =
         "AssetService:CreateEditableImageAsync: Object is expected to be an EditableImage";
@@ -259,10 +306,13 @@ pub(super) fn image_async(
         },
         Target::None => return Err(error("Failed to load texture ")),
         Target::Uri(uri) => {
-            let bytes = download(env, &uri, true)
-                .and_then(not_a_model)
-                .map_err(|f| failure("CreateEditableImageAsync", "texture", &uri, f))?;
-            decode(bytes).ok_or_else(|| error(format!("Failed to load texture {uri}")))?
+            let ready = ready.unwrap_or_else(|| prepare(&env.reach(), Call::Image, &uri, None));
+            let read = match ready {
+                Prepared::Image(read) => read,
+                Prepared::Mesh(_) => Ok(None),
+            };
+            read.map_err(|f| failure("CreateEditableImageAsync", "texture", &uri, f))?
+                .ok_or_else(|| error(format!("Failed to load texture {uri}")))?
         }
     };
     image::from_rgba(lua, env, pixels)

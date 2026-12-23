@@ -702,7 +702,7 @@ impl Patcher<'_> {
                         .filter(|image| !resolved.images.contains_key(image)),
                 ),
         );
-        self.resident.images(&wanted.maps);
+        self.resident.material_maps(&wanted.maps);
         self.resident.bytes(&wanted.unions);
         for references in [wanted.meshes, wanted.unions, wanted.images, wanted.maps] {
             self.loaded.also_wants(&references);

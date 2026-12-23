@@ -456,6 +456,9 @@ impl Headless {
             unavailable,
         };
         headless.sync_skinning();
+        if headless.unavailable.is_none() && headless.resident.in_flight() > 0 {
+            headless.offscreen.expect_sky();
+        }
         Ok(headless)
     }
 

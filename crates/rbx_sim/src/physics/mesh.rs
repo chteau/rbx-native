@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use rapier3d::parry::transformation::vhacd::VHACDParameters;
 use rapier3d::prelude::*;
@@ -46,24 +46,49 @@ impl Fidelity {
 
 type ShapeKey = (u64, [u32; 3], Fidelity);
 
-type Cache<K, V> = LazyLock<Mutex<HashMap<K, V>>>;
+type Cache<K, V> = LazyLock<Mutex<HashMap<K, Arc<OnceLock<V>>>>>;
+
+/// How many entries one cache holds before half of them go: a script that
+/// grows a mesh a little every frame asks for a new shape each time. All of
+/// them can be worked out again.
+const KEPT: usize = 8192;
 
 // Process-wide, so the geometry `warm` works out on other threads is what
 // the run's own thread finds.
-static REGISTERED: Cache<Ref, Arc<Geometry>> = LazyLock::new(Default::default);
+static REGISTERED: LazyLock<Mutex<HashMap<Ref, Arc<Geometry>>>> = LazyLock::new(Default::default);
 static ASSETS: Cache<String, Option<Arc<Geometry>>> = LazyLock::new(Default::default);
 static SHAPES: Cache<ShapeKey, SharedShape> = LazyLock::new(Default::default);
 static PIECES: Cache<(u64, Fidelity), Arc<Pieces>> = LazyLock::new(Default::default);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// `key`'s entry in `cache`, made by `make` the first time. The lock isn't
-/// held while making, so a slow decomposition doesn't hold up others.
+/// held while making, so a slow decomposition doesn't hold up others; a
+/// thread after the same entry waits for it instead of making it again.
 fn cached<K: Hash + Eq, V: Clone>(cache: &Cache<K, V>, key: K, make: impl FnOnce() -> V) -> V {
-    if let Some(found) = cache.lock().unwrap().get(&key) {
-        return found.clone();
+    let slot = {
+        let mut all = cache.lock().unwrap();
+        if all.len() >= KEPT && !all.contains_key(&key) {
+            let mut keep = false;
+            all.retain(|_, _| {
+                keep = !keep;
+                keep
+            });
+        }
+        all.entry(key).or_default().clone()
+    };
+    slot.get_or_init(make).clone()
+}
+
+/// A geometry's id from what it is made of, so the clones of a union, or
+/// many parts made from one mesh, are decomposed once between them.
+fn content_id(vertices: &[[f32; 3]], triangles: &[[u32; 3]]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for v in vertices {
+        v.map(f32::to_bits).hash(&mut hasher);
     }
-    let made = make();
-    cache.lock().unwrap().entry(key).or_insert(made).clone()
+    triangles.hash(&mut hasher);
+    // Apart from the counted ids of `share`.
+    hasher.finish() | (1 << 63)
 }
 
 /// A mesh's convex decomposition in its own space: each piece's hull
@@ -72,12 +97,17 @@ type Pieces = Vec<(Vec<Vector>, Vec<[u32; 3]>)>;
 
 /// Remembers the geometry of a mesh a script made for `part`.
 pub(crate) fn register(part: Ref, vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3]>) {
-    share(&[part], vertices, triangles);
+    let id = content_id(&vertices, &triangles);
+    remember(&[part], id, vertices, triangles);
 }
 
 /// Remembers one geometry for all of `parts`, decomposed once.
 pub(crate) fn share(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3]>) {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    remember(parts, id, vertices, triangles);
+}
+
+fn remember(parts: &[Ref], id: u64, vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3]>) {
     let geometry = Arc::new(Geometry {
         id,
         vertices,
@@ -108,19 +138,63 @@ pub(crate) fn unremembered<T>(read: impl FnOnce() -> T) -> T {
 /// `MeshData2`, remembered either way so it decomposes once.
 pub(crate) fn operation(part: Ref, instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
     if UNREMEMBERED.get() {
-        let (vertices, indices) = rbx_lua::csg::local_mesh(instance)?;
-        return Some(Arc::new(Geometry {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            vertices,
-            triangles: indices.as_chunks::<3>().0.to_vec(),
-        }));
+        return carved(instance);
     }
     if let Some(known) = registered(part) {
         return Some(known);
     }
-    let (positions, indices) = rbx_lua::csg::local_mesh(instance)?;
-    register(part, positions, indices.as_chunks::<3>().0.to_vec());
-    registered(part)
+    let geometry = carved(instance)?;
+    REGISTERED.lock().unwrap().insert(part, geometry.clone());
+    Some(geometry)
+}
+
+fn carved(instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
+    let (vertices, indices) = rbx_lua::csg::local_mesh(instance)?;
+    let triangles = indices.as_chunks::<3>().0.to_vec();
+    Some(Arc::new(Geometry {
+        id: content_id(&vertices, &triangles),
+        vertices,
+        triangles,
+    }))
+}
+
+/// Works out the shape a part made from this mesh collides with, once
+/// [`register`]ed.
+pub(crate) fn warm_mesh(
+    vertices: Vec<[f32; 3]>,
+    triangles: Vec<[u32; 3]>,
+    size: [f32; 3],
+    fidelity: &str,
+) {
+    let geometry = Geometry {
+        id: content_id(&vertices, &triangles),
+        vertices,
+        triangles,
+    };
+    let _ = shape(&geometry, size, Fidelity::from_name(fidelity));
+}
+
+/// Works out the shape `part` (read from `instance`) collides with, for a
+/// part some world may hold later. Remembers nothing by `Ref`, as it may be
+/// of a DOM the run only copies from, and nothing about a mesh that isn't
+/// on disk yet, which the run may find there by then.
+pub(super) fn warm(part: &PartData, instance: &rbx_dom::Instance) {
+    let geometry = match part.shape {
+        super::part::Shape::Operation { .. } => carved(instance),
+        super::part::Shape::Mesh => {
+            let known = ASSETS.lock().unwrap().get(&part.mesh_id).cloned();
+            match known.as_ref().and_then(|slot| slot.get()) {
+                Some(known) => known.clone(),
+                None => load_asset(&part.mesh_id)
+                    .and_then(|read| cached(&ASSETS, part.mesh_id.clone(), || Some(read))),
+            }
+        }
+        _ => None,
+    };
+    if let Some(geometry) = geometry {
+        let size = [part.size.x, part.size.y, part.size.z];
+        let _ = shape(&geometry, size, Fidelity::from_name(&part.fidelity));
+    }
 }
 
 fn registered(part: Ref) -> Option<Arc<Geometry>> {
@@ -184,12 +258,12 @@ fn load_asset(mesh_id: &str) -> Option<Arc<Geometry>> {
         AssetRef::Thumb(_) | AssetRef::Empty => return None,
     };
     let mesh = rbx_mesh::parse(&bytes).ok()?;
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    mesh_id.hash(&mut hasher);
+    let vertices: Vec<_> = mesh.vertices.iter().map(|v| v.position).collect();
+    let triangles = mesh.indices.as_chunks::<3>().0.to_vec();
     Some(Arc::new(Geometry {
-        id: hasher.finish() | (1 << 63),
-        vertices: mesh.vertices.iter().map(|v| v.position).collect(),
-        triangles: mesh.indices.as_chunks::<3>().0.to_vec(),
+        id: content_id(&vertices, &triangles),
+        vertices,
+        triangles,
     }))
 }
 
@@ -350,11 +424,20 @@ pub(crate) fn collider(part: &PartData) -> ColliderBuilder {
 /// Whether `part`'s collision shape is made already.
 #[cfg(test)]
 pub(crate) fn shape_made(part: &PartData) -> bool {
-    geometry_of(part).is_some_and(|geometry| {
-        let size = [part.size.x, part.size.y, part.size.z].map(f32::to_bits);
-        let key = (geometry.id, size, Fidelity::from_name(&part.fidelity));
-        SHAPES.lock().unwrap().contains_key(&key)
-    })
+    geometry_of(part).is_some_and(|geometry| made(part, &geometry))
+}
+
+/// [`shape_made`] for the union `instance`, by its own mesh.
+#[cfg(test)]
+pub(crate) fn carved_made(part: &PartData, instance: &rbx_dom::Instance) -> bool {
+    carved(instance).is_some_and(|geometry| made(part, &geometry))
+}
+
+#[cfg(test)]
+fn made(part: &PartData, geometry: &Geometry) -> bool {
+    let size = [part.size.x, part.size.y, part.size.z].map(f32::to_bits);
+    let key = (geometry.id, size, Fidelity::from_name(&part.fidelity));
+    (SHAPES.lock().unwrap().get(&key)).is_some_and(|slot| slot.get().is_some())
 }
 
 #[cfg(test)]
@@ -445,5 +528,35 @@ mod tests {
         };
         let shape = build(&geometry, [2.0, 1.0, 1.0], Fidelity::Default);
         assert!(shape.as_cuboid().is_some() || shape.as_compound().is_some());
+    }
+
+    #[test]
+    fn two_threads_after_one_entry_make_it_once() {
+        static COUNTED: Cache<u8, u32> = LazyLock::new(Default::default);
+        let made = AtomicU64::new(0);
+        let (entered, waits) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let made = &made;
+            scope.spawn(move || {
+                cached(&COUNTED, 1, || {
+                    entered.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    made.fetch_add(1, Ordering::Relaxed);
+                    7
+                })
+            });
+            waits.recv().unwrap();
+            assert_eq!(cached(&COUNTED, 1, || unreachable!("made twice")), 7);
+        });
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_cache_that_is_full_drops_half() {
+        static FULL: Cache<usize, usize> = LazyLock::new(Default::default);
+        for i in 0..=KEPT {
+            assert_eq!(cached(&FULL, i, || i), i);
+        }
+        assert_eq!(FULL.lock().unwrap().len(), KEPT / 2 + 1);
     }
 }

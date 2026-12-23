@@ -15,7 +15,7 @@ use crate::ctx::Ctx;
 
 pub(crate) trait Hooks {
     /// `require(assetId)`: the asset's `MainModule`, loaded into the game.
-    fn require_asset(&self, _id: f64) -> std::result::Result<Ref, String> {
+    fn require_asset(&self, _id: f64) -> std::result::Result<Option<Ref>, String> {
         Err("Unable to require an asset id here".into())
     }
 
