@@ -137,13 +137,13 @@ impl Bodies {
     /// `None` when the scene asks for no bodies at all, so the renderer can skip
     /// the pass rather than draw nothing.
     pub(super) fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         target: Target,
         frame_layout: &wgpu::BindGroupLayout,
         shared: Shared<'_>,
         bodies: &[Celestial],
         quality: &QualityProfile,
+        ready: Option<wgpu::RenderPipeline>,
     ) -> Option<Self> {
         if bodies.is_empty() {
             return None;
@@ -158,7 +158,7 @@ impl Bodies {
         } = upload(device, queue, &image_layout, bodies, quality);
 
         Some(Bodies {
-            pipeline: create(device, target, &[Some(frame_layout), Some(&image_layout)]),
+            pipeline: ready.unwrap_or_else(|| Bodies::pipeline(device, target, frame_layout)),
             camera: Frame::new(device, frame_layout, shared),
             uploads,
             image_layout,
@@ -167,6 +167,16 @@ impl Bodies {
             indices,
             bodies: bodies_key(bodies),
         })
+    }
+
+    /// The pipeline alone, which waits for no image.
+    pub(super) fn pipeline(
+        device: &wgpu::Device,
+        target: Target,
+        frame_layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        let image_layout = texture::layout(device);
+        create(device, target, &[Some(frame_layout), Some(&image_layout)])
     }
 
     /// Whether the uploaded discs are exactly `bodies`: see [`bodies_key`].

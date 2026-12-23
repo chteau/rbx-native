@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The sky showing up doesn't freeze the view.** The shaders for the sky, the sun and the moon were only compiled once their images had landed, which cost close to 0.2 s in the middle of a run. They're compiled as the view opens now (@chteau)
 - **Textures landing don't freeze the view.** The smaller versions of a texture, and a material's colours, were worked out on the thread that draws, in one go for everything that had just landed. The threads that load them do it now, and a frame uploads fewer of them when they're big (@chteau)
 - **`RBX_STUDIO_STATS=1` prints late frames too.** Any viewport frame or Local Run step over 33 ms gets its own line on stderr, with when it happened (@chteau)
 - **Local Run: a script loading an asset only stops that script.** `CreateMeshPartAsync`, `CreateEditableMeshAsync` and `CreateEditableImageAsync`, `require` of an asset id, an animation's keyframes and `VideoPlayer:LoadAsync` downloaded and read their file in the middle of the game's own step, up to 10 seconds for a video, and `InsertService:LoadAsset` read its model there. All of it happens on the side now: the game goes on, the script picks up its asset when it's in (@chteau)
