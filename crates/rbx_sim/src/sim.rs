@@ -2748,8 +2748,6 @@ impl Simulation {
             // A part's own shape and surface: its assembly is built again.
             if is_part {
                 self.refit.push(referent);
-            } else if class == "RigidConstraint" {
-                self.dirty = true;
             } else {
                 self.rejoined.push(referent);
             }

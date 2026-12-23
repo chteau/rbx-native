@@ -230,3 +230,42 @@ fn get_tagged_follows_tags_and_the_tree() {
         );
     }
 }
+
+/// What holds an R15 character's accessory: a crowd being dressed writes
+/// one for every hat, and each has to join without a whole build.
+#[test]
+fn a_rigid_constraint_joins_and_lets_go_without_a_whole_rebuild() {
+    let (lines, builds) = run(
+        r#"
+        local function part(at, anchored)
+            local p = Instance.new("Part")
+            p.Size = Vector3.one
+            p.Position = at
+            p.Anchored = anchored
+            -- Held, they sit in each other.
+            p.CanCollide = false
+            p.Parent = workspace
+            local a = Instance.new("Attachment")
+            a.Parent = p
+            return p, a
+        end
+        local _, hook = part(Vector3.new(0, 60, 0), true)
+        local hat, held = part(Vector3.new(0, 61, 0), false)
+        local rigid = Instance.new("RigidConstraint")
+        rigid.Attachment0 = held
+        rigid.Parent = workspace
+        task.wait(0.1)
+        print("ready")
+        rigid.Attachment1 = hook
+        task.wait(0.5)
+        print("held", math.abs(hat.Position.Y - 60) < 1.1)
+        rigid.Enabled = false
+        task.wait(0.5)
+        print("let go", hat.Position.Y < 55)
+        print("done")
+        "#,
+        3.0,
+    );
+    assert_eq!(lines, ["ready", "held true", "let go true", "done"]);
+    assert_eq!(builds, Some(0));
+}
