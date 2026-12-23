@@ -262,7 +262,9 @@ impl Side {
             ask.reset = false;
             ask.clear_authority = false;
         }
+        let began = Instant::now();
         let mut frame = self.step(step);
+        crate::workspace_view::game_stepped(self.session.time(), began.elapsed());
         let now_on = self.session.server.frame();
         self.clock.stepped(&frame, now_on);
         frame.sought = self.clock.sought;

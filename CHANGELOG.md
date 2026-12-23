@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`RBX_STUDIO_STATS=1` prints late frames too.** Any viewport frame or Local Run step over 33 ms gets its own line on stderr, with when it happened (@chteau)
 - **Local Run: a script loading an asset only stops that script.** `CreateMeshPartAsync`, `CreateEditableMeshAsync` and `CreateEditableImageAsync`, `require` of an asset id, an animation's keyframes and `VideoPlayer:LoadAsync` downloaded and read their file in the middle of the game's own step, up to 10 seconds for a video, and `InsertService:LoadAsset` read its model there. All of it happens on the side now: the game goes on, the script picks up its asset when it's in (@chteau)
 - **Local Run: a detailed mesh coming into the game doesn't hold it up.** Working out what a mesh or a union collides as takes up to a tenth of a second for a detailed one, and the game stood still for it every time a script cloned one in, copies of the same mesh included. That's done on the side now, from the moment you press Play, for everything a place keeps in `ReplicatedStorage`, `ServerStorage` and the like, and for a character along with its avatar. The same mesh is only worked out once (@chteau)
 - **Local Run: scripts, raycasts and big interfaces cost less.** The script timeout read the clock on every turn of every loop, a raycast that ignores a whole crowd listed everybody in it first, and your screen's interface was laid out again 60 times a second even when nothing in it had moved. A busy city's step takes about a third less time (@chteau)

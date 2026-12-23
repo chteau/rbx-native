@@ -285,6 +285,20 @@ pub(super) struct Slow {
 /// A tick this long is a visible hitch, worth a line.
 const SLOW_TICK: Duration = Duration::from_millis(250);
 
+/// The same where the numbers were asked for: two frames missed.
+const LATE_TICK: Duration = Duration::from_millis(33);
+
+/// A running game's step on its own thread: a line for one that held the
+/// game up, as [`Slow`] has for the viewport's.
+pub(crate) fn stepped(time: f64, took: Duration) {
+    if took >= LATE_TICK && requested() {
+        eprintln!(
+            "rbxstudio: slow game step {:.0} ms at {time:.1} s",
+            took.as_secs_f64() * 1e3
+        );
+    }
+}
+
 impl Slow {
     pub(super) fn start() -> Self {
         let now = Instant::now();
@@ -303,7 +317,8 @@ impl Slow {
 
     pub(super) fn report(&self) {
         let took = self.started.elapsed();
-        if took < SLOW_TICK || !enabled() {
+        let long = if requested() { LATE_TICK } else { SLOW_TICK };
+        if took < long || !enabled() {
             return;
         }
         let laps: Vec<String> = self
