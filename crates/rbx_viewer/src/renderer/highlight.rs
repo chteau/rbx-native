@@ -132,6 +132,16 @@ impl Highlights {
         casters::refresh(queue, &self.meshes, resolved, meshes);
     }
 
+    /// See `casters::reshape`.
+    pub(super) fn reshape(
+        &mut self,
+        device: &wgpu::Device,
+        resolved: &Resolved,
+        meshes: &[AssetRef],
+    ) {
+        casters::reshape(device, &mut self.meshes, resolved, meshes);
+    }
+
     pub(super) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

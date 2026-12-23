@@ -1,0 +1,167 @@
+//! Folding what landed, and what characters put on, into the picture for
+//! the parts it reaches alone.
+//!
+//! The whole place is resolved and uploaded again (see `headless::assets`)
+//! only for what is shared by everything drawn: a sky, a material pack, a
+//! union, or a landing so wide that part by part would cost more.
+
+use std::collections::HashSet;
+
+use rbx_assets::AssetRef;
+use rbx_dom::Ref;
+
+use super::Headless;
+use crate::capture::Offscreen;
+use crate::load::{Loaded, Resident};
+use crate::textures::{FaceInstance, CUTS};
+
+/// Characters whose clothing is owed a join: a limb new to a dressed
+/// model, or a garment worn, edited or taken off.
+#[derive(Default)]
+pub(super) struct Dressing {
+    pub(super) models: HashSet<Ref>,
+    /// Their limbs, whose own faces classic clothing is cut onto.
+    pub(super) limbs: HashSet<Ref>,
+}
+
+impl Dressing {
+    pub(super) fn is_empty(&self) -> bool {
+        self.models.is_empty()
+    }
+}
+
+/// Past this many mesh parts, and half of all there are, one join of
+/// everything is the cheaper one: a place's own load, mostly.
+const MOST_PARTS: usize = 256;
+
+/// The picture is swept of what characters that left wore once it holds
+/// this many meshes more than half again what the last whole swap-in left.
+const MESH_SLACK: usize = 128;
+
+impl Headless {
+    /// Folds in `landed` and the clothing owed. `false` where only a whole
+    /// swap-in will do, with everything still owed.
+    pub(super) fn join(&mut self, landed: &[AssetRef]) -> bool {
+        let landed: HashSet<&AssetRef> = landed.iter().collect();
+        if self.loaded.is_shared(&landed) {
+            return false;
+        }
+        let scene = self.loaded.scene();
+        let reached = scene.reached(&landed, &self.dressing.models);
+        if reached.parts.len() > MOST_PARTS.max(scene.mesh_parts() / 2) {
+            return false;
+        }
+
+        if !reached.parts.is_empty() || scene.owes_join() {
+            let (meshes, images) = self.loaded.fetch_joined(&mut self.resident, &reached);
+            let joined = self.loaded.scene_mut().join(&reached, meshes, images);
+            let resolved = self.loaded.scene().resolved_file_meshes();
+            let drawn = self.offscreen.with_renderer(|renderer, device, queue| {
+                renderer.join(device, queue, resolved, &joined)
+            });
+            if !drawn {
+                return false;
+            }
+        }
+
+        let dressing = std::mem::take(&mut self.dressing);
+        let parts: HashSet<Ref> = reached.parts.union(&dressing.limbs).copied().collect();
+        for &limb in &dressing.limbs {
+            undress(&mut self.offscreen, limb);
+        }
+        let mut painter = Painter {
+            loaded: &mut self.loaded,
+            resident: &mut self.resident,
+            offscreen: &mut self.offscreen,
+        };
+        painter.paint_among(&parts, &landed);
+
+        if self.loaded.gui_shows(&landed) {
+            self.loaded.resolve_gui_images(&mut self.resident);
+            self.loaded.resolve_fonts(&mut self.resident);
+            self.gui_owed = true;
+        }
+        if self.loaded.effects_show(&landed) {
+            self.loaded.resolve_effect_images(&mut self.resident);
+            let world = self.loaded.world();
+            self.offscreen.with_renderer(|renderer, device, queue| {
+                renderer.refresh_effects(device, queue, world)
+            });
+        }
+        self.sweep();
+        true
+    }
+
+    fn sweep(&mut self) {
+        let held = self.loaded.scene().resolved_file_meshes().meshes.len();
+        if held <= self.meshes_kept + self.meshes_kept / 2 + MESH_SLACK {
+            return;
+        }
+        self.loaded.scene_mut().sweep_meshes();
+        self.offscreen
+            .with_renderer(|renderer, device, queue| renderer.sweep_meshes(device, queue));
+        self.meshes_kept = self.loaded.scene().resolved_file_meshes().meshes.len();
+    }
+}
+
+/// Takes the cuts of clothing on `limb` out of the picture.
+pub(super) fn undress(offscreen: &mut Offscreen, limb: Ref) {
+    offscreen.with_renderer(|renderer, _, _| {
+        for cut in 1..=CUTS {
+            renderer.remove_face((limb, cut));
+        }
+    });
+}
+
+/// Puts planned faces on the GPU, one at a time.
+pub(super) struct Painter<'a> {
+    pub(super) loaded: &'a mut Loaded,
+    pub(super) resident: &'a mut Resident,
+    pub(super) offscreen: &'a mut Offscreen,
+}
+
+impl Painter<'_> {
+    /// Paints every face on one of `parts` or cut from one of `images`, on
+    /// the box or the mesh its part is drawn with now.
+    fn paint_among(&mut self, parts: &HashSet<Ref>, images: &HashSet<&AssetRef>) {
+        let planned: Vec<_> = self.loaded.faces_among(parts, images);
+        for (part, reference, face) in planned {
+            let scene = self.loaded.scene();
+            let mesh = match scene.placement_of(part) {
+                Some(_) => None,
+                None => match scene.decal_mesh(part) {
+                    Some((_, mesh)) => Some(mesh),
+                    None => {
+                        self.offscreen
+                            .with_renderer(|renderer, _, _| renderer.remove_face(face.id()));
+                        continue;
+                    }
+                },
+            };
+            self.paint(&reference, &FaceInstance { mesh, ..face });
+        }
+    }
+
+    /// Paints one face, or asks for its image and leaves it bare until that
+    /// lands.
+    pub(super) fn paint(&mut self, reference: &AssetRef, face: &FaceInstance) {
+        let resolved = self.loaded.scene().resolved_file_meshes();
+        let synced = self.offscreen.with_renderer(|renderer, device, _| {
+            renderer.sync_face(device, reference, face, resolved)
+        });
+        if synced || self.resident.image_failed(reference) {
+            return;
+        }
+        let asked = std::slice::from_ref(reference);
+        let (images, _) = self.resident.images(asked);
+        self.loaded.also_wants(asked);
+        let Some(image) = images.get(reference) else {
+            return;
+        };
+        let resolved = self.loaded.scene().resolved_file_meshes();
+        self.offscreen.with_renderer(|renderer, device, queue| {
+            renderer.hold_face_image(device, queue, (reference, face.pixelated), image);
+            renderer.sync_face(device, reference, face, resolved)
+        });
+    }
+}

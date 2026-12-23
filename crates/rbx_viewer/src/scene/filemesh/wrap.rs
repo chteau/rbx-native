@@ -241,6 +241,11 @@ pub(super) fn of(dom: &WeakDom, database: &ReflectionDatabase, handle: Ref) -> O
 }
 
 impl Wrap {
+    /// The parts of the body it is worn over.
+    pub(super) fn bodies(&self) -> impl Iterator<Item = Ref> + '_ {
+        self.targets.iter().map(|target| target.referent)
+    }
+
     /// The meshes the wrap needs besides the garment's own.
     pub(super) fn meshes(&self) -> impl Iterator<Item = &AssetRef> {
         std::iter::once(&self.reference)
@@ -320,7 +325,6 @@ pub(super) fn derive(
         }
     }
     let mut out = Wrapped::default();
-    kept.pass();
     for (_, worn) in characters {
         let rested: Option<Vec<Entry>> =
             poses.and_then(|poses| worn.iter().map(|entry| at_rest(entry, poses)).collect());

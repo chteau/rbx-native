@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use rbx_assets::AssetRef;
-use rbx_dom::Ref;
 
 use super::geometry::Meshes;
 use super::mesh::Vertex;
@@ -19,7 +18,7 @@ use super::texture::{self, Pending};
 use crate::assets::Image;
 use crate::quality::QualityProfile;
 use crate::scene::{Resolved, ShapeKind};
-use crate::textures::{FaceInstance, Group};
+use crate::textures::{FaceId, FaceInstance, Group};
 use meshes::DecalMeshes;
 
 /// A single opaque white texel, uploaded synchronously for every slot before
@@ -193,7 +192,7 @@ impl Shape {
 /// One pass's batches, keyed by (image slot, shape), the same key a
 /// [`DecalRaw`] instance is grouped by in [`add_batches`], with the
 /// referent index [`Textured::sync`] moves a single edited instance through.
-type Batches = Keyed<(usize, Shape), (), DecalRaw, ()>;
+type Batches = Keyed<(usize, Shape), (), DecalRaw, (), FaceId>;
 
 /// Both textured passes and the GPU state they draw from.
 pub(super) struct Textured {
@@ -405,21 +404,60 @@ impl Textured {
         let key = (image, Shape::of(face));
         let raw = DecalRaw::new(face);
         if face.alpha >= 1.0 && !self.image_alpha[image] {
-            self.blended.remove(face.referent);
+            self.blended.remove(face.id());
             self.opaque
-                .sync(device, face.referent, Some((key, raw, ())), |_| Some(()))
+                .sync(device, face.id(), Some((key, raw, ())), |_| Some(()))
         } else {
-            self.opaque.remove(face.referent);
+            self.opaque.remove(face.id());
             self.blended
-                .sync(device, face.referent, Some((key, raw, ())), |_| Some(()))
+                .sync(device, face.id(), Some((key, raw, ())), |_| Some(()))
         }
+    }
+
+    /// Makes room for an image no face was drawn with yet, so
+    /// [`Textured::sync`] finds it. Its texels wait their turn like a
+    /// rebuild's.
+    pub(super) fn hold(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (reference, pixelated): (&AssetRef, bool),
+        image: &Arc<Image>,
+        quality: &QualityProfile,
+    ) {
+        let key = (reference.clone(), pixelated);
+        if self.references.contains(&key) {
+            return;
+        }
+        let upload = texture::Uploaded::color(device, queue, &placeholder_image());
+        self.images.push(upload.bind(
+            device,
+            &self.image_layout,
+            &samplers(device, quality)[usize::from(pixelated)],
+            quality.texture_max_size,
+        ));
+        self.uploads.push(upload);
+        self.image_alpha.push(image.has_alpha());
+        self.references.push(key);
+        self.pending
+            .push((self.references.len() - 1, image.clone()));
+    }
+
+    /// The decals' own copies of `meshes` no longer hold their shape.
+    pub(super) fn forget_meshes(&mut self, meshes: &[AssetRef]) {
+        self.meshes.forget(meshes);
     }
 
     /// Takes one `Decal`/`Texture` out of whichever pass holds it; a no-op
     /// for a referent neither does.
-    pub(super) fn remove(&mut self, referent: Ref) {
-        self.opaque.remove(referent);
-        self.blended.remove(referent);
+    pub(super) fn remove(&mut self, face: FaceId) {
+        self.opaque.remove(face);
+        self.blended.remove(face);
+    }
+
+    #[cfg(test)]
+    pub(super) fn holds(&self, face: FaceId) -> bool {
+        self.opaque.holds(face) || self.blended.holds(face)
     }
 
     /// Uploads what the edits since the last frame owe both passes' buffers
@@ -523,9 +561,9 @@ fn has_instances(batches: &Batches) -> bool {
 /// Splits the face instances sharing one image into one batch per shape kind,
 /// since each kind is a different mesh to instance.
 fn add_batches(device: &wgpu::Device, batches: &mut Batches, image: usize, faces: &[FaceInstance]) {
-    let mut grouped: Vec<(Shape, Vec<(Ref, DecalRaw)>)> = Vec::new();
+    let mut grouped: Vec<(Shape, Vec<(FaceId, DecalRaw)>)> = Vec::new();
     for face in faces {
-        let entry = (face.referent, DecalRaw::new(face));
+        let entry = (face.id(), DecalRaw::new(face));
         let shape = Shape::of(face);
         match grouped.iter_mut().find(|(known, _)| *known == shape) {
             Some((_, instances)) => instances.push(entry),

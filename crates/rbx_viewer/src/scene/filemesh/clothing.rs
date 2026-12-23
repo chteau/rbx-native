@@ -98,6 +98,11 @@ fn holder(dom: &WeakDom, part: Ref) -> Option<(Ref, Mat4)> {
 }
 
 impl Dressing {
+    /// The character it is worn by.
+    pub(super) fn model(&self) -> Ref {
+        self.model
+    }
+
     /// The images the clothes are cut from.
     pub(super) fn images(&self) -> impl Iterator<Item = &AssetRef> {
         self.wardrobe

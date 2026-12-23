@@ -213,7 +213,10 @@ impl Scene {
                             // the same "not landed yet" case as the mesh
                             // itself not resolving, so the box until it
                             // does.
+                            // The join that builds what is missing from
+                            // what has landed is owed, see `Scene::join`.
                             None => {
+                                self.owed.insert(referent);
                                 part.suppressed = false;
                                 self.resolved_file_meshes.remove(referent);
                                 Drawn::Box(part)
@@ -282,6 +285,10 @@ impl Scene {
         // Itself included in a model it just started watching; bound now.
         plan.rebinds.remove(&entry.referent());
         plan.rebound.extend(bound.key);
+        // Worn, and not fitted to the body yet.
+        if entry.is_unfitted(&self.resolved_file_meshes) {
+            self.owed.insert(entry.referent());
+        }
     }
 
     /// The mesh, union and image assets a fresh re-plan of `referent` would
@@ -309,20 +316,31 @@ impl Scene {
         wanted
     }
 
-    /// `referent`, a rig joint, was written: when that moved a rest frame
-    /// its parts' skinned meshes bind again (see `Poses::rejoint`).
-    /// Answers whether one did.
-    pub(crate) fn resync_joint(
-        &mut self,
+    /// The model whose skinned meshes the rig joint `referent` holds
+    /// together, whose rests [`Scene::resync_joints`] then reads again.
+    pub(crate) fn rig_of(
+        &self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         referent: Ref,
+    ) -> Option<Ref> {
+        self.file_mesh_plan.poses.rig_of(dom, database, referent)
+    }
+
+    /// Joints of `model` were written: when that moved a rest frame its
+    /// parts' skinned meshes bind again (see `Poses::rejoint`). Answers
+    /// whether one did.
+    pub(crate) fn resync_joints(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        model: Ref,
     ) -> bool {
-        let Some(model) = self.file_mesh_plan.poses.rejoint(dom, database, referent) else {
-            return false;
-        };
-        self.file_mesh_plan.rebind_models(&[model]);
-        true
+        let moved = self.file_mesh_plan.poses.rejoint(dom, database, model);
+        if moved {
+            self.file_mesh_plan.rebind_models(&[model]);
+        }
+        moved
     }
 
     /// Re-reads the `FaceControls` under `part`: whether the face it poses
@@ -339,6 +357,7 @@ impl Scene {
         self.resolved_file_meshes.drop_rig(referent);
         self.resolved_file_meshes.remove(referent);
         self.file_mesh_plan.rebinds.remove(&referent);
+        self.owed.remove(&referent);
         // Without this the plan keeps the part's entry, and the next resolve
         // (an asset landing, a streaming tick) builds a deleted skinned body
         // back into the view.
@@ -437,7 +456,7 @@ impl Scene {
         })
     }
 
-    fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
+    pub(super) fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
         match self.standing.get(&referent) {
             Some(standing) => (standing.whole, standing.pieces),
             None => (None, 0),

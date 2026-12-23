@@ -307,6 +307,23 @@ impl Shadows {
         self.posed();
     }
 
+    /// See `casters::reshape`.
+    pub(super) fn reshape(
+        &mut self,
+        device: &wgpu::Device,
+        resolved: &crate::scene::Resolved,
+        meshes: &[rbx_assets::AssetRef],
+    ) {
+        self.extents.forget(meshes);
+        casters::reshape(device, &mut self.mesh_batches, resolved, meshes);
+        self.posed();
+    }
+
+    /// Drops the mesh batches nothing casts from any more.
+    pub(super) fn sweep(&mut self) {
+        self.mesh_batches.sweep();
+    }
+
     /// A skinned mesh took another pose: the point lights' cubes no longer
     /// hold what it casts.
     pub(super) fn posed(&mut self) {

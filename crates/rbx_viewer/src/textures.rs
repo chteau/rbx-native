@@ -54,6 +54,10 @@ pub(crate) struct FaceInstance {
     /// `renderer::textured::Textured::sync`) instead of only ever getting it
     /// right on a full reload.
     pub(crate) referent: Ref,
+    /// Which of its limb's cuts a face of classic clothing is, from 1, the
+    /// limb being its `referent`: a garment has six on every limb. 0 for
+    /// a `Decal`.
+    pub(crate) cut: u8,
     pub(crate) kind: ShapeKind,
     pub(crate) model: Mat4,
     /// The real mesh the face lands on instead of the `kind` unit shape,
@@ -79,6 +83,18 @@ pub(crate) struct FaceInstance {
 pub(crate) struct MeshFace {
     pub(crate) key: u64,
     pub(crate) to_unit: Mat4,
+}
+
+/// What tells one drawn face from another.
+pub(crate) type FaceId = (Ref, u8);
+
+/// How many cuts of clothing a limb can wear, see [`FaceInstance::cut`].
+pub(crate) const CUTS: u8 = 18;
+
+impl FaceInstance {
+    pub(crate) fn id(&self) -> FaceId {
+        (self.referent, self.cut)
+    }
 }
 
 impl MeshFace {
@@ -138,6 +154,34 @@ impl Plan {
             }
         }
         seen
+    }
+
+    /// The cuts of classic clothing `part` wears on its own faces.
+    pub(crate) fn cuts_on(&self, part: Ref) -> Vec<(AssetRef, FaceInstance)> {
+        if !self.held.contains_key(&part) {
+            return Vec::new();
+        }
+        (self.faces.iter())
+            .filter(|planned| planned.part == part && planned.face.cut > 0)
+            .map(|planned| (planned.reference.clone(), planned.face))
+            .collect()
+    }
+
+    /// The faces planned on one of `parts` or cut from one of `images`.
+    pub(crate) fn faces_among<'a>(
+        &'a self,
+        parts: &'a std::collections::HashSet<Ref>,
+        images: &'a std::collections::HashSet<&AssetRef>,
+    ) -> impl Iterator<Item = &'a Planned> {
+        self.faces.iter().filter(move |planned| {
+            parts.contains(&planned.part) || images.contains(&planned.reference)
+        })
+    }
+
+    /// The images of the sky, the sun and the moon.
+    pub(crate) fn sky_references(&self) -> impl Iterator<Item = &AssetRef> {
+        let sky = self.sky.iter().flatten().map(|(reference, _)| reference);
+        sky.chain(self.bodies.iter().map(|(reference, _)| reference))
     }
 
     /// `part`'s faces, placed by `model` now, the part having only moved:

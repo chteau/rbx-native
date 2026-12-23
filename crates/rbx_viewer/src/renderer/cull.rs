@@ -29,6 +29,12 @@ const EVERYWHERE: Sphere = (Vec3::ZERO, f32::INFINITY);
 pub(super) struct Extents(HashMap<AssetRef, Option<(Vec3, Vec3)>>);
 
 impl Extents {
+    pub(super) fn forget(&mut self, meshes: &[AssetRef]) {
+        for mesh in meshes {
+            self.0.remove(mesh);
+        }
+    }
+
     /// Where `instance` can draw, in world space.
     ///
     /// A rig's part is posed every frame, by bones that can carry its

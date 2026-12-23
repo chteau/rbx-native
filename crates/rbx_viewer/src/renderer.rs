@@ -16,6 +16,7 @@ mod highlight;
 mod hover;
 mod instance;
 mod isolation;
+mod join;
 mod lighting;
 mod lines;
 mod material;

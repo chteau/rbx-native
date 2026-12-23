@@ -203,6 +203,22 @@ pub(in crate::renderer) fn refresh<T: Pod, S: Copy>(
     }
 }
 
+/// Uploads `meshes` again for the batches already drawing them, whose keys
+/// stand for another shape now.
+pub(in crate::renderer) fn reshape<T: Pod, S: Copy>(
+    device: &wgpu::Device,
+    batches: &mut Keyed<AssetRef, MeshGeometry, T, S>,
+    resolved: &Resolved,
+    meshes: &[AssetRef],
+) {
+    batches.refit(|key, _| {
+        meshes
+            .contains(key)
+            .then(|| geometry(device, resolved, key))
+            .flatten()
+    });
+}
+
 /// Every caster batch's positions buffer, for `renderer::skinning`. The
 /// masks' batches go through here too.
 pub(in crate::renderer) fn skinning_targets<T: Pod, S: Copy>(

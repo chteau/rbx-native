@@ -62,7 +62,7 @@ impl Kept {
     }
 
     /// Starts a resolve, letting go of what the last ones had no use for.
-    pub(super) fn pass(&self) {
+    pub(in crate::scene::filemesh) fn pass(&self) {
         let mut fits = self.fits();
         fits.pass += 1;
         let pass = fits.pass;

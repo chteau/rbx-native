@@ -5,6 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::mesh::Vertex;
+use rbx_assets::AssetRef;
+
 use crate::gpu::BufferInit;
 use crate::scene::Resolved;
 use crate::textures::MeshFace;
@@ -67,6 +69,15 @@ impl DecalMeshes {
         };
         self.0.insert(key, decal);
         true
+    }
+
+    pub(super) fn forget(&mut self, meshes: &[AssetRef]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for mesh in meshes {
+            self.0.remove(&MeshFace::key_of(mesh));
+        }
     }
 
     /// Keeps only the meshes in `keys`, building any that are missing.

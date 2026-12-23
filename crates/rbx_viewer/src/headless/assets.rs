@@ -3,20 +3,19 @@
 //! it to fetch (see `headless::changes::Patcher::request_assets_of` and
 //! `Loaded::resolve` for the asking and joining halves).
 //!
-//! # Why the swap-in is a rebuild and not a per-instance sync
+//! # Two ways in
 //!
-//! An asset does not reach one instance. A landed mesh suppresses a part's
-//! box, which takes that part's `Decal`s out of the plan; a landed material
-//! pack changes every layer that shares it and resizes the texture arrays; a
-//! landed sky panel changes the environment probe every pass binds. Doing each
-//! of those by hand would be five partial answers where
-//! [`crate::renderer::Renderer::rebuild`] is one whole one, and the rebuild is
-//! not the expensive thing here anyway: it keeps the device, its pipelines and
-//! every upload whose invalidation key says the new scene would upload it
-//! identically, so what it actually uploads for one landed asset is that one
-//! asset. On the 16k-instance fixture it is about thirty milliseconds, paid
-//! once per batch of landings rather than once per landing, and never on the
-//! path of the edit that asked.
+//! A mesh, a texture, a garment's template, a decal or a GUI image reaches
+//! the few parts that name it: `headless::join` draws those again and leaves
+//! the rest of the picture alone, so a character coming into a running game
+//! costs that character. A material pack changes every layer that shares it
+//! and resizes the texture arrays, a sky panel changes the environment probe
+//! every pass binds, a union brings parts of its own: for those, and for a
+//! place's own load, the place is resolved and
+//! [`crate::renderer::Renderer::rebuild`] run over it. That keeps the device,
+//! its pipelines and every upload the new scene would make identically.
+//! Either is paid once per batch of landings, never on the path of the edit
+//! that asked.
 
 use std::time::{Duration, Instant};
 
@@ -92,45 +91,51 @@ impl Headless {
             return self.redress();
         }
 
+        self.swap_in(&landed);
+        true
+    }
+
+    /// Folds `landed` and the clothing owed into the picture, for the parts
+    /// they reach or, where that will not do, for the whole place.
+    fn swap_in(&mut self, landed: &[AssetRef]) {
         let began = Instant::now();
-        // Clothing owed a join takes the whole resolve, which covers what
-        // landed too.
-        let warnings = match std::mem::take(&mut self.clothing_owed) {
-            true => self.loaded.resolve(&mut self.resident),
-            false => self.loaded.resolve_landed(&mut self.resident, &landed),
-        };
-        for warning in warnings {
-            if !self.warnings.contains(&warning) {
-                self.warnings.push(warning);
+        if !self.join(landed) {
+            // Clothing owed a join takes the whole resolve, which covers
+            // what landed too.
+            let owed = self.owes_dressing();
+            self.dressing = Default::default();
+            let warnings = match owed {
+                true => self.loaded.resolve(&mut self.resident),
+                false => self.loaded.resolve_landed(&mut self.resident, landed),
+            };
+            for warning in warnings {
+                if !self.warnings.contains(&warning) {
+                    self.warnings.push(warning);
+                }
             }
+            self.offscreen.reload(self.loaded.world(), &self.view);
+            self.uploaded_material_layers = self.loaded.scene().materials().layers();
+            self.meshes_kept = self.loaded.scene().resolved_file_meshes().meshes.len();
         }
-        self.offscreen.reload(self.loaded.world(), &self.view);
-        self.uploaded_material_layers = self.loaded.scene().materials().layers();
         self.meshes_changed = true;
         // Counted from the swap's end: the rest is time given to frames.
         self.swapped = Instant::now();
         self.swap_cost = self.swapped.duration_since(began);
-        true
     }
 
-    /// Joins the clothing a patch left owed (see `clothing_owed`) once the
-    /// last swap-in has rested as long as its cost asks. On a place with a
-    /// crowd of dressed characters spawning, that join is the whole place's
-    /// resolve and upload on every batch, and run back to back it held the
-    /// render thread for seconds, frames and `screen_capture` with it.
+    fn owes_dressing(&self) -> bool {
+        !self.dressing.is_empty() || self.loaded.scene().owes_join()
+    }
+
+    /// Joins the clothing a patch left owed (see `dressing`) once the last
+    /// swap-in has rested as long as its cost asks: a crowd of dressed
+    /// characters spawning owes one on every batch.
     /// `true` when the frame changed.
     pub(super) fn redress(&mut self) -> bool {
-        if !self.clothing_owed || self.swapped.elapsed() < swap_wait(self.swap_cost, true) {
+        if !self.owes_dressing() || self.swapped.elapsed() < swap_wait(self.swap_cost, true) {
             return false;
         }
-        self.clothing_owed = false;
-        let began = Instant::now();
-        let _ = self.loaded.resolve(&mut self.resident);
-        self.offscreen.reload(self.loaded.world(), &self.view);
-        self.uploaded_material_layers = self.loaded.scene().materials().layers();
-        self.meshes_changed = true;
-        self.swapped = Instant::now();
-        self.swap_cost = self.swapped.duration_since(began);
+        self.swap_in(&[]);
         true
     }
 
@@ -160,7 +165,7 @@ impl Headless {
     pub fn assets_in_flight(&self) -> usize {
         self.resident.in_flight()
             + usize::from(!self.landed.is_empty())
-            + usize::from(self.clothing_owed)
+            + usize::from(self.owes_dressing())
     }
 
     /// [`Headless::tick`]'s asset half on its own, without advancing the

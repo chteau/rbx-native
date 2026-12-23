@@ -6,7 +6,9 @@
 
 mod appearance;
 mod clothing;
+mod entries;
 mod fit;
+pub(crate) mod join;
 mod makeup;
 pub(crate) mod skinned;
 mod wrap;
@@ -31,6 +33,7 @@ pub(crate) use wrap::Hsr;
 
 use super::material::{Catalog, Kind, Slot};
 use super::shape::{FILE_MESH, HEAD_MESH};
+use entries::Entries;
 
 const MESH_PART: &str = "MeshPart";
 
@@ -77,7 +80,7 @@ pub(super) struct Entry {
 /// the assets a caller must download and to resolve them afterward.
 #[derive(Default, Clone)]
 pub(crate) struct Plan {
-    entries: Vec<Entry>,
+    entries: Entries,
     /// Rest and current frames of every part a skinned mesh could bind to.
     pub(crate) poses: skinned::Poses,
     /// Mesh parts whose model's parts changed since their rig was bound:
@@ -285,19 +288,9 @@ impl Plan {
     /// draws has to leave the plan saying so, or the next landing would
     /// resolve the `MeshId` the file was opened with.
     pub(super) fn install(&mut self, referent: Ref, entry: Option<Entry>) {
-        let at = self
-            .entries
-            .iter()
-            .position(|held| held.referent == referent);
-        match (at, entry) {
-            // In place: the plan's order is the order `resolve` builds
-            // instances in, which is the order the renderer batches them in.
-            (Some(at), Some(entry)) => self.entries[at] = entry,
-            (Some(at), None) => {
-                self.entries.remove(at);
-            }
-            (None, Some(entry)) => self.entries.push(entry),
-            (None, None) => {}
+        match entry {
+            Some(entry) => self.entries.put(entry),
+            None => self.entries.take(referent),
         }
     }
 
@@ -337,7 +330,7 @@ pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase, materials: &mut
             from_mesh_part(dom, database, referent, materials)
                 .or_else(|| from_special_mesh_child(dom, database, referent, materials))
         })
-        .collect::<Vec<_>>();
+        .collect::<Entries>();
     let poses = skinned::Poses::plan(dom, database, &entries);
     Plan {
         entries,
@@ -360,7 +353,7 @@ pub(crate) fn plan_under(
             from_mesh_part(dom, database, referent, materials)
                 .or_else(|| from_special_mesh_child(dom, database, referent, materials))
         })
-        .collect::<Vec<_>>();
+        .collect::<Entries>();
     let poses = skinned::Poses::plan(dom, database, &entries);
     Plan {
         entries,
@@ -384,7 +377,7 @@ impl Plan {
         referent: Ref,
     ) -> Option<()> {
         let (_, fit) = fit::of(dom, database, referent)?;
-        for entry in self.entries.iter_mut().filter(|e| e.referent == referent) {
+        if let Some(entry) = self.entries.of_mut(referent) {
             entry.fit = fit;
         }
         Some(())
@@ -392,7 +385,7 @@ impl Plan {
 
     /// Whether `referent` is drawn as one of the plan's meshes.
     pub(crate) fn draws(&self, referent: Ref) -> bool {
-        self.entries.iter().any(|entry| entry.referent == referent)
+        self.entries.of(referent).is_some()
     }
 
     /// Whether a layered garment is fitted here, whose shape follows where
@@ -408,16 +401,24 @@ impl Plan {
         referent: Ref,
         meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     ) -> Option<Mat4> {
-        let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.referent == referent)?;
+        let entry = self.entries.of(referent)?;
         Some(entry.fit.transform(meshes.get(&entry.mesh)?))
     }
 }
 
 pub(crate) fn resolve(
     plan: &Plan,
+    meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    images: HashMap<AssetRef, Arc<Image>>,
+) -> (Resolved, HashSet<Ref>) {
+    plan.kept.pass();
+    resolve_entries(plan, &plan.entries, meshes, images)
+}
+
+/// [`resolve`] for some of the plan's entries.
+fn resolve_entries(
+    plan: &Plan,
+    entries: &[Entry],
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
 ) -> (Resolved, HashSet<Ref>) {
@@ -428,11 +429,11 @@ pub(crate) fn resolve(
 
     let mut meshes = meshes;
     let mut images = images;
-    let dressed = clothing::derive(&plan.entries, &meshes, &images);
+    let dressed = clothing::derive(entries, &meshes, &images);
     let poses = (!plan.unposed).then_some(&plan.poses);
-    let wrapped = wrap::derive(&plan.entries, &meshes, &plan.surfaces, &plan.kept, poses);
+    let wrapped = wrap::derive(entries, &meshes, &plan.surfaces, &plan.kept, poses);
 
-    for entry in &plan.entries {
+    for entry in entries {
         let Some(mesh) = meshes.get(&entry.mesh).cloned() else {
             continue;
         };

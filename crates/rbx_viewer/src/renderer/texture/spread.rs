@@ -43,6 +43,10 @@ impl<T> Pending<T> {
         }
     }
 
+    pub(in crate::renderer) fn push(&mut self, item: T) {
+        self.items.push_back(item);
+    }
+
     pub(in crate::renderer) fn is_empty(&self) -> bool {
         self.items.is_empty()
     }

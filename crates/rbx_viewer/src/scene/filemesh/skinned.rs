@@ -338,17 +338,10 @@ impl Poses {
         self.current.get(&referent).copied()
     }
 
-    /// `joint` (a `Motor6D`, `Motor` or `AnimationConstraint`) was written:
-    /// re-reads the rests of the parts its model's joints drive, the parts
-    /// no joint drives keeping theirs. A rest is otherwise fixed once read,
-    /// and an edit that turns a part about its centre and its joints with it
-    /// (what the auto-rigger's publish does) moves its rest: left stale,
-    /// every neighbouring bone would warp the skin at rest. Answers with the
-    /// model when some rest moved, what makes its skinned meshes bind
-    /// again; a write that leaves every rest where it was (a `Transform`)
-    /// costs one walk of the model's joints.
-    pub(crate) fn rejoint(
-        &mut self,
+    /// The watched model whose skins `joint` (a `Motor6D`, `Motor` or
+    /// `AnimationConstraint`) holds together.
+    pub(crate) fn rig_of(
+        &self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         joint: Ref,
@@ -364,10 +357,26 @@ impl Poses {
             }
             _ => return None,
         };
-        let model = [other, one]
+        [other, one]
             .into_iter()
             .flatten()
-            .find_map(|part| Some(self.members.get(&part)?.0))?;
+            .find_map(|part| Some(self.members.get(&part)?.0))
+    }
+
+    /// Joints of `model` were written:
+    /// re-reads the rests of the parts its model's joints drive, the parts
+    /// no joint drives keeping theirs. A rest is otherwise fixed once read,
+    /// and an edit that turns a part about its centre and its joints with it
+    /// (what the auto-rigger's publish does) moves its rest: left stale,
+    /// every neighbouring bone would warp the skin at rest. Answers whether
+    /// some rest moved, what makes its skinned meshes bind again; a write that leaves every rest where it was (a `Transform`)
+    /// costs one walk of the model's joints.
+    pub(crate) fn rejoint(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        model: Ref,
+    ) -> bool {
         let members: Vec<Ref> = self
             .members
             .iter()
@@ -387,7 +396,7 @@ impl Poses {
         if moved {
             self.dirty = true;
         }
-        moved.then_some(model)
+        moved
     }
 }
 

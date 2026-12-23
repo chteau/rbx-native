@@ -18,6 +18,7 @@ use rbx_assets::AssetRef;
 use rbx_dom::{Change, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+use super::join::{undress, Dressing, Painter};
 use super::Headless;
 use crate::capture::Offscreen;
 use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touched};
@@ -69,7 +70,7 @@ impl Headless {
             toggles: self.toggles,
             known_layers,
             gui_owed: &mut self.gui_owed,
-            clothing_owed: &mut self.clothing_owed,
+            dressing: &mut self.dressing,
             pending: Pending::default(),
         }
     }
@@ -129,8 +130,8 @@ struct Patcher<'a> {
     known_layers: usize,
     /// Set where the GUI passes are owed a rebuild, see `Headless::gui_owed`.
     gui_owed: &'a mut bool,
-    /// Set where clothing is owed a join, see `Headless::clothing_owed`.
-    clothing_owed: &'a mut bool,
+    /// Filled where clothing is owed a join, see `Headless::dressing`.
+    dressing: &'a mut Dressing,
     pending: Pending,
 }
 
@@ -286,12 +287,12 @@ impl Patcher<'_> {
                 // garments were joined to the limbs it had then, and the
                 // template may have landed while nothing was drawn with it,
                 // so nothing else would ever dress this one.
-                if reshaped
-                    && dom.parent(referent).is_some_and(|model| {
-                        crate::textures::clothing::Wardrobe::of(dom, model).is_some()
-                    })
-                {
-                    self.pending.clothing = true;
+                let dressed = dom.parent(referent).filter(|&model| {
+                    reshaped && crate::textures::clothing::Wardrobe::of(dom, model).is_some()
+                });
+                if let Some(model) = dressed {
+                    self.dressing.models.insert(model);
+                    self.dressing.limbs.insert(referent);
                 }
                 self.sync_part(referent, with_children)
             }
@@ -352,9 +353,9 @@ impl Patcher<'_> {
             // A rig joint whose `C0`/`C1` moved moves the rest its skinned
             // meshes bind against.
             Role::Inert => {
-                let scene = self.loaded.scene_mut();
-                if scene.resync_joint(self.dom, self.database, referent) {
-                    self.pending.parts = true;
+                let scene = self.loaded.scene();
+                if let Some(model) = scene.rig_of(self.dom, self.database, referent) {
+                    self.pending.rigs.insert(model);
                 }
                 if instance.class() == "FaceControls" {
                     if let Some(part) = dom.parent(referent) {
@@ -392,6 +393,10 @@ impl Patcher<'_> {
         };
         match known.role {
             Role::Part => {
+                if !self.loaded.drop_faces(referent).is_empty() {
+                    undress(self.offscreen, referent);
+                }
+                self.dressing.limbs.remove(&referent);
                 let dropped = self.loaded.scene_mut().remove_part(referent);
                 self.render_part(referent, &PartSync::gone(dropped));
                 self.pending.parts = true;
@@ -399,7 +404,7 @@ impl Patcher<'_> {
             }
             Role::Face => {
                 self.offscreen
-                    .with_renderer(|renderer, _, _| renderer.remove_face(referent));
+                    .with_renderer(|renderer, _, _| renderer.remove_face((referent, 0)));
                 if let Some(parent) = known.parent {
                     self.loaded.replan_faces(self.dom, self.database, parent);
                 }
@@ -582,7 +587,7 @@ impl Patcher<'_> {
                     .is_some_and(|part| Role::of(self.database, part.class()) == Role::Part)
             })
             .collect();
-        for part in wearers {
+        for &part in &wearers {
             self.sync_part(part, false)?;
         }
         // The garments' images belong to no part's own plan, so no part's
@@ -596,7 +601,9 @@ impl Patcher<'_> {
             self.loaded.also_wants(&images);
             self.resident.images(&images);
         }
-        self.pending.clothing = true;
+        // By now their old cuts are out of the plan the join paints from.
+        self.dressing.models.insert(model);
+        self.dressing.limbs.extend(wearers);
         Ok(())
     }
 
@@ -641,6 +648,12 @@ impl Patcher<'_> {
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
+        // Clothing cut onto a limb hangs off no child of it.
+        if self.toggles.textures {
+            for (reference, face) in self.loaded.cuts_on(referent) {
+                self.painter().paint(&reference, &face);
+            }
+        }
         // `sync_part` has just replanned this part's faces, so its decals
         // only need projecting again, from one reading of the lot.
         for &child in instance.children() {
@@ -770,6 +783,14 @@ impl Patcher<'_> {
             .collect()
     }
 
+    fn painter(&mut self) -> Painter<'_> {
+        Painter {
+            loaded: self.loaded,
+            resident: self.resident,
+            offscreen: self.offscreen,
+        }
+    }
+
     /// Puts `referent`'s entry of `faces` on the GPU, or takes its
     /// projection out when it has none.
     fn project_face(
@@ -779,21 +800,14 @@ impl Patcher<'_> {
     ) -> Result<(), Rebuild> {
         let face = faces
             .iter()
-            .find(|(_, face)| face.referent == referent)
+            .find(|(_, face)| face.id() == (referent, 0))
             .cloned();
         let Some((reference, face)) = face else {
             self.offscreen
-                .with_renderer(|renderer, _, _| renderer.remove_face(referent));
+                .with_renderer(|renderer, _, _| renderer.remove_face((referent, 0)));
             return Ok(());
         };
-        let resolved = self.loaded.scene().resolved_file_meshes();
-        let synced = self.offscreen.with_renderer(|renderer, device, _| {
-            renderer.sync_face(device, &reference, &face, resolved)
-        });
-        if !synced && !self.resident.image_failed(&reference) {
-            self.loaded.also_wants(std::slice::from_ref(&reference));
-            self.resident.images(std::slice::from_ref(&reference));
-        }
+        self.painter().paint(&reference, &face);
         Ok(())
     }
 }

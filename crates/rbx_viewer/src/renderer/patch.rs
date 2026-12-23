@@ -9,7 +9,7 @@ use super::{highlight, lighting, shadow, Renderer, World};
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
 use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene, SpaceGui};
-use crate::textures::FaceInstance;
+use crate::textures::{FaceId, FaceInstance};
 
 impl Renderer {
     /// Brings every pass in line with what `Scene::resync_part` now holds
@@ -216,8 +216,8 @@ impl Renderer {
     /// Drops one `Decal`/`Texture`'s projection, its part stopped drawing
     /// as a box, or the instance itself is gone. A no-op for a referent no
     /// batch holds.
-    pub(crate) fn remove_face(&mut self, referent: Ref) {
-        self.textured.remove(referent);
+    pub(crate) fn remove_face(&mut self, face: FaceId) {
+        self.textured.remove(face);
     }
 
     /// Uploads every instance record the edits since the last frame left

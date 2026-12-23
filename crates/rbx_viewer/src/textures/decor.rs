@@ -198,6 +198,7 @@ mod tests {
         FaceInstance {
             mesh: None,
             referent: rbx_dom::Ref::new(1),
+            cut: 0,
             kind: ShapeKind::CylinderY,
             model: Mat4::IDENTITY,
             projection: face::projection(

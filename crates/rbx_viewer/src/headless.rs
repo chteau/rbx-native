@@ -29,6 +29,9 @@ mod assets;
 mod gl_tests;
 #[cfg(test)]
 mod gui_tests;
+mod join;
+#[cfg(test)]
+mod join_tests;
 mod park;
 #[cfg(test)]
 mod tests;
@@ -76,11 +79,12 @@ pub struct Headless {
     /// Patches applied since the GPU last heard from them, see
     /// `Headless::patched`.
     unsent: u32,
-    /// A patch left clothing to join again (a limb new to a dressed model,
-    /// a garment changed): that join resolves every mesh of the place and
-    /// uploads the scene again, so it is spaced like an asset swap-in (see
-    /// `Headless::redress`) instead of run on every batch.
-    clothing_owed: bool,
+    /// The clothing a patch left to join again, spaced like an asset
+    /// swap-in (see `Headless::redress`) instead of run on every batch.
+    dressing: join::Dressing,
+    /// How many meshes the last whole swap-in or sweep left, see
+    /// `Headless::join`.
+    meshes_kept: usize,
     /// The level the host asked for; what is drawn is capped by `rung`.
     quality: QualityLevel,
     /// What the place fit in GPU memory at: its level caps every
@@ -419,7 +423,8 @@ impl Headless {
         let mut headless = Headless {
             gui_owed: false,
             unsent: 0,
-            clothing_owed: false,
+            dressing: Default::default(),
+            meshes_kept: 0,
             offscreen,
             quality: QualityLevel::Level(built.level),
             rung: gpu::Rung {
@@ -675,6 +680,9 @@ impl Headless {
         self.offscreen.drop_targets();
         self.offscreen.set_quality(&self.profile());
         self.offscreen.release();
+        // Edits and joins since the last whole swap-in painted their faces
+        // on the GPU alone.
+        self.loaded.resolve_decor(&mut self.resident);
         self.offscreen.reload(self.loaded.world(), &self.view);
         self.offscreen.release();
         self.sync_skinning();

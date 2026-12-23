@@ -64,6 +64,43 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
         &self.groups
     }
 
+    #[cfg(test)]
+    pub(in crate::renderer) fn holds(&self, id: Id) -> bool {
+        self.index.contains_key(&id)
+    }
+
+    /// Swaps every batch's payload for what `fresh` answers for it.
+    pub(in crate::renderer) fn refit(&mut self, mut fresh: impl FnMut(&K, &G) -> Option<G>) {
+        for group in &mut self.groups {
+            if let Some(extra) = fresh(&group.key, &group.extra) {
+                group.extra = extra;
+            }
+        }
+    }
+
+    /// Drops the batches with nothing left in them. A place where dressed
+    /// characters come and go otherwise adds one for each of their clothes
+    /// for as long as it runs. Moves the others: no position outlives it.
+    pub(in crate::renderer) fn sweep(&mut self) {
+        let mut kept = 0;
+        let moved: Vec<Option<usize>> = self
+            .groups
+            .iter()
+            .map(|group| {
+                (group.slots.count() > 0).then(|| {
+                    kept += 1;
+                    kept - 1
+                })
+            })
+            .collect();
+        self.groups.retain(|group| group.slots.count() > 0);
+        for (position, _) in self.index.values_mut() {
+            if let Some(now) = moved[*position] {
+                *position = now;
+            }
+        }
+    }
+
     /// Takes the batches apart, for a scene rebuild that keeps each one's
     /// payload, a file mesh's vertex buffers, wherever the new scene asks
     /// for the same key again (see `renderer::rebuild`). The instances go

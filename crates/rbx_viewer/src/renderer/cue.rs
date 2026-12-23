@@ -174,6 +174,17 @@ impl Cues {
         self.heat.refresh_meshes(queue, resolved, meshes);
     }
 
+    /// See `casters::reshape`.
+    pub(super) fn reshape(
+        &mut self,
+        device: &wgpu::Device,
+        resolved: &Resolved,
+        meshes: &[rbx_assets::AssetRef],
+    ) {
+        self.pass.reshape(device, resolved, meshes);
+        self.heat.reshape(device, resolved, meshes);
+    }
+
     pub(super) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

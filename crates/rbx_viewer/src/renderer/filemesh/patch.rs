@@ -104,6 +104,75 @@ impl FileMeshes {
         }
     }
 
+    /// Takes on the appearances `resolved` has gained since the last build,
+    /// which come after those already uploaded.
+    pub(in crate::renderer) fn hold_appearances(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        resolved: &Resolved,
+    ) {
+        if self.appearances.len() == resolved.appearances.len() {
+            return;
+        }
+        let binding = Binding {
+            layout: &self.appearance_layout,
+            sampler: &self.sampler,
+            max_size: self.texture_max_size,
+        };
+        self.appearances.rebuild(device, queue, binding, resolved);
+    }
+
+    /// Uploads `meshes` again for the batches already drawing them: their
+    /// keys stand for another shape now.
+    pub(in crate::renderer) fn reshape(
+        &mut self,
+        device: &wgpu::Device,
+        resolved: &Resolved,
+        meshes: &[rbx_assets::AssetRef],
+    ) {
+        self.extents.forget(meshes);
+        let fresh = |key: &GroupKey, geometry: &Geometry| {
+            let changed = meshes.contains(&key.mesh);
+            let mesh = changed.then(|| resolved.meshes.get(&key.mesh)).flatten()?;
+            Some(build(device, &key.mesh, mesh, geometry.skin))
+        };
+        self.opaque.refit(fresh);
+        for blended in &mut self.blended {
+            if let Some(geometry) = fresh(&blended.key, &blended.geometry) {
+                blended.geometry = geometry;
+            }
+        }
+    }
+
+    /// Drops the batches nothing is drawn with any more, and their images.
+    pub(in crate::renderer) fn sweep(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.opaque.sweep();
+        self.blended.retain(|blended| !blended.items.is_empty());
+        self.blended_index.clear();
+        for (batch, blended) in self.blended.iter().enumerate() {
+            let referents = blended.items.iter().map(|(referent, ..)| *referent);
+            self.blended_index
+                .extend(referents.map(|referent| (referent, batch)));
+        }
+        self.order.clear();
+        let opaque = self.opaque.groups().iter().map(|group| group.extra.skin);
+        let blended = self.blended.iter().map(|blended| blended.geometry.skin);
+        let used = opaque
+            .chain(blended)
+            .filter_map(|skin| match skin {
+                Skin::Image(slot) => Some(slot),
+                _ => None,
+            })
+            .collect();
+        let binding = Binding {
+            layout: &self.image_layout,
+            sampler: &self.sampler,
+            max_size: self.texture_max_size,
+        };
+        self.images.sweep((device, queue), binding, &used);
+    }
+
     /// Every vertex buffer drawing one of the meshes, with where its
     /// position, normal and tangent sit, what `renderer::skinning` writes a
     /// pose into.

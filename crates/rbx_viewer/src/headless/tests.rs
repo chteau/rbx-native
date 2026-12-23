@@ -2,7 +2,7 @@ use rbx_dom::{Instance, Ref, WeakDom};
 
 use super::*;
 
-fn noop_headless() -> Headless {
+pub(super) fn noop_headless() -> Headless {
     let mut dom = WeakDom::new();
     dom.insert(Instance::new(Ref::new(1), "Workspace", "Workspace"));
     dom.set_parent(Ref::new(1), None);
@@ -74,7 +74,7 @@ fn a_handed_in_device_builds_once_at_the_starting_rung() {
 }
 
 /// Serves one small triangle for every mesh id, and nothing else.
-struct Triangles;
+pub(super) struct Triangles;
 
 impl crate::load::Source for Triangles {
     fn image(
@@ -117,7 +117,7 @@ impl crate::load::Source for Triangles {
     }
 }
 
-fn mesh_part(referent: u32, mesh: u32) -> Instance {
+pub(super) fn mesh_part(referent: u32, mesh: u32) -> Instance {
     let mut part = Instance::new(Ref::new(referent), "MeshPart", "MeshPart");
     let properties = part.properties_mut();
     properties.insert(
@@ -147,14 +147,14 @@ fn mesh_part(referent: u32, mesh: u32) -> Instance {
 }
 
 /// Lets every fetch land and folds it in.
-fn settle(headless: &mut Headless) {
+pub(super) fn settle(headless: &mut Headless) {
     let started = std::time::Instant::now();
     while headless.swap_assets() || headless.assets_in_flight() > 0 || !headless.landed.is_empty() {
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 }
 
-fn draws_mesh(headless: &Headless, referent: u32) -> bool {
+pub(super) fn draws_mesh(headless: &Headless, referent: u32) -> bool {
     let resolved = headless.loaded.scene().resolved_file_meshes();
     resolved.slot_of(Ref::new(referent)).is_some()
 }
@@ -235,15 +235,10 @@ impl crate::load::Source for Templates {
     }
 }
 
-fn wears_shirt(headless: &Headless) -> bool {
-    let shirt = rbx_assets::AssetRef::parse("rbxassetid://500").expect("parses");
-    headless
-        .loaded
-        .world()
-        .decor
-        .groups
-        .iter()
-        .any(|group| group.reference == shirt && !group.blended.is_empty())
+fn wears_shirt(headless: &mut Headless) -> bool {
+    headless.offscreen.with_renderer(|renderer, _, _| {
+        (1..=crate::textures::CUTS).any(|cut| renderer.paints_face((Ref::new(4), cut)))
+    })
 }
 
 /// A 2x2x1 `Part` at the origin.
@@ -319,7 +314,7 @@ fn a_limb_arriving_after_its_shirt_landed_wears_the_shirt() {
         .expect("patches");
     assert_eq!(applied, crate::Applied::Patched);
     settle(&mut headless);
-    assert!(wears_shirt(&headless), "the torso came in bare");
+    assert!(wears_shirt(&mut headless), "the torso came in bare");
 }
 
 /// A crowd of dressed characters spawning owes a clothing join on nearly
@@ -360,7 +355,7 @@ fn a_clothing_join_right_after_a_heavy_one_waits_its_turn() {
     headless
         .apply_changes(&dom, &[rbx_dom::Change::Added(Ref::new(4))])
         .expect("patches");
-    assert!(!wears_shirt(&headless), "joined during the rest");
+    assert!(!wears_shirt(&mut headless), "joined during the rest");
     assert!(
         headless.assets_in_flight() > 0,
         "the owed join is forgotten"
@@ -368,7 +363,7 @@ fn a_clothing_join_right_after_a_heavy_one_waits_its_turn() {
 
     headless.swapped = std::time::Instant::now() - std::time::Duration::from_secs(9);
     assert!(headless.swap_assets(), "the rested join did not run");
-    assert!(wears_shirt(&headless), "the torso came in bare");
+    assert!(wears_shirt(&mut headless), "the torso came in bare");
     settle(&mut headless);
-    assert!(!headless.clothing_owed);
+    assert!(headless.dressing.is_empty());
 }

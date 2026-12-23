@@ -743,7 +743,7 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     let mut plan = planned(&dom);
     let poses = &mut plan.poses;
     assert!(
-        poses.rejoint(&dom, &database, elbow).is_none(),
+        !poses.rejoint(&dom, &database, MODEL),
         "an untouched joint moves no rest"
     );
 
@@ -757,12 +757,13 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     motor.insert("C1".into(), cframe(Vec3::ZERO, HALF_Y));
     poses.track(&dom, LOWER);
 
-    assert_eq!(poses.rejoint(&dom, &database, elbow), Some(MODEL));
+    assert_eq!(poses.rig_of(&dom, &database, elbow), Some(MODEL));
+    assert!(poses.rejoint(&dom, &database, MODEL));
     let now = poses.current(LOWER).unwrap();
     assert!(poses.rest[&LOWER].abs_diff_eq(now, 1e-5), "{now}");
     assert!(
         poses.rest[&UPPER].abs_diff_eq(poses.current(UPPER).unwrap(), 1e-5),
         "the part no joint drives keeps its rest"
     );
-    assert!(poses.rejoint(&dom, &database, elbow).is_none());
+    assert!(!poses.rejoint(&dom, &database, MODEL));
 }

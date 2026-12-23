@@ -56,9 +56,9 @@ pub(super) struct Pending {
     /// after is what made dragging any model cost a full-place walk per
     /// mouse move.
     pub(super) attachments: bool,
-    /// A garment was worn, edited or taken off: what every limb is painted
-    /// with has to be joined to the images again.
-    pub(super) clothing: bool,
+    /// Models with a rig joint written to: their rests are read again once
+    /// each, however many of their joints a pose wrote.
+    pub(super) rigs: HashSet<Ref>,
     /// What a game only moved inside a `ViewportFrame`, by frame: drawn
     /// where it stands now without planning the tree again, see
     /// `Scene::repose_viewport`.
@@ -222,6 +222,10 @@ impl Patcher<'_> {
         let dom = self.dom;
         let database = self.database;
         let mut moved = None;
+        for model in std::mem::take(&mut self.pending.rigs) {
+            let scene = self.loaded.scene_mut();
+            self.pending.parts |= scene.resync_joints(dom, database, model);
+        }
         // A rig's model gained, lost or renamed a part in this batch: every
         // skinned mesh part there that the batch did not itself re-patch
         // binds again. A few rounds at most, a re-patch can only start
@@ -403,15 +407,6 @@ impl Patcher<'_> {
             *self.gui_owed = !self
                 .offscreen
                 .with_renderer(|renderer, _, _| renderer.rehang_gui_spaces(&spaces));
-        }
-        if self.pending.clothing {
-            // The decals and the composites are joined from the plan and the
-            // images already resident, and a template this session has not
-            // seen is asked for by `sync_part` and lands the way any asset
-            // does. Nothing is read from the file again. Done by
-            // `Headless::redress`, right after this batch unless the last
-            // heavy one is still resting.
-            *self.clothing_owed = true;
         }
         Ok(moved)
     }

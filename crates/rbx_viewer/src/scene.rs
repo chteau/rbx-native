@@ -9,6 +9,7 @@ mod gui;
 mod highlight;
 mod identity;
 mod isolation;
+mod join;
 mod material;
 mod order;
 mod particles;
@@ -43,6 +44,7 @@ pub(crate) use effects::EffectKind;
 #[cfg(test)]
 pub(crate) use beam::Curve;
 pub(crate) use bounds::{of_box, of_part, Bounds};
+pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
 pub(crate) use filemesh::{
     fit_of as file_mesh_fit, hides_face, AlphaMode, Appearance, Resolved, ResolvedInstance,
@@ -77,6 +79,7 @@ pub(crate) use highlight::{DepthMode, Highlight, MAX_HIGHLIGHTS};
 pub(crate) use identity::PartId;
 pub use isolation::STAGE_REACH;
 pub(crate) use isolation::{within as isolation_within, Isolation};
+pub(crate) use join::Joined as SceneJoined;
 pub use material::set_variant_alpha_modes;
 #[cfg(test)]
 pub(crate) use material::VariantAlpha;
@@ -334,6 +337,9 @@ pub(crate) struct Scene {
     /// Every placeable `BillboardGui`/`SurfaceGui`; see [`Scene::gui_spaces`].
     gui_spaces: Vec<SpaceGui>,
     union_plan: union::Plan,
+    /// Mesh parts a patch could not draw from what is resolved though their
+    /// mesh is: what they want has to be made first, see [`Scene::join`].
+    owed: HashSet<Ref>,
     /// What every [`Scene::resolve_unions`] so far contributed to the resolved
     /// set, kept apart from it because [`Scene::resolve_file_meshes`] rebuilds
     /// that set from the file mesh plan alone and would otherwise drop it.
@@ -410,6 +416,7 @@ impl Scene {
             isolation: None,
             gui_spaces: Vec::new(),
             union_plan,
+            owed: HashSet::new(),
             unions_resolved: union::Merged::default(),
             database: database.clone(),
             terrain,
@@ -812,6 +819,7 @@ impl Scene {
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         images: HashMap<AssetRef, Arc<Image>>,
     ) {
+        self.owed.clear();
         self.file_mesh_plan
             .surfaces
             .clone_from(&self.hidden_surfaces);

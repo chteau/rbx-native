@@ -61,6 +61,11 @@ fn emissive_color(tint: [f32; 3], strength: f32) -> [f32; 3] {
 }
 
 impl Appearance {
+    /// Every image it samples.
+    pub(super) fn images(&self) -> impl Iterator<Item = &AssetRef> {
+        self.maps.iter().flatten().chain(&self.emissive_mask)
+    }
+
     /// The same set with every map that failed to download dropped, so the GPU
     /// side only ever sees references it can upload.
     pub(super) fn resolved(&self, images: &HashMap<AssetRef, Arc<Image>>) -> Appearance {

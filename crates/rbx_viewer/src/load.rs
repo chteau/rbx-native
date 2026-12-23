@@ -3,6 +3,7 @@
 //! lights. The windowed, offscreen and embedded paths all start here.
 
 mod fetcher;
+mod join;
 mod resident;
 mod resolve;
 
@@ -182,6 +183,8 @@ pub(crate) struct Loaded {
     /// `Headless` checks a landing against before re-resolving anything: a
     /// result for an asset the place stopped naming is filed and ignored.
     wanted: std::collections::HashSet<AssetRef>,
+    /// The union assets found named inside others, see `resolve_unions`.
+    nested: std::collections::HashSet<AssetRef>,
     /// What each character was last painted wearing, see
     /// [`Loaded::rewear`].
     worn: std::collections::HashMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
@@ -255,6 +258,7 @@ impl Loaded {
             fonts: Library::default(),
             toggles,
             wanted: Default::default(),
+            nested: Default::default(),
             worn: Default::default(),
             warnings: Vec::new(),
         };
@@ -330,6 +334,14 @@ impl Loaded {
         model: glam::Mat4,
     ) -> Vec<(AssetRef, textures::FaceInstance)> {
         self.decor_plan.move_faces(part, model)
+    }
+
+    /// Forgets the faces of a part that is gone, answering with the cuts of
+    /// clothing among them.
+    pub(crate) fn drop_faces(&mut self, part: Ref) -> Vec<(AssetRef, textures::FaceInstance)> {
+        let cuts = self.decor_plan.cuts_on(part);
+        self.decor_plan.replace_faces(part, Vec::new());
+        cuts
     }
 
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor
