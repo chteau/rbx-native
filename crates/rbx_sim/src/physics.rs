@@ -29,7 +29,8 @@ mod tests;
 mod union;
 mod warm;
 
-pub use warm::warm;
+pub(crate) use warm::warm_model;
+pub use warm::{warm, warm_storages, Warming};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

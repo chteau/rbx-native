@@ -33,6 +33,7 @@ pub mod humanoid;
 mod images;
 pub mod input;
 pub mod integration;
+mod jobs;
 mod joints;
 mod journal;
 pub mod link;
