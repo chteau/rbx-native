@@ -3,8 +3,6 @@
 
 mod attrs;
 
-use std::collections::BTreeMap;
-
 use super::text::{merge_text, TextChunk};
 use super::{Resolution, Side, Target};
 use crate::attributes::{encode_tags, tags};
@@ -265,7 +263,7 @@ pub(crate) fn merge_content(
                 let empty = Content {
                     name: String::new(),
                     class: String::new(),
-                    properties: BTreeMap::new(),
+                    properties: crate::Properties::new(),
                 };
                 return (empty, Vec::new());
             };

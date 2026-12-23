@@ -6,18 +6,12 @@
 //! instance.
 
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{OnceLock, RwLock};
 
-use crate::variant::Variant;
-
-/// An instance's properties by name, in name order.
-pub type Properties = BTreeMap<PropName, Variant>;
-
-/// A property's name. Compares, orders and hashes as the `str` it is, so a
-/// [`Properties`] is looked up by `&str`.
+/// A property's name. Compares, orders and hashes as the `str` it is.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PropName(&'static str);
 
@@ -138,6 +132,7 @@ impl PartialEq<PropName> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Properties, Variant};
 
     #[test]
     fn a_name_is_kept_once_and_looks_up_as_a_str() {

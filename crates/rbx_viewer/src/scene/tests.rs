@@ -197,7 +197,7 @@ fn bounds_wrap_the_corners_of_a_rotated_box() {
 // shadowless.
 #[test]
 fn cast_shadow_is_on_unless_a_place_says_otherwise() {
-    let mut properties = std::collections::BTreeMap::new();
+    let mut properties = rbx_dom::Properties::new();
     assert!(casts_shadow(&properties));
 
     properties.insert("CastShadow".into(), Variant::Bool(true));

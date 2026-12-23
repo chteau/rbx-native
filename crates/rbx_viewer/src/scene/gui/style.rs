@@ -159,7 +159,9 @@ impl<'db> Styled<'db> {
             .entry(instance.referent())
             .or_insert_with(|| properties.clone());
         for (name, value) in missing {
-            filled.entry(name.into()).or_insert_with(|| value.clone());
+            if !filled.contains_key(name) {
+                filled.insert(name.into(), value.clone());
+            }
         }
     }
 
