@@ -66,8 +66,8 @@ impl FileMeshes {
     /// Uploads what the edits since the last frame owe the opaque batches,
     /// see `slots::Slots::flush`. The blended batches re-upload every frame
     /// regardless (see `FileMeshes::prepare`).
-    pub(in crate::renderer) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.opaque.flush(queue);
+    pub(in crate::renderer) fn flush(&mut self, owed: &mut crate::renderer::slots::Gather) {
+        self.opaque.flush(owed);
     }
 
     /// Re-uploads the vertices of every batch drawing one of `meshes` from

@@ -462,9 +462,9 @@ impl Textured {
 
     /// Uploads what the edits since the last frame owe both passes' buffers
     /// see `slots::Slots::flush`.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.opaque.flush(queue);
-        self.blended.flush(queue);
+    pub(super) fn flush(&mut self, owed: &mut super::slots::Gather) {
+        self.opaque.flush(owed);
+        self.blended.flush(owed);
     }
 
     /// Re-views every decal at the new texture cap and anisotropy: one bind

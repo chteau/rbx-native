@@ -1,6 +1,7 @@
 //! What each instance is to the picture, see [`Role`], and the memory of
 //! it that outlives the instance, see [`Roles`].
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use rbx_dom::{Ref, WeakDom};
@@ -62,8 +63,28 @@ pub(crate) enum Role {
     Inert,
 }
 
+thread_local! {
+    /// What [`Role::work_out`] said of each class, per database.
+    static KNOWN: RefCell<HashMap<*const ReflectionDatabase, HashMap<String, Role>>> =
+        RefCell::default();
+}
+
 impl Role {
+    /// Asked of every child of every part a running game moves, every
+    /// frame, for the same two dozen classes: worked out once for each.
     pub(crate) fn of(database: &ReflectionDatabase, class: &str) -> Self {
+        KNOWN.with_borrow_mut(|known| {
+            let known = known.entry(std::ptr::from_ref(database)).or_default();
+            if let Some(role) = known.get(class) {
+                return *role;
+            }
+            let role = Role::work_out(database, class);
+            known.insert(class.to_owned(), role);
+            role
+        })
+    }
+
+    fn work_out(database: &ReflectionDatabase, class: &str) -> Self {
         // One lookup of the class's chain, then every question asked of
         // it: this is asked of each instance a batch of changes names.
         let chain = database.superclasses(class);

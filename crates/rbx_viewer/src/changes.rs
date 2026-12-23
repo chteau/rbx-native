@@ -82,6 +82,10 @@ pub(crate) struct Touched {
     /// goes, nothing the picture reads but its `CFrame`: a game moves
     /// thousands of parts a step, and those take a shorter road.
     pub(crate) moved: bool,
+    /// Whether every change was a write to `Transform`, which an animation
+    /// poses a joint with every step: the picture follows the parts the
+    /// joint moves, never the joint.
+    pub(crate) posed: bool,
 }
 
 /// What a running game writes on a part it only moved.
@@ -110,6 +114,7 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
     for change in changes {
         let moved =
             matches!(change, Change::Property { name, .. } if MOVES.contains(&name.as_str()));
+        let posed = matches!(change, Change::Property { name, .. } if name == "Transform");
         let (referent, structural, old_parent) = match change {
             Change::Property { referent, .. } => (*referent, false, None),
             Change::Parent { referent, old, .. } => (*referent, true, *old),
@@ -125,6 +130,7 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
                 let entry = &mut touched[slot];
                 entry.structural |= structural;
                 entry.moved &= moved;
+                entry.posed &= posed;
                 if entry.old_parent.is_none() {
                     entry.old_parent = old_parent;
                 }
@@ -136,6 +142,7 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
                     structural,
                     old_parent,
                     moved,
+                    posed,
                 });
             }
         }
@@ -165,6 +172,7 @@ mod tests {
                 structural: false,
                 old_parent: None,
                 moved: false,
+                posed: false,
             }]
         );
     }
@@ -190,6 +198,18 @@ mod tests {
 
         let moved: Vec<bool> = touched.iter().map(|t| t.moved).collect();
         assert_eq!(moved, vec![true, false, false]);
+    }
+
+    #[test]
+    fn a_joint_an_animation_poses_folds_to_a_pose_alone() {
+        let touched = fold(&[
+            write(1, "Transform"),
+            write(1, "Transform"),
+            write(2, "Transform"),
+            write(2, "C0"),
+        ]);
+        let posed: Vec<bool> = touched.iter().map(|t| t.posed).collect();
+        assert_eq!(posed, vec![true, false]);
     }
 
     // An insert logs `Added` and then every default it sets on the new

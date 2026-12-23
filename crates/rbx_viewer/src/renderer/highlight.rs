@@ -235,9 +235,9 @@ impl Highlights {
     /// place, a moved part's record is only marked, like every other
     /// pass's (see `slots::Slots::flush`), so a highlight or cue left
     /// unflushed stays drawn where its part used to stand.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.shapes.flush(queue);
-        self.meshes.flush(queue);
+    pub(super) fn flush(&mut self, owed: &mut super::slots::Gather) {
+        self.shapes.flush(owed);
+        self.meshes.flush(owed);
     }
 
     /// [`Self::sync_part`] for a resolved file mesh. `false` when the mesh is

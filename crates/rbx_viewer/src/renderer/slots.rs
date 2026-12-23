@@ -9,7 +9,10 @@
 //! wraps one in the `wgpu::Buffer` it mirrors; [`keyed::Keyed`] groups several
 //! under a batch key and keeps the referent index across them.
 
+mod gather;
 pub(super) mod keyed;
+
+pub(super) use gather::Gather;
 
 use bytemuck::Pod;
 use rbx_dom::Ref;
@@ -105,7 +108,7 @@ impl<T: Copy, S: Copy, Id: Copy> Roster<T, S, Id> {
 /// Nothing here writes the buffer as it goes: an edit marks the slots it
 /// touched and [`Slots::flush`], run once before the next frame reads the
 /// buffer, uploads the span between the lowest and the highest of them in
-/// one `write_buffer`. A script moving a hundred parts is then one upload
+/// one write (sent with every other buffer's, see [`Gather`]). A script moving a hundred parts is then one upload
 /// per batch rather than a hundred staged copies of 96 bytes each, and a
 /// single-part edit still costs one. The roster is the buffer's mirror, so
 /// the untouched slots inside the span are rewritten with what they already
@@ -189,7 +192,7 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
     /// Uploads every slot an edit touched since the last flush, as one
     /// write of the span they lie in. Must run before a pass reads the
     /// buffer, `Renderer::draw` does, first thing.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
+    pub(super) fn flush(&mut self, owed: &mut Gather) {
         let Some(span) = self
             .dirty
             .take()
@@ -197,7 +200,7 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
         else {
             return;
         };
-        queue.write_buffer(
+        owed.write(
             &self.buffer,
             stride_of::<T>(span.start as u32),
             bytemuck::cast_slice(&self.roster.raw()[span]),

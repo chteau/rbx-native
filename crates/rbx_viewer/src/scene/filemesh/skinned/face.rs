@@ -39,6 +39,9 @@ impl Poses {
             None => self.faces.remove(&part).is_some(),
         };
         self.dirty |= changed;
+        if changed {
+            self.moved.insert(part);
+        }
         changed
     }
 

@@ -130,6 +130,8 @@ pub(crate) struct World<'a> {
 /// projected decals, the sky, the lighting uniform and the depth buffer. The same
 /// Renderer is shared between windowed and offscreen paths.
 pub(crate) struct Renderer {
+    /// What the edits since the last frame owe the instance buffers.
+    owed: slots::Gather,
     opaque: wgpu::RenderPipeline,
     blended: wgpu::RenderPipeline,
     /// See [`pipeline::inside_pipeline`].
@@ -386,6 +388,7 @@ impl Renderer {
             lights: allowed,
             env,
             meshes,
+            owed: slots::Gather::default(),
             shaped: Shaped::new(device, scene.parts()),
             translucent: Translucent::new(device, scene.parts()),
             filemesh: filemesh::FileMeshes::new(
@@ -912,7 +915,7 @@ impl Renderer {
         // Before any pass, the sun map's included: an edit since the last
         // frame left its instance records owed to the batch buffers (see
         // `Renderer::flush_writes`).
-        self.flush_writes(queue);
+        self.flush_writes(device, queue);
         self.skin(device, queue);
 
         // Bounded so a place with many `Decal`/`Texture` images spreads their

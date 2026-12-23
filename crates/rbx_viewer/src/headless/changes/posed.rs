@@ -1,6 +1,6 @@
 //! A running game's parts placed between two of its steps: every display
 //! frame moves them a little, and only their `CFrame` ever differs from
-//! what the picture last drew, so each box is placed again from that alone
+//! what the picture last drew, so each is placed again from that alone
 //! rather than read back off the DOM the way a change log's write is.
 
 use rbx_dom::{CFrameData, Ref, WeakDom};
@@ -12,9 +12,9 @@ use crate::scene::Drawn;
 impl Headless {
     /// Moves each part of `posed` to its `CFrame`, which `dom` already
     /// holds and is the only thing written on it since the picture last
-    /// had it. What a plain box hangs on it moves along, exactly as for
-    /// [`Headless::apply_changes`]. A part this cannot place (a mesh, a
-    /// union, one inside a `ViewportFrame`) is pushed onto `rest`, for
+    /// had it. What hangs on it moves along, exactly as for
+    /// [`Headless::apply_changes`]. A part this cannot place (a union, one
+    /// inside a `ViewportFrame`) is pushed onto `rest`, for
     /// `apply_changes` to take as a `CFrame` write.
     pub fn pose_parts(
         &mut self,
@@ -28,7 +28,7 @@ impl Headless {
         let mut patcher = self.patcher(dom);
         let mut ran = Ok(());
         for (referent, cframe) in posed {
-            match patcher.pose_box(*referent, cframe) {
+            match patcher.pose_part(*referent, cframe) {
                 Ok(true) => {}
                 Ok(false) => rest.push(*referent),
                 Err(why) => {
@@ -43,24 +43,38 @@ impl Headless {
 }
 
 impl Patcher<'_> {
-    fn pose_box(&mut self, referent: Ref, cframe: &CFrameData) -> Result<bool, Rebuild> {
+    fn pose_part(&mut self, referent: Ref, cframe: &CFrameData) -> Result<bool, Rebuild> {
         if framed(self.dom, referent) {
             return Ok(false);
         }
-        let moved = self.loaded.scene_mut().move_box(self.dom, referent, cframe);
+        let moved = self.loaded.scene_mut().move_to(self.dom, referent, cframe);
         let Some(sync) = moved else {
             return Ok(false);
         };
         if !self.render_part(referent, &sync) {
             return Err(Rebuild::Asset);
         }
-        let Drawn::Box(part) = sync.drawn else {
-            return Ok(false);
+        let (model, mesh) = match sync.drawn {
+            Drawn::Box(part) => (part.transform, None),
+            Drawn::Mesh { placement, .. } => (placement.model, Some(())),
+            _ => return Ok(true),
         };
         // An isolation hides it: its faces are read where it is drawn,
         // which only the change log's re-read knows.
-        let faces = match self.loaded.scene().placement_of(referent) {
-            Some(_) => Some(self.loaded.move_faces(referent, part.transform)),
+        let scene = self.loaded.scene();
+        let faces = match scene.placement_of(referent).map(|_| ()).or(mesh) {
+            Some(()) => {
+                let mut faces = self.loaded.move_faces(referent, model);
+                if mesh.is_some() && !faces.is_empty() {
+                    // A skinned mesh has none.
+                    let onto = self.loaded.scene().decal_mesh(referent);
+                    match onto {
+                        Some((_, mesh)) => faces.iter_mut().for_each(|f| f.1.mesh = Some(mesh)),
+                        None => faces.clear(),
+                    }
+                }
+                Some(faces)
+            }
             None => {
                 self.loaded.replan_faces(self.dom, self.database, referent);
                 None

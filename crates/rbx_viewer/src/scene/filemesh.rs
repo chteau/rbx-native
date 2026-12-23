@@ -394,6 +394,24 @@ impl Plan {
         self.entries.iter().any(|entry| entry.wrap.is_some())
     }
 
+    /// `referent` stands at `frame` now, and that is all that changed about
+    /// it: where its mesh is drawn from there. `None` where there is no such
+    /// mesh, or one still to be bound to its rig again.
+    pub(crate) fn moved(
+        &mut self,
+        referent: Ref,
+        frame: Mat4,
+        meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    ) -> Option<Mat4> {
+        if self.rebinds.contains(&referent) {
+            return None;
+        }
+        let entry = self.entries.of_mut(referent)?;
+        let mesh = meshes.get(&entry.mesh)?;
+        entry.fit = entry.fit.at(frame);
+        Some(entry.fit.transform(mesh))
+    }
+
     /// The model matrix [`resolve`] draws `referent` through, out of the
     /// meshes it resolved with.
     pub(crate) fn model_of(

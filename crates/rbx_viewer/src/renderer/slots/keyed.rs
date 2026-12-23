@@ -160,9 +160,9 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
 
     /// Uploads what every batch's edits left owed to its buffer, see
     /// [`Slots::flush`].
-    pub(in crate::renderer) fn flush(&mut self, queue: &wgpu::Queue) {
+    pub(in crate::renderer) fn flush(&mut self, owed: &mut super::Gather) {
         for group in &mut self.groups {
-            group.slots.flush(queue);
+            group.slots.flush(owed);
         }
     }
 

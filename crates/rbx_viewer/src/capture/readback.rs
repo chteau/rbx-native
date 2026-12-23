@@ -19,7 +19,7 @@ use std::time::Duration;
 /// cannot view a texture as another format (OpenGL) gets the twin alone, and
 /// the resolve encodes in its shader instead (see `renderer::post`). The
 /// bytes read back are the same encoded sRGB either way.
-pub(super) fn format(device: &wgpu::Device) -> wgpu::TextureFormat {
+pub(crate) fn format(device: &wgpu::Device) -> wgpu::TextureFormat {
     if crate::gpu::views_other_formats(device) {
         wgpu::TextureFormat::Rgba8UnormSrgb
     } else {

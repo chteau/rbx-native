@@ -89,3 +89,38 @@ fn meshes_of_parts_that_left_are_let_go() {
     assert_eq!(held.len(), 3);
     assert_eq!(drawn(&headless), drawn(&opened(&dom)));
 }
+
+/// A running game's limbs are meshes that only move: they are placed again
+/// where they stand, and nothing about them is read off the place.
+#[test]
+fn a_mesh_that_only_moves_stands_where_a_reload_puts_it() {
+    let mut dom = crowd(2..6);
+    let mut headless = opened(&dom);
+    let at = rbx_dom::CFrameData {
+        position: rbx_dom::Vector3Data {
+            x: 7.0,
+            y: 8.0,
+            z: 9.0,
+        },
+        rotation: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0],
+    };
+    for referent in [3, 4] {
+        dom.set_property(Ref::new(referent), "CFrame", rbx_dom::Variant::CFrame(at))
+            .expect("writes");
+    }
+    // One the way a step's motion moves it, one the way a write does.
+    let mut rest = Vec::new();
+    headless
+        .pose_parts(&dom, &[(Ref::new(3), at)], &mut rest)
+        .expect("poses");
+    assert!(rest.is_empty(), "a mesh takes the short road");
+    let write = Change::Property {
+        referent: Ref::new(4),
+        name: "CFrame".into(),
+    };
+    headless.apply_changes(&dom, &[write]).expect("patches");
+    assert_eq!(drawn(&headless), drawn(&opened(&dom)));
+    // And a whole swap-in later on still finds it there.
+    let _ = headless.loaded.resolve(&mut headless.resident);
+    assert_eq!(drawn(&headless), drawn(&opened(&dom)));
+}

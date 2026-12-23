@@ -847,9 +847,10 @@ impl Scene {
         // under a key the GPU may already hold.
         let mut changed = std::mem::take(&mut self.file_mesh_plan.rebound);
         if self.file_mesh_plan.poses.take_dirty() {
-            changed.extend(self.pose_all_skins());
+            let moved = self.file_mesh_plan.poses.take_moved();
+            changed.extend(self.pose_skins_that(|rig| rig.follows(&moved)));
         }
-        changed.sort_by_key(|key| format!("{key:?}"));
+        changed.sort_unstable();
         changed.dedup();
         changed
     }
@@ -869,11 +870,18 @@ impl Scene {
     }
 
     fn pose_all_skins(&mut self) -> Vec<AssetRef> {
+        self.pose_skins_that(|_| true)
+    }
+
+    fn pose_skins_that(
+        &mut self,
+        wanted: impl Fn(&filemesh::skinned::Rig) -> bool,
+    ) -> Vec<AssetRef> {
         let poses = &self.file_mesh_plan.poses;
         let resolved = &mut self.resolved_file_meshes;
         let mut changed = Vec::new();
         for rig in resolved.rigs.values_mut() {
-            if !rig.repose(poses) {
+            if !wanted(rig) || !rig.repose(poses) {
                 continue;
             }
             // On the GPU path only the matrices change; the renderer takes

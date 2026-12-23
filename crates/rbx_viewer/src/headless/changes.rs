@@ -184,6 +184,14 @@ impl Patcher<'_> {
         if dom.get(referent).is_none() {
             return self.forget(referent);
         }
+        if touched.posed
+            && self
+                .roles
+                .get(referent)
+                .is_some_and(|k| k.role == Role::Inert)
+        {
+            return Ok(());
+        }
         if touched.moved && self.still_a_part(referent) {
             return self.move_part(referent);
         }

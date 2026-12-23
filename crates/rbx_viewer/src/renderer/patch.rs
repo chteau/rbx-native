@@ -221,18 +221,18 @@ impl Renderer {
     }
 
     /// Uploads every instance record the edits since the last frame left
-    /// owed to a batch buffer, one write per buffer touched, see
-    /// `slots::Slots::flush`. [`Renderer::draw`] runs it before any pass
+    /// owed to a batch buffer, all of them in one go, see `slots::Gather`. [`Renderer::draw`] runs it before any pass
     /// reads a buffer; nothing else needs to.
-    pub(super) fn flush_writes(&mut self, queue: &wgpu::Queue) {
-        self.shaped.flush(queue);
-        self.shadows.flush(queue);
-        self.filemesh.flush(queue);
-        self.textured.flush(queue);
+    pub(super) fn flush_writes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.shaped.flush(&mut self.owed);
+        self.shadows.flush(&mut self.owed);
+        self.filemesh.flush(&mut self.owed);
+        self.textured.flush(&mut self.owed);
         // Every edit that moves a part, a drag, a typed `CFrame`, an undo,
         // reaches the highlight and cue masks through `sync_part` too.
-        self.highlights.flush(queue);
-        self.cues.flush(queue);
+        self.highlights.flush(&mut self.owed);
+        self.cues.flush(&mut self.owed);
+        self.owed.send(device, queue);
     }
 
     /// Applies a `Lighting`/`Atmosphere`/`Clouds`/`PostEffect` edit. The

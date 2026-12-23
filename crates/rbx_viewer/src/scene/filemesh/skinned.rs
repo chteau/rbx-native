@@ -45,7 +45,7 @@
 //! `wrap`); it keeps the source's `bounds`, so its fit never changes with
 //! the pose.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -129,6 +129,8 @@ pub(crate) struct Poses {
     faces: HashMap<Ref, Vec<(String, f32)>>,
     /// Some tracked part moved since [`super::super::Scene::pose_skins`] ran.
     dirty: bool,
+    /// Which: the parts, and the models they are in.
+    moved: HashSet<Ref>,
 }
 
 impl Poses {
@@ -150,6 +152,7 @@ impl Poses {
             poses.face(dom, entry.referent);
         }
         poses.dirty = false;
+        poses.moved.clear();
         poses
     }
 
@@ -210,6 +213,7 @@ impl Poses {
                 .insert(part, cframe)
                 .is_some_and(|held| held != cframe)
             {
+                self.moved.insert(model);
                 self.dirty = true;
             }
             let rest = rests.get(&part).copied().unwrap_or(cframe);
@@ -320,6 +324,9 @@ impl Poses {
             if *held != cframe {
                 *held = cframe;
                 self.dirty = true;
+                self.moved.insert(referent);
+                self.moved
+                    .extend(self.members.get(&referent).map(|(model, _)| *model));
             }
         }
     }
@@ -327,6 +334,11 @@ impl Poses {
     /// Whether anything moved since the last call, clearing the flag.
     pub(crate) fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
+    }
+
+    /// The parts that moved since the last call, and their models.
+    pub(crate) fn take_moved(&mut self) -> HashSet<Ref> {
+        std::mem::take(&mut self.moved)
     }
 
     /// Where `referent` stands at rest, for a part a skin could bind to.
@@ -394,6 +406,7 @@ impl Poses {
             moved |= !held.is_some_and(|held| held.abs_diff_eq(rest, 1e-5));
         }
         if moved {
+            self.moved.insert(model);
             self.dirty = true;
         }
         moved
@@ -779,6 +792,16 @@ impl Rig {
 
     /// Takes up the pose in `poses`: whether any bone moved since the pose
     /// last applied. Only the matrices are computed; [`Rig::posed`] deforms.
+    /// Whether something it is bent by is among `moved` (see
+    /// [`Poses::take_moved`]). A garment also follows a body and a face that
+    /// are not its own, and is always looked at.
+    pub(crate) fn follows(&self, moved: &HashSet<Ref>) -> bool {
+        self.wrapped
+            || self.lender.is_some()
+            || moved.contains(&self.referent)
+            || self.model.is_some_and(|model| moved.contains(&model))
+    }
+
     pub(crate) fn repose(&mut self, poses: &Poses) -> bool {
         let palette = self.palette(poses);
         let same = palette

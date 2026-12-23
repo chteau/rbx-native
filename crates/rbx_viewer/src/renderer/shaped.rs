@@ -94,8 +94,8 @@ impl Shaped {
 
     /// Uploads what the edits since the last frame owe the buffers, see
     /// `slots::Slots::flush`.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.batches.flush(queue);
+    pub(super) fn flush(&mut self, owed: &mut super::slots::Gather) {
+        self.batches.flush(owed);
     }
 }
 

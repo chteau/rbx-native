@@ -58,6 +58,8 @@ impl Quality {
                 // the session log too.
                 eprintln!("{}", change_line(manager.level(), None));
                 self.manager = Some(manager);
+                // It will cross to the other sample count sooner or later.
+                viewer.warm_levels();
             }
             pinned => {
                 self.manager = None;

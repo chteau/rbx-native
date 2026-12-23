@@ -37,6 +37,7 @@ mod park;
 mod tests;
 #[cfg(test)]
 mod vram_tests;
+mod warm;
 
 pub use park::Parked;
 

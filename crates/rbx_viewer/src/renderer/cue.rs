@@ -364,9 +364,9 @@ impl Cues {
         self.heat.remove_part(id);
     }
 
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.pass.flush(queue);
-        self.heat.flush(queue);
+    pub(super) fn flush(&mut self, owed: &mut super::slots::Gather) {
+        self.pass.flush(owed);
+        self.heat.flush(owed);
     }
 
     pub(super) fn sync_mesh(

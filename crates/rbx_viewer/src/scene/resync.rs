@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use glam::Mat4;
-use rbx_dom::{CFrameData, Ref, WeakDom};
+use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::patch::{Assets, Replanned};
@@ -389,7 +389,7 @@ impl Scene {
     /// Where `referent`'s own box sits in `parts`, and how many recovered
     /// pieces stand under it.
     /// [`Scene::resync_part`] for a part only its `CFrame` was written on,
-    /// when it is a plain box: rebuilt from the DOM and swapped in if all
+    /// when it is a box or a mesh: rebuilt from the DOM and swapped in if all
     /// that differs is where it stands. `None` for anything else, which a
     /// full resync answers.
     pub(crate) fn move_part(
@@ -402,11 +402,9 @@ impl Scene {
             return None;
         };
         let old = self.parts[index];
-        if old.suppressed {
-            return None;
-        }
         let mut part = build_part(dom, database, referent, &mut self.materials)?;
         part.isolated_out = old.isolated_out;
+        part.suppressed = old.suppressed;
         let standing_still = Part {
             transform: old.transform,
             ..part
@@ -414,11 +412,41 @@ impl Scene {
         if standing_still != old {
             return None;
         }
+        let Some(Variant::CFrame(cframe)) = dom.get(referent)?.properties().get("CFrame") else {
+            return None;
+        };
+        self.stand(dom, index, part, cframe)
+    }
+
+    /// Puts `part` in the slot of the one it only differs from by where it
+    /// stands, with the mesh it is drawn as, if it is.
+    fn stand(
+        &mut self,
+        dom: &WeakDom,
+        index: usize,
+        part: Part,
+        cframe: &CFrameData,
+    ) -> Option<PartSync> {
+        let referent = part.referent();
+        let drawn = if part.suppressed {
+            let resolved = &mut self.resolved_file_meshes;
+            // Nothing drawn: see-through, or a union.
+            let index = resolved.slot_of(referent)?;
+            let frame = super::cframe_matrix(cframe);
+            let plan = &mut self.file_mesh_plan;
+            resolved.instances[index].model = plan.moved(referent, frame, &resolved.meshes)?;
+            Drawn::Mesh {
+                index,
+                placement: part.placement(),
+            }
+        } else {
+            Drawn::Box(part)
+        };
         self.file_mesh_plan.poses.track(dom, referent);
-        self.parts[index] = part;
+        let old = std::mem::replace(&mut self.parts[index], part);
         self.note_extent(Some(&old), Some(&part));
         Some(PartSync {
-            drawn: Drawn::Box(part),
+            drawn,
             dropped: 0..0,
         })
     }
@@ -426,8 +454,7 @@ impl Scene {
     /// [`Scene::move_part`] for a part whose `CFrame` is all that changed
     /// since it was last built, as a running game's motion between two of
     /// its steps is: placed at `cframe` without reading the DOM again.
-    /// `None` where the part is not one plain box of this scene.
-    pub(crate) fn move_box(
+    pub(crate) fn move_to(
         &mut self,
         dom: &WeakDom,
         referent: Ref,
@@ -437,23 +464,13 @@ impl Scene {
             return None;
         };
         let old = self.parts[index];
-        if old.suppressed {
-            return None;
-        }
         let transform = super::cframe_matrix(cframe)
             * Mat4::from_translation(old.offset)
             * Mat4::from_scale(old.size);
         if !transform.is_finite() {
             return None;
         }
-        let part = Part { transform, ..old };
-        self.file_mesh_plan.poses.track(dom, referent);
-        self.parts[index] = part;
-        self.note_extent(Some(&old), Some(&part));
-        Some(PartSync {
-            drawn: Drawn::Box(part),
-            dropped: 0..0,
-        })
+        self.stand(dom, index, Part { transform, ..old }, cframe)
     }
 
     pub(super) fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {

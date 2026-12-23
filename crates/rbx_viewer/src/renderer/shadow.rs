@@ -351,9 +351,9 @@ impl Shadows {
 
     /// Uploads what the edits since the last frame owe both caster buffers
     /// see `slots::Slots::flush`.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.shape_batches.flush(queue);
-        self.mesh_batches.flush(queue);
+    pub(super) fn flush(&mut self, owed: &mut super::slots::Gather) {
+        self.shape_batches.flush(owed);
+        self.mesh_batches.flush(owed);
     }
 
     pub(super) fn view(&self) -> &wgpu::TextureView {

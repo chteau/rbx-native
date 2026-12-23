@@ -1,7 +1,7 @@
 //! Offscreen path: renders frames into a texture the GPU reads straight back,
 //! either written out as a PNG or handed to an embedder (see [`crate::headless`]).
 
-mod readback;
+pub(crate) mod readback;
 mod upscale;
 
 use std::path::Path;
@@ -199,6 +199,11 @@ impl Offscreen {
         offscreen.set_fullbright(view.fullbright);
         offscreen.set_stage(world.scene.stage_bounds());
         offscreen
+    }
+
+    /// The device it draws on, for work that prepares it elsewhere.
+    pub(crate) fn device(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
     }
 
     /// See [`Renderer::expect_sky`].
