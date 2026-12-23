@@ -21,6 +21,7 @@
 pub(crate) mod format;
 
 use std::cell::{Cell, RefCell};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -338,11 +339,12 @@ fn f32_bits(f: f32) -> [u8; 4] {
 /// What each traced change left, keyed by (instance path, what), with the
 /// value's hash: written twice in a frame, it counts once, as it ended.
 /// Keys borrow what they can: a frame that moves thousands of parts makes
-/// thousands of them.
+/// thousands of them. Read from the last change back, so what a frame wrote
+/// over and over is hashed once.
 fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a str), u64> {
     let dom = paths.dom;
     let mut out = BTreeMap::new();
-    for change in changes {
+    for change in changes.iter().rev() {
         let (r, what) = match change {
             Change::Property { referent, name } => (*referent, name.as_str()),
             Change::Parent { referent, .. } => (*referent, "^parent"),
@@ -351,16 +353,17 @@ fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a s
             Change::Class(r) => (*r, "^class"),
         };
         let Some(instance) = dom.get(r) else {
-            out.insert((Rc::from("(gone)"), what), 0);
+            out.entry((Rc::from("(gone)"), what)).or_insert(0);
+            continue;
+        };
+        let Entry::Vacant(entry) = out.entry((paths.of(r), what)) else {
             continue;
         };
         let h = match what {
             "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
             "^added" | "^class" => {
-                let mut props: Vec<_> = instance.properties().iter().collect();
-                props.sort_by(|a, b| a.0.cmp(b.0));
-                props
-                    .into_iter()
+                // In name order, as the map keeps them.
+                (instance.properties().iter())
                     .fold(Fnv::new().str(instance.class()), |h, (k, v)| {
                         value(paths, h.str(k), v)
                     })
@@ -370,7 +373,7 @@ fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a s
                 None => Fnv::new().str("nil"),
             },
         };
-        out.insert((paths.of(r), what), h.0);
+        entry.insert(h.0);
     }
     out
 }
@@ -1181,6 +1184,28 @@ mod tests {
                 _ => Err(rbx_assets::FetchError::NotFound(id)),
             }
         }
+    }
+
+    /// Two parts of one name share an entry, which has always been the one
+    /// that changed last: a recording made before must still match.
+    #[test]
+    fn a_change_made_twice_counts_as_it_ended_and_a_shared_path_as_the_last() {
+        let mut dom = WeakDom::new();
+        let first = dom.new_instance("Part", "Twin", None);
+        let second = dom.new_instance("Part", "Twin", None);
+        for (part, value) in [(first, 1.0), (second, 2.0)] {
+            let _ = dom.set_property(part, "Transparency", Variant::Float32(value));
+        }
+        let write = |referent| Change::Property {
+            referent,
+            name: "Transparency".into(),
+        };
+        let paths = Paths::new(&dom);
+        let changes = [write(second), write(first), write(first), write(second)];
+        let all = entries(&paths, &changes);
+        assert_eq!(all.len(), 1);
+        let last = value(&paths, Fnv::new(), &Variant::Float32(2.0)).0;
+        assert_eq!(all.values().copied().collect::<Vec<_>>(), [last]);
     }
 
     #[test]
