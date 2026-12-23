@@ -24,7 +24,7 @@ impl ReflectionDatabase {
         let stored = self.with_stored_names(class, name, |names| {
             names
                 .iter()
-                .find_map(|key| instance.properties().get_key_value(&**key))
+                .find_map(|key| instance.properties().get_key_value(key))
         });
         if let Some((key, value)) = stored {
             return Some((key.as_str(), value));

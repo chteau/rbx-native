@@ -195,7 +195,7 @@ fn clip(sounds: &mut Sounds, dom: &WeakDom, player: Ref) -> Option<Arc<Clip>> {
     let props = dom.get(player)?.properties();
     let uri = ["Asset", "AudioContent", "AssetId"]
         .iter()
-        .find_map(|k| match props.get(*k)? {
+        .find_map(|k| match props.get(k)? {
             Variant::Content(Content::Uri(s)) | Variant::String(s) if !s.is_empty() => Some(s),
             _ => None,
         })?;

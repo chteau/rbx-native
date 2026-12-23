@@ -140,7 +140,7 @@ fn carving_again_drops_studios_cached_geometry() {
         let props = dom.get(at).unwrap().properties();
         STALE_GEOMETRY
             .iter()
-            .any(|k| props.get(*k) == Some(&shared(b"stale".to_vec())))
+            .any(|k| props.get(k) == Some(&shared(b"stale".to_vec())))
             || props.contains_key("MeshData2")
     };
     let union = operate_in_place(&mut dom, &db, Operation::Union, &[a, b]).unwrap();

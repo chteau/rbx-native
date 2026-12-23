@@ -98,13 +98,13 @@ pub(in crate::scene::gui) fn fill(properties: &rbx_dom::Properties) -> Option<Fi
     // frame binds the same way, to a `VideoFrame` or `VideoDisplay`.
     let editable = [rbx_dom::editable::VIDEO_PICTURE, "ImageContent"]
         .iter()
-        .find_map(|name| properties.get(*name).and_then(editable_key));
+        .find_map(|name| properties.get(name).and_then(editable_key));
     let asset = match editable {
         Some(editable) => editable,
         None => {
             let uri = ["Image", "ImageContent"]
                 .iter()
-                .filter_map(|name| asset_uri(properties.get(*name)?))
+                .filter_map(|name| asset_uri(properties.get(name)?))
                 .find(|uri| !uri.is_empty())?;
             AssetRef::parse(uri).ok()?
         }

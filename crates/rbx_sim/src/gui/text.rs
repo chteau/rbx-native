@@ -155,9 +155,9 @@ impl Texts {
             && INPUTS
                 .iter()
                 .zip(&known.inputs)
-                .all(|(name, value)| properties.get(*name) == value.as_ref());
+                .all(|(name, value)| properties.get(name) == value.as_ref());
         if !same {
-            known.inputs = INPUTS.iter().map(|n| properties.get(*n).cloned()).collect();
+            known.inputs = INPUTS.iter().map(|n| properties.get(n).cloned()).collect();
             known.fits.clear();
         }
         let at = (area, scale, size_bounds);

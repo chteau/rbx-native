@@ -140,7 +140,7 @@ impl WeakDom {
                     None => Held::Gone,
                     Some(instance) if !whole.contains(&referent) => Held::Motion(
                         (MOTION.iter())
-                            .filter_map(|name| instance.properties().get_key_value(*name))
+                            .filter_map(|name| instance.properties().get_key_value(name))
                             .map(|(name, value)| (*name, value.clone()))
                             .collect(),
                     ),

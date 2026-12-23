@@ -114,7 +114,7 @@ fn video_uri(dom: &WeakDom, r: Ref) -> String {
     };
     ["VideoContent", "Video"]
         .iter()
-        .find_map(|k| match props.get(*k)? {
+        .find_map(|k| match props.get(k)? {
             Variant::Content(Content::Uri(s)) | Variant::String(s) if !s.is_empty() => {
                 Some(s.clone())
             }

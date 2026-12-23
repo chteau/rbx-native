@@ -452,7 +452,7 @@ impl Joint {
         let part = |names: &[&str]| {
             names
                 .iter()
-                .find_map(|name| match instance.properties().get(*name) {
+                .find_map(|name| match instance.properties().get(name) {
                     Some(Variant::Ref(r)) => Some(*r),
                     _ => None,
                 })

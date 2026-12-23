@@ -124,7 +124,7 @@ pub(crate) fn archivable(dom: &WeakDom, referent: Ref) -> bool {
     dom.get_or_destroyed(referent).is_none_or(|instance| {
         !["archivable", "Archivable"].iter().any(|key| {
             matches!(
-                instance.properties().get(*key),
+                instance.properties().get(key),
                 Some(rbx_dom::Variant::Bool(false))
             )
         })

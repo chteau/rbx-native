@@ -355,7 +355,7 @@ fn resize(properties: &rbx_dom::Properties) -> Vec3 {
 pub(super) fn child_data(properties: &rbx_dom::Properties) -> Option<&[u8]> {
     CHILD_DATA_PROPERTIES
         .iter()
-        .find_map(|key| match properties.get(*key) {
+        .find_map(|key| match properties.get(key) {
             Some(Variant::Unknown { type_id, raw })
                 if (*type_id == STRING_TYPE_ID || *type_id == SHARED_STRING_TYPE_ID)
                     && !raw.is_empty() =>

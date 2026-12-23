@@ -258,7 +258,7 @@ fn finish(decoded: Decoded) -> Result<Baked, Error> {
 pub(super) fn mesh_data(properties: &rbx_dom::Properties) -> Option<&[u8]> {
     ["SolidMeshHolder", "MeshData2", "MeshData"]
         .iter()
-        .find_map(|key| match properties.get(*key) {
+        .find_map(|key| match properties.get(key) {
             // Never valid UTF-8, so always `Unknown`: see `tree::child_data`.
             Some(rbx_dom::Variant::Unknown { raw, .. }) if !raw.is_empty() => Some(raw.as_slice()),
             _ => None,

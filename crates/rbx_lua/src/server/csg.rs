@@ -532,7 +532,7 @@ fn substitute(ctx: &Ctx, physics: &Rc<dyn Physics>, target: Ref, source: Ref) ->
         };
         let copied: Vec<(String, Variant)> = ["MeshData2", "ChildData2", "InitialSize", "size"]
             .iter()
-            .filter_map(|k| Some((k.to_string(), source.properties().get(*k)?.clone())))
+            .filter_map(|k| Some((k.to_string(), source.properties().get(k)?.clone())))
             .collect();
         (copied, csg::local_mesh(source))
     };

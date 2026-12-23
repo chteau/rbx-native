@@ -205,7 +205,7 @@ pub(crate) fn mesh_asset_id(properties: &rbx_dom::Properties) -> Option<u64> {
 /// The URI of the mesh a `MeshPart` draws, empty strings counting as none.
 pub(crate) fn mesh_uri(properties: &rbx_dom::Properties) -> Option<&str> {
     ["MeshId", "MeshContent"].iter().find_map(|key| {
-        let uri = match properties.get(*key)? {
+        let uri = match properties.get(key)? {
             Variant::String(text) => text.as_str(),
             Variant::Content(Content::Uri(uri)) => uri.as_str(),
             _ => return None,

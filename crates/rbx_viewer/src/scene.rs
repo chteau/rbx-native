@@ -1177,7 +1177,7 @@ fn surfaces(properties: &rbx_dom::Properties) -> u32 {
     FACES
         .iter()
         .enumerate()
-        .fold(0, |packed, (face, name)| match properties.get(*name) {
+        .fold(0, |packed, (face, name)| match properties.get(name) {
             Some(&Variant::Enum(kind @ 1..=5)) => packed | kind << (3 * face),
             _ => packed,
         })

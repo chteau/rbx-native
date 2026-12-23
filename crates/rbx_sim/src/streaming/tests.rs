@@ -119,7 +119,8 @@ fn kept_units_match_a_walk_after_any_edits() {
                         dom.set_property(r, "ModelStreamingMode", mode).ok();
                     }
                     9 if dom.get(r).is_some_and(|i| i.class() == "Model") => {
-                        if !characters.remove(&r) {
+                        let was = characters.remove(&r);
+                        if !was {
                             characters.insert(r);
                         }
                     }

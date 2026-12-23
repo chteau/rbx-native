@@ -340,7 +340,7 @@ pub fn joints_upgraded(dom: &WeakDom) -> bool {
             i.class() == "StarterPlayer"
                 && ["AvatarJointUpgrade_SerializedRollout", "AvatarJointUpgrade"]
                     .iter()
-                    .any(|key| i.properties().get(*key) == Some(&Variant::Enum(DISABLED)))
+                    .any(|key| i.properties().get(key) == Some(&Variant::Enum(DISABLED)))
         })
     })
 }
@@ -464,7 +464,7 @@ fn reshape(dom: &mut WeakDom, fresh: &WeakDom, fresh_model: Ref, model: Ref) {
         };
         if class == "Humanoid" {
             for key in HUMANOID_SHAPE {
-                if let Some(value) = source.properties().get(*key) {
+                if let Some(value) = source.properties().get(key) {
                     let _ = dom.set_property(to, key, value.clone());
                 }
             }

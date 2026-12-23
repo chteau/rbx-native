@@ -190,7 +190,7 @@ fn required(
     if *class == "SpecialMesh" && properties.get("MeshType") != Some(&Variant::Enum(FILE_MESH)) {
         return None;
     }
-    let filled = keys.iter().any(|key| match properties.get(*key) {
+    let filled = keys.iter().any(|key| match properties.get(key) {
         Some(Variant::Content(rbx_dom::Content::Object(_))) => true,
         Some(value) => content_uri(db, class, key, value).is_some_and(|uri| !uri.trim().is_empty()),
         None => false,

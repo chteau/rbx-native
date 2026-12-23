@@ -406,7 +406,7 @@ impl Spatial {
                     .keys
                     .iter()
                     .zip(SHAPE_KEYS)
-                    .all(|(v, k)| v.as_ref() == properties.get(*k))
+                    .all(|(v, k)| v.as_ref() == properties.get(k))
         };
         let mut built = match previous {
             Some(old) if same(&old) => old,
@@ -414,7 +414,7 @@ impl Spatial {
                 class: class.to_owned(),
                 keys: SHAPE_KEYS
                     .iter()
-                    .map(|k| properties.get(*k).cloned())
+                    .map(|k| properties.get(k).cloned())
                     .collect(),
                 entry: PartData::read(db, instance).map(|part| Entry {
                     referent: part.referent,

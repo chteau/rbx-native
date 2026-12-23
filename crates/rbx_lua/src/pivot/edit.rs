@@ -75,7 +75,7 @@ pub fn clear_primary_part(
     let stored = dom.get(model).is_some_and(|model| {
         [WORLD_PIVOT, "WorldPivotData"].iter().any(|name| {
             matches!(
-                model.properties().get(*name),
+                model.properties().get(name),
                 Some(Variant::CFrame(_) | Variant::OptionalCFrame(Some(_)))
             )
         })

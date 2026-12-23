@@ -74,7 +74,7 @@ fn values(dom: &WeakDom, part: Ref) -> Vec<(String, f32)> {
     };
     rbx_mesh::CONTROL_NAMES
         .iter()
-        .filter_map(|(name, _)| match controls.properties().get(*name) {
+        .filter_map(|(name, _)| match controls.properties().get(name) {
             Some(Variant::Float32(v)) if *v != 0.0 => Some((name.to_string(), *v)),
             _ => None,
         })

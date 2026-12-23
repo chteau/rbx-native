@@ -79,7 +79,7 @@ const PNG: &[u8] = b"\x89PNG";
 
 fn uri_of(dom: &WeakDom, node: Ref, keys: &[&str]) -> Option<String> {
     let props = dom.get(node)?.properties();
-    keys.iter().find_map(|k| match props.get(*k) {
+    keys.iter().find_map(|k| match props.get(k) {
         Some(Variant::Content(Content::Uri(u))) if !u.is_empty() => Some(u.clone()),
         Some(Variant::String(u)) if !u.is_empty() => Some(u.clone()),
         _ => None,

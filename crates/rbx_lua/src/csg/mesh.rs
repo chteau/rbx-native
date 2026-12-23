@@ -33,7 +33,7 @@ pub fn set_mesh_source(source: Option<MeshSource>) {
 /// The URI of the mesh a `MeshPart` draws, an empty one counting as none.
 fn mesh_uri(instance: &Instance) -> Option<&str> {
     ["MeshId", "MeshContent"].iter().find_map(|key| {
-        let uri = match instance.properties().get(*key)? {
+        let uri = match instance.properties().get(key)? {
             Variant::String(text) => text.as_str(),
             Variant::Content(Content::Uri(uri)) => uri.as_str(),
             _ => return None,
