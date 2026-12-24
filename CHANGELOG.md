@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **A lot more of the API answers from the command bar like Studio's.** `Humanoid:MoveTo`, `Sound:Play`, `Animator:LoadAnimation`, `ContextActionService`, `UserInputService`, `GuiService`, `VRService` and friends did nothing in Edit and said so once in the Output. They now do what Studio's edit mode does, or give the error it gives: "You must publish this place to the web to access DataStore." and the like. Checked against real Studio, call by call (@chteau)
+- **Replay no longer stops as soon as a character with an avatar spawns.** The recording kept a saved copy of the avatar while the run used the original, and the two differ slightly. Both use the saved copy now (@chteau)
+- **Recording a run costs less in a crowd.** Every Play is recorded for Replay, and listing what changed took a good part of each step. Recordings you saved still replay (@chteau)
+- **40 more command bar calls answer as Studio does**, among them haptic waveforms, registered animations, class icons and the errors for what needs a server or a script (@chteau)
 - **The command bar stops warning about calls that do nothing in Studio either.** `Tool:Activate`, `TextBox:CaptureFocus`, `Humanoid:ChangeState` and others said they weren't implemented. `ScriptEditorService:GetEditorSource` and `UpdateSourceAsync` and `Motor:SetDesiredAngle` work there now (@chteau)
 - **`ReflectionService` works**, in Edit and in Local Run: classes, properties, methods with their parameters, and events (@chteau)
 - **`EncodingService` hashes and compresses.** `ComputeStringHash`, `ComputeBufferHash`, `CompressBuffer`, `DecompressBuffer` and `GetDecompressedBufferSize`, with the same digests as Roblox (@chteau)

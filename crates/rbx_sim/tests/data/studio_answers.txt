@@ -2505,3 +2505,145 @@
 # Without a gamepad, Studio still lists 24 idle buttons.
 ?known game:GetService("UserInputService"):GetGamepadState(Enum.UserInputType.Gamepad1)
 = {24}
+?edit local c=Instance.new("Vector3Curve") return c:GetValueAtTime(0)
+= {0}
+?edit local c=Instance.new("Vector3Curve") return c:GetComponentCurves()
+= ERROR GetComponentCurves is not a valid member of Vector3Curve "Instance"
+?edit Instance.new("HapticEffect"):GetWaveformKeys()
+= ERROR HapticEffect.Type is not Custom
+?edit local h=Instance.new("HapticEffect") h:SetWaveformKeys({FloatCurveKey.new(0,1),FloatCurveKey.new(1,0)}) return #h:GetWaveformKeys(), h:GetWaveformKeys()[1].Value
+= ERROR Cannot modify non-custom haptic effect!
+?edit Instance.new("HapticEffect"):SetWaveformKeys()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("HapticEffect"):Play()
+= 
+?edit Instance.new("HapticEffect"):Stop()
+= 
+?edit local m=Instance.new("Motor") m:SetDesiredAngle(1) return m.DesiredAngle
+= number:1
+?edit Instance.new("Motor"):SetDesiredAngle()
+= ERROR Argument 1 missing or nil
+?edit local s=Instance.new("Script") s.Source="print(1)" return game:GetService("ScriptEditorService"):GetEditorSource(s)
+= "print(1)"
+?edit game:GetService("ScriptEditorService"):GetEditorSource()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("ScriptEditorService"):GetEditorSource(part)
+= ERROR Attempt to get editor source of nil script
+?edit local s=Instance.new("Script",folder) game:GetService("ScriptEditorService"):UpdateSourceAsync(s,function(o) return o.."--x" end) return s.Source
+= "--x"
+?edit local s=Instance.new("Script",folder) game:GetService("ScriptEditorService"):UpdateSourceAsync(s,function(o) return nil end) return s.Source
+= ""
+?edit local s=Instance.new("Script",folder) return game:GetService("ScriptEditorService"):FindScriptDocument(s)
+= nil:nil
+?edit game:GetService("ScriptEditorService"):DeregisterScriptAnalysisCallback("ask")
+= ERROR No callback with name ask
+?edit game:GetService("StudioService"):GetClassIcon("Part")
+= {3}
+?edit local t=game:GetService("StudioService"):GetClassIcon("Part") return t.Image, t.ImageRectOffset, t.ImageRectSize
+= "rbxasset://studio_svg_textures/Shared/InsertableObjects/Dark/Standard/Part.png" | Vector2:0, 0 | Vector2:16, 16
+?edit game:GetService("StudioService"):GetClassIcon("Nope")
+= ERROR GetClassIcon: Nope is not a Roblox class.
+?edit game:GetService("StudioService"):GetClassIcon()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("StudioService"):GizmoRaycast(Vector3.zero,Vector3.yAxis)
+= nil:nil
+?edit local k=Instance.new("KeyframeSequence") Instance.new("Keyframe",k) local p=game:GetService("KeyframeSequenceProvider") local id=p:RegisterKeyframeSequence(k) return p:GetKeyframeSequenceAsync(id)
+= Instance:KeyframeSequence
+?edit local k=Instance.new("KeyframeSequence") Instance.new("Keyframe",k) local p=game:GetService("KeyframeSequenceProvider") return p:RegisterKeyframeSequence(k)==p:RegisterKeyframeSequence(k:Clone())
+= boolean:true
+?edit game:GetService("KeyframeSequenceProvider"):GetKeyframeSequenceAsync("nope")
+= ERROR Invalid animation id '<error: unknown AssetId protocol>': 
+?edit game:GetService("KeyframeSequenceProvider"):GetKeyframeSequenceAsync()
+= ERROR Argument 1 missing or nil
+?edit local k=Instance.new("KeyframeSequence") local p=game:GetService("AnimationClipProvider") return p:GetAnimationClipAsync(p:RegisterAnimationClip(k))
+= Instance:KeyframeSequence
+?edit Instance.new("Animator"):StepAnimations(0.1)
+= 
+?edit Instance.new("Animator"):ApplyJointVelocities({})
+= 
+?edit Instance.new("Actor"):SendMessage("a",1)
+= ERROR Actor:SendMessage may only be called on Actors attached to the DataModel.
+?edit Instance.new("Actor"):SendMessage()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("Actor"):BindToMessage("a",function() end)
+= ERROR Calling BindToMessage on an Actor is only allowed in scripts that are a descendent of that Actor
+?edit Instance.new("Actor"):BindToMessage()
+= ERROR Argument 1 missing or nil
+?edit local a=Instance.new("Actor",folder) local n=0 a:BindToMessage("a",function(x) n+=x end) a:SendMessage("a",3) task.wait(0.1) return n
+= ERROR Calling BindToMessage on an Actor is only allowed in scripts that are a descendent of that Actor
+?edit game:GetService("RunService"):SetPredictionMode(part, Enum.PredictionMode.Off)
+= 
+?edit game:GetService("RunService"):SetPredictionMode()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("RunService"):BindToAnimation(function() end)
+= RBXScriptConnection:Connection
+?edit game:GetService("RunService"):BindToSimulationParallel(function() end)
+= ERROR Function RunService:BindToSimulationParallel can only be used inside scripts
+?edit game:GetService("SoundService"):GetInputDevice()
+= ERROR The current thread cannot call 'GetInputDevice' (lacking capability InternalTest)
+?edit game:GetService("LocalizationService"):GetCorescriptLocalizations()
+= {0}
+?edit game:GetService("MatchmakingService"):GetServerAttribute("x")
+= nil:nil | "Server attribute 'x' not found"
+?edit game:GetService("MatchmakingService"):SetServerAttribute("x",1)
+= boolean:false | "Server attribute 'x' not found"
+?edit game:GetService("MatchmakingService"):InitializeServerAttributesForStudio({x=1})
+= boolean:true | nil:nil
+?edit game:GetService("ConfigService"):GetConfigAsync()
+= ERROR ConfigService is only available in the game server.
+?edit game:GetService("ContentProvider"):ListEncryptedAssets()
+= {0}
+?edit settings().Rendering:GetMaxQualityLevel()
+= number:22
+?edit settings().Studio:GetAvailableThemes()
+= {2}
+?edit game:GetService("GeometryService"):CreateBasicMeshPart(Vector3.one)
+= ERROR The current thread cannot call 'CreateBasicMeshPart' (lacking capability InternalTest)
+?edit local a=Instance.new("AssetService") return a
+= ERROR Unable to create an Instance of type "AssetService"
+?edit game:GetService("AssetService"):CreateSurfaceAppearanceAsync({})
+= ERROR AssetService:CreateSurfaceAppearance: No Content Maps provided
+?edit Instance.new("SkateboardPlatform"):ApplySpecificImpulse(Vector3.zero)
+= 
+?edit Instance.new("VideoPlayer"):Play()
+= 
+?edit Instance.new("VideoPlayer"):Pause()
+= 
+?edit Instance.new("VideoPlayer"):Unload()
+= 
+?edit Instance.new("AccessoryDescription"):GetAppliedInstance()
+= ERROR AccessoryDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?
+?edit Instance.new("AnimationRigData"):Inspect()
+= ERROR AnimationRigData:Inspect is not yet enabled
+?edit Instance.new("AnimationRigData"):LoadFromModel(Instance.new("Model"))
+= boolean:true
+?edit Instance.new("FluidForceSensor"):EvaluateAsync(Vector3.zero,Vector3.zero)
+= ERROR Argument 3 missing or nil
+?edit Instance.new("AudioStreamReader"):Read(1)
+= ERROR AudioStreamReader is not enabled
+?edit Instance.new("AudioDeviceInput"):GetUserIdAccessList()
+= {0}
+?edit local a=Instance.new("AudioDeviceInput") a:SetUserIdAccessList({5}) return a:GetUserIdAccessList()[1]
+= number:5
+?edit Instance.new("TextBox"):ReleaseFocus(true)
+= 
+?edit game:GetService("ChangeHistoryService"):ResetWaypoints()
+= 
+?edit game:GetService("TextChatService"):DisplayBubble(part,"x")
+= 
+?edit Instance.new("TextChannel"):DisplaySystemMessage("x")
+= ERROR DisplaySystemMessage error: TextChannel not a descendant of TextChatService
+?edit Instance.new("TextChannel"):SendAsync("x")
+= ERROR SendAsync error: TextChannel not a descendant of TextChatService
+?edit game:GetService("TeleportService"):Teleport()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("HttpService"):GetSecret("nope")
+= ERROR Can't find secret with given key
+?edit game:GetService("HttpService"):GetSecret()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("JointsService"):SetJoinAfterMoveInstance(part)
+= 
+?edit game:GetService("JointsService"):ClearJoinAfterMoveJoints()
+= 
+?edit game:GetService("MaterialService"):SetUse2022Materials(true)
+= ERROR MaterialService:SetUse2022Materials is not yet enabled

@@ -42,6 +42,20 @@ pub(super) fn module(lua: &Lua, ctx: &Ctx) -> Result<mlua::Table> {
         return Ok(module);
     }
     let host = lua.create_table()?;
+    host.set(
+        "studio",
+        lua.load(include_str!("studio.luau"))
+            .set_name("=Edit")
+            .into_function()?,
+    )?;
+    let held = ctx.clone();
+    host.set(
+        "contents",
+        lua.create_function(move |lua, this: mlua::AnyUserData| {
+            let referent = this.borrow::<crate::instance::LuaInstance>()?.referent();
+            lua.create_string(contents(&held.dom(), referent))
+        })?,
+    )?;
     let out = ctx.clone();
     let ctx = ctx.clone();
     host.set(
@@ -82,4 +96,26 @@ pub(super) fn module(lua: &Lua, ctx: &Ctx) -> Result<mlua::Table> {
         .call(host)?;
     lua.set_named_registry_value(KEY, module.clone())?;
     Ok(module)
+}
+
+/// What `root` and everything under it hold, as text: two copies of one
+/// animation read alike, whatever their referents.
+fn contents(dom: &rbx_dom::WeakDom, root: rbx_dom::Ref) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut stack = vec![(root, 0)];
+    while let Some((at, depth)) = stack.pop() {
+        let Some(instance) = dom.get(at) else {
+            continue;
+        };
+        let _ = write!(out, "{depth} {} {:?} ", instance.class(), instance.name());
+        for (key, value) in instance.properties().iter() {
+            // An id of this very instance says nothing about the clip.
+            if key != "UniqueId" && key != "HistoryId" {
+                let _ = write!(out, "{key}={value:?} ");
+            }
+        }
+        stack.extend(instance.children().iter().map(|child| (*child, depth + 1)));
+    }
+    out
 }
