@@ -11,9 +11,10 @@ use mlua::{
 };
 use rbx_dom::Ref;
 
+use crate::compat::OldMember;
 use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
-use crate::datatypes::from_userdata;
+use crate::datatypes::{from_userdata, typeof_name};
 use crate::defaults;
 use crate::game::LuaGame;
 use crate::not_creatable;
@@ -103,9 +104,24 @@ impl LuaInstance {
             .map(|referent| LuaInstance::new(referent, self.ctx.clone()))
     }
 
-    fn find_ancestor(&self, test: impl Fn(&rbx_dom::Instance) -> bool) -> Option<InstanceRef> {
-        tree::find_ancestor_where(&self.ctx.dom(), self.referent, &test)
-            .map(|referent| LuaInstance::new(referent, self.ctx.clone()))
+    /// The nearest ancestor `test` accepts. `game` is no DOM node but tops
+    /// everything in the place: `game_fits` says whether it would do.
+    fn find_ancestor(
+        &self,
+        lua: &Lua,
+        game_fits: bool,
+        test: impl Fn(&rbx_dom::Instance) -> bool,
+    ) -> Result<Value> {
+        let found = tree::find_ancestor_where(&self.ctx.dom(), self.referent, &test);
+        match found {
+            Some(referent) => LuaInstance::new(referent, self.ctx.clone()).into_lua(lua),
+            None if game_fits && self.in_place() => LuaGame::shared(lua, &self.ctx),
+            None => Ok(Value::Nil),
+        }
+    }
+
+    fn in_place(&self) -> bool {
+        tree::in_place(&self.ctx.dom(), self.ctx.database(), self.referent)
     }
 
     pub(crate) fn referent(&self) -> Ref {
@@ -184,6 +200,11 @@ impl LuaInstance {
         ))
     }
 
+    /// Its name for a text about it, "" once nothing knows it.
+    pub(crate) fn display_name(&self) -> String {
+        self.instance_name().unwrap_or_default()
+    }
+
     fn instance_name(&self) -> Result<String> {
         let found = self
             .ctx
@@ -196,11 +217,19 @@ impl LuaInstance {
     }
 }
 
+fn not_a_parent(lua: &Lua, value: &Value) -> mlua::Error {
+    let message = format!(
+        "invalid argument #3 (Instance expected, got {})",
+        typeof_name(value)
+    );
+    crate::datatypes::located(lua, &message)
+}
+
 /// Resolves the right-hand side of a `Parent` assignment.
 ///
 /// `nil` and `game` both land on the root level: the DOM has no storage for an
 /// instance that belongs to no tree, so a cleared parent is a root instance.
-fn parent_target(value: &Value) -> Result<Option<Ref>> {
+fn parent_target(lua: &Lua, value: &Value) -> Result<Option<Ref>> {
     match value {
         Value::Nil => Ok(None),
         Value::UserData(data) => {
@@ -220,15 +249,15 @@ fn parent_target(value: &Value) -> Result<Option<Ref>> {
             if handle.as_deref() == Some("Instance") {
                 return Ok(None);
             }
-            Err(mlua::Error::runtime(
-                "Unable to assign property Parent. Instance expected",
-            ))
+            Err(not_a_parent(lua, value))
         }
-        other => Err(mlua::Error::runtime(format!(
-            "Unable to assign property Parent. Instance expected, got {}",
-            other.type_name()
-        ))),
+        other => Err(not_a_parent(lua, other)),
     }
+}
+
+/// A method called without its argument `n`.
+fn missing(n: usize) -> mlua::Error {
+    mlua::Error::runtime(format!("Argument {n} missing or nil"))
 }
 
 /// An `Instance` argument as a referent; `nil` and non-instances give `None`.
@@ -291,6 +320,38 @@ fn hidden(name: &str) -> String {
     format!("\u{1}{name}")
 }
 
+/// The longest `Name` a script can give: Studio cuts what is past it.
+const NAME: usize = 100;
+
+fn short_name(text: &str) -> &str {
+    let mut end = text.len().min(NAME);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// A tag method's one argument, a wrong one worded as the other instance
+/// methods word theirs.
+fn tag_text(args: MultiValue, lua: &Lua) -> Result<String> {
+    String::from_lua_args(args, 2, Some("LuaInstance.Tag"), lua)
+}
+
+/// The member a script asked for: names only, so `part[true]` is an error.
+fn member_key(lua: &Lua, key: Value) -> Result<String> {
+    match &key {
+        Value::String(text) => Ok(text.to_str()?.to_string()),
+        Value::Integer(_) | Value::Number(_) => key.to_string(),
+        other => Err(crate::datatypes::located(
+            lua,
+            &format!(
+                "invalid argument #2 (string expected, got {})",
+                typeof_name(other)
+            ),
+        )),
+    }
+}
+
 impl UserData for LuaInstance {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "Instance");
@@ -326,25 +387,52 @@ impl UserData for LuaInstance {
                 }))
             },
         );
-        methods.add_method("FindFirstAncestor", |_, this, name: String| {
-            Ok(this.find_ancestor(|i| i.name() == name))
+        methods.add_method("FindFirstDescendant", |_, _, _: MultiValue| {
+            Err::<(), _>(mlua::Error::runtime("FindFirstDescendant is not enabled"))
         });
-        methods.add_method("FindFirstAncestorOfClass", |_, this, class: String| {
-            Ok(this.find_ancestor(|i| i.class() == class))
+        methods.add_method("QueryDescendants", |lua, this, selector: String| {
+            let found =
+                crate::engine::collection::query_descendants(lua, this.referent, &selector)?;
+            instance_list(lua, &this.ctx, found)
         });
-        methods.add_method("FindFirstAncestorWhichIsA", |_, this, class: String| {
+        methods.add_method("FindFirstAncestor", |lua, this, name: String| {
+            this.find_ancestor(lua, name == "game", |i| i.name() == name)
+        });
+        methods.add_method("FindFirstAncestorOfClass", |lua, this, class: String| {
+            this.find_ancestor(lua, class == "DataModel", |i| i.class() == class)
+        });
+        methods.add_method("FindFirstAncestorWhichIsA", |lua, this, class: String| {
             let db = this.ctx.database();
-            Ok(this.find_ancestor(|i| db.is_subclass_of(i.class(), &class)))
+            this.find_ancestor(lua, LuaGame::is_a(&class), |i| {
+                db.is_subclass_of(i.class(), &class)
+            })
         });
-        methods.add_method("IsDescendantOf", |_, this, other: Value| {
+        methods.add_method("IsDescendantOf", |_, this, args: MultiValue| {
+            let other = args.into_iter().next().ok_or_else(|| missing(1))?;
             let Some(ancestor) = instance_arg(&other)? else {
+                // Everything ends at nil, and Studio says so.
+                if other.is_nil() {
+                    return Ok(true);
+                }
                 // `game` is not a DOM node, yet everything in the place is
                 // under it.
                 let is_game = matches!(&other, Value::UserData(u) if u.is::<LuaGame>());
-                return Ok(is_game && tree::parent_of(&this.ctx.dom(), this.referent).is_some());
+                return Ok(is_game && this.in_place());
             };
             Ok(ancestor != this.referent
                 && tree::is_ancestor_of(&this.ctx.dom(), ancestor, this.referent))
+        });
+        // `Studio` answers whether a script changed the value from its class's
+        // default since the place opened; nothing here keeps track, and no is
+        // what it says of nearly everything.
+        methods.add_method("IsPropertyModified", |_, this, name: String| {
+            let class = this.class()?;
+            match this.ctx.database().resolve_property(&class, &name) {
+                Some(_) => Ok(false),
+                None => Err(mlua::Error::runtime(format!(
+                    "{name} is not a valid property name."
+                ))),
+            }
         });
         methods.add_method("IsAncestorOf", |_, this, other: Value| {
             let Some(target) = instance_arg(&other)? else {
@@ -552,7 +640,7 @@ impl UserData for LuaInstance {
             {
                 return Ok(answer);
             }
-            let tag = String::from_lua_multi(args, lua)?;
+            let tag = tag_text(args, lua)?;
             if tags::set(&this.ctx, this.referent, &tag, true)?
                 && lua
                     .app_data_ref::<std::rc::Rc<crate::engine::Engine>>()
@@ -569,7 +657,7 @@ impl UserData for LuaInstance {
             {
                 return Ok(answer);
             }
-            let tag = String::from_lua_multi(args, lua)?;
+            let tag = tag_text(args, lua)?;
             if tags::set(&this.ctx, this.referent, &tag, false)?
                 && lua
                     .app_data_ref::<std::rc::Rc<crate::engine::Engine>>()
@@ -585,7 +673,7 @@ impl UserData for LuaInstance {
             {
                 return Ok(answer);
             }
-            let tag = String::from_lua_multi(args, lua)?;
+            let tag = tag_text(args, lua)?;
             tags::get(&this.ctx, this.referent)
                 .contains(&tag)
                 .into_lua_multi(lua)
@@ -633,6 +721,12 @@ impl UserData for LuaInstance {
             Ok(None)
         });
         methods.add_method("Clone", |lua, this, ()| {
+            if this.is_service() {
+                return Err(mlua::Error::runtime(format!(
+                    "{} cannot be cloned",
+                    this.instance_name()?
+                )));
+            }
             // nil for an instance whose `Archivable` is off (a player's
             // character, until a script turns it on).
             if !tree::archivable(&this.ctx.dom(), this.referent) {
@@ -658,107 +752,110 @@ impl UserData for LuaInstance {
             }
             Ok(Some(LuaInstance::new(copy, this.ctx.clone())))
         });
-        methods.add_meta_function(
-            MetaMethod::Index,
-            |lua, (ud, key): (AnyUserData, String)| {
-                let this = &*ud.borrow::<Self>()?;
-                crate::engine::parallel::check_method(lua, &key)?;
-                crate::engine::simulation::check_index(
-                    lua,
-                    this.ctx.database(),
-                    &this.class()?,
-                    &key,
-                )?;
-                match key.as_str() {
-                    "Name" => return this.instance_name()?.into_lua(lua),
-                    // `className` is the old spelling, still answered.
-                    "ClassName" | "className" => return this.class()?.into_lua(lua),
-                    "Parent" => {
-                        // Reject an unknown instance before reporting "no parent";
-                        // a destroyed one has none.
-                        this.class()?;
-                        if this.ctx.dom().get(this.referent).is_none() {
-                            return Ok(Value::Nil);
-                        }
-                        let parent = tree::parent_of(&this.ctx.dom(), this.referent);
-                        return match parent {
-                            Some(referent) => {
-                                LuaInstance::new(referent, this.ctx.clone()).into_lua(lua)
-                            }
-                            // A root is a service (its parent is `game`) or an
-                            // instance nothing holds (nil).
-                            None if this.ctx.database().is_service(&this.class()?) => {
-                                LuaGame::new(this.ctx.clone()).into_lua(lua)
-                            }
-                            None => Ok(Value::Nil),
-                        };
-                    }
-                    "ContentText" => {
-                        let text =
-                            content_text::of(&this.ctx.dom(), this.ctx.database(), this.referent);
-                        if let Some(text) = text {
-                            return text.into_lua(lua);
-                        }
-                    }
-                    _ => {}
-                }
-
-                if let Some(hooks) = crate::hooks::hooks(lua) {
-                    let class = this.class()?;
-                    if let Some(value) = hooks.index(lua, &this.ctx, this.referent, &class, &key)? {
-                        return Ok(value);
-                    }
-                }
-                if let Some(value) = property::get(lua, &this.ctx, this.referent, &key)? {
-                    return Ok(value);
-                }
-                if let Some(value) =
-                    crate::csg::script::member(lua, &this.ctx, &this.class()?, &key)?
-                {
-                    return Ok(value);
-                }
+        methods.add_meta_function(MetaMethod::Index, |lua, (ud, key): (AnyUserData, Value)| {
+            let key = member_key(lua, key)?;
+            let this = &*ud.borrow::<Self>()?;
+            if key.starts_with(|c: char| c.is_ascii_lowercase()) {
                 let class = this.class()?;
-                let value =
-                    crate::material_service::member(lua, &this.ctx, this.referent, &class, &key)?;
-                if let Some(value) = value {
+                match crate::compat::old_member(lua, this.ctx.database(), &class, &key)? {
+                    Some(OldMember::Named(name)) => return ObjectLike::get(&ud, name),
+                    Some(OldMember::Method(forwarder)) => return Ok(Value::Function(forwarder)),
+                    None => {}
+                }
+            }
+            crate::engine::parallel::check_method(lua, &key)?;
+            crate::engine::simulation::check_index(lua, this.ctx.database(), &this.class()?, &key)?;
+            match key.as_str() {
+                "Name" => return this.instance_name()?.into_lua(lua),
+                "ClassName" => return this.class()?.into_lua(lua),
+                "Parent" => {
+                    // Reject an unknown instance before reporting "no parent";
+                    // a destroyed one has none.
+                    this.class()?;
+                    if this.ctx.dom().get(this.referent).is_none() {
+                        return Ok(Value::Nil);
+                    }
+                    let parent = tree::parent_of(&this.ctx.dom(), this.referent);
+                    return match parent {
+                        Some(referent) => {
+                            LuaInstance::new(referent, this.ctx.clone()).into_lua(lua)
+                        }
+                        // A root is a service (its parent is `game`) or an
+                        // instance nothing holds (nil).
+                        None if this.ctx.database().is_service(&this.class()?) => {
+                            LuaGame::shared(lua, &this.ctx)
+                        }
+                        None => Ok(Value::Nil),
+                    };
+                }
+                "ContentText" => {
+                    let text =
+                        content_text::of(&this.ctx.dom(), this.ctx.database(), this.referent);
+                    if let Some(text) = text {
+                        return text.into_lua(lua);
+                    }
+                }
+                _ => {}
+            }
+
+            if let Some(hooks) = crate::hooks::hooks(lua) {
+                let class = this.class()?;
+                if let Some(value) = hooks.index(lua, &this.ctx, this.referent, &class, &key)? {
                     return Ok(value);
                 }
-                // A member only some classes have answers on those; anywhere
-                // else a child of that name wins, as in Roblox.
-                if let Some(owners) = owners(&key) {
-                    let database = this.ctx.database();
-                    if owners
-                        .iter()
-                        .any(|owner| class == *owner || database.is_subclass_of(&class, owner))
-                    {
-                        return ObjectLike::get::<Value>(&ud, hidden(&key));
-                    }
+            }
+            if let Some(value) = property::get(lua, &this.ctx, this.referent, &key)? {
+                return Ok(value);
+            }
+            if let Some(value) = crate::csg::script::member(lua, &this.ctx, &this.class()?, &key)? {
+                return Ok(value);
+            }
+            let class = this.class()?;
+            let value =
+                crate::material_service::member(lua, &this.ctx, this.referent, &class, &key)?;
+            if let Some(value) = value {
+                return Ok(value);
+            }
+            // A member only some classes have answers on those; anywhere
+            // else a child of that name wins, as in Roblox.
+            if let Some(owners) = owners(&key) {
+                let database = this.ctx.database();
+                if owners
+                    .iter()
+                    .any(|owner| class == *owner || database.is_subclass_of(&class, owner))
+                {
+                    return ObjectLike::get::<Value>(&ud, hidden(&key));
                 }
-                let child = tree::find_child(&this.ctx.dom(), this.referent, &key, false);
-                if child.is_none() {
-                    if let Some(alias) = crate::compat::lowercase_method(lua, &key)? {
-                        return Ok(alias);
-                    }
+            }
+            let child = tree::find_child(&this.ctx.dom(), this.referent, &key, false);
+            if let Some(referent) = child {
+                return LuaInstance::new(referent, this.ctx.clone()).into_lua(lua);
+            }
+            if let Some(hooks) = crate::hooks::hooks(lua) {
+                let class = this.class()?;
+                if let Some(value) = hooks.fallback(lua, &this.ctx, this.referent, &class, &key)? {
+                    return Ok(value);
                 }
-                if let Some(referent) = child {
-                    return LuaInstance::new(referent, this.ctx.clone()).into_lua(lua);
-                }
-                let signal = || crate::engine::events::instance_key(this.referent, key.as_str());
-                match crate::unsimulated::index(
-                    lua,
-                    this.ctx.database(),
-                    &this.class()?,
-                    &key,
-                    signal,
-                )? {
-                    Some(value) => Ok(value),
-                    None => Err(this.not_a_member(&key)),
-                }
-            },
-        );
+            }
+            let signal = || crate::engine::events::instance_key(this.referent, key.as_str());
+            match crate::unsimulated::index(lua, this.ctx.database(), &this.class()?, &key, signal)?
+            {
+                Some(value) => Ok(value),
+                None => Err(this.not_a_member(&key)),
+            }
+        });
         methods.add_meta_method(
             MetaMethod::NewIndex,
-            |lua, this, (key, value): (String, Value)| {
+            |lua, this, (key, value): (Value, Value)| {
+                let mut key = member_key(lua, key)?;
+                if key.starts_with(|c: char| c.is_ascii_lowercase()) {
+                    let class = this.class()?;
+                    if let Some(OldMember::Named(name)) =
+                        crate::compat::old_member(lua, this.ctx.database(), &class, &key)?
+                    {
+                        key = name;
+                    }
+                }
                 crate::engine::parallel::check_write(
                     lua,
                     this.ctx.database(),
@@ -776,14 +873,14 @@ impl UserData for LuaInstance {
                             _ => {
                                 return Err(mlua::Error::runtime(format!(
                                     "Unable to assign property Name. string expected, got {}",
-                                    value.type_name()
+                                    typeof_name(&value)
                                 )))
                             }
                         };
                         this.ctx.check_write(this.referent)?;
                         this.ctx
                             .dom_mut()
-                            .set_name(this.referent, &text)
+                            .set_name(this.referent, short_name(&text))
                             .map_err(|error| mlua::Error::runtime(error.to_string()))?;
                         return crate::hooks::wrote(lua);
                     }
@@ -793,7 +890,7 @@ impl UserData for LuaInstance {
                         ))
                     }
                     "Parent" => {
-                        let target = parent_target(&value)?;
+                        let target = parent_target(lua, &value)?;
                         this.ctx.check_write(this.referent)?;
                         if this.is_service() && (target.is_some() || value.is_nil()) {
                             let dom = this.ctx.dom();
@@ -829,13 +926,13 @@ impl UserData for LuaInstance {
                             if parent == this.referent {
                                 return Err(mlua::Error::runtime(format!(
                                     "Attempt to set {} as its own parent",
-                                    this.instance_name()?
+                                    tree::full_name(&dom, parent).unwrap_or_default()
                                 )));
                             }
                             if tree::is_ancestor_of(&dom, this.referent, parent) {
                                 return Err(mlua::Error::runtime(format!(
                                     "Attempt to set parent of {} to {} would result in circular reference",
-                                    this.instance_name()?,
+                                    tree::full_name(&dom, this.referent).unwrap_or_default(),
                                     tree::full_name(&dom, parent).unwrap_or_default()
                                 )));
                             }
@@ -881,7 +978,18 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
     table.set(
         "new",
         lua.create_function(
-            move |lua, (class, parent): (String, Option<Value>)| -> Result<InstanceRef> {
+            move |lua, (class, parent): (Option<String>, Option<Value>)| -> Result<InstanceRef> {
+                let class = class.ok_or_else(|| {
+                    let message = "missing argument #1 to 'new' (string expected)";
+                    crate::datatypes::located(lua, message)
+                })?;
+                if class == "Player" {
+                    return Err(mlua::Error::runtime(crate::unreleased::lacking(
+                        "create",
+                        &class,
+                        "WritePlayer",
+                    )));
+                }
                 if ctx.database().class(&class).is_none() {
                     return Err(mlua::Error::runtime(format!(
                         "Unable to create an Instance of type \"{class}\""
@@ -900,7 +1008,13 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
                     )));
                 }
                 let target = match &parent {
-                    Some(value) => parent_target(value)?,
+                    Some(value) => parent_target(lua, value).map_err(|_| {
+                        let message = format!(
+                            "invalid argument #2 to 'new' (Instance expected, got {})",
+                            typeof_name(value)
+                        );
+                        crate::datatypes::located(lua, &message)
+                    })?,
                     None => None,
                 };
                 if let Some(parent) = target {
@@ -937,6 +1051,9 @@ pub(crate) fn constructors(lua: &Lua, ctx: Ctx) -> Result<Table> {
             }
             let copy = tree::copy_one(&mut ctx.dom_mut(), source)
                 .ok_or_else(property::missing_instance)?;
+            // A copy has no parent, which is not the same as being a child of
+            // `game`.
+            ctx.dom_mut().unparent(copy);
             crate::leaks::created(lua, copy, &class);
             if let Some(making) = crate::engine::simulation::making(lua) {
                 crate::engine::simulation::made(lua, copy, making.id(&class, Some(source)));

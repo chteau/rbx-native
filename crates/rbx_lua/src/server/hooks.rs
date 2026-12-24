@@ -61,7 +61,7 @@ const RUN_SERVICE_SIGNALS: &[&str] = &[
 ];
 
 /// The collision group calls `WorldRoot` shares with `PhysicsService`.
-const WORLD_ROOT_GROUPS: &[&str] = &[
+pub(super) const WORLD_ROOT_GROUPS: &[&str] = &[
     "RegisterCollisionGroup",
     "UnregisterCollisionGroup",
     "RenameCollisionGroup",
@@ -134,6 +134,9 @@ impl CollisionGroups {
     fn register(&mut self, name: &str) -> std::result::Result<(), String> {
         if name.is_empty() {
             return Err("Collision group requires a valid name.".to_owned());
+        }
+        if name == DEFAULT_GROUP {
+            return Err(DEFAULT_LOCKED.to_owned());
         }
         if self.is_registered(name) {
             return Ok(());
@@ -600,13 +603,36 @@ impl ServerHooks {
                     lua,
                     move |_, (this, other): (mlua::AnyUserData, mlua::AnyUserData)| {
                         let group = |p: &mlua::AnyUserData| p.get::<String>("CollisionGroup");
-                        Ok(this.get::<bool>("CanCollide")?
+                        Ok(this != other
+                            && this.get::<bool>("CanCollide")?
                             && other.get::<bool>("CanCollide")?
                             && groups.borrow().collides(&group(&this)?, &group(&other)?))
                     },
                 )
             }
             _ => Ok(None),
+        }
+    }
+
+    /// A member the simulation answers in Edit too (see `server::edit`).
+    pub(super) fn simulated(
+        &self,
+        lua: &Lua,
+        ctx: &Ctx,
+        referent: Ref,
+        class: &str,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        if let Some(value) = self.engine_member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
+        if class == "Workspace" {
+            let physics = self.physics.clone();
+            return method(lua, move |_, _: MultiValue| Ok(physics.awake_parts()));
+        }
+        match self.model(lua, ctx, referent, key)? {
+            Some(value) if ctx.database().is_subclass_of(class, "Model") => Ok(Some(value)),
+            _ => self.base_part(lua, referent, key),
         }
     }
 
@@ -636,7 +662,7 @@ impl ServerHooks {
         })
     }
 
-    fn physics_service(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
+    pub(super) fn physics_service(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
         let groups = self.groups.clone();
         let fail = |e: String| mlua::Error::runtime(e);
         match key {
@@ -855,6 +881,9 @@ return function(self, name, timeout)
 	if found then
 		return found
 	end
+	if timeout and timeout <= 0 then
+		error("illegal argument #2 (timeOut must be greater than 0)", 0)
+	end
 	local thread = coroutine.running()
 	local done = false
 	local conn
@@ -895,6 +924,10 @@ pub(crate) fn wait_for_child(lua: &Lua) -> Result<Function> {
 }
 
 impl Hooks for ServerHooks {
+    fn runs_game(&self) -> bool {
+        true
+    }
+
     fn simulates_touches(&self) -> bool {
         true
     }
@@ -1069,6 +1102,7 @@ impl Hooks for ServerHooks {
         key: &str,
         value: &Value,
     ) -> Result<bool> {
+        crate::property::refuse_read_only(ctx, class, key)?;
         if super::chat::set(lua, &self.chat, referent, class, key, value)? {
             return Ok(true);
         }
@@ -1131,10 +1165,11 @@ impl Hooks for ServerHooks {
         matches!(name, "CoreGui" | "StudioService") && running(lua, true) == Running::Game
     }
 
-    /// Studio puts `Selection` in a test's DataModels too, so the command
-    /// bar's `game.Selection` works during Play as it does in Edit.
+    /// A game starts with its services in it, `game.RunService` as much as
+    /// `game.Workspace`, and Studio puts its own (`game.Selection`) in a
+    /// test's DataModels too.
     fn implicit_service(&self, name: &str) -> bool {
-        name == "Selection"
+        crate::runtime::STUDIO_EDIT_SERVICES.contains(&name)
     }
 
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {

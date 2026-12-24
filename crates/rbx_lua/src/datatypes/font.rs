@@ -10,6 +10,9 @@ use rbx_dom::{Font, FontStyle};
 
 use crate::lua_enum::LuaEnumItem;
 
+/// The lightest weight `Font.Bold` is true for.
+const SEMI_BOLD: u16 = 600;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LuaFont(pub(crate) Font);
 
@@ -47,6 +50,7 @@ impl UserData for LuaFont {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "Font");
         fields.add_field_method_get("Family", |_, this| Ok(this.0.family.clone()));
+        fields.add_field_method_get("Bold", |_, this| Ok(this.0.weight >= SEMI_BOLD));
         // Enum items, as Roblox hands them back (the number when the dump
         // has no item for it).
         fields.add_field_method_get("Weight", |lua, this| {
@@ -157,7 +161,7 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
     }
     table.set(
         "fromEnum",
-        lua.create_function(|_, item: Value| from_enum(&item))?,
+        lua.create_function(|lua, item: Value| from_enum(lua, &item))?,
     )?;
     Ok(table)
 }
@@ -221,25 +225,21 @@ const LEGACY_FACES: [&str; 52] = [
 
 /// `Font.fromEnum`: the legacy font's family, weight and style, and the
 /// face file it already resolved to, as Studio hands it back.
-fn from_enum(item: &Value) -> Result<LuaFont> {
+fn from_enum(lua: &Lua, item: &Value) -> Result<LuaFont> {
     let item = match item {
         Value::UserData(data) if data.is::<LuaEnumItem>() => data.borrow::<LuaEnumItem>()?,
-        other => {
-            return Err(mlua::Error::runtime(format!(
-                "Font.fromEnum expected an Enum.Font, got {}",
-                other.type_name()
-            )))
-        }
+        _ => return Err(mlua::Error::runtime("Invalid value for enum 'Font'")),
     };
     let font = (item.enum_name() == "Font")
         .then(|| Font::from_legacy(item.value()))
         .flatten()
         .ok_or_else(|| {
-            mlua::Error::runtime(format!(
+            let message = format!(
                 "Enum.{}.{} can't be passed to Font.fromEnum",
                 item.enum_name(),
                 item.item_name()
-            ))
+            );
+            super::located(lua, &message)
         })?;
     let face = LEGACY_FACES.get(item.value() as usize);
     Ok(LuaFont(Font {

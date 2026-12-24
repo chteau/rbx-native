@@ -323,7 +323,7 @@ fn main() {
     // And `Players:CreateHumanoidModelFromDescription` builds as in a run.
     rbx_lua::set_avatar_builder(shell::local_run::avatars::edit_builder());
     // `Mass` and `AssemblyMass` too, worked out as a run does.
-    rbx_sim::physics::serve_edit_masses();
+    rbx_sim::edit_world::serve();
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();

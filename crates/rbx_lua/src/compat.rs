@@ -5,6 +5,7 @@
 //! instances.
 
 use mlua::{Function, Lua, Result, Table, Value};
+use rbx_reflection::{Member, ReflectionDatabase};
 
 const CACHE: &str = "rbxn.method_aliases";
 
@@ -19,6 +20,7 @@ const INSTANCE_METHODS: &[&str] = &[
     "FindFirstChild",
     "FindFirstChildOfClass",
     "FindFirstChildWhichIsA",
+    "FindFirstDescendant",
     "GetAttribute",
     "GetAttributes",
     "GetChildren",
@@ -91,6 +93,53 @@ pub(crate) fn lowercase_method(lua: &Lua, key: &str) -> Result<Option<Value>> {
     }
 }
 
+/// What a lowercase-first member of an instance stands for.
+pub(crate) enum OldMember {
+    /// A property or event, under the name it has today.
+    Named(String),
+    /// A method, forwarded to today's.
+    Method(Function),
+}
+
+/// The member of `class` an old lowercase spelling still reaches
+/// (`part.position`, `part.brickColor`, `folder:children()`). `None` for
+/// one that is no member: Studio says so for `part.cframe`, which was never
+/// spelled that way, and a child of that name is found instead.
+pub(crate) fn old_member(
+    lua: &Lua,
+    db: &ReflectionDatabase,
+    class: &str,
+    key: &str,
+) -> Result<Option<OldMember>> {
+    let Some(name) = current_name(key) else {
+        return Ok(None);
+    };
+    let name = match name.as_str() {
+        "Cframe" => "CFrame".to_owned(),
+        "Angularvelocity" => "AngularVelocity".to_owned(),
+        _ => name,
+    };
+    // The dump lists most of the old names itself; these it leaves out.
+    let unlisted = match key {
+        "name" | "parent" => true,
+        "position" | "size" => db.is_subclass_of(class, "BasePart"),
+        _ => false,
+    };
+    let is_member = |name: &str| db.resolve_member(class, name);
+    if unlisted
+        || (db.resolve_property(class, key).is_some()
+            && db.resolve_property(class, &name).is_some())
+        || matches!(is_member(key), Some((_, Member::Event(_))))
+            && matches!(is_member(&name), Some((_, Member::Event(_))))
+    {
+        return Ok(Some(OldMember::Named(name)));
+    }
+    if matches!(is_member(&name), Some((_, Member::Function(_)))) {
+        return forwarder(lua, &name).map(|f| Some(OldMember::Method(f)));
+    }
+    Ok(None)
+}
+
 /// The deprecated lowercase methods of the datatypes (`cf:inverse()`,
 /// `cf:components()`, `c:lerp(…)`), forwarded to the current ones.
 pub(crate) fn datatype_method(lua: &Lua, key: &str) -> Result<Option<Value>> {
@@ -131,7 +180,17 @@ pub(crate) fn instance_method(lua: &Lua, key: &str) -> Result<Option<Value>> {
     if INSTANCE_METHODS.contains(&key) {
         return Ok(Some(Value::Function(forwarder(lua, key)?)));
     }
-    lowercase_method(lua, key)
+    match current_name(key) {
+        // `game:service("Players")`, `game:getService(…)`.
+        Some(name) if name == "Service" => Ok(Some(Value::Function(forwarder(lua, "GetService")?))),
+        Some(name)
+            if INSTANCE_METHODS.contains(&name.as_str())
+                || matches!(name.as_str(), "GetService" | "FindService" | "IsLoaded") =>
+        {
+            Ok(Some(Value::Function(forwarder(lua, &name)?)))
+        }
+        _ => Ok(None),
+    }
 }
 
 #[cfg(test)]

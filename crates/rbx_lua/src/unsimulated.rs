@@ -38,11 +38,12 @@ pub(crate) fn index(
     let value = match member {
         Member::Function(function) => {
             let table = function.returns_table();
+            let nothing = matches!(function.return_type.as_str(), "null" | "()" | "void");
             Value::Function(lua.create_function(move |lua, _: MultiValue| {
-                Ok(if table {
-                    Value::Table(lua.create_table()?)
-                } else {
-                    Value::Nil
+                Ok(match (table, nothing) {
+                    (true, _) => MultiValue::from_vec(vec![Value::Table(lua.create_table()?)]),
+                    (_, true) => MultiValue::new(),
+                    _ => MultiValue::from_vec(vec![Value::Nil]),
                 })
             })?)
         }
@@ -97,7 +98,7 @@ fn warn_once(lua: &Lua, class: &str, member: &str) -> Result<()> {
     }
     warned.set(name.as_str(), true)?;
     match lua.globals().get::<Option<Function>>("warn")? {
-        Some(warn) => warn.call(format!("{name} isn't simulated by Local Run yet")),
+        Some(warn) => warn.call(format!("{name} isn't implemented yet")),
         None => Ok(()),
     }
 }

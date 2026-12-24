@@ -60,6 +60,25 @@ pub(crate) trait Hooks {
         false
     }
 
+    /// Whether the scripts are a running game's, which Roblox words some
+    /// refusals differently for than the command bar's and a plugin's.
+    fn runs_game(&self) -> bool {
+        false
+    }
+
+    /// Asked for a method nothing else answered, before it counts as one
+    /// that isn't implemented.
+    fn fallback(
+        &self,
+        _lua: &Lua,
+        _ctx: &Ctx,
+        _referent: Ref,
+        _class: &str,
+        _key: &str,
+    ) -> Result<Option<Value>> {
+        Ok(None)
+    }
+
     /// Asked by `game`'s `__index` for a member it does not have itself
     /// (its signals, in the plugin host).
     fn game_member(&self, _lua: &Lua, _key: &str) -> Result<Option<Value>> {

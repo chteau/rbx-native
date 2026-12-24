@@ -118,6 +118,35 @@ pub(crate) struct LuaFaces {
     pub(crate) flags: [bool; 6],
 }
 
+impl From<rbx_dom::Faces> for LuaFaces {
+    fn from(faces: rbx_dom::Faces) -> Self {
+        LuaFaces {
+            flags: [
+                faces.right,
+                faces.top,
+                faces.back,
+                faces.left,
+                faces.bottom,
+                faces.front,
+            ],
+        }
+    }
+}
+
+impl LuaFaces {
+    pub(crate) fn saved(self) -> rbx_dom::Faces {
+        let [right, top, back, left, bottom, front] = self.flags;
+        rbx_dom::Faces {
+            front,
+            bottom,
+            left,
+            back,
+            top,
+            right,
+        }
+    }
+}
+
 impl UserData for LuaFaces {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "Faces");
@@ -162,6 +191,21 @@ pub(crate) struct LuaAxes {
 /// The axis each `Enum.NormalId` face lies on, indexed like [`FACE_NAMES`].
 const FACE_AXIS: [usize; 6] = [0, 1, 2, 0, 1, 2];
 
+impl From<rbx_dom::Axes> for LuaAxes {
+    fn from(axes: rbx_dom::Axes) -> Self {
+        LuaAxes {
+            flags: [axes.x, axes.y, axes.z],
+        }
+    }
+}
+
+impl LuaAxes {
+    pub(crate) fn saved(self) -> rbx_dom::Axes {
+        let [x, y, z] = self.flags;
+        rbx_dom::Axes { x, y, z }
+    }
+}
+
 impl UserData for LuaAxes {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "Axes");
@@ -184,6 +228,15 @@ impl UserData for LuaAxes {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaAxes| Ok(*this == other));
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(["X", "Y", "Z"]
+                .iter()
+                .zip(this.flags)
+                .filter(|(_, on)| *on)
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", "))
+        });
     }
 }
 

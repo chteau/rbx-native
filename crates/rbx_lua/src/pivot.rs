@@ -101,13 +101,14 @@ fn widest_rotation(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> Option
     widest.map(|(_, rotation)| rotation)
 }
 
-/// `model`'s `PrimaryPart`, while it names a part that still exists.
+/// `model`'s `PrimaryPart`, while it names a part still inside the model.
 fn primary_part(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> Option<Ref> {
     match dom.get_or_destroyed(model)?.properties().get(PRIMARY_PART) {
         Some(Variant::Ref(primary))
             if dom
                 .get(*primary)
-                .is_some_and(|part| db.is_subclass_of(part.class(), BASE_PART)) =>
+                .is_some_and(|part| db.is_subclass_of(part.class(), BASE_PART))
+                && crate::instance::tree::is_ancestor_of(dom, model, *primary) =>
         {
             Some(*primary)
         }

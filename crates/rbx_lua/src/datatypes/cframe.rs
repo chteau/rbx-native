@@ -6,8 +6,9 @@ use mlua::{
 use rbx_dom::{CFrameData, Vector3Data};
 
 use super::vector3::LuaVector3;
-use super::{from_userdata, g9, located, typeof_name};
+use super::{from_userdata, g9, located, member_name, typeof_name};
 
+mod euler;
 pub(crate) mod ops;
 
 const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -24,7 +25,7 @@ impl LuaCFrame {
     }
 
     // Roblox applies the three rotations in Z, Y, X order, i.e. R = Rx · Ry · Rz.
-    fn angles(rx: f32, ry: f32, rz: f32) -> Self {
+    pub(crate) fn angles(rx: f32, ry: f32, rz: f32) -> Self {
         let (sx, cx) = rx.sin_cos();
         let (sy, cy) = ry.sin_cos();
         let (sz, cz) = rz.sin_cos();
@@ -169,7 +170,8 @@ impl UserData for LuaCFrame {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // `c:lerp(…)`, `cf:inverse()`: the deprecated lowercase methods.
-        methods.add_meta_function(MetaMethod::Index, |lua, (_, key): (Value, String)| {
+        methods.add_meta_function(MetaMethod::Index, |lua, (_, key): (Value, Value)| {
+            let key = member_name(lua, &key)?;
             match crate::compat::datatype_method(lua, &key)? {
                 Some(method) => Ok(method),
                 None => Err(mlua::Error::runtime(format!(
@@ -184,6 +186,7 @@ impl UserData for LuaCFrame {
         });
         methods.add_method("Inverse", |_, this, ()| Ok(this.inverse()));
         ops::add_methods(methods);
+        euler::add_methods(methods);
         methods.add_meta_method(MetaMethod::Mul, |lua, this, rhs: Value| {
             if let Value::UserData(data) = &rhs {
                 if let Ok(other) = data.borrow::<LuaCFrame>() {
@@ -227,6 +230,7 @@ impl mlua::FromLua for LuaCFrame {
 pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     ops::register(lua, &table)?;
+    euler::register(lua, &table)?;
     let angles =
         lua.create_function(|_, (rx, ry, rz): (f32, f32, f32)| Ok(LuaCFrame::angles(rx, ry, rz)))?;
     table.set("Angles", angles.clone())?;

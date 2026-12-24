@@ -1,0 +1,2047 @@
+? workspace.Parent == game
+= boolean:true
+? game.Workspace == workspace
+= boolean:true
+? Workspace == workspace
+= boolean:true
+? Game == game
+= boolean:true
+? game.Parent
+= nil:nil
+? game.ClassName
+= "DataModel"
+? typeof(game)
+= "Instance"
+? type(game)
+= "userdata"
+? game:IsA("DataModel")
+= boolean:true
+? game:IsA("ServiceProvider")
+= boolean:true
+? game:IsA("Instance")
+= boolean:true
+? game:IsA("Object")
+= boolean:true
+? part:IsA("Object")
+= boolean:true
+? part:IsA("BasePart"), part:IsA("PVInstance"), part:IsA("Part"), part:IsA("Model"), part:IsA("FormFactorPart")
+= boolean:true | boolean:true | boolean:true | boolean:false | boolean:true
+? part:IsA("Nope")
+= boolean:false
+? part:IsA("part")
+= boolean:false
+? game:IsDescendantOf(game)
+= boolean:false
+? workspace:IsDescendantOf(game)
+= boolean:true
+? workspace:IsDescendantOf(workspace)
+= boolean:false
+? workspace:IsAncestorOf(part)
+= boolean:true
+? part:IsAncestorOf(part)
+= boolean:false
+? game:IsAncestorOf(game)
+= boolean:false
+? part:IsDescendantOf(nil)
+= boolean:true
+? loose:IsDescendantOf(nil)
+= boolean:true
+? game:IsAncestorOf(nil)
+= boolean:false
+? part.IsDescendantOf(part)
+= ERROR Argument 1 missing or nil
+? workspace:FindFirstAncestorOfClass("DataModel") == game
+= boolean:true
+? part:FindFirstAncestorWhichIsA("Instance") == folder
+= boolean:true
+? part:FindFirstAncestorWhichIsA("DataModel") == game
+= boolean:true
+? part:FindFirstAncestor("Workspace") == workspace
+= boolean:true
+? part:FindFirstAncestor("P")
+= nil:nil
+? part:FindFirstAncestorOfClass("Part")
+= nil:nil
+? folder:FindFirstChild("P") == part
+= boolean:true
+? folder:FindFirstChild("p")
+= nil:nil
+? folder:FindFirstChild("Q", true)
+= nil:nil
+? folder:FindFirstChild("")
+= nil:nil
+? folder:FindFirstChild(nil)
+= ERROR Argument 1 missing or nil
+? folder:FindFirstChild()
+= ERROR Argument 1 missing or nil
+? folder:FindFirstChild(12)
+= nil:nil
+? folder:FindFirstChildOfClass("Part") == part
+= boolean:true
+? folder:FindFirstChildOfClass("BasePart")
+= nil:nil
+? folder:FindFirstChildWhichIsA("BasePart") == part
+= boolean:true
+? folder:FindFirstChildWhichIsA("SpecialMesh", true).Name
+= "Mesh"
+? folder:FindFirstDescendant("Mesh")
+= ERROR FindFirstDescendant is not enabled
+? folder:QueryDescendants("Part")[1] == part
+= boolean:true
+? #folder:QueryDescendants(">> SpecialMesh")
+= number:1
+? #folder:GetChildren()
+= number:1
+? #folder:GetDescendants()
+= number:2
+? #folder:children()
+= number:1
+? folder:getChildren()[1] == part
+= boolean:true
+? folder:findFirstChild("P") == part
+= boolean:true
+? folder:isA("Folder")
+= boolean:true
+? folder:isDescendantOf(workspace)
+= boolean:true
+? folder:clone().Name
+= "DUMB"
+? folder:Clone().Parent
+= nil:nil
+? folder:Clone() == folder
+= boolean:false
+? folder:Clone().P.Mesh.Scale
+= Vector3:1, 1, 1
+? folder.P == part
+= boolean:true
+? folder.P.Mesh.Parent.Parent == folder
+= boolean:true
+? folder.Nope
+= ERROR Nope is not a valid member of Folder "Workspace.DUMB"
+? folder.Nope = 1
+= ERROR Nope is not a valid member of Folder "Workspace.DUMB"
+? folder:Nope()
+= ERROR Nope is not a valid member of Folder "Workspace.DUMB"
+? part.Nope
+= ERROR Nope is not a valid member of Part "Workspace.DUMB.P"
+? part.name
+= "P"
+? part.className
+= "Part"
+? part.parent == folder
+= boolean:true
+? part.position
+= Vector3:0, 700, 0
+? part.size
+= Vector3:4, 1.2000000476837158, 2
+? part.cframe
+= ERROR cframe is not a valid member of Part "Workspace.DUMB.P"
+? part["Size"]
+= Vector3:4, 1.2000000476837158, 2
+? part[1]
+= ERROR 1 is not a valid member of Part "Workspace.DUMB.P"
+? part[true]
+= ERROR t:1: invalid argument #2 (string expected, got boolean)
+? tostring(part), tostring(folder), tostring(workspace), tostring(game) ~= ""
+= "P" | "DUMB" | "Workspace" | boolean:true
+? part:GetFullName(), workspace:GetFullName(), loose:GetFullName()
+= "Workspace.DUMB.P" | "Workspace" | "Loose"
+? rawequal(folder.P, folder.P)
+= boolean:true
+? ({[part]=5})[folder.P]
+= number:5
+? part == nil
+= boolean:false
+? part ~= folder
+= boolean:true
+? part < folder
+= ERROR t:1: attempt to compare Instance < Instance
+? #part
+= ERROR t:1: attempt to get length of a Instance value
+? part + 1
+= ERROR t:1: attempt to perform arithmetic (add) on Instance and number
+? part .. "x"
+= ERROR t:1: attempt to concatenate Instance with string
+? part()
+= ERROR t:1: attempt to call a Instance value
+? for k in part do end return 1
+= ERROR t:1: attempt to iterate over a Instance value
+? for k, v in pairs(part) do end return 1
+= ERROR t:1: invalid argument #1 to 'pairs' (table expected, got Instance)
+? getmetatable(part)
+= "The metatable is locked"
+? setmetatable(part, {})
+= ERROR t:1: invalid argument #1 to 'setmetatable' (table expected, got Instance)
+? part.ClassName = "X"
+= ERROR Unable to assign property ClassName. Property is read only
+? part.Parent = part
+= ERROR Attempt to set Workspace.DUMB.P as its own parent
+? folder.Parent = part
+= ERROR Attempt to set parent of Workspace.DUMB to Workspace.DUMB.P would result in circular reference
+? workspace.Parent = nil
+= ERROR The Parent property of Workspace is locked, current parent: game, new parent NULL
+? game.Parent = workspace
+= ERROR The Parent property of game is locked, current parent: NULL, new parent Workspace
+? part.Parent = 5
+= ERROR t:1: invalid argument #3 (Instance expected, got number)
+? part.Parent = "Workspace"
+= ERROR t:1: invalid argument #3 (Instance expected, got string)
+? part.Name = 5; return part.Name, type(part.Name)
+= "5" | "string"
+? part.Name = true
+= ERROR Unable to assign property Name. string expected, got boolean
+? part.Name = nil
+= ERROR Unable to assign property Name. string expected, got nil
+? part.Name = "P"; return part.Name
+= "P"
+? local p = Instance.new("Part"); return p.Parent, p.Name, p.ClassName
+= nil:nil | "Part" | "Part"
+? Instance.new("Part", workspace).Parent == workspace
+= boolean:true
+? Instance.new("BasePart")
+= ERROR Unable to create an Instance of type "BasePart"
+? Instance.new("Nope")
+= ERROR Unable to create an Instance of type "Nope"
+? Instance.new("Workspace")
+= ERROR Unable to create an Instance of type "Workspace"
+? Instance.new("Players")
+= ERROR Unable to create an Instance of type "Players"
+? Instance.new("Player")
+= ERROR The current thread cannot create 'Player' (lacking capability WritePlayer)
+? Instance.new("DataModel")
+= ERROR Unable to create an Instance of type "DataModel"
+? Instance.new("Terrain")
+= ERROR Unable to create an Instance of type "Terrain"
+? Instance.new()
+= ERROR t:1: missing argument #1 to 'new' (string expected)
+? Instance.new(5)
+= ERROR Unable to create an Instance of type "5"
+? Instance.new("part")
+= ERROR Unable to create an Instance of type "part"
+? Instance.new("Part", 5)
+= ERROR t:1: invalid argument #2 to 'new' (Instance expected, got number)
+? Instance.new("Part", nil).Parent
+= nil:nil
+? Instance.fromExisting(part).Name, Instance.fromExisting(part).Parent, #Instance.fromExisting(part):GetChildren()
+= "P" | nil:nil | number:0
+? local p = Instance.new("Part", folder); p:Destroy(); return p.Parent
+= nil:nil
+? local p = Instance.new("Part", folder); p:Destroy(); p.Parent = workspace
+= ERROR The Parent property of Part is locked, current parent: NULL, new parent Workspace
+? local p = Instance.new("Part", folder); p:Destroy(); p.Name = "Z"; return p.Name
+= "Z"
+? local p = Instance.new("Part", folder); p:Destroy(); p:Destroy(); return "twice"
+= "twice"
+? local p = Instance.new("Part", folder); p:Remove(); return p.Parent
+= nil:nil
+? local p = Instance.new("Part", folder); p:Remove(); p.Parent = workspace; local r = p.Parent; p:Destroy() return r
+= Instance:Workspace
+? local f = Instance.new("Folder"); Instance.new("Part", f); f:ClearAllChildren(); return #f:GetChildren()
+= number:0
+? local f = Instance.new("Folder"); local p = Instance.new("Part", f); f:Destroy(); return p.Parent, #f:GetChildren()
+= nil:nil | number:0
+? workspace:Clone()
+= ERROR Workspace cannot be cloned
+? game:Clone()
+= ERROR game cannot be cloned
+? local p = Instance.new("Part"); p.Archivable = false; return p:Clone()
+= nil:nil
+? local f = Instance.new("Folder"); local p = Instance.new("Part", f); p.Archivable = false; return #f:Clone():GetChildren()
+= number:0
+? local a, b = Instance.new("Part"), Instance.new("Part"); local m = Instance.new("Model"); a.Parent = m; b.Parent = m; m.PrimaryPart = b; local c = m:Clone(); return c.PrimaryPart == c:GetChildren()[2], c.PrimaryPart == b
+= boolean:true | boolean:false
+? local w = Instance.new("WeldConstraint"); w.Part0 = part; return w:Clone().Part0 == part
+= boolean:true
+? folder:WaitForChild("P") == part
+= boolean:true
+? folder:WaitForChild("Nope", 0)
+= ERROR illegal argument #2 (timeOut must be greater than 0)
+? folder:WaitForChild("Nope", 0.05)
+= nil:nil
+? game:WaitForChild("Workspace") == workspace
+= boolean:true
+? game:FindFirstChild("Workspace") == workspace
+= boolean:true
+? game:FindFirstChildOfClass("Workspace") == workspace
+= boolean:true
+? game:FindFirstChildWhichIsA("Workspace") == workspace
+= boolean:true
+? game:GetService("Workspace") == workspace
+= boolean:true
+? game:GetService("workspace")
+= nil:nil
+? game:GetService("Nope")
+= ERROR 'Nope' is not a valid Service name
+? game:GetService("Part")
+= nil:nil
+? game:GetService()
+= ERROR Argument 1 missing or nil
+? game:GetService(nil)
+= ERROR Argument 1 missing or nil
+? game:FindService("Nope")
+= ERROR 'Nope' is not a valid Service name
+? game:FindService("Part")
+= nil:nil
+? game:service("Workspace") == workspace
+= boolean:true
+? game:getService("Workspace") == workspace
+= boolean:true
+? game.Nope
+= ERROR Nope is not a valid member of DataModel "game"
+? game.Players == game:GetService("Players")
+= boolean:true
+? game.RunService
+= Instance:Run Service
+? game["Run Service"]
+= Instance:Run Service
+? game:GetService("RunService").Name
+= "Run Service"
+? game:GetService("RunService").ClassName
+= "RunService"
+? game:GetService("RunService").Parent == game
+= boolean:true
+? game:GetService("UserInputService").Name
+= "UserInputService"
+? game:GetService("TweenService").Name, game:GetService("HttpService").Name, game:GetService("Debris").Name
+= "TweenService" | "HttpService" | "Debris"
+? game:GetService("ServerStorage").Name = "Foo"; game:GetService("ServerStorage").Name = "ServerStorage"; return 1
+= number:1
+? typeof(game.PlaceId), typeof(game.GameId), typeof(game.JobId), typeof(game.CreatorId), typeof(game.PlaceVersion)
+= "number" | "number" | "string" | "number" | "number"
+? game.CreatorType
+= EnumItem:Enum.CreatorType.User
+?edit game:IsLoaded()
+= boolean:false
+? game.PrivateServerId, game.PrivateServerOwnerId
+= "" | number:0
+? game.Loaded
+= RBXScriptSignal:Signal Loaded
+? typeof(game.Close)
+= "RBXScriptSignal"
+? workspace.Terrain.Parent == workspace
+= boolean:true
+? workspace.Terrain.ClassName
+= "Terrain"
+? workspace.CurrentCamera.Parent == workspace
+= boolean:true
+? workspace.CurrentCamera.ClassName
+= "Camera"
+? workspace.CurrentCamera == workspace.Camera
+= boolean:true
+? workspace.Name
+= "Workspace"
+? workspace:IsA("Model"), workspace:IsA("WorldRoot"), workspace:IsA("WorldModel"), workspace:IsA("PVInstance")
+= boolean:true | boolean:true | boolean:false | boolean:true
+? part:GetAttributes()
+= {0}
+? part:GetAttribute("X")
+= nil:nil
+? part:SetAttribute("X", 1); return part:GetAttribute("X")
+= number:1
+? part:SetAttribute("X", nil); return part:GetAttribute("X")
+= nil:nil
+? part:SetAttribute("X", "s"); return part:GetAttributes().X
+= "s"
+? part:SetAttribute("X", {})
+= ERROR Array is not a supported attribute type
+? part:SetAttribute("X", part)
+= 
+? part:SetAttribute("X", function() end)
+= ERROR Function is not a supported attribute type
+? part:SetAttribute("bad name", 1)
+= ERROR Attribute name contains illegal character ' ' ("bad name")
+? part:SetAttribute("", 1)
+= ERROR Attribute name cannot be empty ("")
+? part:SetAttribute("RBXx", 1)
+= ERROR Attempt to assign attribute RBXx. CoreScript permission required
+? part:SetAttribute("a-b", 1)
+= 
+? part:SetAttribute(5, 1); return part:GetAttribute("5")
+= number:1
+? part:SetAttribute("V", Vector3.new(1,2,3)); return part:GetAttribute("V")
+= Vector3:1, 2, 3
+? part:SetAttribute("C", CFrame.new(1,2,3)); return part:GetAttribute("C")
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? part:SetAttribute("C", Color3.new(1,0,0)); return part:GetAttribute("C")
+= Color3:1, 0, 0
+? part:SetAttribute("C", BrickColor.new("Bright red")); return part:GetAttribute("C")
+= BrickColor:Bright red
+? part:SetAttribute("C", UDim2.new(1,2,3,4)); return part:GetAttribute("C")
+= UDim2:{1, 2}, {3, 4}
+? part:SetAttribute("C", NumberRange.new(1,2)); return part:GetAttribute("C")
+= NumberRange:1 2 
+? part:SetAttribute("C", NumberSequence.new(1)); return part:GetAttribute("C")
+= NumberSequence:0 1 0 1 1 0 
+? part:SetAttribute("C", ColorSequence.new(Color3.new())); return part:GetAttribute("C")
+= ColorSequence:0 0 0 0 0 1 0 0 0 0 
+? part:SetAttribute("C", Rect.new(1,2,3,4)); return part:GetAttribute("C")
+= Rect:1, 2, 3, 4
+? part:SetAttribute("C", Font.new("rbxasset://fonts/families/Arial.json")); return part:GetAttribute("C")
+= Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal }
+? part:SetAttribute("C", Enum.Material.Wood); return part:GetAttribute("C")
+= EnumItem:Enum.Material.Wood
+? part:SetAttribute("C", Vector2.new(1,2)); return part:GetAttribute("C")
+= Vector2:1, 2
+? part:SetAttribute("C", Ray.new())
+= ERROR Ray is not a supported attribute type
+? part:SetAttribute("C", DateTime.now())
+= ERROR DateTime is not a supported attribute type
+? part:SetAttribute("C", 0/0); return part:GetAttribute("C") ~= part:GetAttribute("C")
+= boolean:true
+? part:SetAttribute("C", nil); return part:GetAttribute("C")
+= nil:nil
+? part:GetAttributeChangedSignal("X")
+= RBXScriptSignal:Signal XAttributeChanged
+? part:AddTag("A"); return part:HasTag("A"), part:HasTag("B"), #part:GetTags()
+= boolean:true | boolean:false | number:1
+? part:RemoveTag("A"); return part:HasTag("A"), #part:GetTags()
+= boolean:false | number:0
+? part:RemoveTag("never")
+= 
+? part:AddTag("")
+= 
+? part:HasTag()
+= ERROR Argument 1 missing or nil
+? game.CollectionService:AddTag(part, "T"); return game.CollectionService:GetTagged("T")[1] == part, game.CollectionService:HasTag(part, "T")
+= boolean:true | boolean:true
+? game.CollectionService:GetTags(part)[1]
+= "T"
+? table.find(game.CollectionService:GetAllTags(), "T") ~= nil
+= boolean:true
+? game.CollectionService:RemoveTag(part, "T"); return #game.CollectionService:GetTagged("T")
+= number:0
+? #game.CollectionService:GetTagged("nothing")
+= number:0
+? game.CollectionService:GetTagged("nothing")[1]
+= nil:nil
+? part:GetPropertyChangedSignal("Size")
+= RBXScriptSignal:Signal SizeChanged
+? part:GetPropertyChangedSignal("Nope")
+= ERROR Nope is not a valid property name.
+? part:GetPropertyChangedSignal("size")
+= ERROR size is not a scriptable property.
+? part:GetPropertyChangedSignal("Destroy")
+= ERROR Destroy is not a valid property name.
+? part.Changed
+= RBXScriptSignal:Signal Changed
+? part.Touched
+= RBXScriptSignal:Signal Touched
+? typeof(part.Touched)
+= "RBXScriptSignal"
+? part.Touched == part.Touched
+= boolean:true
+? part.Touched:Connect()
+= RBXScriptConnection:Connection
+? part.Touched:Connect(5)
+= RBXScriptConnection:Connection
+? part.Touched:connect(function() end).Connected
+= boolean:true
+? local c = part.Touched:Connect(function() end); c:Disconnect(); return c.Connected
+= boolean:false
+? local c = part.Touched:Connect(function() end); c:Disconnect(); c:Disconnect(); return "twice"
+= "twice"
+? local c = part.Touched:Connect(function() end); local t = typeof(c); c:disconnect(); return t, tostring(c)
+= "RBXScriptConnection" | "Connection"
+? part.Touched:Fire()
+= ERROR Fire is not a valid member of RBXScriptSignal
+? part.Touched.Nope
+= ERROR Nope is not a valid member of RBXScriptSignal
+? part.Changed:Once(function() end).Connected
+= boolean:true
+?edit part.Changed:ConnectParallel(function() end)
+= ERROR Function Event.ConnectParallel can only be used inside scripts
+? part.Touched = 1
+= ERROR Touched is not a valid member of Part "Workspace.DUMB.P"
+? part.Destroy = 1
+= ERROR Destroy is not a valid member of Part "Workspace.DUMB.P"
+? part.Destroy
+= function:function: 0xeabc63986d147cb7
+? part.Destroy == folder.Destroy
+= boolean:true
+? part.Destroy(5)
+= ERROR Expected ':' not '.' calling member function Destroy
+? part.Destroy()
+= ERROR Expected ':' not '.' calling member function Destroy
+? workspace.FindFirstChild(folder, "P") == part
+= boolean:true
+? part:GetDebugId() ~= nil
+= boolean:true
+? part:IsPropertyModified("Size")
+= boolean:false
+? part:ResetPropertyToDefault("Transparency"); return part.Transparency
+= number:0
+? part.UniqueId
+= ERROR The current thread cannot read 'UniqueId' (lacking capability RobloxScript)
+? part:GetActor()
+= nil:nil
+? part.Archivable
+= boolean:true
+? part.RobloxLocked
+= boolean:false
+? part.Capabilities
+= SecurityCapabilities:
+? part.Sandboxed
+= boolean:false
+? part.DataCost
+= number:24
+? Vector3.new()
+= Vector3:0, 0, 0
+? Vector3.new(1)
+= Vector3:1, 0, 0
+? Vector3.new(1,2)
+= Vector3:1, 2, 0
+? Vector3.new(1,2,3)
+= Vector3:1, 2, 3
+? Vector3.new("1",2,3)
+= Vector3:1, 2, 3
+? Vector3.new("a")
+= Vector3:0, 0, 0
+? Vector3.new(nil,2)
+= Vector3:0, 2, 0
+? Vector3.new(0.1,0.2,0.3)
+= Vector3:0.10000000149011612, 0.20000000298023224, 0.30000001192092896
+? Vector3.new(1e10,1e-10,-0)
+= Vector3:10000000000, 1.000000013351432e-10, -0
+? Vector3.new(1/0,-1/0,0/0)
+= Vector3:inf, -inf, nan
+? Vector3.new(1234567.891,0.000012345,100000)
+= Vector3:1234567.875, 0.00001234499995916849, 100000
+? Vector3.zero, Vector3.one, Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
+= Vector3:0, 0, 0 | Vector3:1, 1, 1 | Vector3:1, 0, 0 | Vector3:0, 1, 0 | Vector3:0, 0, 1
+? Vector3.FromNormalId(Enum.NormalId.Top)
+= Vector3:0, 1, 0
+? Vector3.FromAxis(Enum.Axis.Y)
+= Vector3:0, 1, 0
+? Vector3.fromNormalId
+= function:function: 0xc4a560ea812d1dd8
+? Vector3.new(1,2,3) + Vector3.new(1,1,1)
+= Vector3:2, 3, 4
+? Vector3.new(1,2,3) + 1
+= ERROR t:1: attempt to perform arithmetic (add) on Vector3 and number
+? 1 + Vector3.new(1,2,3)
+= ERROR t:1: attempt to perform arithmetic (add) on number and Vector3
+? Vector3.new(1,2,3) * 2
+= Vector3:2, 4, 6
+? 2 * Vector3.new(1,2,3)
+= Vector3:2, 4, 6
+? Vector3.new(1,2,3) * Vector3.new(2,2,2)
+= Vector3:2, 4, 6
+? Vector3.new(1,2,3) / 2
+= Vector3:0.5, 1, 1.5
+? 2 / Vector3.new(1,2,4)
+= Vector3:2, 1, 0.5
+? Vector3.new(1,2,3) / 0
+= Vector3:inf, inf, inf
+? Vector3.new(5,-5,3) // 2
+= Vector3:2, -3, 1
+? Vector3.new(1,2,3) % 2
+= ERROR t:1: attempt to perform arithmetic (mod) on Vector3 and number
+? Vector3.new(1,2,3) ^ 2
+= ERROR t:1: attempt to perform arithmetic (pow) on Vector3 and number
+? -Vector3.new(1,2,3)
+= Vector3:-1, -2, -3
+? Vector3.new(1,2,3) == Vector3.new(1,2,3)
+= boolean:true
+? rawequal(Vector3.new(1,2,3), Vector3.new(1,2,3))
+= boolean:true
+? ({[Vector3.new(1,2,3)]=1})[Vector3.new(1,2,3)]
+= number:1
+? Vector3.new(1,2,3) < Vector3.new(2,3,4)
+= ERROR t:1: attempt to compare Vector3 < Vector3
+? #Vector3.new(1,2,3)
+= ERROR t:1: attempt to get length of a Vector3 value
+? Vector3.new(1,2,3).x, Vector3.new(1,2,3).X, Vector3.new(1,2,3).z
+= number:1 | number:1 | number:3
+? Vector3.new(1,2,3).W
+= ERROR W is not a valid member of Vector3
+? Vector3.new(1,2,3)[1]
+= ERROR t:1: invalid argument #2 (string expected, got number)
+? Vector3.new(1,2,3).X = 5
+= ERROR X cannot be assigned to
+? local v = Vector3.new(1,2,3); v.X = 5
+= ERROR X cannot be assigned to
+? Vector3.new(3,4,0).Magnitude, Vector3.new(3,4,0).magnitude
+= number:5 | number:5
+? Vector3.new(3,4,0).Unit, Vector3.new(3,4,0).unit
+= Vector3:0.6000000238418579, 0.800000011920929, 0 | Vector3:0.6000000238418579, 0.800000011920929, 0
+? Vector3.zero.Unit
+= Vector3:nan, nan, nan
+? Vector3.new(1,0,0):Cross(Vector3.new(0,1,0))
+= Vector3:0, 0, 1
+? Vector3.new(1,2,3):Dot(Vector3.new(4,5,6))
+= number:32
+? Vector3.new(1,2,3):Lerp(Vector3.new(4,5,6), 0.5)
+= Vector3:2.5, 3.5, 4.5
+? Vector3.new(1,2,3):lerp(Vector3.new(4,5,6), 2)
+= Vector3:7, 8, 9
+? Vector3.new(1,2,3):Max(Vector3.new(4,0,6))
+= Vector3:4, 2, 6
+? Vector3.new(1,2,3):Min(Vector3.new(4,0,6))
+= Vector3:1, 0, 3
+? Vector3.new(1.5,-1.5,2.4):Floor(), Vector3.new(1.5,-1.5,2.4):Ceil(), Vector3.new(-1.5,1.5,0):Abs(), Vector3.new(-1.5,1.5,0):Sign()
+= Vector3:1, -2, 2 | Vector3:2, -1, 3 | Vector3:1.5, 1.5, 0 | Vector3:-1, 1, 0
+? Vector3.new(1,0,0):Angle(Vector3.new(0,1,0))
+= number:1.5707963705062866
+? Vector3.new(1,0,0):Angle(Vector3.new(0,1,0), Vector3.new(0,0,-1))
+= number:-1.5707963705062866
+? Vector3.new(1,2,3):FuzzyEq(Vector3.new(1,2,3.000001))
+= boolean:true
+? Vector3.new(1,2,3):FuzzyEq(Vector3.new(1,2,3.1), 0.2)
+= boolean:true
+? Vector3.new(1,2,3):Dot()
+= ERROR t:1: missing argument #2 (Vector3 expected)
+? Vector3.new(1,2,3):Nope()
+= ERROR Nope is not a valid member of Vector3
+? typeof(Vector3.new()), type(Vector3.new())
+= "Vector3" | "vector"
+? Vector3.New
+= nil:nil
+? Vector2.new()
+= Vector2:0, 0
+? Vector2.new(1)
+= Vector2:1, 0
+? Vector2.new(1,2)
+= Vector2:1, 2
+? Vector2.zero, Vector2.one, Vector2.xAxis, Vector2.yAxis
+= Vector2:0, 0 | Vector2:1, 1 | Vector2:1, 0 | Vector2:0, 1
+? Vector2.new(1,2) + 1
+= ERROR t:1: invalid argument #2 (Vector2 expected, got number)
+? Vector2.new(1,2) + Vector2.new(1,2), Vector2.new(1,2) * 2, 2 * Vector2.new(1,2), Vector2.new(1,2) / 2, -Vector2.new(1,2), Vector2.new(5,-5) // 2
+= Vector2:2, 4 | Vector2:2, 4 | Vector2:2, 4 | Vector2:0.5, 1 | Vector2:-1, -2 | Vector2:2, -3
+? Vector2.new(3,4).Magnitude, Vector2.new(3,4).Unit
+= number:5 | Vector2:0.600000024, 0.800000012
+? Vector2.new(1,2) == Vector2.new(1,2)
+= boolean:true
+? Vector2.new(1,2):Cross(Vector2.new(3,4)), Vector2.new(1,2):Dot(Vector2.new(3,4)), Vector2.new(1,2):Lerp(Vector2.new(3,4), 0.5)
+= number:-2 | number:11 | Vector2:2, 3
+? Vector2.new(1,2):Max(Vector2.new(0,4)), Vector2.new(1,2):Min(Vector2.new(0,4)), Vector2.new(1.5,-2.5):Floor(), Vector2.new(1.5,-2.5):Ceil(), Vector2.new(1.5,-2.5):Abs(), Vector2.new(1.5,-2.5):Sign()
+= Vector2:1, 4 | Vector2:0, 2 | Vector2:1, -3 | Vector2:2, -2 | Vector2:1.5, 2.5 | Vector2:1, -1
+? Vector2.new(1,0):Angle(Vector2.new(0,1)), Vector2.new(1,0):Angle(Vector2.new(0,-1), true)
+= number:1.5707963705062866 | number:-1.5707963705062866
+? Vector2.new(1,2):FuzzyEq(Vector2.new(1,2))
+= boolean:true
+? Vector2.new(1,2) + Vector3.new(1,2,3)
+= ERROR t:1: invalid argument #2 (Vector2 expected, got Vector3)
+? Vector2.new(1,2).Z
+= ERROR Z is not a valid member of Vector2
+? Vector2int16.new(1,2), Vector3int16.new(1,2,3), Vector3int16.new(1.7,-1.7,40000)
+= Vector2int16:1, 2 | Vector3int16:1, 2, 3 | Vector3int16:1, -1, -25536
+? Vector3int16.new(1,2,3) + Vector3int16.new(1,1,1), Vector2int16.new(4,6) / Vector2int16.new(2,2), Vector2int16.new(4,6) * 2
+= Vector3int16:2, 3, 4 | Vector2int16:2, 3 | Vector2int16:8, 12
+? CFrame.new()
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.identity
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new() == CFrame.identity
+= boolean:true
+? CFrame.new(1,2,3)
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new(Vector3.new(1,2,3))
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new(1,2)
+= ERROR t:1: invalid argument #1 to 'new' (Vector3 expected, got number)
+? CFrame.new(Vector3.new(0,0,0), Vector3.new(0,0,-5))
+= CFrame:0, 0, 0, 1, 0, -0, -0, 1, -0, -0, 0, 1
+? CFrame.new(1,2,3,0,0,0,1)
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new(1,2,3,1,0,0,0,1,0,0,0,1)
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.lookAt(Vector3.zero, Vector3.new(1,0,0))
+= CFrame:0, 0, 0, 0, 0, -1, 0, 1, -0, 1, 0, -0
+? CFrame.lookAt(Vector3.zero, Vector3.new(0,1,0))
+= CFrame:0, 0, 0, 0, 1, -0, 0, -0, -1, -1, 0, -0
+? CFrame.lookAt(Vector3.zero, Vector3.zero)
+= CFrame:0, 0, 0, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN
+? CFrame.lookAt(Vector3.zero, Vector3.new(1,0,0), Vector3.new(0,0,1))
+= CFrame:0, 0, 0, 0, -0, -1, -1, 0, -0, 0, 1, -0
+? CFrame.lookAlong(Vector3.new(1,2,3), Vector3.new(0,0,1))
+= CFrame:1, 2, 3, -1, 0, -0, 0, 1, -0, 0, -0, -1
+? CFrame.lookAlong(Vector3.new(1,2,3), Vector3.new(0,0,1), Vector3.new(1,0,0))
+= CFrame:1, 2, 3, 0, 1, -0, 1, 0, -0, 0, 0, -1
+? CFrame.Angles(0, math.pi/2, 0)
+= CFrame:0, 0, 0, -4.37113883e-08, 0, 1, 0, 1, 0, -1, 0, -4.37113883e-08
+? CFrame.Angles(1, 2, 3)
+= CFrame:0, 0, 0, 0.411982268, 0.0587266423, 0.909297407, -0.681242704, -0.64287281, 0.35017547, 0.605127215, -0.763718367, -0.224845082
+? CFrame.fromEulerAnglesXYZ(1,2,3) == CFrame.Angles(1,2,3)
+= boolean:true
+? CFrame.fromEulerAnglesYXZ(1,2,3)
+= CFrame:0, 0, 0, 0.519959867, -0.69876349, 0.491295457, 0.0762474611, -0.534895182, -0.841470957, 0.850780845, 0.474991143, -0.224845082
+? CFrame.fromOrientation(1,2,3) == CFrame.fromEulerAnglesYXZ(1,2,3)
+= boolean:true
+? CFrame.fromEulerAngles(1,2,3)
+= CFrame:0, 0, 0, 0.411982268, 0.0587266423, 0.909297407, -0.681242704, -0.64287281, 0.35017547, 0.605127215, -0.763718367, -0.224845082
+? CFrame.fromEulerAngles(1,2,3,Enum.RotationOrder.ZXY)
+= CFrame:0, 0, 0, 0.304004669, -0.0762474611, -0.949614406, -0.816216826, -0.534895182, -0.218351051, -0.491295457, 0.841470957, -0.224845082
+? CFrame.fromAxisAngle(Vector3.new(0,1,0), 1)
+= CFrame:0, 0, 0, 0.540302277, 0, 0.841470957, 0, 1, 0, -0.841470957, 0, 0.540302277
+? CFrame.fromAxisAngle(Vector3.new(0,2,0), 1)
+= CFrame:0, 0, 0, 0.540302277, 0, 0.841470957, 0, 1, 0, -0.841470957, 0, 0.540302277
+? CFrame.fromAxisAngle(Vector3.zero, 1)
+= CFrame:0, 0, 0, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN
+? CFrame.fromMatrix(Vector3.new(1,2,3), Vector3.xAxis, Vector3.yAxis)
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.fromMatrix(Vector3.new(1,2,3), Vector3.xAxis, Vector3.yAxis, Vector3.zAxis)
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.fromRotationBetweenVectors(Vector3.xAxis, Vector3.yAxis)
+= CFrame:0, 0, 0, -1.1920929e-07, -1.00000012, 0, 1.00000012, -1.1920929e-07, 0, 0, 0, 1
+? CFrame.fromRotationBetweenVectors(Vector3.xAxis, -Vector3.xAxis)
+= CFrame:0, 0, 0, -1, -0, 0, 0, -1, 0, -0, 0, 1
+? CFrame.new(1,2,3) * CFrame.new(1,1,1)
+= CFrame:2, 3, 4, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new(1,2,3) * Vector3.new(1,1,1)
+= Vector3:2, 3, 4
+? CFrame.new(1,2,3) + Vector3.new(1,1,1), CFrame.new(1,2,3) - Vector3.new(1,1,1)
+= CFrame:2, 3, 4, 1, 0, 0, 0, 1, 0, 0, 0, 1 | CFrame:0, 1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? CFrame.new(1,2,3) + CFrame.new()
+= ERROR t:1: invalid argument #2 (Vector3 expected, got CFrame)
+? CFrame.new(1,2,3) * 2
+= ERROR t:1: invalid argument #2 (Vector3 expected, got number)
+? -CFrame.new(1,2,3)
+= ERROR t:1: attempt to perform arithmetic (unm) on CFrame
+? CFrame.new(1,2,3).p, CFrame.new(1,2,3).Position, CFrame.new(1,2,3).X, CFrame.new(1,2,3).x
+= Vector3:1, 2, 3 | Vector3:1, 2, 3 | number:1 | number:1
+? cf.LookVector, cf.RightVector, cf.UpVector
+= Vector3:-0.4794255495071411, 0.25934338569641113, -0.8383866548538208 | Vector3:0.6712121963500977, 0.7238074541091919, -0.1599281132221222 | Vector3:-0.5653541684150696, 0.6394090056419373, 0.5210862159729004
+? cf.lookVector, cf.rightVector, cf.upVector
+= Vector3:-0.4794255495071411, 0.25934338569641113, -0.8383866548538208 | Vector3:0.6712121963500977, 0.7238074541091919, -0.1599281132221222 | Vector3:-0.5653541684150696, 0.6394090056419373, 0.5210862159729004
+? cf.XVector, cf.YVector, cf.ZVector
+= Vector3:0.6712121963500977, 0.7238074541091919, -0.1599281132221222 | Vector3:-0.5653541684150696, 0.6394090056419373, 0.5210862159729004 | Vector3:0.4794255495071411, -0.25934338569641113, 0.8383866548538208
+? cf.Rotation
+= CFrame:0, 0, 0, 0.671212196, -0.565354168, 0.47942555, 0.723807454, 0.639409006, -0.259343386, -0.159928113, 0.521086216, 0.838386655
+? cf:Inverse(), cf:inverse() == cf:Inverse()
+= CFrame:-1.63904274, -2.27672243, -2.47589874, 0.671212196, 0.723807454, -0.159928113, -0.565354168, 0.639409006, 0.521086216, 0.47942555, -0.259343386, 0.838386655 | boolean:true
+? cf:ToEulerAnglesXYZ()
+= number:0.29999998211860657 | number:0.5 | number:0.6999999284744263
+? cf:ToEulerAnglesYXZ()
+= number:0.26234227418899536 | number:0.5194584727287292 | number:0.8472304940223694
+? cf:ToOrientation()
+= number:0.26234227418899536 | number:0.5194584727287292 | number:0.8472304940223694
+? cf:ToEulerAngles()
+= number:0.29999998211860657 | number:0.5 | number:0.6999999284744263
+? cf:ToEulerAngles(Enum.RotationOrder.YXZ)
+= number:0.26234227418899536 | number:0.5194584727287292 | number:0.8472304940223694
+? cf:toEulerAnglesXYZ()
+= number:0.29999998211860657 | number:0.5 | number:0.6999999284744263
+? cf:ToAxisAngle()
+= Vector3:0.4767427146434784, 0.39056333899497986, 0.7875129580497742 | number:0.9587984085083008
+? cf:GetComponents()
+= number:1 | number:2 | number:3 | number:0.6712121963500977 | number:-0.5653541684150696 | number:0.4794255495071411 | number:0.7238074541091919 | number:0.6394090056419373 | number:-0.25934338569641113 | number:-0.1599281132221222 | number:0.5210862159729004 | number:0.8383866548538208
+? cf:components()
+= number:1 | number:2 | number:3 | number:0.6712121963500977 | number:-0.5653541684150696 | number:0.4794255495071411 | number:0.7238074541091919 | number:0.6394090056419373 | number:-0.25934338569641113 | number:-0.1599281132221222 | number:0.5210862159729004 | number:0.8383866548538208
+? cf:Lerp(CFrame.new(5,5,5), 0.5)
+= CFrame:3, 3.5, 4, 0.912893355, -0.342247754, 0.22246857, 0.384227186, 0.904467642, -0.185223728, -0.137823239, 0.254567951, 0.957183361
+? cf:lerp(CFrame.new(5,5,5), 0)
+= CFrame:1, 2, 3, 0.671212196, -0.565354168, 0.47942555, 0.723807454, 0.639409006, -0.259343386, -0.159928113, 0.521086216, 0.838386655
+? cf:ToWorldSpace(CFrame.new(1,0,0)), cf:ToObjectSpace(CFrame.new(1,0,0))
+= CFrame:1.6712122, 2.72380733, 2.84007192, 0.671212196, -0.565354168, 0.47942555, 0.723807454, 0.639409006, -0.259343386, -0.159928113, 0.521086216, 0.838386655 | CFrame:-0.967830539, -2.84207654, -1.99647319, 0.671212196, 0.723807454, -0.159928113, -0.565354168, 0.639409006, 0.521086216, 0.47942555, -0.259343386, 0.838386655
+? cf:PointToWorldSpace(Vector3.new(1,0,0)), cf:PointToObjectSpace(Vector3.new(1,0,0))
+= Vector3:1.6712121963500977, 2.7238073348999023, 2.8400719165802 | Vector3:-0.9678305387496948, -2.8420767784118652, -1.9964731931686401
+? cf:PointToWorldSpace(Vector3.new(1,0,0), Vector3.new(2,0,0))
+= Vector3:1.6712121963500977, 2.7238073348999023, 2.8400719165802 | Vector3:2.3424243927001953, 3.447614908218384, 2.6801438331604004
+? cf:VectorToWorldSpace(Vector3.new(1,0,0)), cf:VectorToObjectSpace(Vector3.new(1,0,0))
+= Vector3:0.6712121963500977, 0.7238074541091919, -0.1599281132221222 | Vector3:0.6712121963500977, -0.5653541684150696, 0.4794255495071411
+? cf:Orthonormalize()
+= CFrame:1, 2, 3, 0.671212196, -0.565354228, 0.47942555, 0.723807454, 0.639408946, -0.259343356, -0.159928113, 0.521086216, 0.838386655
+? cf:FuzzyEq(cf * CFrame.new(1e-7,0,0))
+= boolean:true
+? cf:AngleBetween(CFrame.new())
+= number:0.9587983804092002
+? cf.Nope
+= ERROR Nope is not a valid member of CFrame
+? cf.X = 1
+= ERROR X member of CFrame is read-only and cannot be assigned to
+? cf[1]
+= ERROR t:1: invalid argument #2 (string expected, got number)
+? Color3.new()
+= Color3:0, 0, 0
+? Color3.new(1)
+= Color3:1, 0, 0
+? Color3.new(1,0.5,0)
+= Color3:1, 0.5, 0
+? Color3.new(2,-1,0)
+= Color3:2, -1, 0
+? Color3.new(1,0.5,0).R, Color3.new(1,0.5,0).G, Color3.new(1,0.5,0).b
+= number:1 | number:0.5 | number:0
+? Color3.fromRGB(255,128,0)
+= Color3:1, 0.501961, 0
+? Color3.fromRGB(300,-5,0)
+= Color3:1.17647, -0.0196078, 0
+? Color3.fromRGB()
+= Color3:0, 0, 0
+? Color3.fromRGB(12.7,3,3)
+= Color3:0.0498039, 0.0117647, 0.0117647
+? Color3.fromHSV(0.5,1,1)
+= Color3:0, 1, 1
+? Color3.fromHSV(1,1,1)
+= Color3:1, 0, 0
+# Studio lets a hue past 1 run on into a negative channel.
+?known Color3.fromHSV(2,1,1)
+= Color3:1, 0, -6
+? Color3.fromHex("#ff8800"), Color3.fromHex("ff8800"), Color3.fromHex("f80")
+= Color3:1, 0.533333, 0 | Color3:1, 0.533333, 0 | Color3:1, 0.533333, 0
+? Color3.fromHex("zz")
+= ERROR Unable to convert characters to hex value
+? Color3.fromHex("#ff880000")
+= ERROR Unable to convert characters to hex value
+? Color3.fromRGB(255,128,0):ToHSV()
+= number:0.08366013318300247 | number:1 | number:1
+? Color3.toHSV(Color3.new(0,1,0))
+= number:0.3333333432674408 | number:1 | number:1
+? Color3.fromRGB(255,128,0):ToHex()
+= "ff8000"
+? Color3.new(2,0,0):ToHex()
+= "ff0000"
+? Color3.new(0,0,0):Lerp(Color3.new(1,1,1), 0.3)
+= Color3:0.3, 0.3, 0.3
+? Color3.new(0,0,0):lerp(Color3.new(1,1,1), 0.3)
+= Color3:0.3, 0.3, 0.3
+? Color3.new(1,0,0) == Color3.new(1,0,0)
+= boolean:true
+? Color3.new(1,0,0) + Color3.new(0,1,0)
+= ERROR t:1: attempt to perform arithmetic (add) on Color3
+? Color3.new(1,0,0) * 2
+= ERROR t:1: attempt to perform arithmetic (mul) on Color3 and number
+? BrickColor.new("Bright red")
+= BrickColor:Bright red
+? BrickColor.new("Nope")
+= BrickColor:Medium stone grey
+? BrickColor.new(21)
+= BrickColor:Bright red
+? BrickColor.new(99999)
+= BrickColor:Medium stone grey
+? BrickColor.new(1,0,0)
+= BrickColor:Really red
+? BrickColor.new(Color3.new(1,0,0))
+= BrickColor:Really red
+? BrickColor.new()
+= BrickColor:Really black
+? BrickColor.Red(), BrickColor.Blue(), BrickColor.White(), BrickColor.Black(), BrickColor.Gray(), BrickColor.Green(), BrickColor.Yellow(), BrickColor.DarkGray()
+= BrickColor:Bright red | BrickColor:Bright blue | BrickColor:White | BrickColor:Black | BrickColor:Medium stone grey | BrickColor:Dark green | BrickColor:Bright yellow | BrickColor:Dark stone grey
+? BrickColor.palette(5)
+= BrickColor:Dark blue
+? BrickColor.palette(500)
+= ERROR palette index out of bounds (500)
+? typeof(BrickColor.random())
+= "BrickColor"
+? BrickColor.new("Bright red").Color, BrickColor.new("Bright red").Number, BrickColor.new("Bright red").Name, BrickColor.new("Bright red").r
+= Color3:0.768628, 0.156863, 0.109804 | number:21 | "Bright red" | number:0.7686275243759155
+? BrickColor.new("Bright red") == BrickColor.new(21)
+= boolean:true
+? BrickColor.new("Bright red").Color == BrickColor.new(21).Color
+= boolean:true
+? UDim.new()
+= UDim:0, 0
+? UDim.new(1,2), UDim.new(0.5,2.7), UDim.new(1,2) + UDim.new(1,2), UDim.new(1,2) - UDim.new(2,3)
+= UDim:1, 2 | UDim:0.5, 2 | UDim:2, 4 | UDim:-1, -1
+? UDim.new(1,2) * 2
+= ERROR t:1: attempt to perform arithmetic (mul) on UDim and number
+? -UDim.new(1,2)
+= UDim:-1, -2
+? UDim2.new()
+= UDim2:{0, 0}, {0, 0}
+? UDim2.new(1,2,3,4), UDim2.new(UDim.new(1,2),UDim.new(3,4)), UDim2.fromScale(1,2), UDim2.fromOffset(3,4)
+= UDim2:{1, 2}, {3, 4} | UDim2:{1, 2}, {3, 4} | UDim2:{1, 0}, {2, 0} | UDim2:{0, 3}, {0, 4}
+? UDim2.new(1,2)
+= UDim2:{1, 2}, {0, 0}
+? UDim2.new(1,2,3,4).X, UDim2.new(1,2,3,4).Y.Offset, UDim2.new(1,2,3,4).Width, UDim2.new(1,2,3,4).Height
+= UDim:1, 2 | number:4 | UDim:1, 2 | UDim:3, 4
+? UDim2.new(1,2,3,4) + UDim2.new(1,1,1,1), UDim2.new(1,2,3,4):Lerp(UDim2.new(), 0.5)
+= UDim2:{2, 3}, {4, 5} | UDim2:{0.5, 1}, {1.5, 2}
+? UDim2.fromOffset(1.5,2.5)
+= UDim2:{0, 1}, {0, 2}
+? UDim2.new(1,2,3,4) == UDim2.new(1,2,3,4)
+= boolean:true
+? UDim2.fromScale(1)
+= UDim2:{1, 0}, {0, 0}
+? Rect.new(1,2,3,4), Rect.new(Vector2.new(1,2),Vector2.new(3,4)), Rect.new(1,2,3,4).Width, Rect.new(1,2,3,4).Min
+= Rect:1, 2, 3, 4 | Rect:1, 2, 3, 4 | number:2 | Vector2:1, 2
+? Rect.new()
+= Rect:0, 0, 0, 0
+? Rect.new(3,4,1,2)
+= Rect:1, 2, 3, 4
+? Ray.new(Vector3.new(1,2,3), Vector3.new(0,0,1))
+= Ray:{1, 2, 3}, {0, 0, 1}
+? Ray.new(Vector3.new(1,2,3), Vector3.new(0,0,5)).Unit
+= Ray:{1, 2, 3}, {0, 0, 1}
+? Ray.new(Vector3.new(0,0,0), Vector3.new(0,0,5)):ClosestPoint(Vector3.new(1,1,1)), Ray.new(Vector3.new(0,0,0), Vector3.new(0,0,1)):Distance(Vector3.new(1,0,1))
+= Vector3:0, 0, 1 | number:1
+? Region3.new(Vector3.new(0,0,0), Vector3.new(4,4,4)), Region3.new(Vector3.new(0,0,0), Vector3.new(4,4,4)).Size, Region3.new(Vector3.new(0,0,0), Vector3.new(4,4,4)).CFrame
+= Region3:2, 2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1; 4, 4, 4 | Vector3:4, 4, 4 | CFrame:2, 2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? Region3.new(Vector3.new(1,1,1), Vector3.new(6,6,6)):ExpandToGrid(4)
+= Region3:4, 4, 4, 1, 0, 0, 0, 1, 0, 0, 0, 1; 8, 8, 8
+? Region3int16.new(Vector3int16.new(0,0,0), Vector3int16.new(4,4,4))
+= Region3int16:0, 0, 0; 4, 4, 4
+? NumberRange.new(1), NumberRange.new(1,2), NumberRange.new(1,2).Min
+= NumberRange:1 1  | NumberRange:1 2  | number:1
+? NumberRange.new(2,1)
+= ERROR NumberRange: invalid range
+? NumberRange.new()
+= ERROR t:1: missing argument #1 to 'new' (number expected)
+? NumberSequence.new(1), NumberSequence.new(0,1), NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(1,0)})
+= NumberSequence:0 1 0 1 1 0  | NumberSequence:0 0 0 1 1 0  | NumberSequence:0 1 0 1 0 0 
+? NumberSequence.new({NumberSequenceKeypoint.new(0,1)})
+= ERROR NumberSequence: requires at least 2 keypoints
+? NumberSequence.new({NumberSequenceKeypoint.new(0.5,1),NumberSequenceKeypoint.new(1,0)})
+= ERROR NumberSequence must start at time=0.0
+? NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0)})
+= ERROR NumberSequence must end at time=1.0
+? NumberSequence.new({})
+= ERROR NumberSequence: requires at least 2 keypoints
+? NumberSequence.new()
+= ERROR NumberSequence.new(): table of NumberSequenceKeypoints expected.
+? #NumberSequence.new(1).Keypoints, NumberSequence.new(1).Keypoints[1]
+= number:2 | NumberSequenceKeypoint:0 1 0 
+? NumberSequenceKeypoint.new(0.5,1,0.2), NumberSequenceKeypoint.new(0.5,1).Envelope
+= NumberSequenceKeypoint:0.5 1 0.2  | number:0
+? ColorSequence.new(Color3.new(1,0,0)), ColorSequence.new(Color3.new(1,0,0),Color3.new(0,1,0))
+= ColorSequence:0 1 0 0 0 1 1 0 0 0  | ColorSequence:0 1 0 0 0 1 0 1 0 0 
+? ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new()),ColorSequenceKeypoint.new(1,Color3.new())})
+= ColorSequence:0 0 0 0 0 1 0 0 0 0 
+? ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new())})
+= ERROR ColorSequence: requires at least 2 keypoints
+? ColorSequenceKeypoint.new(0,Color3.new(1,0,0)), ColorSequenceKeypoint.new(0,Color3.new(1,0,0)).Value
+= ColorSequenceKeypoint:0 1 0 0 0  | Color3:1, 0, 0
+? PhysicalProperties.new(1,2,3), PhysicalProperties.new(Enum.Material.Wood), PhysicalProperties.new(0.7,0.3,0.5,1,1)
+= PhysicalProperties:1, 2, 1, 1, 1, 1 | PhysicalProperties:0.349999994, 0.479999989, 0.200000003, 1, 1, 0.25 | PhysicalProperties:0.699999988, 0.300000012, 0.5, 1, 1, 1
+? PhysicalProperties.new(1,2,3).Density, PhysicalProperties.new(1000,5,5)
+= number:1 | PhysicalProperties:100, 2, 1, 1, 1, 1
+? TweenInfo.new()
+= TweenInfo:Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad
+? TweenInfo.new().Time, TweenInfo.new().EasingStyle, TweenInfo.new().EasingDirection, TweenInfo.new().RepeatCount, TweenInfo.new().Reverses, TweenInfo.new().DelayTime
+= number:1 | EnumItem:Enum.EasingStyle.Quad | EnumItem:Enum.EasingDirection.Out | number:0 | boolean:false | number:0
+? TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.In, 3, true, 1)
+= TweenInfo:Time:2 DelayTime:1 RepeatCount:3 Reverses:True EasingDirection:In EasingStyle:Sine
+? TweenInfo.new(2, "Sine")
+= ERROR TweenInfo.new second argument expects Enum.EasingStyle input
+? TweenInfo.new("x")
+= ERROR TweenInfo.new first argument expects a number for time.
+? Axes.new(Enum.Axis.X), Faces.new(Enum.NormalId.Top), Axes.new(), Faces.new()
+= Axes:X | Faces:Top | Axes: | Faces:
+? Axes.new(Enum.Axis.X).X, Axes.new(Enum.Axis.X).Y, Faces.new(Enum.NormalId.Top).Top
+= boolean:true | boolean:false | boolean:true
+? Font.new("rbxasset://fonts/families/Arial.json"), Font.fromEnum(Enum.Font.GothamBold), Font.fromName("Arial"), Font.fromId(12187365364)
+= Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal } | Font:Font { Family = rbxasset://fonts/families/GothamSSm.json, Weight = Bold, Style = Normal } | Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal } | Font:Font { Family = rbxassetid://12187365364, Weight = Regular, Style = Normal }
+? Font.fromEnum(Enum.Font.GothamBold).Weight, Font.fromEnum(Enum.Font.GothamBold).Family, Font.fromEnum(Enum.Font.GothamBold).Bold
+= EnumItem:Enum.FontWeight.Bold | "rbxasset://fonts/families/GothamSSm.json" | boolean:true
+? Font.fromEnum(Enum.Font.Unknown)
+= ERROR t:1: Enum.Font.Unknown can't be passed to Font.fromEnum
+? RaycastParams.new().FilterType, #RaycastParams.new().FilterDescendantsInstances, RaycastParams.new().IgnoreWater, RaycastParams.new().CollisionGroup, RaycastParams.new().RespectCanCollide, RaycastParams.new().BruteForceAllSlow
+= EnumItem:Enum.RaycastFilterType.Exclude | number:0 | boolean:false | "Default" | boolean:false | boolean:false
+? RaycastParams.new()
+= RaycastParams:RaycastParams{IgnoreWater=false, Margin=0, SizeGradient=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}
+? OverlapParams.new()
+= OverlapParams:OverlapParams{MaxParts=0, Tolerance=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}
+? OverlapParams.new().MaxParts, OverlapParams.new().Tolerance, OverlapParams.new().CollisionGroup
+= number:0 | number:0 | "Default"
+? local r = RaycastParams.new(); r.Nope = 1
+= ERROR Nope is not a valid member of RaycastParams
+? local r = RaycastParams.new(); r:AddToFilter(part); return #r.FilterDescendantsInstances
+= number:1
+? local r = RaycastParams.new(); r.FilterDescendantsInstances = part
+= ERROR Invalid value type; expected a table
+? local r = RaycastParams.new(); r.FilterType = "Include"; return r.FilterType
+= ERROR Invalid value for enum 'RaycastFilterType'
+? Random.new(1):NextInteger(1,100), Random.new(1):NextNumber(), Random.new(1):NextNumber(5,10)
+= number:97 | number:0.9484344206192203 | number:9.7421721030961
+? Random.new(42):NextUnitVector()
+= Vector3:-0.7818270921707153, -0.27709096670150757, -0.5585401058197021
+? local r = Random.new(7); local t = {1,2,3,4,5,6}; r:Shuffle(t); return table.concat(t, ",")
+= "3,4,2,1,5,6"
+? local r = Random.new(7); r:NextNumber(); local c = r:Clone(); return r:NextNumber() == c:NextNumber()
+= boolean:true
+? Random.new(1):NextInteger(5,1)
+= number:5
+? Random.new(1):NextInteger()
+= ERROR t:1: missing argument #2 (number expected)
+? Random.new(1.9):NextInteger(1,1000)
+= number:961
+? Random.new(1)
+= Random:Random
+? DateTime.fromUnixTimestamp(0):ToIsoDate(), DateTime.fromUnixTimestamp(1700000000).UnixTimestampMillis
+= "1970-01-01T00:00:00Z" | number:1700000000000
+? DateTime.fromIsoDate("2024-02-29T12:30:00Z").UnixTimestamp
+= number:1709209800
+? DateTime.fromIsoDate("nope")
+= nil:nil
+? DateTime.fromUniversalTime(2024,2,29,1,2,3,4):ToIsoDate()
+= "2024-02-29T01:02:03Z"
+? DateTime.fromUnixTimestamp(1700000000):FormatUniversalTime("LLLL","en-us")
+= "Tuesday, November 14, 2023 10:13 PM"
+? DateTime.fromUnixTimestamp(1700000000):FormatUniversalTime("YYYY-MM-DD HH:mm:ss","en-us")
+= "2023-11-14 22:13:20"
+? DateTime.fromUnixTimestamp(1700000000):ToUniversalTime().Year, DateTime.fromUnixTimestamp(1700000000):ToUniversalTime().Millisecond
+= number:2023 | number:0
+? tostring(DateTime.fromUnixTimestampMillis(1700000000123))
+= "1700000000123"
+? DateTime.fromUnixTimestamp(1) < DateTime.fromUnixTimestamp(2)
+= ERROR t:1: attempt to compare DateTime < DateTime
+? DateTime.fromUnixTimestamp(1) == DateTime.fromUnixTimestamp(1)
+= boolean:true
+? PathWaypoint.new(Vector3.new(1,2,3), Enum.PathWaypointAction.Jump), PathWaypoint.new(Vector3.new(1,2,3), Enum.PathWaypointAction.Jump).Position
+= PathWaypoint:{1, 2, 3}, Jump,  | Vector3:1, 2, 3
+? CatalogSearchParams.new()
+= CatalogSearchParams:CatalogSearchParams{SearchKeyword=, CategoryFilter=None, SortType=Relevance, SortAggregation=AllTime, SalesTypeFilter=All, CreatorName=, Limit=30, CreatorType=All, BundleTypes=, AssetTypes=, IncludeOffSale=false}
+? Content.fromUri("rbxassetid://1"), Content.none, Content.fromAssetId(5), Content.fromUri("rbxassetid://1").Uri, Content.fromUri("x").SourceType
+= Content:Content{SourceType=Uri, Uri=rbxassetid://1} | Content:Content{SourceType=None} | Content:Content{SourceType=Uri, Uri=rbxassetid://5} | "rbxassetid://1" | EnumItem:Enum.ContentSourceType.Uri
+? Enum.Material
+= Enum:Material
+? Enum.Material.Wood
+= EnumItem:Enum.Material.Wood
+? Enum.Material.Wood.Name, Enum.Material.Wood.Value, Enum.Material.Wood.EnumType
+= "Wood" | number:512 | Enum:Material
+? Enum.Material.Nope
+= ERROR Nope is not a valid member of "Enum.Material"
+? Enum.Nope
+= ERROR Nope is not a valid member of "Enum"
+? Enum.Material.Wood == Enum.Material.Wood
+= boolean:true
+? Enum.Material.Wood == "Wood"
+= boolean:false
+? Enum.Material.Wood == 512
+= boolean:false
+? Enum.Material.Wood.Nope
+= ERROR Nope is not a valid member of "Enum.Material.Wood"
+? Enum.Material.Wood < Enum.Material.Grass
+= ERROR t:1: attempt to compare EnumItem < EnumItem
+? Enum.Material:FromName("Wood"), Enum.Material:FromValue(512), Enum.Material:FromName("Nope"), Enum.Material:FromValue(-5)
+= EnumItem:Enum.Material.Wood | EnumItem:Enum.Material.Wood | nil:nil | nil:nil
+? typeof(Enum), typeof(Enum.Material), typeof(Enum.Material.Wood), type(Enum.Material.Wood)
+= "Enums" | "Enum" | "EnumItem" | "userdata"
+? #Enum.KeyCode:GetEnumItems() > 100
+= boolean:true
+? Enum.Material:GetEnumItems()[1]
+= EnumItem:Enum.Material.Plastic
+? #Enum:GetEnums() > 300
+= boolean:true
+? Enum.Material.Wood:IsA("Material"), Enum.Material.Wood:IsA("EnumItem")
+= boolean:true | boolean:false
+? ({[Enum.Material.Wood]=1})[Enum.Material.Wood]
+= number:1
+? tostring(Enum), tostring(Enum.Material)
+= "Enums" | "Material"
+? for k in Enum.Material do end return 1
+= ERROR t:1: attempt to iterate over a Enum value
+? Enum.Material.Wood = 1
+= ERROR Wood is not a valid member of Enum
+? Enum.KeyCode.W.Value, Enum.KeyCode.Space.Value, Enum.UserInputType.MouseButton1.Value, Enum.KeyCode.ButtonA.Value
+= number:119 | number:32 | number:0 | number:1002
+? SharedTable.new({a=1}).a, typeof(SharedTable.new()), SharedTable.size(SharedTable.new({1,2}))
+= number:1 | "SharedTable" | number:2
+? math.clamp(5,1,3), math.clamp(-5,1,3), math.clamp(2,1,3)
+= number:3 | number:1 | number:2
+? math.clamp(1,3,2)
+= ERROR t:1: invalid argument #3 to 'clamp' (max must be greater than or equal to min)
+? math.sign(-3), math.sign(0), math.sign(3)
+= number:-1 | number:0 | number:1
+? math.round(2.5), math.round(-2.5), math.round(0.49999999999999994)
+= number:3 | number:-3 | number:0
+? math.lerp(1,5,0.5)
+= number:3
+? math.map(5,0,10,0,100)
+= number:50
+? math.noise(1.5,2.5,3.5), math.noise(1,2,3), math.noise(0.5)
+= number:0.125 | number:0 | number:0
+? math.isnan(0/0), math.isinf(1/0), math.isfinite(1)
+= boolean:true | boolean:true | boolean:true
+? math.huge, -math.huge, math.pi, 0/0
+= number:inf | number:-inf | number:3.141592653589793 | number:nan
+? math.floor(-1.5), math.ceil(-1.5), math.fmod(-5,3), -5 % 3, math.modf(-3.7)
+= number:-2 | number:-1 | number:-2 | number:1 | number:-3 | number:-0.7000000000000002
+? math.max(), 1
+= ERROR t:1: missing argument #1 to 'max' (number expected)
+? math.max(1,2,3), math.min(3,2,1)
+= number:3 | number:1
+? math.random(1,1), math.random(5) <= 5
+= number:1 | boolean:true
+? math.random(0)
+= ERROR t:1: invalid argument #1 to 'random' (interval is empty)
+? math.random(2,1)
+= ERROR t:1: invalid argument #2 to 'random' (interval is empty)
+? math.log(8,2), math.log(100,10), math.log10(1000), math.log(0), math.exp(1)
+= number:3 | number:2 | number:3 | number:-inf | number:2.718281828459045
+? math.sqrt(-1) ~= math.sqrt(-1), math.pow(2,10), math.rad(180), math.deg(math.pi), math.atan2(1,1), math.ldexp(1,4), math.frexp(8)
+= boolean:true | number:1024 | number:3.141592653589793 | number:180 | number:0.7853981633974483 | number:16 | number:0.5 | number:4
+? math.e
+= number:2.718281828459045
+? 5 // 2, -5 // 2, 5 // 0, 5.5 // 1, 2^0.5, 7 % 0
+= number:2 | number:-3 | number:inf | number:5 | number:1.4142135623730951 | number:nan
+? 1/3, 1e15, 1e16, 1e100, 123456789012, 0.1+0.2, 1e-5, 100, 100.0, -0
+= number:0.3333333333333333 | number:1000000000000000 | number:10000000000000000 | number:1e+100 | number:123456789012 | number:0.30000000000000004 | number:0.00001 | number:100 | number:100 | number:-0
+? 1 == 1.0, "1" == 1, 1 < 2
+= boolean:true | boolean:false | boolean:true
+? "5" + 3, "5" * "2", 10 .. 20
+= number:8 | number:10 | "1020"
+? "a" + 1
+= ERROR t:1: attempt to perform arithmetic (add) on string and number
+? nil + 1
+= ERROR t:1: attempt to perform arithmetic (add) on nil and number
+? {} + 1
+= ERROR t:1: attempt to perform arithmetic (add) on table and number
+? 1 < "2"
+= ERROR t:1: attempt to compare number < string
+? {} < {}
+= ERROR t:1: attempt to compare table < table
+? nil .. "a"
+= ERROR t:1: attempt to concatenate nil with string
+? #5
+= ERROR t:1: attempt to get length of a number value
+? nil.x
+= SYNTAX t:1: Expected identifier when parsing expression, got 'nil'
+? local t = nil; t.x = 1
+= ERROR t:1: attempt to index nil with 'x'
+? local t = {}; t[nil] = 1
+= ERROR t:1: table index is nil
+? local t = {}; t[0/0] = 1
+= ERROR t:1: table index is NaN
+? local t = {}; t.a.b = 1
+= ERROR t:1: attempt to index nil with 'b'
+? local t = {}; t.foo()
+= ERROR t:1: attempt to call a nil value
+? local t = {}; t:foo()
+= ERROR t:1: attempt to call missing method 'foo' of table
+? undefinedFunction()
+= ERROR t:1: attempt to call a nil value
+? undefinedGlobal.x
+= ERROR t:1: attempt to index nil with 'x'
+? string.format("%d", 3.0), string.format("%5.2f", 3.14159), string.format("%s", nil), string.format("%q", "a\nb"), string.format("%x", 255), string.format("%05d", 42), string.format("%%"), string.format("%g", 1e20), string.format("%i", 3)
+= ERROR t:1: invalid argument #2 to 'format' (string expected, got nil)
+? string.format("%d", 3.5)
+= "3"
+? string.format("%d", "x")
+= ERROR t:1: invalid argument #2 to 'format' (number expected, got string)
+? string.format("%s")
+= ERROR t:1: missing argument #2
+? string.format("%*", {1} ~= nil), string.format("%*", Vector3.new(1,2,3))
+= "true" | "1, 2, 3"
+? string.format("%s", Vector3.new(1,2,3)), string.format("%s", part), string.format("%s", Enum.Material.Wood)
+= ERROR t:1: invalid argument #2 to 'format' (string expected, got Vector3)
+? ("x"):rep(3), ("x"):rep(3, ","), ("x"):rep(0), ("abc"):reverse(), ("abc"):upper(), ("ABC"):lower(), ("abc"):len(), #"héllo"
+= "xxx" | "xxx" | "" | "cba" | "ABC" | "abc" | number:3 | number:6
+? ("a,b,c"):split(",")[2], #("a,b,c"):split(","), #("abc"):split(""), #(""):split(","), ("a b"):split()[1]
+= "b" | number:3 | number:3 | number:1 | "a b"
+? ("hello"):sub(2,3), ("hello"):sub(-3), ("hello"):sub(0), ("hello"):sub(10), ("hello"):byte(1,-1)
+= "el" | "llo" | "hello" | "" | number:104 | number:101 | number:108 | number:108 | number:111
+? ("hello"):find("l"), ("hello"):find("l",1,true), ("a.b"):find(".",1,true), ("hello"):find("xyz"), ("hello"):find("")
+= number:3 | number:3 | number:2 | nil:nil | number:1 | number:0
+? ("hello"):match("(h)(e)"), ("key=val"):match("(%w+)=(%w+)"), ("x"):match("y"), ("2024-01-02"):match("(%d+)-(%d+)")
+= "h" | "key" | nil:nil | "2024" | "01"
+? ("hello"):gsub("l","L"), ("hello"):gsub("l","L",1), ("hello"):gsub("l",{l="1"}), ("hello"):gsub("%w",function(c) return c.."." end)
+= "heLLo" | "heLlo" | "he11o" | "h.e.l.l.o." | number:5
+? ("hello"):gsub("(", "x")
+= "xhxexlxlxox" | number:6
+? local n = 0; for w in ("a b c"):gmatch("%a") do n += 1 end return n
+= number:3
+? string.char(72,105), string.pack("i4", 5):len(), string.unpack("i4", string.pack("i4", 5))
+= "Hi" | number:4 | number:5 | number:5
+? ("abc").foo
+= nil:nil
+? ("abc")[1]
+= nil:nil
+? ("abc"):foo()
+= ERROR t:1: attempt to call missing method 'foo' of string
+? "abc" < "abd", "a" < "B", "Z" < "a"
+= boolean:true | boolean:false | boolean:true
+? tostring(nil), tostring(true), tostring(1.5), tostring("x"), tostring(12345678901234567890)
+= "nil" | "true" | "1.5" | "x" | "12345678901234567000"
+? tostring()
+= ERROR t:1: missing argument #1
+? tonumber("5"), tonumber("5.5"), tonumber(" 5 "), tonumber("0x1F"), tonumber("abc"), tonumber("1e3"), tonumber("ff",16), tonumber("0b11"), tonumber("1_000"), tonumber(""), tonumber(nil)
+= number:5 | number:5.5 | number:5 | number:31 | nil:nil | number:1000 | number:255 | nil:nil | nil:nil | nil:nil | nil:nil
+? tonumber()
+= ERROR t:1: missing argument #1
+? type(nil), type(1), type("s"), type({}), type(print), type(coroutine.create(print)), type(buffer.create(1))
+= "nil" | "number" | "string" | "table" | "function" | "thread" | "buffer"
+? type()
+= ERROR t:1: missing argument #1
+? typeof(nil), typeof(1), typeof({}), typeof(print), typeof(coroutine.create(print)), typeof(buffer.create(1)), typeof(newproxy())
+= "nil" | "number" | "table" | "function" | "thread" | "buffer" | "userdata"
+? table.concat({1,2,3},"-"), table.concat({1,2,3},"-",2,3), table.concat({}), table.concat({1,2,3})
+= "1-2-3" | "2-3" | "" | "123"
+? table.concat({1,{},3})
+= ERROR t:1: invalid value (table) at index 2 in table for 'concat'
+? table.concat({1,nil,3})
+= ERROR t:1: invalid value (nil) at index 2 in table for 'concat'
+? table.find({1,2,3},2), table.find({1,2,3},5), table.find({1,2,3,2},2,3)
+= number:2 | nil:nil | number:4
+? local t = {1,2,3}; table.insert(t,4); table.insert(t,1,0); return table.concat(t,",")
+= "0,1,2,3,4"
+? local t = {1,2,3}; table.insert(t,10,5); return #t, t[10]
+= number:3 | number:5
+? local t = {1,2,3}; return table.remove(t), table.remove(t,1), #t, table.remove({}), table.remove(t,9)
+= number:3 | number:1 | number:1 | nil:nil
+? table.insert({1},1,2,3)
+= ERROR t:1: wrong number of arguments to 'insert'
+? table.insert(nil,1)
+= ERROR t:1: invalid argument #1 to 'insert' (table expected, got nil)
+? local t = {3,1,2}; table.sort(t); return table.concat(t,",")
+= "1,2,3"
+? local t = {3,1,2}; table.sort(t,function(a,b) return a>b end); return table.concat(t,",")
+= "3,2,1"
+? table.sort({3,"a",1})
+= ERROR attempt to compare string < number
+? table.sort({3,1,2,5,4}, function() return true end)
+= ERROR t:1: invalid order function for sorting
+? #table.create(5,0), table.create(3,"x")[3], #table.create(5)
+= number:5 | "x" | number:0
+? table.unpack({1,2,3}), unpack({1,2,3},2), select("#",1,nil,nil), select(2,"a","b","c"), select(-1,"a","b")
+= number:1 | number:2 | number:3 | "b" | "b"
+? select(0)
+= ERROR t:1: invalid argument #1 to 'select' (index out of range)
+? table.pack(1,nil,3).n, table.move({1,2,3},1,3,2)[3], table.maxn({1,2,[10]=1}), #table.clone({1,2})
+= number:3 | number:2 | number:10 | number:2
+? local t = table.freeze({1}); t[1] = 2
+= ERROR t:1: attempt to modify a readonly table
+? local t = table.freeze({1}); t.x = 2
+= ERROR t:1: attempt to modify a readonly table
+? table.isfrozen(table.freeze({})), table.isfrozen({}), table.isfrozen(Enum) 
+= ERROR t:1: invalid argument #1 to 'isfrozen' (table expected, got Enums)
+? table.clone(nil)
+= ERROR t:1: invalid argument #1 to 'clone' (table expected, got nil)
+? local t = {1,2}; table.clear(t); return #t, next(t)
+= number:0 | nil:nil
+? table.foreach({1}, function() end), table.getn({1,2}), table.foreachi({1}, function() end)
+= nil:nil | number:2
+? next({}), next({5}), rawlen({1,2}), rawget({a=1},"a"), rawequal("a","a")
+= nil:nil | number:1 | number:2 | number:1 | boolean:true
+? ipairs(nil)
+= ERROR t:1: invalid argument #1 to 'ipairs' (table expected, got nil)
+? pairs(nil)
+= ERROR t:1: invalid argument #1 to 'pairs' (table expected, got nil)
+? for i in 5 do end
+= ERROR t:1: attempt to iterate over a number value
+? for i,v in ipairs({1,2,nil,4}) do if i == 3 then return "past" end end return "stopped"
+= "stopped"
+? local s = 0; for i,v in {1,2,3} do s += v end return s
+= number:6
+? local s = 0; for i = 1,3 do s += i end for i = 3,1,-1 do s += i end return s
+= number:12
+? for i = 1,10,0 do end
+= 
+? pcall(error, "x")
+= boolean:false | "x"
+? pcall(error, "x", 0), pcall(error), pcall(error, nil), pcall(error, {1})
+= boolean:false | boolean:false | boolean:false | boolean:false | {1}
+? select(2, pcall(function() error("msg") end))
+= "t:1: msg"
+? select(2, pcall(function() error("msg", 0) end))
+= "msg"
+? select(2, pcall(function() error("msg", 2) end))
+= "msg"
+? type(select(2, pcall(function() error({code=1}) end)))
+= "table"
+? select(2, pcall(function() local x = nil; x() end))
+= "t:1: attempt to call a nil value"
+? pcall(5)
+= boolean:false | "attempt to call a number value"
+? pcall()
+= ERROR t:1: missing argument #1
+? xpcall(function() error("a",0) end, function(e) return e.."!" end)
+= boolean:false | "a!"
+? assert(false)
+= ERROR t:1: assertion failed!
+? assert(nil, "custom")
+= ERROR t:1: custom
+? assert(1, 2)
+= number:1 | number:2
+? assert(false, {1})
+= ERROR t:1: invalid argument #2 to 'assert' (string expected, got table)
+? assert()
+= ERROR t:1: missing argument #1
+? error()
+= ERROR nil:nil
+? error("plain", 0)
+= ERROR plain
+? coroutine.wrap(function(a) local b = coroutine.yield(a+1) return b*2 end)(1)
+= number:2
+? local c = coroutine.create(function(a) local b = coroutine.yield(a+1) return b*2 end); local _, x = coroutine.resume(c,1); local _, y = coroutine.resume(c,5); return x, y, coroutine.status(c), coroutine.resume(c)
+= number:2 | number:10 | "dead" | boolean:false | "cannot resume dead coroutine"
+? coroutine.isyieldable(), type(coroutine.running())
+= boolean:true | "thread"
+? local c = coroutine.create(function() coroutine.yield() end); coroutine.resume(c); return coroutine.close(c), coroutine.status(c)
+= boolean:true | "dead"
+? bit32.band(6,3), bit32.bor(6,3), bit32.bxor(6,3), bit32.bnot(0), bit32.lshift(1,4), bit32.rshift(16,4), bit32.arshift(-16,2), bit32.extract(255,4,4), bit32.replace(0,15,4,4), bit32.countlz(1), bit32.countrz(8), bit32.byteswap(1), bit32.lrotate(1,31), bit32.btest(6,1)
+= number:2 | number:7 | number:5 | number:4294967295 | number:16 | number:1 | number:4294967292 | number:15 | number:240 | number:31 | number:3 | number:16777216 | number:2147483648 | boolean:false
+? utf8.char(233,8364), utf8.len("héé"), utf8.codepoint("é",1), utf8.offset("héé",3), utf8.charpattern, utf8.len("\xff")
+= "\xc3\xa9\xe2\x82\xac" | number:3 | number:233 | number:4 | "[\x00-\xc2-\xf4][\x80-\xbf]*" | nil:nil | number:1
+? utf8.nfcnormalize("e\u{301}") == "é", utf8.nfdnormalize("é") == "e\u{301}"
+= boolean:true | boolean:true
+? local n=0 for f,l in utf8.graphemes("e\u{301}a") do n+=1 end return n
+= number:2
+? local b = buffer.create(8); buffer.writei32(b,0,-5); buffer.writef32(b,4,1.5); return buffer.readi32(b,0), buffer.readf32(b,4), buffer.len(b), buffer.readu8(b,0)
+= number:-5 | number:1.5 | number:8 | number:251
+? buffer.tostring(buffer.fromstring("hi")), tostring(buffer.create(1)) ~= nil
+= "hi" | boolean:true
+? buffer.readi32(buffer.create(2),0)
+= ERROR t:1: buffer access out of bounds
+? buffer.writebits(buffer.create(2),0,4,15), buffer.readbits(buffer.fromstring("\xff"),0,4)
+= nil:nil | number:15
+? os.time({year=2020,month=1,day=1,hour=0}), os.date("!%Y-%m-%d %H:%M:%S", 0), os.date("!*t",0).year, os.date("!%c",0), os.date("!%x %X %p %A %B %j",0), os.difftime(5,3)
+= number:1577836800 | "1970-01-01 00:00:00" | number:1970 | "Thu Jan  1 00:00:00 1970" | "01/01/70 00:00:00 AM Thursday January 001" | number:2
+? os.date("*t").isdst ~= nil, type(os.clock()), type(os.time()), type(tick()), type(time()), type(elapsedTime()), type(workspace.DistributedGameTime), type(DateTime.now().UnixTimestamp)
+= boolean:true | "number" | "number" | "number" | "number" | "number" | "number" | "number"
+? os.getenv
+= nil:nil
+? os.execute
+= nil:nil
+? io
+= nil:nil
+# Our C functions have no name for `debug.info` to give.
+?known debug.info(1,"sl"), debug.info(print,"n"), debug.info(function(a,b) end,"a")
+= "t" | "print" | number:2 | boolean:false
+# The category is that of whoever asks: Studio was asked through its assistant.
+?known type(debug.traceback()), debug.traceback("msg") ~= nil, debug.getmemorycategory(), debug.setmemorycategory("x")
+= "string" | boolean:true | "=AssistantCommand" | "=AssistantCommand"
+? debug.getinfo
+= nil:nil
+? loadstring("return 1+1")()
+= number:2
+? loadstring("return +")
+= nil:nil | "[string "return +"]:1: Expected identifier when parsing expression, got '+'"
+? loadstring("x = = 1")
+= nil:nil | "[string "x = = 1"]:1: Expected identifier when parsing expression, got '='"
+? require
+= function:function: 0xe5922e0f4a3e630e
+? require(part)
+= ERROR Attempted to call require with invalid argument(s).
+? require(nil)
+= ERROR Attempted to call require with invalid argument(s).
+? getfenv ~= nil, setfenv ~= nil, newproxy ~= nil, rawset ~= nil, collectgarbage("count") > 0, gcinfo() > 0
+= boolean:true | boolean:true | boolean:true | boolean:true | boolean:true | boolean:true
+? collectgarbage("collect")
+= ERROR t:1: collectgarbage must be called with 'count'; use gcinfo() instead
+? _VERSION, _G ~= nil, shared ~= nil, _G == shared
+= "Luau" | boolean:true | boolean:true | boolean:false
+? _G.dumbx = 5; return _G.dumbx, dumbx
+= number:5 | nil:nil
+? script
+= nil:nil
+? plugin
+= nil:nil
+# `PluginManager` makes plugins of a running Studio.
+?known type(settings), type(UserSettings), type(stats), type(delay), type(spawn), type(wait), type(printidentity), type(ypcall), type(Delay), type(Spawn), type(Wait), type(DebuggerManager), type(PluginManager), type(warn), type(version), type(elapsedTime), type(ElapsedTime), type(Stats), type(Version)
+= "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function" | "function"
+? type(task.wait), type(task.spawn), type(task.defer), type(task.delay), type(task.cancel), type(task.synchronize), type(task.desynchronize), task.nope
+= "function" | "function" | "function" | "function" | "function" | "function" | "function" | nil:nil
+? type(task.wait()), task.wait(0.05) >= 0.05, type(wait()), select("#", wait())
+= "number" | boolean:true | "number" | number:2
+? local r = {}; task.spawn(function() table.insert(r,"spawn") end); task.defer(function() table.insert(r,"defer") end); table.insert(r,"main"); task.wait(); return table.concat(r,",")
+= "spawn,main,defer"
+? local x; task.spawn(function(...) x = select("#",...) end, 1, nil, 3); return x
+= number:3
+? local x = 0; local t = task.delay(0.02,function() x = 1 end); task.cancel(t); task.wait(0.06); return x
+= number:0
+? task.cancel(5)
+= ERROR t:1: invalid argument #1 to 'cancel' (thread expected, got number)
+? task.spawn(5)
+= ERROR t:1: invalid argument #1 to 'spawn' (function or thread expected)
+? task.delay("x", print)
+= ERROR t:1: invalid argument #1 to 'delay' (number expected, got string)
+? typeof(task.spawn(function() end)), typeof(task.delay(0,function() end))
+= "thread" | "thread"
+? local t = task.spawn(function() task.wait(9) end); task.cancel(t); return coroutine.status(t)
+= "dead"
+? local n; coroutine.wrap(function() task.wait(0.01); n = 1 end)(); task.wait(0.05); return n
+= number:1
+? select("#", print("probe")), select("#", warn("probe"))
+= number:0 | number:0
+? print
+= function:function: 0x6cf57390cb7172ba
+? tostring(print):sub(1,9), tostring({}):sub(1,6), tostring(coroutine.create(print)):sub(1,7)
+= "function:" | "table:" | "thread:"
+? local a <const> = 1; return a
+= SYNTAX t:1: Expected identifier when parsing expression, got '<'
+? local a: number = "x" :: any; return a
+= "x"
+? local x = 5; x += 1; x *= 2; x //= 5; x ..= "a"; return x
+= "2a"
+? if true then return `a{1+1}b{Vector3.new(1,2,3)}` end
+= "a2b1, 2, 3"
+? local a = if false then 1 elseif nil then 2 else 3; return a
+= number:3
+? for i = 1, 3 do if i == 2 then continue end if i == 3 then return i end end
+= number:3
+? goto x
+= SYNTAX t:1: Incomplete statement: expected assignment or a function call
+? != 5
+= SYNTAX t:1: Expected identifier when parsing expression, got '!'
+? local t = setmetatable({}, {__index = function(_, k) return k .. "!" end, __call = function(_, a) return a end, __tostring = function() return "T" end, __len = function() return 9 end, __unm = function() return "neg" end, __concat = function() return "cat" end, __eq = function() return true end, __lt = function() return true end, __idiv = function() return "id" end, __iter = function() return next, {1} end}); return t.x, t(4), tostring(t), #t, -t, t .. "a", t < t, t // 1
+= "x!" | number:4 | "T" | number:9 | "neg" | "cat" | boolean:true | "id"
+? setmetatable({}, {__metatable = "locked"}) ~= nil, getmetatable(setmetatable({}, {__metatable = "locked"})), getmetatable("").__index == string, getmetatable("")
+= boolean:true | "locked" | boolean:false | "The metatable is locked"
+? setmetatable(setmetatable({}, {__metatable = "locked"}), {})
+= ERROR t:1: cannot change a protected metatable
+? string.foo = 1
+= ERROR t:1: attempt to modify a readonly table
+? math.pi = 3
+= ERROR t:1: attempt to modify a readonly table
+? game.HttpService:JSONEncode({a=1}), game.HttpService:JSONEncode({1,2,3}), game.HttpService:JSONEncode({}), game.HttpService:JSONEncode("x"), game.HttpService:JSONEncode(nil), game.HttpService:JSONEncode(1.5), game.HttpService:JSONEncode(true)
+= "{"a":1}" | "[1,2,3]" | "[]" | ""x"" | "null" | "1.5" | "true"
+? game.HttpService:JSONEncode({1,nil,3}), game.HttpService:JSONEncode({[1]="a",b="c"}), game.HttpService:JSONEncode({[5]="a"})
+= "[1,null,3]" | "["a"]" | "{"5":"a"}"
+? game.HttpService:JSONEncode({Vector3.new(1,2,3)}), game.HttpService:JSONEncode({part}), game.HttpService:JSONEncode({print})
+= "[null]" | "[null]" | "[null]"
+? game.HttpService:JSONEncode("a\"\n/é\\"), game.HttpService:JSONEncode(0/0), game.HttpService:JSONEncode(1/0), game.HttpService:JSONEncode(1e20), game.HttpService:JSONEncode(0.1)
+= ""a\"\n/\xc3\xa9\\"" | "{"m":null,"t":"numeric","v":"nan"}" | "{"m":null,"t":"numeric","v":"inf"}" | "100000000000000000000" | "0.1"
+? local t = {}; t.t = t; return game.HttpService:JSONEncode(t)
+= ERROR tables cannot be cyclic
+? game.HttpService:JSONDecode('{"a":[1,2,{"b":null}],"c":"x\\u00e9"}').a[2], game.HttpService:JSONDecode('null'), game.HttpService:JSONDecode('5'), game.HttpService:JSONDecode('"s"')
+= number:2 | nil:nil | number:5 | "s"
+? game.HttpService:JSONDecode('{bad')
+= ERROR Can't parse JSON
+? game.HttpService:JSONDecode('')
+= ERROR Can't parse JSON
+? #game.HttpService:GenerateGUID(), #game.HttpService:GenerateGUID(false), game.HttpService:GenerateGUID():sub(1,1)
+= number:38 | number:36 | "{"
+? game.HttpService:UrlEncode("a b&c/é")
+= "a%20b%26c%2F%C3%A9"
+? vector.create(1,2,3), vector.magnitude(vector.create(3,4,0)), vector.normalize(vector.create(3,4,0)), vector.dot(vector.one, vector.one), vector.create(1,2)
+= Vector3:1, 2, 3 | number:5 | Vector3:0.6000000238418579, 0.800000011920929, 0 | number:3 | Vector3:1, 2, 0
+? vector.create(1,2,3) == Vector3.new(1,2,3), typeof(vector.create(1,2,3))
+= boolean:true | "Vector3"
+? local p = Instance.new("Part"); return p.Size, p.Position, p.CFrame, p.Anchored, p.CanCollide, p.Transparency, p.Color, p.BrickColor, p.Material, p.Shape, p.Mass, p.Orientation, p.Rotation
+= Vector3:4, 1.2000000476837158, 2 | Vector3:0, 0, 0 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | boolean:false | boolean:true | number:0 | Color3:0.639216, 0.635294, 0.647059 | BrickColor:Medium stone grey | EnumItem:Enum.Material.Plastic | EnumItem:Enum.PartType.Block | number:6.720000267028809 | Vector3:0, 0, 0 | Vector3:0, 0, 0
+? local p = Instance.new("Part"); return p.CanTouch, p.CanQuery, p.CastShadow, p.Massless, p.Reflectance, p.Locked, p.TopSurface, p.BottomSurface, p.CollisionGroup, p.CollisionGroupId, p.RootPriority, p.AssemblyMass, p.AssemblyLinearVelocity, p.Velocity, p.ResizeIncrement, p.ResizeableFaces, p.CenterOfMass, p.AssemblyCenterOfMass, p.AssemblyRootPart == p, p.CustomPhysicalProperties, p.CurrentPhysicalProperties, p.MaterialVariant, p.PivotOffset, p.ExtentsSize, p.ExtentsCFrame, p.LocalTransparencyModifier, p.ReceiveAge, p.AudioCanCollide, p.EnableFluidForces
+= boolean:true | boolean:true | boolean:true | boolean:false | number:0 | boolean:false | EnumItem:Enum.SurfaceType.Studs | EnumItem:Enum.SurfaceType.Inlet | "Default" | number:0 | number:0 | number:6.720000267028809 | Vector3:0, 0, 0 | Vector3:0, 0, 0 | number:1 | Faces:Right, Top, Back, Left, Bottom, Front | Vector3:0, 0, 0 | Vector3:0, 0, 0 | boolean:false | nil:nil | PhysicalProperties:0.699999988, 0.300000012, 0.5, 1, 1, 0.300000012 | "" | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:4, 1.2000000476837158, 2 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | number:0 | number:0 | boolean:true | boolean:true
+? local p = Instance.new("Part"); p.Size = Vector3.new(0,0,0); return p.Size
+= Vector3:0.0010000000474974513, 0.0010000000474974513, 0.0010000000474974513
+? local p = Instance.new("Part"); p.Size = Vector3.new(-1,1,1); return p.Size
+= Vector3:0.0010000000474974513, 1, 1
+? local p = Instance.new("Part"); p.Size = Vector3.new(5000,1,1); return p.Size
+= Vector3:2048, 1, 1
+? local p = Instance.new("Part"); p.Size = 5
+= ERROR Unable to assign property Size. Vector3 expected, got number
+? local p = Instance.new("Part"); p.Size = "1,2,3"
+= ERROR Unable to assign property Size. Vector3 expected, got string
+? local p = Instance.new("Part"); p.Size = nil
+= ERROR Unable to assign property Size. Vector3 expected, got nil
+? local p = Instance.new("Part"); p.Size = Vector2.new(1,2)
+= ERROR Unable to assign property Size. Vector3 expected, got Vector2
+? local p = Instance.new("Part"); p.Position = Vector3.new(1,2,3); return p.CFrame, p.Position
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:1, 2, 3
+? local p = Instance.new("Part"); p.Position = CFrame.new()
+= ERROR Unable to assign property Position. Vector3 expected, got CFrame
+? local p = Instance.new("Part"); p.CFrame = Vector3.new()
+= ERROR Unable to assign property CFrame. CoordinateFrame expected, got Vector3
+? local p = Instance.new("Part"); p.Orientation = Vector3.new(0,90,0); return p.CFrame, p.Rotation, p.Orientation
+= CFrame:0, 0, 0, -4.37113883e-08, 0, 1, 0, 1, -0, -1, 0, -4.37113883e-08 | Vector3:0, 90, 0 | Vector3:0, 90, 0
+? local p = Instance.new("Part"); p.Rotation = Vector3.new(10,20,30); return p.CFrame, p.Rotation, p.Orientation
+= CFrame:0, 0, 0, 0.813797653, -0.469846308, 0.342020154, 0.543838143, 0.823172927, -0.163175926, -0.204874128, 0.3187958, 0.925416529 | Vector3:10, 20, 30 | Vector3:9.390999794006348, 20.284000396728516, 33.45100021362305
+? local p = Instance.new("Part"); p.Position = Vector3.new(1,1,1); p.Orientation = Vector3.new(45,0,0); p.Position = Vector3.new(2,2,2); return p.CFrame
+= CFrame:2, 2, 2, 1, 0, 0, 0, 0.707106769, -0.707106769, 0, 0.707106769, 0.707106769
+? local p = Instance.new("Part"); p.Anchored = 1
+= 
+? local p = Instance.new("Part"); p.Anchored = "true"
+= 
+? local p = Instance.new("Part"); p.Anchored = nil
+= 
+? local p = Instance.new("Part"); p.Transparency = "0.5"; return p.Transparency
+= number:0.5
+? local p = Instance.new("Part"); p.Transparency = "x"
+= 
+? local p = Instance.new("Part"); p.Transparency = 5; return p.Transparency
+= number:5
+? local p = Instance.new("Part"); p.Transparency = -1; return p.Transparency
+= number:-1
+? local p = Instance.new("Part"); p.Transparency = 0.1; return p.Transparency, p.Transparency == 0.1
+= number:0.10000000149011612 | boolean:false
+? local p = Instance.new("Part"); p.Reflectance = 5; return p.Reflectance
+= number:5
+? local p = Instance.new("Part"); p.Material = "Wood"; return p.Material
+= EnumItem:Enum.Material.Wood
+? local p = Instance.new("Part"); p.Material = 512; return p.Material
+= EnumItem:Enum.Material.Wood
+? local p = Instance.new("Part"); p.Material = "Nope"
+= ERROR Unable to assign property Material. Invalid value "Nope" for enum Material
+? local p = Instance.new("Part"); p.Material = 3
+= ERROR Unable to assign property Material. Invalid value 3 for enum Material
+? local p = Instance.new("Part"); p.Material = Enum.KeyCode.W
+= ERROR Unable to assign property Material. EnumItem of type Material expected, got an EnumItem of type KeyCode
+? local p = Instance.new("Part"); p.Material = nil
+= ERROR Unable to assign property Material. EnumItem, number, or string expected, got nil
+? local p = Instance.new("Part"); p.Color = Color3.new(1,0,0); return p.Color, p.BrickColor
+= Color3:1, 0, 0 | BrickColor:Really red
+? local p = Instance.new("Part"); p.BrickColor = BrickColor.new("Bright red"); return p.Color, p.BrickColor
+= Color3:0.768627, 0.156863, 0.109804 | BrickColor:Bright red
+? local p = Instance.new("Part"); p.BrickColor = Color3.new()
+= ERROR Unable to assign property BrickColor. BrickColor expected, got Color3
+? local p = Instance.new("Part"); p.BrickColor = "Bright red"
+= ERROR Unable to assign property BrickColor. BrickColor expected, got string
+? local p = Instance.new("Part"); p.Color = BrickColor.new("Bright red")
+= ERROR Unable to assign property Color. Color3 expected, got BrickColor
+? local p = Instance.new("Part"); p.Color = Color3.new(2,0.123,-1); return p.Color
+= Color3:0.996078, 0.121569, 0.00392157
+? local p = Instance.new("Part"); p.Shape = Enum.PartType.Ball; p.Size = Vector3.new(1,2,3); return p.Size
+= Vector3:1, 2, 3
+? local p = Instance.new("Part"); p.Size = Vector3.new(1,2,3); p.Shape = "Ball"; return p.Size, p.Mass
+= Vector3:1, 2, 3 | number:0.36651915311813354
+? local p = Instance.new("Part"); p.Shape = "Cylinder"; p.Size = Vector3.new(4,2,3); return p.Size, p.Mass
+= Vector3:4, 2, 3 | number:8.796459197998047
+? local p = Instance.new("Part"); p.Size = Vector3.new(2,2,2); p.Material = "Wood"; return p.Mass, p:GetMass()
+= number:2.799999952316284 | number:2.799999952316284
+? local p = Instance.new("Part"); p.CustomPhysicalProperties = PhysicalProperties.new(1,1,1); return p.Mass, p.CustomPhysicalProperties
+= number:9.600000381469727 | PhysicalProperties:1, 1, 1, 1, 1, 1
+? local p = Instance.new("Part"); p.Mass = 5
+= ERROR Unable to assign property Mass. Property is read only
+? local p = Instance.new("Part"); p.Name = ("x"):rep(150); return #p.Name
+= number:100
+? local p = Instance.new("WedgePart"); return p.Mass, p.Size
+= number:3.3600001335144043 | Vector3:4, 1.2000000476837158, 2
+? local p = Instance.new("CornerWedgePart"); return p.Mass, p.Size
+= number:1.8666666746139526 | Vector3:2, 2, 2
+? local p = Instance.new("TrussPart"); return p.Mass, p.Size, p.Style
+= number:5.599999904632568 | Vector3:2, 2, 2 | EnumItem:Enum.Style.AlternatingSupports
+? local p = Instance.new("SpawnLocation"); return p.Enabled, p.Neutral, p.Duration, p.TeamColor, p.AllowTeamChangeOnTouch, p.Size, p.Name, p.Anchored
+= boolean:true | boolean:true | number:10 | BrickColor:Medium stone grey | boolean:false | Vector3:4, 1.2000000476837158, 2 | "SpawnLocation" | boolean:false
+? local p = Instance.new("Seat"); return p.Disabled, p.Occupant, p.Size
+= boolean:false | nil:nil | Vector3:4, 1.2000000476837158, 2
+? local p = Instance.new("VehicleSeat"); return p.MaxSpeed, p.Torque, p.TurnSpeed, p.Throttle, p.Steer, p.ThrottleFloat, p.HeadsUpDisplay, p.Size
+= number:25 | number:10 | number:1 | number:0 | number:0 | number:0 | boolean:true | Vector3:4, 1.2000000476837158, 2
+? local p = Instance.new("MeshPart"); return p.MeshId, p.TextureID, p.Size, p.MeshSize, p.CollisionFidelity, p.RenderFidelity, p.DoubleSided
+= "" | "" | Vector3:4, 1.2000000476837158, 2 | Vector3:0, 0, 0 | EnumItem:Enum.CollisionFidelity.Box | EnumItem:Enum.RenderFidelity.Automatic | boolean:false
+? local p = Instance.new("MeshPart"); p.MeshId = "rbxassetid://1"
+= ERROR The current thread cannot write 'MeshId' (lacking capability NotAccessible)
+? local m = Instance.new("Model"); return m.PrimaryPart, m.WorldPivot, m:GetPivot(), m:GetExtentsSize(), m:GetBoundingBox(), m:GetScale(), m.LevelOfDetail, m.ModelStreamingMode
+= nil:nil | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:0, 0, 0 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | number:1 | EnumItem:Enum.ModelLevelOfDetail.Automatic | EnumItem:Enum.ModelStreamingMode.Default
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); p.Position = Vector3.new(5,5,5); return m:GetPivot(), m:GetExtentsSize(), m:GetBoundingBox()
+= CFrame:5, 5, 5, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:4, 1.2000000476837158, 2 | CFrame:5, 5, 5, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:4, 1.2000000476837158, 2
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m:PivotTo(CFrame.new(1,2,3)); return p.Position, m:GetPivot()
+= Vector3:1, 2, 3 | CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m.PrimaryPart = p; m:SetPrimaryPartCFrame(CFrame.new(1,2,3)); return p.Position, m:GetPrimaryPartCFrame()
+= Vector3:1, 2, 3 | CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local m = Instance.new("Model"); m:SetPrimaryPartCFrame(CFrame.new())
+= ERROR Model:SetPrimaryPartCFrame() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.
+? local m = Instance.new("Model"); m:GetPrimaryPartCFrame()
+= ERROR Model:GetPrimaryPartCFrame() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.
+# Studio looks whether the part is in the model when the model next changes, we at every read.
+?known local m = Instance.new("Model"); m.PrimaryPart = part; return m.PrimaryPart
+= Instance:P
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m.PrimaryPart = p; p.Parent = nil; return m.PrimaryPart
+= nil:nil
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m:ScaleTo(2); return p.Size, m:GetScale()
+= Vector3:8, 2.4000000953674316, 4 | number:2
+? local m = Instance.new("Model"); m:ScaleTo(0)
+= ERROR Only positive non-zero scale values are allowed.
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m:MoveTo(Vector3.new(500,900,500)); return p.Position
+= Vector3:0, 0, 0
+? local m = Instance.new("Model"); local p = Instance.new("Part", m); m:TranslateBy(Vector3.new(1,2,3)); return p.Position
+= Vector3:1, 2, 3
+? local m = Instance.new("Model"); return m:BreakJoints(), m:MakeJoints()
+= nil:nil
+? part:GetPivot(), part.PivotOffset
+= CFrame:0, 700, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? part:PivotTo(CFrame.new(0,500,0)); return part.CFrame
+= CFrame:0, 500, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? part:GetTouchingParts()[1], part:GetConnectedParts()[1] == part, part:GetJoints()[1], part:GetRootPart() == part
+= nil:nil | boolean:true | nil:nil | boolean:true
+? part:CanSetNetworkOwnership()
+= boolean:false | "Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts."
+? part:SetNetworkOwner(nil)
+= ERROR Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.
+? part:GetNetworkOwner()
+= ERROR Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.
+? part:IsGrounded()
+= boolean:true
+? part:Resize(Enum.NormalId.Top, 1); return part.Size
+= Vector3:4, 2.200000047683716, 2
+? part:GetVelocityAtPosition(Vector3.zero)
+= Vector3:0, 0, 0
+? part:ApplyImpulse(Vector3.new(1,0,0))
+= 
+? part:GetClosestPointOnSurface(Vector3.new(0,999,0))
+= Vector3:0, 501.6000061035156, 0
+? part:BreakJoints()
+= 
+? part:CanCollideWith(part)
+= boolean:false
+? part:GetNoCollisionConstraints()[1]
+= nil:nil
+? local h = Instance.new("Humanoid"); return h.Health, h.MaxHealth, h.WalkSpeed, h.JumpPower, h.JumpHeight, h.UseJumpPower, h.HipHeight, h.AutoRotate, h.RigType, h.DisplayName, h.Jump, h.Sit, h.PlatformStand, h.FloorMaterial, h.MoveDirection, h.RootPart, h.SeatPart, h.TargetPoint, h.WalkToPoint, h.WalkToPart, h.BreakJointsOnDeath, h.RequiresNeck, h.MaxSlopeAngle, h.NameDisplayDistance, h.HealthDisplayDistance, h.HealthDisplayType, h.DisplayDistanceType, h.NameOcclusion, h.CameraOffset, h.AutoJumpEnabled, h.AutomaticScalingEnabled, h.EvaluateStateMachine
+= number:100 | number:100 | number:16 | number:50 | number:7.199999809265137 | boolean:true | number:0 | boolean:true | EnumItem:Enum.HumanoidRigType.R6 | "" | boolean:false | boolean:false | boolean:false | EnumItem:Enum.Material.Air | Vector3:0, 0, 0 | nil:nil | nil:nil | Vector3:0, 0, 0 | Vector3:0, 0, 0 | nil:nil | boolean:true | boolean:true | number:89 | number:100 | number:100 | EnumItem:Enum.HumanoidHealthDisplayType.DisplayWhenDamaged | EnumItem:Enum.HumanoidDisplayDistanceType.Viewer | EnumItem:Enum.NameOcclusion.OccludeAll | Vector3:0, 0, 0 | boolean:true | boolean:true | boolean:true
+? local h = Instance.new("Humanoid"); return h:GetState()
+= EnumItem:Enum.HumanoidStateType.None
+? local h = Instance.new("Humanoid"); h.Health = 500; return h.Health
+= number:100
+? local h = Instance.new("Humanoid"); h.Health = -5; return h.Health
+= number:0
+? local h = Instance.new("Humanoid"); h.MaxHealth = 50; return h.Health, h.MaxHealth
+= number:100 | number:50
+? local h = Instance.new("Humanoid"); h:TakeDamage(30); return h.Health
+= number:70
+? local h = Instance.new("Humanoid"); h.WalkSpeed = -5; return h.WalkSpeed
+= number:0
+? local h = Instance.new("Humanoid"); return h:GetStateEnabled(Enum.HumanoidStateType.Jumping), h:SetStateEnabled("Jumping", false), h:GetStateEnabled("Jumping")
+= boolean:true | nil:nil | boolean:false
+? local h = Instance.new("Humanoid"); return #h:GetPlayingAnimationTracks(), #h:GetAccessories()
+= number:0 | number:0
+? local h = Instance.new("Humanoid"); return h:GetAppliedDescription()
+= Instance:HumanoidDescription
+? local h = Instance.new("Humanoid"); h:LoadAnimation(Instance.new("Animation"))
+= ERROR LoadAnimation requires the asset id to not be empty
+? local s = Instance.new("StringValue"); s.Value = 5; return s.Value, s.Name
+= "5" | "Value"
+? local s = Instance.new("StringValue"); s.Value = nil
+= ERROR Unable to assign property Value. string expected, got nil
+? local s = Instance.new("StringValue"); s.Value = true
+= ERROR Unable to assign property Value. string expected, got boolean
+? local s = Instance.new("IntValue"); s.Value = 5.7; return s.Value, s.Name
+= number:6 | "Value"
+? local s = Instance.new("IntValue"); s.Value = -5.7; return s.Value
+= number:-6
+? local s = Instance.new("IntValue"); s.Value = "7"; return s.Value
+= number:7
+? local s = Instance.new("IntValue"); s.Value = 2^40; return s.Value
+= number:1099511627776
+? local s = Instance.new("NumberValue"); s.Value = 0.1; return s.Value, s.Value == 0.1, s.Name
+= number:0.1 | boolean:true | "Value"
+? local s = Instance.new("NumberValue"); s.Value = "x"
+= 
+? local s = Instance.new("BoolValue"); s.Value = true; return s.Value, s.Name
+= boolean:true | "Value"
+? local s = Instance.new("BoolValue"); s.Value = 1
+= 
+? local s = Instance.new("BoolValue"); s.Value = "x"
+= 
+? local s = Instance.new("ObjectValue"); s.Value = part; return s.Value == part, s.Name
+= boolean:true | "Value"
+? local s = Instance.new("ObjectValue"); s.Value = nil; return s.Value
+= nil:nil
+? local s = Instance.new("ObjectValue"); s.Value = game; return s.Value == game
+= boolean:true
+? local s = Instance.new("ObjectValue"); s.Value = workspace; return s.Value == workspace
+= boolean:true
+? local s = Instance.new("ObjectValue"); s.Value = 5
+= ERROR Unable to assign property Value. Instance expected, got number
+? local s = Instance.new("Vector3Value"); s.Value = Vector3.new(1,2,3); return s.Value, s.Name
+= Vector3:1, 2, 3 | "Value"
+? local s = Instance.new("CFrameValue"); return s.Value, s.Name
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | "Value"
+? local s = Instance.new("Color3Value"); return s.Value, s.Name
+= Color3:0, 0, 0 | "Value"
+? local s = Instance.new("BrickColorValue"); return s.Value, s.Name
+= BrickColor:Medium stone grey | "Value"
+? local s = Instance.new("RayValue"); return s.Value, s.Name
+= Ray:{0, 0, 0}, {0, 0, 0} | "Value"
+? local s = Instance.new("IntConstrainedValue"); s.MaxValue = 5; s.Value = 10; return s.Value
+= number:5
+? local s = Instance.new("DoubleConstrainedValue"); s.Value = 10; return s.Value, s.MaxValue
+= number:1 | number:1
+? local g = Instance.new("TextLabel"); return g.Text, g.TextSize, g.Font, g.FontFace, g.TextColor3, g.TextScaled, g.TextWrapped, g.TextXAlignment, g.TextYAlignment, g.Size, g.Position, g.AnchorPoint, g.BackgroundColor3, g.BackgroundTransparency, g.BorderSizePixel, g.BorderColor3, g.BorderMode, g.Visible, g.ZIndex, g.LayoutOrder, g.RichText, g.ContentText, g.TextTransparency, g.TextStrokeTransparency, g.TextStrokeColor3, g.TextTruncate, g.LineHeight, g.MaxVisibleGraphemes, g.AutomaticSize, g.ClipsDescendants, g.Active, g.Selectable, g.Rotation, g.SizeConstraint, g.LocalizedText
+= "Label" | number:8 | EnumItem:Enum.Font.Legacy | Font:Font { Family = rbxasset://fonts/families/LegacyArial.json, Weight = Regular, Style = Normal } | Color3:0.105882, 0.164706, 0.207843 | boolean:false | boolean:false | EnumItem:Enum.TextXAlignment.Center | EnumItem:Enum.TextYAlignment.Center | UDim2:{0, 0}, {0, 0} | UDim2:{0, 0}, {0, 0} | Vector2:0, 0 | Color3:0.639216, 0.635294, 0.647059 | number:0 | number:1 | Color3:0.105882, 0.164706, 0.207843 | EnumItem:Enum.BorderMode.Outline | boolean:true | number:1 | number:0 | boolean:false | "Label" | number:0 | number:1 | Color3:0, 0, 0 | EnumItem:Enum.TextTruncate.None | number:1 | number:-1 | EnumItem:Enum.AutomaticSize.None | boolean:false | boolean:false | boolean:false | number:0 | EnumItem:Enum.SizeConstraint.RelativeXY | ""
+? local g = Instance.new("TextLabel"); g.Text = 5; return g.Text
+= "5"
+? local g = Instance.new("TextLabel"); g.Text = nil
+= ERROR Unable to assign property Text. string expected, got nil
+? local g = Instance.new("TextLabel"); g.Text = true
+= ERROR Unable to assign property Text. string expected, got boolean
+? local g = Instance.new("TextLabel"); g.TextSize = 500; return g.TextSize
+= number:100
+? local g = Instance.new("TextLabel"); g.TextSize = 0; return g.TextSize
+= number:1
+? local g = Instance.new("TextLabel"); g.Font = "Arial"; return g.Font, g.FontFace
+= EnumItem:Enum.Font.Arial | Font:Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal }
+? local g = Instance.new("TextLabel"); g.FontFace = Font.fromEnum("GothamBold"); return g.Font
+= ERROR Invalid value for enum 'Font'
+? local g = Instance.new("TextLabel"); g.TextColor = BrickColor.new("Bright red"); return g.TextColor3
+= Color3:0.768628, 0.156863, 0.109804
+? local g = Instance.new("TextLabel"); g.RichText = true; g.Text = "<b>hi</b>"; return g.ContentText, g.Text
+= "hi" | "<b>hi</b>"
+? local g = Instance.new("TextLabel"); g.Size = UDim2.new(1,1); return g.Size
+= UDim2:{1, 1}, {0, 0}
+? local g = Instance.new("TextLabel"); g.Size = Vector2.new()
+= ERROR Unable to assign property Size. UDim2 expected, got Vector2
+? local g = Instance.new("TextLabel"); g.BackgroundTransparency = 5; return g.BackgroundTransparency
+= number:5
+? local g = Instance.new("TextLabel"); g.BorderSizePixel = -4; return g.BorderSizePixel
+= number:0
+? local g = Instance.new("TextLabel"); g.ZIndex = 1.6; return g.ZIndex
+= number:1
+? local g = Instance.new("TextLabel"); g.Rotation = 725; return g.Rotation, g.AbsoluteRotation
+= number:725 | number:0
+? local g = Instance.new("TextLabel"); return g.TextBounds, g.TextFits, g.AbsoluteSize, g.AbsolutePosition
+= Vector2:0, 0 | boolean:false | Vector2:0, 0 | Vector2:0, 0
+? local g = Instance.new("TextButton"); return g.Text, g.AutoButtonColor, g.Modal, g.Selected, g.Active, g.Selectable, g.Name, g.Style
+= "Button" | boolean:true | boolean:false | boolean:false | boolean:true | boolean:true | "TextButton" | EnumItem:Enum.ButtonStyle.Custom
+? local g = Instance.new("TextBox"); return g.Text, g.PlaceholderText, g.ClearTextOnFocus, g.MultiLine, g.CursorPosition, g.SelectionStart, g.TextEditable, g:IsFocused(), g.PlaceholderColor3, g.Active
+= "TextBox" | "" | boolean:true | boolean:false | number:1 | number:-1 | boolean:true | boolean:false | Color3:0.5, 0.5, 0.5 | boolean:true
+? local g = Instance.new("Frame"); return g.Size, g.Style, g.BackgroundColor3, g.Name, g.Active, g.Parent, g.GuiState, g.Interactable
+= UDim2:{0, 0}, {0, 0} | EnumItem:Enum.FrameStyle.Custom | Color3:0.639216, 0.635294, 0.647059 | "Frame" | boolean:false | nil:nil | EnumItem:Enum.GuiState.Idle | boolean:true
+? local g = Instance.new("ImageLabel"); return g.Image, g.ImageColor3, g.ImageTransparency, g.ScaleType, g.SliceCenter, g.TileSize, g.ResampleMode, g.ImageRectOffset, g.IsLoaded, g.ImageContent, g.SliceScale
+= "" | Color3:1, 1, 1 | number:0 | EnumItem:Enum.ScaleType.Stretch | Rect:0, 0, 0, 0 | UDim2:{1, 0}, {1, 0} | EnumItem:Enum.ResamplerMode.Default | Vector2:0, 0 | boolean:false | Content:Content{SourceType=None} | number:1
+? local g = Instance.new("ImageButton"); return g.HoverImage, g.PressedImage, g.AutoButtonColor
+= "" | "" | boolean:true
+? local g = Instance.new("ScrollingFrame"); return g.CanvasSize, g.CanvasPosition, g.ScrollBarThickness, g.ScrollingDirection, g.AutomaticCanvasSize, g.ElasticBehavior, g.ClipsDescendants, g.ScrollingEnabled, g.ScrollBarImageColor3, g.VerticalScrollBarInset
+= UDim2:{0, 0}, {2, 0} | Vector2:0, 0 | number:12 | EnumItem:Enum.ScrollingDirection.XY | EnumItem:Enum.AutomaticSize.None | EnumItem:Enum.ElasticBehavior.WhenScrollable | boolean:true | boolean:true | Color3:1, 1, 1 | EnumItem:Enum.ScrollBarInset.None
+? local g = Instance.new("ScreenGui"); return g.Enabled, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder, g.ZIndexBehavior, g.ScreenInsets, g.AutoLocalize, g.ClipToDeviceSafeArea
+= boolean:true | boolean:true | boolean:false | number:0 | EnumItem:Enum.ZIndexBehavior.Global | EnumItem:Enum.ScreenInsets.CoreUISafeInsets | boolean:true | boolean:true
+? local g = Instance.new("BillboardGui"); return g.Size, g.StudsOffset, g.AlwaysOnTop, g.MaxDistance, g.LightInfluence, g.Adornee, g.ExtentsOffset, g.Active, g.ZIndexBehavior, g.Brightness, g.ClipsDescendants, g.SizeOffset, g.StudsOffsetWorldSpace, g.ResetOnSpawn
+= UDim2:{0, 0}, {0, 0} | Vector3:0, 0, 0 | boolean:false | number:inf | number:0 | nil:nil | Vector3:0, 0, 0 | boolean:false | EnumItem:Enum.ZIndexBehavior.Global | number:1 | boolean:false | Vector2:0, 0 | Vector3:0, 0, 0 | boolean:true
+? local g = Instance.new("SurfaceGui"); return g.Face, g.CanvasSize, g.PixelsPerStud, g.SizingMode, g.LightInfluence, g.AlwaysOnTop, g.ZOffset, g.ToolPunchThroughDistance, g.Brightness, g.ClipsDescendants, g.ZIndexBehavior, g.MaxDistance
+= EnumItem:Enum.NormalId.Front | Vector2:800, 600 | number:50 | EnumItem:Enum.SurfaceGuiSizingMode.FixedSize | number:0 | boolean:false | number:0 | number:0 | number:1 | boolean:false | EnumItem:Enum.ZIndexBehavior.Global | number:0
+? local g = Instance.new("UIListLayout"); return g.Padding, g.FillDirection, g.SortOrder, g.HorizontalAlignment, g.VerticalAlignment, g.AbsoluteContentSize, g.Wraps, g.HorizontalFlex, g.ItemLineAlignment
+= UDim:0, 0 | EnumItem:Enum.FillDirection.Vertical | EnumItem:Enum.SortOrder.Name | EnumItem:Enum.HorizontalAlignment.Left | EnumItem:Enum.VerticalAlignment.Top | Vector2:0, 0 | boolean:false | EnumItem:Enum.UIFlexAlignment.None | EnumItem:Enum.ItemLineAlignment.Automatic
+? local g = Instance.new("UIGridLayout"); return g.CellSize, g.CellPadding, g.FillDirectionMaxCells, g.StartCorner, g.SortOrder
+= UDim2:{0, 100}, {0, 100} | UDim2:{0, 5}, {0, 5} | number:0 | EnumItem:Enum.StartCorner.TopLeft | EnumItem:Enum.SortOrder.Name
+? local g = Instance.new("UICorner"); return g.CornerRadius
+= UDim:0, 8
+? local g = Instance.new("UIStroke"); return g.Color, g.Thickness, g.Transparency, g.ApplyStrokeMode, g.LineJoinMode, g.Enabled
+= Color3:0, 0, 0 | number:1 | number:0 | EnumItem:Enum.ApplyStrokeMode.Contextual | EnumItem:Enum.LineJoinMode.Round | boolean:true
+? local g = Instance.new("UIGradient"); return g.Color, g.Transparency, g.Rotation, g.Offset, g.Enabled
+= ColorSequence:0 1 1 1 0 1 1 1 1 0  | NumberSequence:0 0 0 1 0 0  | number:0 | Vector2:0, 0 | boolean:true
+? local g = Instance.new("UIPadding"); return g.PaddingTop
+= UDim:0, 0
+? local g = Instance.new("UIAspectRatioConstraint"); return g.AspectRatio, g.AspectType, g.DominantAxis
+= number:1 | EnumItem:Enum.AspectType.FitWithinMaxSize | EnumItem:Enum.DominantAxis.Width
+? local g = Instance.new("UITextSizeConstraint"); return g.MinTextSize, g.MaxTextSize
+= number:1 | number:100
+? local g = Instance.new("UISizeConstraint"); return g.MinSize, g.MaxSize
+= Vector2:0, 0 | Vector2:INF, INF
+? local g = Instance.new("UIScale"); return g.Scale
+= number:1
+? local g = Instance.new("ViewportFrame"); return g.Ambient, g.LightColor, g.LightDirection, g.CurrentCamera, g.ImageColor3
+= Color3:0.784314, 0.784314, 0.784314 | Color3:0.54902, 0.54902, 0.54902 | Vector3:-1, -1, -1 | nil:nil | Color3:1, 1, 1
+? local s = Instance.new("Sound"); return s.SoundId, s.Volume, s.Pitch, s.PlaybackSpeed, s.Looped, s.Playing, s.IsPlaying, s.IsPaused, s.IsLoaded, s.TimeLength, s.TimePosition, s.RollOffMode, s.RollOffMaxDistance, s.RollOffMinDistance, s.EmitterSize, s.PlaybackLoudness, s.PlayOnRemove, s.SoundGroup, s.MaxDistance, s.PlaybackRegionsEnabled
+= "" | number:0.5 | number:1 | number:1 | boolean:false | boolean:false | boolean:false | boolean:true | boolean:false | number:0 | number:0 | EnumItem:Enum.RollOffMode.Inverse | number:10000 | number:10 | number:10 | number:0 | boolean:false | nil:nil | number:10000 | boolean:false
+? local s = Instance.new("Sound"); s.Volume = 50; return s.Volume
+= number:10
+? local s = Instance.new("Sound"); s.Volume = -5; return s.Volume
+= number:0
+? local s = Instance.new("Sound"); s.SoundId = "5"; return s.SoundId
+= "5"
+? local s = Instance.new("Sound"); s.SoundId = 5; return s.SoundId
+= "5"
+? local s = Instance.new("Sound"); s.Pitch = 2; return s.PlaybackSpeed
+= number:2
+? local a = Instance.new("Animation"); return a.AnimationId
+= ""
+? local d = Instance.new("Decal"); return d.Texture, d.Face, d.Transparency, d.Color3, d.ZIndex, d.LocalTransparencyModifier
+= "" | EnumItem:Enum.NormalId.Front | number:0 | Color3:1, 1, 1 | number:1 | number:0
+? local d = Instance.new("Texture"); return d.StudsPerTileU, d.StudsPerTileV, d.OffsetStudsU
+= number:2 | number:2 | number:0
+? local m = Instance.new("SpecialMesh"); return m.MeshType, m.Scale, m.Offset, m.VertexColor, m.MeshId, m.TextureId, m.Name
+= EnumItem:Enum.MeshType.Head | Vector3:1, 1, 1 | Vector3:0, 0, 0 | Vector3:1, 1, 1 | "" | "" | "Mesh"
+? local m = Instance.new("BlockMesh"); return m.Scale, m.Name
+= Vector3:1, 1, 1 | "Mesh"
+? local l = Instance.new("PointLight"); return l.Brightness, l.Range, l.Color, l.Shadows, l.Enabled
+= number:1 | number:8 | Color3:1, 1, 1 | boolean:false | boolean:true
+? local l = Instance.new("PointLight"); l.Range = 100; return l.Range
+= number:100
+? local l = Instance.new("SpotLight"); return l.Angle, l.Face, l.Range, l.Brightness
+= number:90 | EnumItem:Enum.NormalId.Front | number:16 | number:1
+? local l = Instance.new("SurfaceLight"); return l.Angle, l.Face, l.Range
+= number:90 | EnumItem:Enum.NormalId.Front | number:16
+? local p = Instance.new("ParticleEmitter"); return p.Rate, p.Lifetime, p.Speed, p.Size, p.Color, p.Transparency, p.Texture, p.LightEmission, p.LightInfluence, p.Rotation, p.RotSpeed, p.SpreadAngle, p.Drag, p.Acceleration, p.EmissionDirection, p.Enabled, p.LockedToPart, p.ZOffset, p.Orientation, p.Squash, p.TimeScale, p.Brightness, p.Shape, p.ShapeStyle, p.ShapeInOut, p.FlipbookLayout, p.WindAffectsDrag, p.VelocityInheritance
+= number:20 | NumberRange:5 10  | NumberRange:5 5  | NumberSequence:0 1 0 1 1 0  | ColorSequence:0 1 1 1 0 1 1 1 1 0  | NumberSequence:0 0 0 1 0 0  | "rbxasset://textures/particles/sparkles_main.dds" | number:0 | number:0 | NumberRange:0 0  | NumberRange:0 0  | Vector2:0, 0 | number:0 | Vector3:0, 0, 0 | EnumItem:Enum.NormalId.Top | boolean:true | boolean:false | number:0 | EnumItem:Enum.ParticleOrientation.FacingCamera | NumberSequence:0 0 0 1 0 0  | number:1 | number:1 | EnumItem:Enum.ParticleEmitterShape.Box | EnumItem:Enum.ParticleEmitterShapeStyle.Volume | EnumItem:Enum.ParticleEmitterShapeInOut.Outward | EnumItem:Enum.ParticleFlipbookLayout.None | boolean:false | number:0
+? local f = Instance.new("Fire"); return f.Heat, f.Size, f.Color, f.SecondaryColor, f.Enabled, f.TimeScale
+= number:9 | number:5 | Color3:0.92549, 0.545098, 0.27451 | Color3:0.545098, 0.313726, 0.215686 | boolean:true | number:1
+? local f = Instance.new("Smoke"); return f.Color, f.Opacity, f.RiseVelocity, f.Size, f.Enabled
+= Color3:1, 1, 1 | number:0.5 | number:1 | number:1 | boolean:true
+? local f = Instance.new("Sparkles"); return f.SparkleColor, f.Enabled
+= Color3:0.564706, 0.0980392, 1 | boolean:true
+? local f = Instance.new("Explosion"); return f.BlastPressure, f.BlastRadius, f.DestroyJointRadiusPercent, f.ExplosionType, f.Position, f.Visible
+= number:500000 | number:4 | number:1 | EnumItem:Enum.ExplosionType.Craters | Vector3:0, 0, 0 | boolean:true
+? local f = Instance.new("ForceField"); return f.Visible
+= boolean:true
+? local f = Instance.new("Highlight"); return f.Adornee, f.DepthMode, f.Enabled, f.FillColor, f.FillTransparency, f.OutlineColor, f.OutlineTransparency
+= nil:nil | EnumItem:Enum.HighlightDepthMode.AlwaysOnTop | boolean:true | Color3:1, 0, 0 | number:0.5 | Color3:1, 1, 1 | number:0
+? local f = Instance.new("SelectionBox"); return f.LineThickness, f.Color3, f.SurfaceColor3, f.SurfaceTransparency, f.Adornee, f.Transparency, f.Visible
+= number:0.15000000596046448 | Color3:0.0509804, 0.411765, 0.67451 | Color3:0.0509804, 0.411765, 0.67451 | number:1 | nil:nil | number:0 | boolean:true
+? local f = Instance.new("Beam"); return f.Segments, f.Width0, f.Width1, f.CurveSize0, f.FaceCamera, f.TextureLength, f.TextureSpeed, f.TextureMode, f.LightEmission, f.Transparency, f.Color, f.Enabled, f.ZOffset, f.Brightness
+= number:10 | number:1 | number:1 | number:0 | boolean:false | number:1 | number:1 | EnumItem:Enum.TextureMode.Stretch | number:0 | NumberSequence:0 0.5 0 1 0.5 0  | ColorSequence:0 1 1 1 0 1 1 1 1 0  | boolean:true | number:0 | number:1
+? local f = Instance.new("Trail"); return f.Lifetime, f.MinLength, f.MaxLength, f.WidthScale, f.FaceCamera, f.Transparency, f.Enabled
+= number:2 | number:0.10000000149011612 | number:0 | NumberSequence:0 1 0 1 1 0  | boolean:false | NumberSequence:0 0.5 0 1 0.5 0  | boolean:true
+? local f = Instance.new("Attachment"); return f.CFrame, f.Position, f.WorldPosition, f.Axis, f.SecondaryAxis, f.Visible, f.Orientation, f.WorldAxis, f.WorldCFrame
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | Vector3:0, 0, 0 | Vector3:0, 0, 0 | Vector3:1, 0, 0 | Vector3:0, 1, 0 | boolean:false | Vector3:-0, 0, 0 | Vector3:1, 0, 0 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local f = Instance.new("Attachment", part); part.CFrame = CFrame.new(1,2,3); f.Position = Vector3.new(1,0,0); return f.WorldPosition, f.WorldCFrame
+= Vector3:2, 2, 3 | CFrame:2, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local f = Instance.new("Attachment", part); f.WorldPosition = Vector3.new(9,9,9); return f.Position
+= Vector3:8, 7, 6
+? local t = Instance.new("Tool"); return t.CanBeDropped, t.Enabled, t.RequiresHandle, t.ManualActivationOnly, t.ToolTip, t.Grip, t.TextureId, t.GripPos, t.GripForward
+= boolean:true | boolean:true | boolean:true | boolean:false | "" | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | "" | Vector3:0, 0, 0 | Vector3:-0, -0, -1
+? local c = Instance.new("ClickDetector"); return c.MaxActivationDistance, c.CursorIcon
+= number:32 | ""
+? local c = Instance.new("ProximityPrompt"); return c.ActionText, c.ObjectText, c.HoldDuration, c.KeyboardKeyCode, c.MaxActivationDistance, c.RequiresLineOfSight, c.Enabled, c.Exclusivity, c.Style, c.GamepadKeyCode, c.ClickablePrompt, c.UIOffset, c.AutoLocalize
+= "Interact" | "" | number:0 | EnumItem:Enum.KeyCode.E | number:10 | boolean:true | boolean:true | EnumItem:Enum.ProximityPromptExclusivity.OnePerButton | EnumItem:Enum.ProximityPromptStyle.Default | EnumItem:Enum.KeyCode.ButtonX | boolean:true | Vector2:0, 0 | boolean:true
+? local w = Instance.new("Weld"); return w.C0, w.C1, w.Part0, w.Active, w.Enabled
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | nil:nil | boolean:false | boolean:true
+? local w = Instance.new("Motor6D"); return w.MaxVelocity, w.DesiredAngle, w.CurrentAngle, w.Transform
+= number:0 | number:0 | number:0 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local w = Instance.new("WeldConstraint"); return w.Enabled, w.Active, w.Part0
+= boolean:true | boolean:false | nil:nil
+? local w = Instance.new("HingeConstraint"); return w.ActuatorType, w.LimitsEnabled, w.LowerAngle, w.UpperAngle, w.MotorMaxTorque, w.AngularVelocity, w.Visible, w.Enabled, w.Radius, w.Color, w.CurrentAngle
+= EnumItem:Enum.ActuatorType.None | boolean:false | number:-45 | number:45 | number:0 | number:0 | boolean:false | boolean:true | number:0.15000000596046448 | BrickColor:New Yeller | number:0
+? local w = Instance.new("RopeConstraint"); return w.Length, w.Thickness, w.Restitution, w.WinchEnabled, w.CurrentDistance
+= number:5 | number:0.10000000149011612 | number:0 | boolean:false | number:0
+? local w = Instance.new("SpringConstraint"); return w.Damping, w.Stiffness, w.FreeLength, w.Coils, w.MaxForce, w.LimitsEnabled
+= number:0 | number:0 | number:1 | number:3 | number:inf | boolean:false
+? local w = Instance.new("BodyVelocity"); return w.MaxForce, w.P, w.Velocity
+= Vector3:4000, 4000, 4000 | number:1250 | Vector3:0, 2, 0
+? local w = Instance.new("BodyPosition"); return w.MaxForce, w.P, w.D, w.Position
+= Vector3:4000, 4000, 4000 | number:10000 | number:1250 | Vector3:0, 50, 0
+? local w = Instance.new("BodyGyro"); return w.MaxTorque, w.P, w.D, w.CFrame
+= Vector3:400000, 0, 400000 | number:3000 | number:500 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? local w = Instance.new("LinearVelocity"); return w.MaxForce, w.VectorVelocity, w.VelocityConstraintMode, w.RelativeTo, w.ForceLimitsEnabled
+= number:1000 | Vector3:0, 0, 0 | EnumItem:Enum.VelocityConstraintMode.Vector | EnumItem:Enum.ActuatorRelativeTo.World | boolean:true
+? local w = Instance.new("AlignPosition"); return w.Mode, w.MaxForce, w.MaxVelocity, w.Responsiveness, w.RigidityEnabled, w.ApplyAtCenterOfMass, w.ReactionForceEnabled
+= EnumItem:Enum.PositionAlignmentMode.TwoAttachment | number:10000 | number:inf | number:10 | boolean:false | boolean:false | boolean:false
+? local w = Instance.new("AlignOrientation"); return w.Mode, w.MaxTorque, w.MaxAngularVelocity, w.Responsiveness, w.RigidityEnabled
+= EnumItem:Enum.OrientationAlignmentMode.TwoAttachment | number:10000 | number:inf | number:10 | boolean:false
+? local w = Instance.new("VectorForce"); return w.Force, w.RelativeTo, w.ApplyAtCenterOfMass
+= Vector3:1000, 0, 0 | EnumItem:Enum.ActuatorRelativeTo.Attachment0 | boolean:false
+? local s = Instance.new("Script"); return s.Source, s.Enabled, s.Disabled, s.RunContext, s.Name, s.LinkedSource
+= "" | boolean:true | boolean:false | EnumItem:Enum.RunContext.Legacy | "Script" | ""
+? local s = Instance.new("LocalScript"); return s.Source, s.Name, s.Enabled
+= "" | "LocalScript" | boolean:true
+? local s = Instance.new("ModuleScript"); return s.Source, s.Name
+= "" | "ModuleScript"
+? local s = Instance.new("ModuleScript"); s.Source = "return 5"; return require(s), require(s)
+= number:5 | number:5
+? local s = Instance.new("ModuleScript"); s.Source = "return {}"; return require(s) == require(s)
+= boolean:true
+? local s = Instance.new("ModuleScript"); s.Source = "return 1,2"; return require(s)
+= ERROR Module code did not return exactly one value
+? local s = Instance.new("ModuleScript"); s.Source = "return nil"; return require(s)
+= nil:nil
+? local s = Instance.new("ModuleScript"); s.Source = ""; return require(s)
+= ERROR Module code did not return exactly one value
+? local s = Instance.new("ModuleScript"); s.Source = "error('boom')"; return require(s)
+= ERROR Requested module experienced an error while loading
+? local s = Instance.new("ModuleScript"); s.Source = "x = = 2"; return require(s)
+= ERROR Requested module experienced an error while loading
+? local s = Instance.new("ModuleScript"); s.Source = "return script"; return require(s) == s
+= boolean:true
+? local r = Instance.new("RemoteEvent"); return typeof(r.OnServerEvent), r.Name
+= "RBXScriptSignal" | "RemoteEvent"
+? local r = Instance.new("BindableEvent"); local got; r.Event:Connect(function(...) got = {...} end); r:Fire(1,"a",part); task.wait(); return got[1], got[2], got[3] == part
+= number:1 | "a" | boolean:true
+? local r = Instance.new("BindableEvent"); local got; r.Event:Connect(function(t) got = t end); local t = {1,x=2}; r:Fire(t); task.wait(); return got == t, got[1], got.x
+= boolean:false | number:1 | nil:nil
+? local r = Instance.new("BindableEvent"); local got; r.Event:Connect(function(t) got = t end); r:Fire({[part]=1}); task.wait(); return type(next(got))
+= "string"
+? local r = Instance.new("BindableEvent"); task.delay(0.02, function() r:Fire(7,8) end); return r.Event:Wait()
+= number:7 | number:8
+? local r = Instance.new("BindableEvent"); local n = 0; r.Event:Once(function() n += 1 end); r:Fire(); r:Fire(); task.wait(); return n
+= number:1
+? local r = Instance.new("BindableEvent"); local o = {}; r.Event:Connect(function() table.insert(o,1) end); r.Event:Connect(function() table.insert(o,2) end); r:Fire(); task.wait(); return table.concat(o,",")
+= "2,1"
+? local r = Instance.new("BindableEvent"); local n = 0; local c = r.Event:Connect(function() n += 1 end); r:Fire(); c:Disconnect(); task.wait(); return n
+= number:0
+? local r = Instance.new("BindableFunction"); r.OnInvoke = function(a) return a * 2, "x" end; return r:Invoke(4)
+= number:8 | "x"
+? local r = Instance.new("BindableFunction"); r.OnInvoke = function() error("oops") end; return r:Invoke()
+= ERROR t:1: oops
+? local r = Instance.new("BindableFunction"); return r.OnInvoke
+= ERROR OnInvoke is a callback member of BindableFunction; you can only set the callback value, get is not available
+? local f = Instance.new("Folder"); local o = {}; f.ChildAdded:Connect(function(c) table.insert(o, "+"..c.Name) end); f.ChildRemoved:Connect(function(c) table.insert(o, "-"..c.Name) end); local p = Instance.new("Part", f); p:Destroy(); task.wait(); return table.concat(o," ")
+= "+Part -Part"
+? local p = Instance.new("Part"); local o = {}; p.Changed:Connect(function(n) table.insert(o, n) end); p.Transparency = 0.5; p.Name = "A"; task.wait(); return table.concat(o," ")
+= "Transparency Name"
+? local p = Instance.new("Part"); local o = {}; p.Changed:Connect(function(n) table.insert(o, n) end); p.Color = Color3.new(1,0,0); task.wait(); return table.concat(o," ")
+= "BrickColor Color"
+? local p = Instance.new("Part"); local o = {}; p.Changed:Connect(function(n) table.insert(o, n) end); p.CFrame = CFrame.new(1,2,3); task.wait(); return table.concat(o," ")
+= "CFrame Position AssemblyCenterOfMass Orientation Rotation"
+? local p = Instance.new("Part"); local o = {}; p.Changed:Connect(function(n) table.insert(o, n) end); p.Size = Vector3.new(1,2,3); task.wait(); return table.concat(o," ")
+= "Size AssemblyMass Mass"
+? local p = Instance.new("Part"); local n = 0; p:GetPropertyChangedSignal("Transparency"):Connect(function() n += 1 end); p.Transparency = 0; p.Transparency = 0.5; p.Transparency = 0.5; task.wait(); return n
+= number:1
+? local p = Instance.new("Part"); local n = 0; p:GetPropertyChangedSignal("Position"):Connect(function() n += 1 end); p.CFrame = CFrame.new(1,2,3); task.wait(); return n
+= number:1
+? local v = Instance.new("IntValue"); local got; v.Changed:Connect(function(x) got = x end); v.Value = 9; task.wait(); return got
+= number:9
+? local v = Instance.new("IntValue"); local n = 0; v.Changed:Connect(function(x) n += 1 end); v.Name = "q"; task.wait(); return n
+= number:0
+? local p = Instance.new("Part"); local got; p.AttributeChanged:Connect(function(x) got = x end); p:SetAttribute("Z", 1); task.wait(); return got
+= "Z"
+? local p = Instance.new("Part"); local n = 0; p.Destroying:Connect(function() n += 1 end); p:Destroy(); task.wait(); return n
+= number:1
+? local p = Instance.new("Part"); local got = {}; p.AncestryChanged:Connect(function(c, par) table.insert(got, tostring(c)..tostring(par)) end); p.Parent = folder; p.Parent = nil; task.wait(); return table.concat(got, " ")
+= "PartDUMB Partnil"
+? workspace.Gravity, workspace.FallenPartsDestroyHeight, workspace.StreamingEnabled, workspace.AirDensity, workspace.GlobalWind
+= number:196.1999969482422 | number:-500 | boolean:true | number:0.0012000000569969416 | Vector3:0, 0, 0
+? workspace:Raycast(Vector3.new(0,5000,0), Vector3.new(0,-1,0))
+= nil:nil
+? workspace:Raycast(Vector3.new(0,5000,0), Vector3.new(0,0,0))
+= nil:nil
+? workspace:Raycast(Vector3.new(0,5000,0))
+= ERROR Argument 2 missing or nil
+? local r = workspace:Raycast(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-50,0)); return r.Instance == hit, r.Position, r.Normal, r.Material, r.Distance, typeof(r), r
+= boolean:true | Vector3:300, 702, 300 | Vector3:0, 1, 0 | EnumItem:Enum.Material.Plastic | number:8 | "RaycastResult" | RaycastResult:RaycastResult{Hit @ 300, 702, 300; normal = 0, 1, 0; material = Plastic}
+? workspace:Raycast(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-50,0)).Nope
+= ERROR 'Nope' is not a valid member of RaycastResult
+? workspace:Blockcast(CFrame.new(hit.Position + Vector3.new(0,10,0)), Vector3.new(1,1,1), Vector3.new(0,-50,0)).Position
+= Vector3:300, 702, 300
+? workspace:Spherecast(hit.Position + Vector3.new(0,10,0), 1, Vector3.new(0,-50,0)).Distance
+= number:7
+? workspace:Shapecast(hit, Vector3.new(0,-5,0))
+= nil:nil
+? local p = RaycastParams.new(); p.FilterDescendantsInstances = {hit}; return workspace:Raycast(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-12,0), p)
+= nil:nil
+? local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Include; return workspace:Raycast(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-12,0), p)
+= nil:nil
+? workspace:FindPartOnRay(Ray.new(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-50,0)))
+= Instance:Hit | Vector3:300, 702, 300 | Vector3:0, 1, 0 | EnumItem:Enum.Material.Plastic
+? workspace:FindPartOnRayWithIgnoreList(Ray.new(hit.Position + Vector3.new(0,10,0), Vector3.new(0,-12,0)), {hit})
+= nil:nil | Vector3:300, 698, 300 | Vector3:0, 0, 0 | EnumItem:Enum.Material.Air
+? workspace:GetPartBoundsInBox(hit.CFrame, Vector3.new(1,1,1))[1] == hit, #workspace:GetPartBoundsInBox(CFrame.new(0,9000,0), Vector3.new(1,1,1))
+= boolean:true | number:0
+? workspace:GetPartBoundsInRadius(hit.Position, 5)[1] == hit, #workspace:GetPartsInPart(hit)
+= boolean:true | number:0
+? workspace:GetPartsInPart(5)
+= ERROR Unable to cast value to Object
+? workspace:FindPartsInRegion3(Region3.new(hit.Position - Vector3.one, hit.Position + Vector3.one))[1] == hit
+= boolean:true
+? workspace:GetServerTimeNow() > 1.7e9, workspace:GetRealPhysicsFPS() >= 0, workspace:GetNumAwakeParts() >= 0
+= boolean:true | boolean:true | boolean:true
+? workspace:BulkMoveTo({hit}, {CFrame.new(300,800,300)}); return hit.Position
+= Vector3:300, 800, 300
+? workspace:BulkMoveTo({hit}, {})
+= ERROR Length of part list (1) and length of CFrame list (0) do not match.
+? workspace.Gravity = 50; local g = workspace.Gravity; workspace.Gravity = 196.2; return g, workspace.Gravity
+= number:50 | number:196.1999969482422
+# The near plane is what the view was last drawn with.
+?known workspace.CurrentCamera.FieldOfView, workspace.CurrentCamera.CameraType, workspace.CurrentCamera.NearPlaneZ, workspace.CurrentCamera.HeadScale
+= number:70 | EnumItem:Enum.CameraType.Fixed | number:-0.10000000149011612 | number:1
+? local c = Instance.new("Camera"); return c.CFrame, c.Focus, c.FieldOfView, c.CameraType, c.ViewportSize, c.FieldOfViewMode, c.CameraSubject
+= CFrame:0, 20, 20, 1, 0, -0, -0, 0.707106829, 0.707106829, 0, -0.707106829, 0.707106829 | CFrame:0, 0, -5, 1, 0, 0, 0, 1, 0, 0, 0, 1 | number:70 | EnumItem:Enum.CameraType.Fixed | Vector2:1, 1 | EnumItem:Enum.FieldOfViewMode.Vertical | nil:nil
+? local c = Instance.new("Camera"); c.FieldOfView = 500; return c.FieldOfView
+= number:120
+? local c = Instance.new("Camera"); c.CFrame = CFrame.new(1,2,3); return c.CFrame, c:GetRenderCFrame()
+= CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 | CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? game.Lighting.Ambient, game.Lighting.ClockTime, game.Lighting.TimeOfDay, game.Lighting.Brightness, game.Lighting.FogEnd, game.Lighting.GlobalShadows, game.Lighting.OutdoorAmbient, game.Lighting.ExposureCompensation, game.Lighting.GeographicLatitude
+= Color3:0.27451, 0.27451, 0.27451 | number:14.5 | "14:30:00" | number:3 | number:100000 | boolean:true | Color3:0.27451, 0.27451, 0.27451 | number:0 | number:0
+? game.Lighting.ClockTime = 6.5; return game.Lighting.TimeOfDay, game.Lighting:GetMinutesAfterMidnight()
+= "06:30:00" | number:390
+? game.Lighting.TimeOfDay = "18:30:00"; return game.Lighting.ClockTime
+= number:18.5
+? game.Lighting.ClockTime = 25; return game.Lighting.ClockTime, game.Lighting.TimeOfDay
+= number:0 | "00:00:00"
+? game.Lighting.TimeOfDay = "nope"; return game.Lighting.TimeOfDay
+= ERROR bad lexical cast: source type value could not be interpreted as target
+? game.Lighting:SetMinutesAfterMidnight(90); return game.Lighting.ClockTime
+= number:1.5
+? game.Lighting:GetSunDirection()
+= Vector3:0.35094377398490906, -0.847253143787384, -0.39874884486198425
+? game.Lighting:GetMoonDirection(), game.Lighting:GetMoonPhase()
+= Vector3:-0.35094374418258667, 0.847253143787384, -0.39874884486198425 | number:0.75
+? game.Lighting.ClockTime = 14; return game.Lighting.TimeOfDay
+= "14:00:00"
+?edit game.Players.MaxPlayers, game.Players.CharacterAutoLoads, game.Players.RespawnTime, #game.Players:GetPlayers(), game.Players.NumPlayers, game.Players.LocalPlayer, game.Players.PreferredPlayers
+= number:60 | boolean:true | number:3 | number:0 | number:0 | nil:nil | number:60
+? #game.Players:getPlayers(), #game.Players:GetChildren(), game.Players:GetPlayerByUserId(1), game.Players:GetPlayerFromCharacter(part), game.Players:GetPlayerFromCharacter(nil)
+= number:0 | number:0 | nil:nil | nil:nil | nil:nil
+? game.Players:FindFirstChild("nobody")
+= nil:nil
+? game.Players:GetPlayerByUserId("x")
+= ERROR Unable to cast string to User
+?edit game.RunService:IsStudio(), game.RunService:IsServer(), game.RunService:IsClient(), game.RunService:IsRunning(), game.RunService:IsEdit(), game.RunService:IsRunMode()
+= boolean:true | boolean:true | boolean:true | boolean:false | boolean:true | boolean:false
+? type(game.RunService.Heartbeat:Wait()), select("#", game.RunService.Heartbeat:Wait())
+= "number" | number:1
+?edit game.RunService:BindToRenderStep("x", 1, function() end), game.RunService:UnbindFromRenderStep("x")
+= nil:nil
+?edit game.RunService:UnbindFromRenderStep("never")
+= 
+? game.TweenService:GetValue(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), game.TweenService:GetValue(0.3, Enum.EasingStyle.Bounce, Enum.EasingDirection.In), game.TweenService:GetValue(0.3, Enum.EasingStyle.Elastic, Enum.EasingDirection.InOut), game.TweenService:GetValue(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+= number:0.75 | number:0.06937503069639206 | number:-0.009656768292188644 | number:0.9071322679519653
+? game.TweenService:GetValue(0.3, "Linear", "In"), game.TweenService:GetValue(2, "Linear", "In")
+= number:0.30000001192092896 | number:1
+? game.TweenService:Create(part, TweenInfo.new(1), {Transparency = 1}).PlaybackState, game.TweenService:Create(part, TweenInfo.new(1), {Transparency = 1}).Instance == part, game.TweenService:Create(part, TweenInfo.new(1), {Transparency = 1}).TweenInfo.Time
+= EnumItem:Enum.PlaybackState.Begin | boolean:true | number:1
+? game.TweenService:Create(part, TweenInfo.new(1), {Nope = 1})
+= ERROR TweenService:Create no property named 'Nope' for object 'P'
+? game.TweenService:Create(part, TweenInfo.new(1), {Name = "x"})
+= ERROR TweenService:Create property named 'Name' on object 'P' is not a data type that can be tweened
+? game.TweenService:Create(part, TweenInfo.new(1), {Transparency = "x"})
+= ERROR TweenService:Create property named 'Transparency' cannot be tweened due to type mismatch (property is a 'float', but given type is 'string')
+? game.TweenService:Create(part, TweenInfo.new(1))
+= ERROR Argument 3 missing or nil
+?edit game.TweenService:Create(nil, TweenInfo.new(1), {})
+= Instance:Tween
+? game.TweenService:Create(part, 1, {})
+= ERROR Unable to cast double to TweenInfo
+? local t = game.TweenService:Create(part, TweenInfo.new(0.05), {Transparency = 1}); t:Play(); local s = t.Completed:Wait(); local r = part.Transparency; part.Transparency = 0; return s, r, t.PlaybackState
+= EnumItem:Enum.PlaybackState.Completed | number:1 | EnumItem:Enum.PlaybackState.Completed
+? local t = game.TweenService:Create(part, TweenInfo.new(5), {Transparency = 1}); t:Play(); t:Cancel(); return t.PlaybackState
+= EnumItem:Enum.PlaybackState.Cancelled
+? local t = game.TweenService:Create(part, TweenInfo.new(5), {Transparency = 1}); t:Play(); t:Pause(); return t.PlaybackState
+= EnumItem:Enum.PlaybackState.Paused
+? game.TweenService:SmoothDamp(0, 10, 0, 1, math.huge, 0.1)
+= number:0.17263412475585938 | number:3.2757887840270996
+? local p = Instance.new("Part", folder); game.Debris:AddItem(p, 0.02); task.wait(0.15); return p.Parent
+= nil:nil
+? game.Debris:AddItem(nil)
+= 
+? game.Debris:AddItem(Instance.new("Part"))
+= 
+# No renderer to measure the glyphs here; the editor has one.
+?known game.TextService:GetTextSize("Hello", 14, Enum.Font.Arial, Vector2.new(1000,1000))
+= Vector2:29, 14
+? game.SoundService.AmbientReverb, game.SoundService.DistanceFactor, game.SoundService.RespectFilteringEnabled, game.SoundService.VolumetricAudio
+= ERROR VolumetricAudio is not a valid member of SoundService "SoundService"
+? game.StarterPlayer.CharacterWalkSpeed, game.StarterPlayer.CharacterJumpPower, game.StarterPlayer.CameraMaxZoomDistance, game.StarterPlayer.CharacterJumpHeight, game.StarterPlayer.CharacterMaxSlopeAngle
+= number:16 | number:50 | number:128 | number:7.199999809265137 | number:89
+? game.StarterPlayer.StarterPlayerScripts.ClassName, game.StarterPlayer.StarterCharacterScripts.Name
+= "StarterPlayerScripts" | "StarterCharacterScripts"
+? game.StarterGui.ResetPlayerGuiOnSpawn, game.StarterGui.ShowDevelopmentGui
+= boolean:true | boolean:true
+? game.StarterPack.Name, game.Teams.Name, #game.Teams:GetTeams(), game.ReplicatedFirst.Name, game.ServerScriptService.Name, game.ServerScriptService.LoadStringEnabled
+= ERROR LoadStringEnabled is not a valid member of ServerScriptService "ServerScriptService"
+? game:GetService("PathfindingService"):CreatePath().Status
+= EnumItem:Enum.PathStatus.NoPath
+? game:GetService("PathfindingService"):CreatePath({AgentRadius = 2}):GetWaypoints()[1]
+= nil:nil
+? game:GetService("PhysicsService"):RegisterCollisionGroup("Dumb"); return game:GetService("PhysicsService"):IsCollisionGroupRegistered("Dumb"), game:GetService("PhysicsService"):CollisionGroupsAreCollidable("Dumb","Default")
+= boolean:true | boolean:true
+? game:GetService("PhysicsService"):CollisionGroupSetCollidable("Dumb","Default",false); return game:GetService("PhysicsService"):CollisionGroupsAreCollidable("Dumb","Default")
+= boolean:false
+? game:GetService("PhysicsService"):RegisterCollisionGroup("Default")
+= ERROR Can not use/change the Default collision group.
+? game:GetService("PhysicsService"):CollisionGroupsAreCollidable("NoSuch","Default")
+= boolean:true
+? #game:GetService("PhysicsService"):GetRegisteredCollisionGroups(), game:GetService("PhysicsService"):GetMaxCollisionGroups()
+= number:2 | number:32
+? game:GetService("PhysicsService"):UnregisterCollisionGroup("Dumb"); return game:GetService("PhysicsService"):IsCollisionGroupRegistered("Dumb")
+= boolean:false
+? part.CollisionGroup = "NoSuch"; local r = part.CollisionGroup; part.CollisionGroup = "Default"; return r
+= "NoSuch"
+?edit game:GetService("UserInputService"):IsKeyDown(Enum.KeyCode.W), game:GetService("UserInputService").KeyboardEnabled, game:GetService("UserInputService").MouseBehavior, game:GetService("UserInputService").MouseIconEnabled, game:GetService("UserInputService").TouchEnabled
+= boolean:false | boolean:true | EnumItem:Enum.MouseBehavior.Default | boolean:true | boolean:false
+? game:GetService("ContextActionService"):BindAction("d", function() end, false, Enum.KeyCode.F9), game:GetService("ContextActionService"):UnbindAction("d")
+= nil:nil
+?edit game:GetService("GuiService"):GetGuiInset()
+= Vector2:0, 0 | Vector2:0, 0
+? game:GetService("ContentProvider"):PreloadAsync({}), game:GetService("ContentProvider").RequestQueueSize
+= nil:nil | number:0
+? game:GetService("LogService"):GetLogHistory() ~= nil
+= boolean:true
+? game:GetService("Stats").Name, game:GetService("Stats").ClassName
+= "Stats" | "Stats"
+? game:GetService("LocalizationService").RobloxLocaleId
+= "en-us"
+? game:GetService("MarketplaceService").Name, game:GetService("TeleportService").Name, game:GetService("BadgeService").Name, game:GetService("DataStoreService").Name, game:GetService("MessagingService").Name, game:GetService("ProximityPromptService").Name, game:GetService("InsertService").Name, game:GetService("PolicyService").Name, game:GetService("GroupService").Name, game:GetService("ChangeHistoryService").Name, game:GetService("Selection").Name, game:GetService("TestService").Name, game:GetService("TextChatService").Name, game:GetService("Chat").Name, game:GetService("AssetService").Name, game:GetService("AnimationClipProvider").Name, game:GetService("KeyframeSequenceProvider").Name, game:GetService("ScriptContext").Name, game:GetService("ContextActionService").Name, game:GetService("GuiService").Name, game:GetService("HapticService").Name, game:GetService("VRService").Name, game:GetService("AvatarEditorService").Name, game:GetService("MemoryStoreService").Name, game:GetService("SocialService").Name, game:GetService("AnalyticsService").Name, game:GetService("PhysicsService").Name, game:GetService("PathfindingService").Name
+= "MarketplaceService" | "Teleport Service" | "BadgeService" | "DataStoreService" | "MessagingService" | "ProximityPromptService" | "InsertService" | "PolicyService" | "GroupService" | "ChangeHistoryService" | "Selection" | "TestService" | "TextChatService" | "Chat" | "AssetService" | "AnimationClipProvider" | "KeyframeSequenceProvider" | "Script Context" | "ContextActionService" | "GuiService" | "HapticService" | "VRService" | "AvatarEditorService" | "MemoryStoreService" | "SocialService" | "AnalyticsService" | "PhysicsService" | "PathfindingService"
+?edit game:GetService("Selection"):Set({part}); return game:GetService("Selection"):Get()[1] == part, #game:GetService("Selection"):Get()
+= boolean:true | number:1
+?edit game:GetService("Selection"):Set({}); return #game:GetService("Selection"):Get()
+= number:0
+? game:GetService("Selection").Parent == game, game:GetService("ChangeHistoryService").Parent == game, game:GetService("RunService"):IsDescendantOf(game), game:GetService("Selection"):IsDescendantOf(game), game:GetService("Selection"):IsA("Instance"), typeof(game:GetService("Selection")), game:GetService("Selection") == game:GetService("Selection"), game:GetService("Selection").ClassName
+= boolean:true | boolean:true | boolean:true | boolean:true | boolean:true | "Instance" | boolean:true | "Selection"
+? workspace.Terrain:FillBlock(CFrame.new(900,900,900), Vector3.new(8,8,8), Enum.Material.Grass), workspace.Terrain:CountCells() > 0
+= nil:nil | boolean:true
+? workspace.Terrain:WorldToCell(Vector3.new(10,10,10)), workspace.Terrain:CellCenterToWorld(1,1,1), workspace.Terrain:CellCornerToWorld(1,1,1), workspace.Terrain.MaxExtents
+= Vector3:2, 2, 2 | Vector3:6, 6, 6 | Vector3:4, 4, 4 | Region3int16:-32000, -32000, -32000; 32000, 32000, 32000
+? workspace.Terrain:GetMaterialColor(Enum.Material.Grass), workspace.Terrain.WaterColor, workspace.Terrain.WaterWaveSize, workspace.Terrain.WaterTransparency, workspace.Terrain.WaterReflectance, workspace.Terrain.WaterWaveSpeed
+= Color3:0.435294, 0.494118, 0.243137 | Color3:0.0470588, 0.329412, 0.360784 | number:0.15000000596046448 | number:0.30000001192092896 | number:1 | number:10
+? workspace.Terrain:FillBlock(CFrame.new(900,900,900), Vector3.new(16,16,16), Enum.Material.Air)
+= 
+? part:Clone().Mesh.MeshType, part:Clone():GetAttributes() ~= nil
+= EnumItem:Enum.MeshType.Head | boolean:true
+? local t = Instance.new("Team"); return t.TeamColor, t.AutoAssignable, t.Name, #t:GetPlayers()
+= ERROR Team:GetPlayers() failed because team must be a child of the Teams service
+? workspace:GetAttributes(), workspace:FindFirstChildOfClass("Terrain").Name
+= {0} | "Terrain"
+? workspace.PersistentLoaded, workspace:GetScale(), workspace:GetPivot()
+= RBXScriptSignal:Signal PersistentLoaded | number:1 | CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+? workspace.DistributedGameTime >= 0
+= boolean:true
+?edit settings().Rendering.QualityLevel ~= nil, settings():GetService("RenderSettings") ~= nil
+= boolean:true | boolean:true

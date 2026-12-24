@@ -17,6 +17,7 @@ use mlua::thread::ThreadStatus;
 use mlua::{ffi, Function, Lua, MultiValue, Result, Thread, Value, VmState};
 
 use super::engine;
+use crate::datatypes::{located, typeof_name};
 use crate::output::LineKind;
 
 mod scripts;
@@ -94,6 +95,10 @@ pub(crate) struct Scheduler {
     pub(crate) spawned: Vec<(Thread, rbx_dom::Ref)>,
     /// The script threads started now belong to, while a handler starts.
     pub(crate) adopting: Option<rbx_dom::Ref>,
+    /// The connection each queued deferred handler thread belongs to, and
+    /// those cut since: a handler disconnected before its turn never runs.
+    pub(super) connection: HashMap<usize, u32>,
+    pub(super) disconnected: std::collections::HashSet<u32>,
     /// How deep in a chain of `task.defer` calls each queued thread is.
     defer_depth: HashMap<usize, u32>,
     /// The depth of the deferred thread running now, 0 for any other.
@@ -192,37 +197,27 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
     let wait = yielding(
         lua,
         lua.create_function(|lua, seconds: Value| {
-            let seconds = match &seconds {
-                Value::Nil => 0.0,
-                Value::Integer(n) => *n as f64,
-                Value::Number(n) => *n,
-                other => other
-                    .as_string()
-                    .and_then(|s| s.to_str().ok()?.trim().parse::<f64>().ok())
-                    .ok_or_else(|| {
-                        mlua::Error::runtime(format!(
-                            "invalid argument #1 to 'wait' (number expected, got {})",
-                            other.type_name()
-                        ))
-                    })?,
-            };
+            let seconds = seconds_arg(lua, "wait", &seconds)?;
             Ok(sleep(lua, seconds))
         })?,
     )?;
     task.set("wait", wait.clone())?;
-    globals.set("wait", wait)?;
+    globals.set("wait", wait.clone())?;
+    // The capitalised spellings came first, and still answer.
+    globals.set("Wait", wait)?;
 
     let spawn_fn = lua.create_function(|lua, (target, args): (Value, MultiValue)| {
-        let thread = start_thread(lua, target, args)?;
+        let thread = start_thread(lua, "spawn", target, args)?;
         Ok(thread)
     })?;
     task.set("spawn", spawn_fn.clone())?;
-    globals.set("spawn", spawn_fn)?;
+    globals.set("spawn", spawn_fn.clone())?;
+    globals.set("Spawn", spawn_fn)?;
 
     task.set(
         "defer",
         lua.create_function(|lua, (target, args): (Value, MultiValue)| {
-            let (thread, args) = prepare(lua, target, args)?;
+            let (thread, args) = prepare_for(lua, "defer", target, args)?;
             let engine = engine(lua);
             let depth = engine.scheduler.borrow().depth + 1;
             // A chain of threads deferring the next stops at 80: the call
@@ -248,7 +243,16 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
     )?;
 
     let delay_fn =
-        lua.create_function(|lua, (seconds, func, args): (f64, Function, MultiValue)| {
+        lua.create_function(|lua, (seconds, func, args): (Value, Value, MultiValue)| {
+            let seconds = seconds_arg(lua, "delay", &seconds)?;
+            // A thread is resumed with the arguments, as `spawn` does it.
+            let func = match func {
+                Value::Function(func) => func,
+                Value::Thread(thread) => lua.create_function(move |lua, args: MultiValue| {
+                    start_thread(lua, "spawn", Value::Thread(thread.clone()), args).map(|_| ())
+                })?,
+                _ => return Err(no_target(lua, "delay", 2)),
+            };
             let thread = lua.create_thread(runner(lua)?)?;
             scripts::adopt(lua, &thread);
             let id = sleep(lua, seconds);
@@ -259,11 +263,21 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
             Ok(thread)
         })?;
     task.set("delay", delay_fn.clone())?;
-    globals.set("delay", delay_fn)?;
+    globals.set("delay", delay_fn.clone())?;
+    globals.set("Delay", delay_fn)?;
 
     task.set(
         "cancel",
-        lua.create_function(|lua, thread: Thread| cancel(lua, &thread))?,
+        lua.create_function(|lua, thread: Value| match thread {
+            Value::Thread(thread) => cancel(lua, &thread),
+            other => Err(located(
+                lua,
+                &format!(
+                    "invalid argument #1 to 'cancel' (thread expected, got {})",
+                    typeof_name(&other)
+                ),
+            )),
+        })?,
     )?;
 
     globals.set("task", task)?;
@@ -273,7 +287,8 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
     )?;
     let time = lua.create_function(|lua, ()| Ok(engine(lua).host.now()))?;
     globals.set("time", time.clone())?;
-    globals.set("elapsedTime", time)?;
+    globals.set("elapsedTime", time.clone())?;
+    globals.set("ElapsedTime", time)?;
     Ok(())
 }
 
@@ -304,7 +319,43 @@ fn cancel(lua: &Lua, thread: &Thread) -> Result<()> {
         scheduler.timers.retain(|(_, timer, _)| *timer != id);
     }
     drop(scheduler);
-    finalize(lua, thread, End::Cancelled)
+    finalize(lua, thread, End::Cancelled)?;
+    // A cancelled thread is dead, not suspended for good.
+    if thread.status() == ThreadStatus::Resumable {
+        let coroutine: mlua::Table = lua.globals().get("coroutine")?;
+        let _ = coroutine
+            .get::<Function>("close")?
+            .call::<MultiValue>(thread);
+    }
+    Ok(())
+}
+
+/// A `task` function's delay: a number, or a string that reads as one.
+fn seconds_arg(lua: &Lua, function: &str, value: &Value) -> Result<f64> {
+    match value {
+        Value::Nil => Ok(0.0),
+        Value::Integer(n) => Ok(*n as f64),
+        Value::Number(n) => Ok(*n),
+        other => other
+            .as_string()
+            .and_then(|s| s.to_str().ok()?.trim().parse::<f64>().ok())
+            .ok_or_else(|| {
+                crate::datatypes::located(
+                    lua,
+                    &format!(
+                        "invalid argument #1 to '{function}' (number expected, got {})",
+                        typeof_name(other)
+                    ),
+                )
+            }),
+    }
+}
+
+fn no_target(lua: &Lua, function: &str, n: usize) -> mlua::Error {
+    crate::datatypes::located(
+        lua,
+        &format!("invalid argument #{n} to '{function}' (function or thread expected)"),
+    )
 }
 
 fn runner(lua: &Lua) -> Result<Function> {
@@ -315,6 +366,17 @@ fn runner(lua: &Lua) -> Result<Function> {
 /// runner (which then takes the function as its first argument), a thread
 /// is resumed as it is.
 fn prepare(lua: &Lua, target: Value, args: MultiValue) -> Result<(Thread, MultiValue)> {
+    prepare_for(lua, "spawn", target, args)
+}
+
+/// [`prepare`] for the `task` function a script called, which the error
+/// names.
+fn prepare_for(
+    lua: &Lua,
+    function: &str,
+    target: Value,
+    args: MultiValue,
+) -> Result<(Thread, MultiValue)> {
     match target {
         Value::Function(func) => {
             let thread = lua.create_thread(runner(lua)?)?;
@@ -325,15 +387,12 @@ fn prepare(lua: &Lua, target: Value, args: MultiValue) -> Result<(Thread, MultiV
             Ok((thread, all))
         }
         Value::Thread(thread) => Ok((thread, args)),
-        other => Err(mlua::Error::runtime(format!(
-            "invalid argument #1 (function or thread expected, got {})",
-            other.type_name()
-        ))),
+        _ => Err(no_target(lua, function, 1)),
     }
 }
 
-fn start_thread(lua: &Lua, target: Value, args: MultiValue) -> Result<Thread> {
-    let (thread, args) = prepare(lua, target, args)?;
+fn start_thread(lua: &Lua, function: &str, target: Value, args: MultiValue) -> Result<Thread> {
+    let (thread, args) = prepare_for(lua, function, target, args)?;
     resume(lua, thread.clone(), args)?;
     Ok(thread)
 }
@@ -348,7 +407,7 @@ pub(crate) fn yielding(lua: &Lua, start: Function) -> Result<Function> {
 /// Runs `func(args)` in a new thread now. An error goes to the host's
 /// output (`LineKind::Error`, message plus traceback), never returned.
 pub(crate) fn spawn(lua: &Lua, func: Function, args: MultiValue) -> Result<()> {
-    start_thread(lua, Value::Function(func), args).map(|_| ())
+    start_thread(lua, "spawn", Value::Function(func), args).map(|_| ())
 }
 
 /// Queues `func(args…)` for the next tick, as `task.defer` does.
@@ -369,6 +428,7 @@ pub(crate) fn defer_handler(
     func: Function,
     args: MultiValue,
     event: (super::signal::SignalKey, u32),
+    connection: Option<u32>,
 ) -> Result<()> {
     let (thread, args) = prepare(lua, Value::Function(func), args)?;
     let engine = engine(lua);
@@ -376,6 +436,11 @@ pub(crate) fn defer_handler(
     scheduler
         .event_depth
         .insert(thread.to_pointer() as usize, event);
+    if let Some(connection) = connection {
+        scheduler
+            .connection
+            .insert(thread.to_pointer() as usize, connection);
+    }
     scheduler.deferred.push_back((thread, args));
     Ok(())
 }
@@ -713,7 +778,7 @@ fn finalize(lua: &Lua, thread: &Thread, end: End) -> Result<()> {
     };
     match finalizer {
         Some(finalizer) => {
-            start_thread(lua, Value::Function(finalizer), MultiValue::new()).map(drop)
+            start_thread(lua, "spawn", Value::Function(finalizer), MultiValue::new()).map(drop)
         }
         None => Ok(()),
     }
@@ -908,6 +973,13 @@ pub(crate) fn run_deferred(lua: &Lua) -> Result<()> {
                 let mut scheduler = engine.scheduler.borrow_mut();
                 scheduler.depth = scheduler.defer_depth.remove(&key).unwrap_or(0);
                 scheduler.event = scheduler.event_depth.remove(&key);
+                if (scheduler.connection.remove(&key))
+                    .is_some_and(|connection| scheduler.disconnected.contains(&connection))
+                {
+                    scheduler.depth = 0;
+                    scheduler.event = None;
+                    continue;
+                }
                 scheduler.event.clone()
             };
             let after = engine.ctx.dom().mutations();
@@ -922,6 +994,9 @@ pub(crate) fn run_deferred(lua: &Lua) -> Result<()> {
         deferred = engine.scheduler.borrow_mut().deferred.drain(..).collect();
     }
     let mut scheduler = engine.scheduler.borrow_mut();
+    if scheduler.connection.is_empty() {
+        scheduler.disconnected.clear();
+    }
     for call in deferred.into_iter().rev() {
         scheduler.deferred.push_front(call);
     }

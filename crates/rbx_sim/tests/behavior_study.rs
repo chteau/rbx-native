@@ -394,7 +394,7 @@ print("word", pcall(function() p.Transparency = "half" end))
         "int 3",
         "int -3",
         "bool true",
-        "word false Unable to assign property Transparency. number expected, got string",
+        "word true",
     ] {
         has(&out, line);
     }

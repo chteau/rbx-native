@@ -114,6 +114,45 @@ pub(crate) fn new_vm() -> mlua::Lua {
     lua
 }
 
+/// Locks the metatables of Roblox's types: `getmetatable(workspace)` is a
+/// message, as `getmetatable("")` is, where mlua answers `false`. mlua keeps
+/// one metatable a type, so one value of each will do.
+pub(crate) fn lock_metatables(lua: &mlua::Lua) -> mlua::Result<()> {
+    use mlua::ffi;
+    let values: mlua::MultiValue = lua
+        .load(
+            "return game, Enum, Enum.Material, Enum.Material.Plastic, CFrame.new(), Color3.new(),\
+             Vector2.new(), UDim.new(), UDim2.new(), BrickColor.new(1), NumberRange.new(0),\
+             NumberSequence.new(0), ColorSequence.new(Color3.new()), Rect.new(), TweenInfo.new(),\
+             RaycastParams.new(), OverlapParams.new(), PhysicalProperties.new(1, 1, 1), Random.new(1),\
+             Font.fromEnum(Enum.Font.Arial), Ray.new(Vector3.zero, Vector3.one), Region3.new(Vector3.zero, Vector3.one), DateTime.now(),\
+             game.Changed, workspace",
+        )
+        .set_name("=types")
+        .eval()?;
+    for value in values {
+        let mlua::Value::UserData(value) = value else {
+            continue;
+        };
+        // SAFETY: the userdata is the one value on the stack; its metatable
+        // is unlocked for one raw write of a string and locked again, and
+        // the stack is left empty.
+        unsafe {
+            lua.exec_raw::<()>(value, |state| {
+                if ffi::lua_getmetatable(state, 1) != 0 {
+                    let locked = ffi::lua_getreadonly(state, -1);
+                    ffi::lua_setreadonly(state, -1, 0);
+                    ffi::lua_pushstring(state, c"The metatable is locked".as_ptr());
+                    ffi::lua_rawsetfield(state, -2, c"__metatable".as_ptr());
+                    ffi::lua_setreadonly(state, -1, locked);
+                }
+                ffi::lua_settop(state, 0);
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Compiles a script's `source` to run in `scope`, a "safe" environment as
 /// a Roblox script's is (until it calls getfenv/setfenv): `pairs`/`next`
 /// loops walk the table by index, so keys a loop adds as it goes are still

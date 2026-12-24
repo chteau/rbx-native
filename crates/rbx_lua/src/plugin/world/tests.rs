@@ -63,16 +63,32 @@ fn text_size_scales_with_length_and_wraps() {
 }
 
 #[test]
-fn tween_applies_goals_and_completes() {
-    let out = eval(
-        r#"local part = Instance.new("Part")
-        local tween = game:GetService("TweenService"):Create(part, TweenInfo.new(1), {Transparency = 0.5})
-        local state
+fn a_tween_plays_over_the_frames_it_takes() {
+    let mut dom = WeakDom::new();
+    dom.new_instance("Workspace", "Workspace", None);
+    let (lua, env, _dom) = test_vm(dom, true);
+    lua.load(
+        r#"part = Instance.new("Part")
+        local tween = game:GetService("TweenService"):Create(
+            part, TweenInfo.new(1, Enum.EasingStyle.Linear), {Transparency = 0.5})
         tween.Completed:Connect(function(s) state = s end)
-        tween:Play()
-        return part.Transparency .. " " .. tostring(state)"#,
-    );
-    assert_eq!(out, "0.5 Enum.PlaybackState.Completed");
+        tween:Play()"#,
+    )
+    .exec()
+    .unwrap();
+    let read = || {
+        lua.load(r#"return part.Transparency .. " " .. tostring(state)"#)
+            .eval::<String>()
+            .unwrap()
+    };
+    let frame = |dt| crate::engine::frame::fire(&lua, 0.0, dt, |fired| fired.unwrap());
+    assert_eq!(read(), "0 nil");
+    assert!(crate::engine::frame::listened(&env.engine));
+    frame(0.5);
+    assert_eq!(read(), "0.25 nil");
+    frame(0.5);
+    assert_eq!(read(), "0.5 Enum.PlaybackState.Completed");
+    assert!(!crate::engine::frame::listened(&env.engine));
 }
 
 #[test]

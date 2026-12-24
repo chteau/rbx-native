@@ -243,6 +243,17 @@ impl Shared {
         });
     }
 
+    /// Reads the terrain again if an edit changed it (an edited place's,
+    /// where nothing hands this the changes as a run does).
+    pub(crate) fn sync_terrain(&mut self, dom: &WeakDom) {
+        match self.terrain.referent.filter(|t| dom.get(*t).is_some()) {
+            Some(terrain) => {
+                self.terrain.changed(dom, terrain);
+            }
+            None => self.terrain.load(dom),
+        }
+    }
+
     /// Takes note of `changes`, drained from the DOM's log (numbered from
     /// `first`), for the indexes kept up from its edits.
     pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[rbx_dom::Change]) {

@@ -46,7 +46,7 @@ pub fn scale_to(
     let current = scale(dom, db, model)?;
     if !factor.is_finite() || factor <= 0.0 {
         return Some(Err(
-            "ScaleTo: the scale factor must be a positive, non-zero number".to_owned(),
+            "Only positive non-zero scale values are allowed.".to_owned()
         ));
     }
     Some(scale_by(dom, db, model, factor / current).and_then(|()| {

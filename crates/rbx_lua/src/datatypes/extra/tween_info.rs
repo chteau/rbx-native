@@ -4,7 +4,7 @@
 //! read, so they come back as real enum items.
 
 use mlua::{
-    Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataFields, UserDataMethods,
+    FromLua, Lua, MetaMethod, ObjectLike, Result, Table, UserData, UserDataFields, UserDataMethods,
     UserDataRef, Value,
 };
 
@@ -36,7 +36,12 @@ pub(super) fn enum_item(lua: &Lua, enum_name: &str, item: &str) -> Result<Value>
     lookup(lookup(root, enum_name)?, item)
 }
 
-fn enum_arg(value: Option<Value>, expected: &str, default: &str) -> Result<String> {
+fn enum_arg(value: Option<Value>, nth: &str, expected: &str, default: &str) -> Result<String> {
+    let wrong = || {
+        mlua::Error::runtime(format!(
+            "TweenInfo.new {nth} argument expects Enum.{expected} input"
+        ))
+    };
     match value {
         None | Some(Value::Nil) => Ok(default.to_string()),
         Some(Value::UserData(data)) => {
@@ -45,16 +50,11 @@ fn enum_arg(value: Option<Value>, expected: &str, default: &str) -> Result<Strin
                 .map(|item| item.enum_name() == expected)
                 .unwrap_or(false);
             if !matches {
-                return Err(mlua::Error::runtime(format!(
-                    "TweenInfo expected an Enum.{expected} item"
-                )));
+                return Err(wrong());
             }
             data.get("Name")
         }
-        Some(other) => Err(mlua::Error::runtime(format!(
-            "Enum.{expected} expected, got {}",
-            other.type_name()
-        ))),
+        Some(_) => Err(wrong()),
     }
 }
 
@@ -93,7 +93,7 @@ impl UserData for LuaTweenInfo {
 }
 
 type NewArgs = (
-    Option<f32>,
+    Option<Value>,
     Option<Value>,
     Option<Value>,
     Option<i32>,
@@ -106,14 +106,22 @@ pub(super) fn constructors(lua: &Lua) -> Result<Table> {
     table.set(
         "new",
         lua.create_function(
-            |_, (time, style, direction, repeat_count, reverses, delay): NewArgs| {
+            |lua, (time, style, direction, repeat_count, reverses, delay): NewArgs| {
+                let time = match time {
+                    None | Some(Value::Nil) => 1.0,
+                    Some(value) => f32::from_lua(value, lua).map_err(|_| {
+                        mlua::Error::runtime(
+                            "TweenInfo.new first argument expects a number for time.",
+                        )
+                    })?,
+                };
                 Ok(LuaTweenInfo {
-                    time: time.unwrap_or(1.0),
+                    time,
                     delay: delay.unwrap_or(0.0),
                     repeat_count: repeat_count.unwrap_or(0),
                     reverses: reverses.unwrap_or(false),
-                    style: enum_arg(style, "EasingStyle", "Quad")?,
-                    direction: enum_arg(direction, "EasingDirection", "Out")?,
+                    style: enum_arg(style, "second", "EasingStyle", "Quad")?,
+                    direction: enum_arg(direction, "third", "EasingDirection", "Out")?,
                 })
             },
         )?,

@@ -394,6 +394,13 @@ impl Animations {
                 if dom.get(*animation).map(|i| i.class()) != Some("Animation") {
                     return Err("Unable to cast value to Object".into());
                 }
+                let id = dom
+                    .get(*animation)
+                    .and_then(|i| i.properties().get("AnimationId"));
+                if !matches!(id, Some(Variant::Content(Content::Uri(s)) | Variant::String(s)) if !s.is_empty())
+                {
+                    return Err("LoadAnimation requires the asset id to not be empty".into());
+                }
                 let track = self.load(dom, db, referent, *animation)?;
                 if self.record {
                     let animator = self.track_of(track)?.animator;

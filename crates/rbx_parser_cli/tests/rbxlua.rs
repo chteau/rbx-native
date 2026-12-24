@@ -140,14 +140,14 @@ fn writes_the_mutated_dom_to_out_as_xml() {
 fn a_lua_runtime_error_exits_with_code_one() {
     let output = run_script(
         &fixture("TestPlace.rbxl"),
-        "workspace.Baseplate.Anchored = 5",
+        "workspace.Baseplate.CFrame = 5",
         &[],
     );
 
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("boolean expected"),
+        stderr.contains("CoordinateFrame expected"),
         "unexpected stderr: {stderr}"
     );
 }

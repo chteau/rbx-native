@@ -106,13 +106,37 @@ pub(crate) fn from_userdata<T: Copy + 'static>(value: &Value, expected: &str) ->
             return Ok(*inner);
         }
     }
-    let got = match value {
-        Value::Vector(_) => "Vector3",
-        other => other.type_name(),
-    };
     Err(mlua::Error::runtime(format!(
-        "{expected} expected, got {got}"
+        "{expected} expected, got {}",
+        typeof_name(value)
     )))
+}
+
+/// A datatype's `__newindex`: they are values, nothing in one can be set.
+pub(crate) fn read_only<T: mlua::UserData, M: mlua::UserDataMethods<T>>(methods: &mut M) {
+    methods.add_meta_function(
+        mlua::MetaMethod::NewIndex,
+        |_, (_, key, _): (Value, Value, Value)| {
+            Err::<(), _>(mlua::Error::runtime(format!(
+                "{} cannot be assigned to",
+                key.to_string()?
+            )))
+        },
+    );
+}
+
+/// The member a script asked a datatype for: names only (`cf[1]` raises).
+pub(crate) fn member_name(lua: &Lua, key: &Value) -> Result<String> {
+    match key {
+        Value::String(name) => Ok(name.to_str()?.to_string()),
+        other => Err(located(
+            lua,
+            &format!(
+                "invalid argument #2 (string expected, got {})",
+                typeof_name(other)
+            ),
+        )),
+    }
 }
 
 pub(crate) fn register(lua: &Lua) -> Result<()> {
@@ -153,13 +177,24 @@ pub(crate) fn register(lua: &Lua) -> Result<()> {
 /// `message` with `luaL_error`'s position of the calling line in front
 /// (`Server:74: invalid argument #2 (Vector3 expected, got number)`).
 pub(crate) fn located(lua: &Lua, message: &str) -> mlua::Error {
-    let where_ = lua
-        .inspect_stack(1, |debug| {
+    let at = |level| {
+        lua.inspect_stack(level, |debug| {
             let line = debug.current_line()?;
             Some(format!("{}:{line}: ", debug.source().short_src?))
         })
         .flatten()
-        .unwrap_or_default();
+    };
+    // mlua reads a userdata's fields through a small chunk of its own, and
+    // what yields goes through one of ours.
+    let internal = |line: &str| {
+        let chunk = line.split(':').next().unwrap_or_default();
+        crate::engine::scheduler::internal_chunk(chunk)
+    };
+    let where_ = match at(1) {
+        Some(line) if internal(&line) => at(2),
+        line => line,
+    }
+    .unwrap_or_default();
     mlua::Error::RuntimeError(where_ + message)
 }
 

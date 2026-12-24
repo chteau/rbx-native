@@ -54,12 +54,12 @@ pub(crate) fn member(
         masses.part
     };
     let ctx = ctx.clone();
-    let mass = move || weigh(&ctx.dom(), ctx.database(), referent).unwrap_or(0.0);
+    let mass = move || weigh(&ctx.dom(), ctx.database(), referent).unwrap_or(0.0) as f32;
     if key == "GetMass" {
         let f = lua.create_function(move |_, _: MultiValue| Ok(mass()))?;
         return Ok(Some(Value::Function(f)));
     }
-    Ok(Some(Value::Number(mass())))
+    Ok(Some(Value::Number(f64::from(mass()))))
 }
 
 /// The part's `CustomPhysicalProperties` when set, else its material

@@ -48,14 +48,21 @@ pub(super) fn member(
         ("Players", "CreateLocalPlayer") => {
             let make = chunk(
                 lua,
-                "local players = ... local player = Instance.new('Player') \
+                "local players, player = ... \
                  player.DisplayName = 'Player' player.Parent = players return player",
             )?;
             func(lua, move |lua, _| {
                 if local_player(lua, &ctx, referent)?.is_some() {
                     return Err(fail("Local player already exists"));
                 }
-                let player: Value = make.call(LuaInstance::new(referent, ctx.clone()))?;
+                // Scripts can't make one, so not through `Instance.new`.
+                let made = ctx.dom_mut().new_instance("Player", "Player", None);
+                ctx.dom_mut().unparent(made);
+                crate::defaults::apply(&ctx, "Player", made);
+                let player: Value = make.call((
+                    LuaInstance::new(referent, ctx.clone()),
+                    LuaInstance::new(made, ctx.clone()),
+                ))?;
                 lua.set_named_registry_value(LOCAL, player.clone())?;
                 Ok(player)
             })

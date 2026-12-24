@@ -4,7 +4,7 @@
 use mlua::{Lua, Result};
 
 mod filter;
-mod region;
+pub(crate) mod region;
 
 #[allow(unused_imports)]
 pub(crate) use filter::{LuaOverlapParams, LuaRaycastParams, LuaRaycastResult};

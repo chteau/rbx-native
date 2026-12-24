@@ -7,8 +7,10 @@ use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
 use crate::datatypes::color3::LuaColor3;
 use crate::datatypes::content::{LuaContent, Source};
+use crate::datatypes::extra::LuaRay;
 use crate::datatypes::font::LuaFont;
 use crate::datatypes::misc::{LuaBrickColor, LuaNumberRange, LuaUDim, LuaUDim2, LuaVector2};
+use crate::datatypes::params::region::{LuaAxes, LuaFaces};
 use crate::datatypes::physical_properties::LuaPhysicalProperties;
 use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{LuaColorSequence, LuaNumberSequence};
@@ -33,7 +35,8 @@ fn number(name: &str, value: &Value) -> Result<f64> {
             .to_str()
             .ok()
             .and_then(|text| text.trim().parse().ok())
-            .ok_or_else(|| type_error(name, "number", value)),
+            // One that doesn't raises nothing in Studio 0.751 either.
+            .map_or(Ok(0.0), Ok),
         other => Err(type_error(name, "number", other)),
     }
 }
@@ -80,10 +83,10 @@ pub(crate) fn lua_to_variant(
         "bool" => match value {
             Value::Boolean(flag) => Ok(Variant::Bool(*flag)),
             Value::Nil => Ok(Variant::Bool(false)),
-            // A string is taken too (`Anchored = "yes"` raises nothing in
-            // Studio 0.751); what it reads back was not measured, and
-            // ours goes by Luau's truthiness.
-            Value::String(_) => Ok(Variant::Bool(true)),
+            // A string or a number is taken too (`Anchored = "yes"` and
+            // `Anchored = 1` raise nothing in Studio 0.751); what they read
+            // back was not measured, and ours goes by Luau's truthiness.
+            Value::String(_) | Value::Integer(_) | Value::Number(_) => Ok(Variant::Bool(true)),
             other => Err(type_error(name, "boolean", other)),
         },
         // A ContentId (`Decal.Texture`) is the asset URI as a plain string,
@@ -109,7 +112,7 @@ pub(crate) fn lua_to_variant(
             datatype::<LuaVector2>(name, "Vector2", value)?.0,
         )),
         "CFrame" => Ok(Variant::CFrame(
-            datatype::<LuaCFrame>(name, "CFrame", value)?.0,
+            datatype::<LuaCFrame>(name, "CoordinateFrame", value)?.0,
         )),
         "Color3" => Ok(Variant::Color3(
             datatype::<LuaColor3>(name, "Color3", value)?.0,
@@ -129,6 +132,19 @@ pub(crate) fn lua_to_variant(
         )),
         "ColorSequence" => Ok(Variant::ColorSequence(
             datatype_clone::<LuaColorSequence>(name, "ColorSequence", value)?.0,
+        )),
+        "Ray" => {
+            let ray = datatype::<LuaRay>(name, "Ray", value)?;
+            Ok(Variant::Ray {
+                origin: ray.origin,
+                direction: ray.direction,
+            })
+        }
+        "Faces" => Ok(Variant::Faces(
+            datatype::<LuaFaces>(name, "Faces", value)?.saved(),
+        )),
+        "Axes" => Ok(Variant::Axes(
+            datatype::<LuaAxes>(name, "Axes", value)?.saved(),
         )),
         "Rect" => Ok(Variant::Rect(datatype::<LuaRect>(name, "Rect", value)?.0)),
         "PhysicalProperties" => match value {
@@ -176,9 +192,13 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
         Value::UserData(data) => {
             let item = data
                 .borrow::<LuaEnumItem>()
-                .map_err(|_| type_error(name, &format!("Enum.{enum_name}"), value))?;
+                .map_err(|_| type_error(name, "EnumItem, number, or string", value))?;
             if item.enum_name() != enum_name {
-                return Err(type_error(name, &format!("Enum.{enum_name}"), value));
+                return Err(mlua::Error::runtime(format!(
+                    "Unable to assign property {name}. EnumItem of type {enum_name} expected, \
+                     got an EnumItem of type {}",
+                    item.enum_name()
+                )));
             }
             Ok(Variant::Enum(item.value()))
         }
@@ -214,7 +234,7 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
                     ))
                 })
         }
-        other => Err(type_error(name, &format!("Enum.{enum_name}"), other)),
+        other => Err(type_error(name, "EnumItem, number, or string", other)),
     }
 }
 

@@ -162,10 +162,19 @@ impl Teams {
 }
 
 /// `Team:GetPlayers()`.
-pub(crate) fn call(dom: &WeakDom, db: &ReflectionDatabase, team: Ref) -> CallReply {
+pub(crate) fn call(dom: &WeakDom, db: &ReflectionDatabase, team: Ref) -> Result<CallReply, String> {
+    let placed = dom
+        .parent(team)
+        .and_then(|p| dom.get(p))
+        .is_some_and(|p| p.class() == "Teams");
+    if !placed {
+        return Err(
+            "Team:GetPlayers() failed because team must be a child of the Teams service".to_owned(),
+        );
+    }
     let on: Vec<Ref> = crate::players::players_of(dom)
         .into_iter()
         .filter(|p| team_of(dom, db, *p) == Some(team))
         .collect();
-    CallReply::value(Arg::Instances(on))
+    Ok(CallReply::value(Arg::Instances(on)))
 }

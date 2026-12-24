@@ -39,6 +39,8 @@ pub(crate) struct Ctx {
     /// The change numbers of scripts' own property writes, with what an
     /// attachment's `CFrame` write replaced; see [`Ctx::script_write`].
     script_writes: Rc<RefCell<BTreeMap<u64, Option<AttachmentWrite>>>>,
+    /// The object properties that hold `game`; see [`Ctx::point_at_game`].
+    at_game: Rc<RefCell<HashSet<(Ref, String)>>>,
 }
 
 /// An attachment's frame before a script wrote it, and whether the write
@@ -71,6 +73,22 @@ pub(crate) type WriteGuard = Rc<dyn Fn(&WeakDom, Ref, Option<Ref>) -> Result<(),
 pub(crate) type WriteHook = Rc<dyn Fn(&WeakDom, Ref)>;
 
 impl Ctx {
+    /// Remembers whether `referent`'s object property `name` holds `game`,
+    /// which has no DOM node to refer to.
+    pub(crate) fn point_at_game(&self, referent: Ref, name: &str, on: bool) {
+        let mut at_game = self.at_game.borrow_mut();
+        if on {
+            at_game.insert((referent, name.to_owned()));
+        } else if !at_game.is_empty() {
+            at_game.remove(&(referent, name.to_owned()));
+        }
+    }
+
+    pub(crate) fn holds_game(&self, referent: Ref, name: &str) -> bool {
+        let at_game = self.at_game.borrow();
+        !at_game.is_empty() && at_game.contains(&(referent, name.to_owned()))
+    }
+
     pub(crate) fn set_handle_bridge(&self, bridge: Rc<dyn HandleBridge>) {
         *self.handles.borrow_mut() = Some(bridge);
     }
@@ -138,6 +156,7 @@ impl Ctx {
             handles: Rc::default(),
             log: Rc::default(),
             script_writes: Rc::default(),
+            at_game: Rc::default(),
         }
     }
 
@@ -314,6 +333,12 @@ impl Ctx {
 
     pub(crate) fn dom(&self) -> std::cell::Ref<'_, WeakDom> {
         self.dom.borrow()
+    }
+
+    /// The cell the DOM lives in, for what reads it on its own (the
+    /// simulation an edited place's scripts ask).
+    pub(crate) fn dom_cell(&self) -> Rc<RefCell<WeakDom>> {
+        self.dom.clone()
     }
 
     pub(crate) fn dom_mut(&self) -> RefMut<'_, WeakDom> {

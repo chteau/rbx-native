@@ -1,6 +1,6 @@
 [package]
 name = "rbx_lua"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -45,6 +45,9 @@ uuid = { version = "1", features = ["v4"] }
 # `utf8.graphemes`, a Roblox addition to Luau's utf8 library; already in the
 # build through the editor's text widgets.
 unicode-segmentation = "1"
+# `utf8.nfcnormalize`; already in the build through the URL parser, with the
+# same features.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # Script:GetHash is the MD5 of its Source, the crate rbx_binary uses.
 md-5 = "0.10"
 

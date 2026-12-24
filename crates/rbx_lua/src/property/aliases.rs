@@ -10,11 +10,14 @@
 //!   `DeviceSafeInsets`, off `CoreUISafeInsets`, and it reads on for every
 //!   inset but `CoreUISafeInsets`.
 //! - `WeldConstraint.Enabled` is saved as `State`, 3 on and 0 off.
+//! - `Sound.Pitch` is `PlaybackSpeed`.
+//! - A label's `Font` and `FontFace` are one face: a write to either sets
+//!   both.
 //! - `Model.WorldPivot` is saved as `WorldPivotData`, and reads the
 //!   `PrimaryPart`'s pivot while there is one.
 
 use mlua::{Lua, Result, Value};
-use rbx_dom::{Ref, UDim, Variant};
+use rbx_dom::{Font, Ref, UDim, Variant};
 
 use super::from_lua::lua_to_variant;
 use super::missing_instance;
@@ -38,6 +41,9 @@ enum Alias {
     IgnoreGuiInset,
     WeldEnabled,
     WorldPivot,
+    Pitch,
+    Font,
+    FontFace,
 }
 
 fn alias(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Alias>> {
@@ -53,8 +59,15 @@ fn alias(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Alias>> {
         "IgnoreGuiInset" if is("ScreenGui") => Some(Alias::IgnoreGuiInset),
         "Enabled" if class == "WeldConstraint" => Some(Alias::WeldEnabled),
         "WorldPivot" if is("Model") => Some(Alias::WorldPivot),
+        "Pitch" if is("Sound") => Some(Alias::Pitch),
+        "Font" if is_text(class) => Some(Alias::Font),
+        "FontFace" if is_text(class) => Some(Alias::FontFace),
         _ => None,
     })
+}
+
+fn is_text(class: &str) -> bool {
+    matches!(class, "TextLabel" | "TextButton" | "TextBox")
 }
 
 fn stored(ctx: &Ctx, referent: Ref, key: &str) -> Option<Variant> {
@@ -86,6 +99,26 @@ pub(super) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             }
         }
         Alias::Transparency => return super::get(lua, ctx, referent, "BackgroundTransparency"),
+        Alias::Pitch => return super::get(lua, ctx, referent, "PlaybackSpeed"),
+        Alias::Font => match (
+            stored(ctx, referent, "FontFace"),
+            stored(ctx, referent, "Font"),
+        ) {
+            // The class default answers for neither.
+            (_, Some(_)) | (None, None) => None,
+            (Some(Variant::Font(face)), None) => {
+                return variant_to_lua(lua, ctx, name, "Font", &Variant::Enum(face.legacy()))
+                    .map(Some)
+            }
+            _ => None,
+        },
+        Alias::FontFace => match (
+            stored(ctx, referent, "FontFace"),
+            stored(ctx, referent, "Font"),
+        ) {
+            (None, Some(Variant::Enum(font))) => Font::from_legacy(font).map(Variant::Font),
+            _ => None,
+        },
         Alias::IgnoreGuiInset => Some(Variant::Bool(match stored(ctx, referent, "ScreenInsets") {
             Some(Variant::Enum(insets)) => insets != CORE_UI_SAFE_INSETS,
             _ => matches!(
@@ -129,6 +162,28 @@ pub(super) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             ("CornerRadius", radius, corners)
         }
         Alias::Transparency => return super::set(ctx, referent, "BackgroundTransparency", value),
+        Alias::Pitch => return super::set(ctx, referent, "PlaybackSpeed", value),
+        Alias::Font => {
+            let font = lua_to_variant(ctx, name, "Font", value)?;
+            let face = match &font {
+                Variant::Enum(font) => Font::from_legacy(*font),
+                _ => None,
+            };
+            let Some(face) = face else {
+                return Ok(false);
+            };
+            let writes = vec![("FontFace", Variant::Font(face)), ("Font", font.clone())];
+            ("Font", font, writes)
+        }
+        Alias::FontFace => {
+            let face = lua_to_variant(ctx, name, "Font", value)?;
+            let Variant::Font(font) = &face else {
+                return Ok(false);
+            };
+            let legacy = Variant::Enum(font.legacy());
+            let writes = vec![("FontFace", face.clone()), ("Font", legacy)];
+            ("FontFace", face, writes)
+        }
         Alias::IgnoreGuiInset => {
             let on = on()?;
             let insets = if on {
@@ -153,7 +208,7 @@ pub(super) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
         }
         Alias::WorldPivot => return Ok(false),
     };
-    if stored(ctx, referent, key).is_some() {
+    if !writes.iter().any(|(k, _)| *k == key) && stored(ctx, referent, key).is_some() {
         writes.push((key, variant));
     }
     let mut dom = ctx.dom_mut();

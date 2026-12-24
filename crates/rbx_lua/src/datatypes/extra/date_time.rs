@@ -125,7 +125,7 @@ fn parse_iso(text: &str) -> Option<i64> {
     from_fields([year, month, day, hour, minute, second, millis]).map(|ms| ms - offset * 60_000)
 }
 
-/// What a locale's `L`, `LL`, `LLL` and `LT` stand for. Others read as
+/// What a locale's `L`, `LL`, `LLL`, `LLLL` and `LT` stand for. Others read as
 /// `en-us`, as Roblox formats an unknown locale.
 fn long_format(locale: &str, token: &str) -> &'static str {
     match (locale.to_ascii_lowercase().as_str(), token) {
@@ -135,6 +135,7 @@ fn long_format(locale: &str, token: &str) -> &'static str {
         (_, "L") => "MM/DD/YYYY",
         (_, "LL") => "MMMM D, YYYY",
         (_, "LLL") => "MMMM D, YYYY h:mm A",
+        (_, "LLLL") => "dddd, MMMM D, YYYY h:mm A",
         _ => "h:mm A",
     }
 }
@@ -192,7 +193,7 @@ impl LuaDateTime {
         let mut out = String::new();
         let mut rest = pattern;
         'outer: while !rest.is_empty() {
-            for long in ["LLL", "LL", "LT", "L"] {
+            for long in ["LLLL", "LLL", "LL", "LT", "L"] {
                 if let Some(after) = rest.strip_prefix(long) {
                     out.push_str(&self.format(long_format(locale, long), locale));
                     rest = after;
@@ -257,7 +258,9 @@ impl UserData for LuaDateTime {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: UserDataRef<Self>| {
             Ok(*this == *other)
         });
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(this.iso()));
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(this.millis.to_string())
+        });
     }
 }
 

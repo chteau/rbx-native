@@ -99,6 +99,11 @@ fn in_parallel(lua: &Lua) -> bool {
 /// handler then run in the parallel phase.
 pub(crate) fn connect_handler(lua: &Lua, handler: Function) -> Result<Function> {
     let module = module(lua)?;
+    if !crate::hooks::hooks(lua).is_some_and(|hooks| hooks.runs_game()) {
+        return Err(mlua::Error::runtime(
+            "Function Event.ConnectParallel can only be used inside scripts",
+        ));
+    }
     if !module.get::<Function>("underActor")?.call::<bool>(())? {
         return Err(mlua::Error::runtime(
             "Event.ConnectParallel: The calling script must be rooted under an Actor.",

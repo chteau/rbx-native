@@ -108,8 +108,8 @@ fn errors_name_vector3() {
             "false CommandBar:1: attempt to perform arithmetic (sub) on number and Vector3",
             "false CommandBar:1: attempt to perform arithmetic (mod) on Vector3 and number",
             "false CommandBar:1: attempt to perform arithmetic (add) on Vector3 and Vector2",
-            "false CommandBar:1: Foo is not a valid member of Vector3",
-            "false CommandBar:1: attempt to index Vector3 with 'X'",
+            "false Foo is not a valid member of Vector3",
+            "false X cannot be assigned to",
             "false CommandBar:1: invalid argument #2 to 'Dot' (Vector3 expected, got number)",
             "false CommandBar:1: invalid argument #3 to 'Lerp' (number expected, got string)",
             "false CommandBar:1: invalid argument #2 (Vector3 expected, got number)",
@@ -170,7 +170,7 @@ fn remotes_and_properties_carry_vector3s() {
             "1, 2, 3 Vector3 true 2, 4, 6",
             "2, 3, 4 1, 1, 1",
             "false Unable to assign property Size. Vector3 expected, got CFrame",
-            "false Unable to assign property CFrame. CFrame expected, got Vector3",
+            "false Unable to assign property CFrame. CoordinateFrame expected, got Vector3",
         ]
     );
 }
@@ -192,8 +192,8 @@ fn a_length_reads_the_same_however_it_is_asked() {
             "7 7 7 14",
             "true true true",
             "2 6 true 49",
-            "false CommandBar:1: 1 is not a valid member of Vector3",
-            "false CommandBar:1: true is not a valid member of Vector3",
+            "false CommandBar:1: invalid argument #2 (string expected, got number)",
+            "false CommandBar:1: invalid argument #2 (string expected, got boolean)",
         ]
     );
 }

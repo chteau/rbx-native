@@ -12,9 +12,10 @@ local function isA(instance, class)
 	return typeof(instance) == "Instance" and instance:IsA(class)
 end
 
+-- Errors carry no script line: Roblox's own methods raise bare text.
 local function check(value, kind, n, name)
 	if typeof(value) ~= kind then
-		error(string.format("Argument %d missing or nil", n), 3)
+		error(string.format("Argument %d missing or nil", n), 0)
 	end
 	return value
 end
@@ -127,15 +128,15 @@ function WORLD_ROOT.BulkMoveTo(self, partList, cframeList, mode)
 	check(partList, "table", 1)
 	check(cframeList, "table", 2)
 	if #partList ~= #cframeList then
-		error(string.format("Length of part list (%d) and length of CFrame list (%d) do not match.", #partList, #cframeList), 2)
+		error(string.format("Length of part list (%d) and length of CFrame list (%d) do not match.", #partList, #cframeList), 0)
 	end
 	for i, p in partList do
 		if not isA(p, "BasePart") then
 			local kind = if typeof(p) == "Instance" then p.ClassName else typeof(p)
-			error(string.format("Can only call BulkMoveTo on BaseParts, partList[%d] is a %s.", i, kind), 2)
+			error(string.format("Can only call BulkMoveTo on BaseParts, partList[%d] is a %s.", i, kind), 0)
 		end
 		if typeof(cframeList[i]) ~= "CFrame" then
-			error(string.format("Unable to cast value to CFrame at cframeList[%d].", i), 2)
+			error(string.format("Unable to cast value to CFrame at cframeList[%d].", i), 0)
 		end
 	end
 	-- FireCFrameChanged skips what a script's own write derives
@@ -239,7 +240,7 @@ local FACE_AXIS = {
 local MIN_SIZE = 0.001
 function BASE_PART.Resize(p, normalId, delta)
 	if typeof(normalId) ~= "EnumItem" or normalId.EnumType ~= Enum.NormalId then
-		error("Unable to cast value to NormalId", 2)
+		error("Unable to cast value to NormalId", 0)
 	end
 	delta = math.floor(check(delta, "number", 2))
 	local axis = FACE_AXIS[normalId.Name]
@@ -348,7 +349,7 @@ end
 function MODEL.ScaleTo(model, scale)
 	check(scale, "number", 1)
 	if scale <= 0 then
-		error("Only positive non-zero scale values are allowed.", 2)
+		error("Only positive non-zero scale values are allowed.", 0)
 	end
 	local f = scale / MODEL.GetScale(model)
 	if f ~= 1 then
@@ -366,6 +367,28 @@ function MODEL.TranslateBy(model, delta)
 		return
 	end
 	model:PivotTo(model:GetPivot() + delta)
+end
+
+local NO_PRIMARY =
+	"Model:%s() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this."
+
+-- Deprecated for PivotTo, but it moves by the part's own CFrame, not its
+-- pivot.
+function MODEL.SetPrimaryPartCFrame(model, cframe)
+	local primary = model.PrimaryPart
+	if not primary then
+		error(string.format(NO_PRIMARY, "SetPrimaryPartCFrame"), 0)
+	end
+	check(cframe, "CFrame", 1)
+	model:PivotTo(cframe * primary.CFrame:ToObjectSpace(model:GetPivot()))
+end
+
+function MODEL.GetPrimaryPartCFrame(model)
+	local primary = model.PrimaryPart
+	if not primary then
+		error(string.format(NO_PRIMARY, "GetPrimaryPartCFrame"), 0)
+	end
+	return primary.CFrame
 end
 
 local function players(model)
@@ -387,10 +410,10 @@ local NO_PLAYER = "PersistentPerPlayer player not specified."
 
 function MODEL.AddPersistentPlayer(model, player)
 	if player == nil then
-		error(NO_PLAYER, 2)
+		error(NO_PLAYER, 0)
 	end
 	if not isA(player, "Player") then
-		error("Unable to cast value to Object", 2)
+		error("Unable to cast value to Object", 0)
 	end
 	local list = players(model)
 	if not table.find(list, player) then
@@ -401,7 +424,7 @@ end
 
 function MODEL.RemovePersistentPlayer(model, player)
 	if player == nil then
-		error(NO_PLAYER, 2)
+		error(NO_PLAYER, 0)
 	end
 	local list = players(model)
 	local i = player and table.find(list, player)
@@ -454,6 +477,11 @@ end
 -- Keeps the camera's direction and backs it off along it until the box's
 -- bounding sphere fits the vertical field of view; the focus goes to the
 -- box's centre.
+-- Where the view is drawn from: a headset's moves it, nothing here does.
+function CAMERA.GetRenderCFrame(camera)
+	return camera.CFrame
+end
+
 function CAMERA.ZoomToExtents(camera, boxCFrame, boxSize)
 	check(boxCFrame, "CFrame", 1)
 	check(boxSize, "Vector3", 2)
@@ -477,7 +505,7 @@ local slots = {}
 
 local function slotIndex(index)
 	if typeof(index) ~= "number" or index < 0 or index >= SLOTS or index % 1 ~= 0 then
-		error("slotIndex is out of range", 3)
+		error("slotIndex is out of range", 0)
 	end
 	return index
 end
@@ -493,7 +521,7 @@ end
 function TERRAIN.SetMaterialSlot(_, index, material, variant, color)
 	index = slotIndex(index)
 	if typeof(material) ~= "EnumItem" or material.EnumType ~= Enum.Material then
-		error("Unable to cast value to Material", 2)
+		error("Unable to cast value to Material", 0)
 	end
 	slots[index] = { material, tostring(variant or ""), if typeof(color) == "Color3" then color else Color3.new() }
 end
@@ -531,14 +559,14 @@ end
 
 local function checkPoint(point)
 	if typeof(point) ~= "Path2DControlPoint" then
-		error("Unable to cast value to Path2DControlPoint", 3)
+		error("Unable to cast value to Path2DControlPoint", 0)
 	end
 	return point
 end
 
 local function checkIndex(method, index, high)
 	if typeof(index) ~= "number" or index < 1 or index > high then
-		error(string.format("Path2D:%s() at index %s access out of bounds", method, tostring(index)), 3)
+		error(string.format("Path2D:%s() at index %s access out of bounds", method, tostring(index)), 0)
 	end
 	return math.floor(index)
 end
@@ -695,7 +723,7 @@ local function curve(path, method, t)
 	local size = frameSize(path)
 	local segs = segments(path, size)
 	if #segs == 0 then
-		error(string.format("Path2D:%s() attempting to query with zero segments", method), 3)
+		error(string.format("Path2D:%s() attempting to query with zero segments", method), 0)
 	end
 	return segs, size
 end

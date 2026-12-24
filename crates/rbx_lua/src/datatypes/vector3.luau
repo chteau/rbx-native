@@ -11,6 +11,9 @@ local mabs, mmax = math.abs, math.max
 
 local function vectorArg(value, n, name)
 	if type(value) ~= "vector" then
+		if value == nil then
+			error(`missing argument #{n} (Vector3 expected)`, 3)
+		end
 		error(`invalid argument #{n} to '{name}' (Vector3 expected, got {typeof(value)})`, 3)
 	end
 end
@@ -49,7 +52,8 @@ function methods.Angle(a, b, axis)
 	if axis ~= nil then
 		vectorArg(axis, 3, "Angle")
 	end
-	return angle(a, b, axis)
+	-- Its result is a float32, like the vectors' own components.
+	return vector.create(angle(a, b, axis), 0, 0).x
 end
 
 local function close(x, y, epsilon)
@@ -103,6 +107,10 @@ for _, op in { "add", "sub", "mul", "div", "idiv", "mod", "pow" } do
 	end
 end
 
+function meta.__newindex(_, key)
+	error(`{tostring(key)} cannot be assigned to`, 0)
+end
+
 meta.__type = "Vector3"
 meta.__metatable = "The metatable is locked"
 
@@ -118,7 +126,10 @@ local function member(v, key)
 	elseif key == "Z" or key == "z" then
 		return v.z
 	end
-	error(`{tostring(key)} is not a valid member of Vector3`, 3)
+	if type(key) ~= "string" then
+		error(`invalid argument #2 (string expected, got {typeof(key)})`, 3)
+	end
+	error(`{key} is not a valid member of Vector3`, 0)
 end
 
 return meta, methods, member

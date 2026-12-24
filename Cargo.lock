@@ -7175,9 +7175,10 @@ dependencies = [
 
 [[package]]
 name = "rbx_lua"
-version = "0.1.0"
+version = "0.4.3"
 dependencies = [
  "glam 0.33.7",
+ "icu_normalizer",
  "libc",
  "md-5",
  "mlua",
