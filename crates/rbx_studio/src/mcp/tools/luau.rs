@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::datamodel::{datamodel_argument, require_live};
 use super::{required_text, Outcome};
-use crate::mcp::{Job, Session};
+use crate::mcp::{EffectShot, Job, Session};
 
 pub(super) const EXECUTE_LUAU: &str = "execute_luau";
 pub(super) const START_STOP_PLAY: &str = "start_stop_play";
@@ -19,6 +19,14 @@ pub(super) const SCREEN_CAPTURE: &str = "screen_capture";
 pub(super) const SAVE_PLACE: &str = "save_place";
 /// Not one of Studio's tools: lays the UI out at several devices' screens.
 pub(super) const UI_CHECK: &str = "ui_check";
+
+/// Not Studio's either: pictures of an effect at chosen moments, and of a
+/// model from every side.
+pub(super) const RENDER_EFFECT: &str = "render_effect";
+pub(super) const RENDER_SHEET: &str = "render_sheet";
+/// The most pictures one call takes, and the latest one.
+const MAX_SHOTS: usize = 12;
+const LAST_SHOT: f64 = 30.0;
 
 const CAMERA_POSITION: &str = "camera_position";
 const LOOK_AT_POSITION: &str = "look_at_position";
@@ -71,19 +79,51 @@ pub(super) fn ui_check(arguments: &Value, session: &mut Session) -> Outcome {
     leave(session, Job::UiCheck { screen, per_device })
 }
 
+pub(super) fn render_effect(arguments: &Value, session: &mut Session) -> Outcome {
+    let code = required_text(arguments, "code")?.to_owned();
+    let times = arguments
+        .get("times")
+        .and_then(Value::as_array)
+        .and_then(|times| times.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+        .filter(|times| (1..=MAX_SHOTS).contains(&times.len()))
+        .ok_or_else(|| format!("times must be 1 to {MAX_SHOTS} numbers, in seconds"))?;
+    if !times.iter().all(|t| (0.0..=LAST_SHOT).contains(t)) {
+        return Err(format!("times must be between 0 and {LAST_SHOT} seconds"));
+    }
+    let mut times: Vec<f32> = times.into_iter().map(|t| t as f32).collect();
+    times.sort_by(f32::total_cmp);
+    let shot = EffectShot {
+        code,
+        times,
+        camera: camera(arguments)?,
+        empty: super::flag_argument(arguments, "empty_stage").unwrap_or(false),
+    };
+    leave(session, Job::RenderEffect(shot))
+}
+
+pub(super) fn render_sheet(arguments: &Value, session: &mut Session) -> Outcome {
+    let path = required_text(arguments, "path")?.trim().to_owned();
+    leave(session, Job::RenderSheet { path })
+}
+
 pub(super) fn capture(arguments: &Value, session: &mut Session) -> Outcome {
+    let camera = camera(arguments)?;
+    leave(session, Job::Capture { camera })
+}
+
+type Aim = Option<([f32; 3], [f32; 3])>;
+
+/// The eye and the point it looks at, given together or not at all.
+fn camera(arguments: &Value) -> Result<Aim, String> {
     let eye = arguments.get(CAMERA_POSITION).filter(|v| !v.is_null());
     let target = arguments.get(LOOK_AT_POSITION).filter(|v| !v.is_null());
-    let camera = match (eye, target) {
-        (None, None) => None,
-        (Some(eye), Some(target)) => Some((vector(eye)?, vector(target)?)),
-        _ => {
-            return Err(format!(
-                "{CAMERA_POSITION} and {LOOK_AT_POSITION} must be provided together"
-            ))
-        }
-    };
-    leave(session, Job::Capture { camera })
+    match (eye, target) {
+        (None, None) => Ok(None),
+        (Some(eye), Some(target)) => Ok(Some((vector(eye)?, vector(target)?))),
+        _ => Err(format!(
+            "{CAMERA_POSITION} and {LOOK_AT_POSITION} must be provided together"
+        )),
+    }
 }
 
 fn vector(value: &Value) -> Result<[f32; 3], String> {

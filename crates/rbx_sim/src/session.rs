@@ -286,6 +286,8 @@ pub struct Session {
     frames: u64,
     /// Server seconds a join waits for, see [`Session::set_join_after`].
     join_after: f64,
+    /// See [`Session::set_stepped_clock`].
+    stepped_clock: Option<u32>,
     /// The Remote inspector's capture, see [`Session::capture_remotes`].
     remote_log: Option<RemoteLog>,
     /// The player's settings a client last had set, for the clients that
@@ -458,6 +460,7 @@ impl Session {
             frames: 0,
             remote_log: None,
             join_after: 0.0,
+            stepped_clock: None,
             user: None,
             pending: Vec::new(),
             join_failures: Vec::new(),
@@ -543,6 +546,16 @@ impl Session {
         let (fetcher, avatars) = (trace.fetcher(None), trace.avatars(None));
         self.set_fetcher(fetcher);
         self.set_avatars(avatars);
+    }
+
+    /// From before [`Session::start`]: the clocks scripts read (`os.clock`,
+    /// `tick`, `os.time`) move with the frames and not the wall, and random
+    /// draws come from `seed`, on the server and every client to come. For a
+    /// run stepped faster or slower than real time that has to look the same
+    /// each time.
+    pub fn set_stepped_clock(&mut self, seed: u32) {
+        self.stepped_clock = Some(seed);
+        self.server.set_stepped_clock(seed);
     }
 
     fn tape_server(&mut self) {
@@ -765,6 +778,8 @@ impl Session {
         if let Some(trace) = &mut self.trace {
             let (tape, gate) = trace.next_tape();
             sim.set_tape(tape, gate);
+        } else if let Some(seed) = self.stepped_clock {
+            sim.set_stepped_clock(seed.wrapping_add(1));
         }
         if let Some(user) = self.user.clone() {
             sim.set_user_settings(user);

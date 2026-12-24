@@ -19,12 +19,13 @@ use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
 use super::snapshots::{Answer, Snapshots};
-use super::ui_check;
+use super::{render_effect, render_sheet, ui_check};
 
 const LUAU_DEADLINE: Duration = Duration::from_secs(100);
 const PLAY_DEADLINE: Duration = Duration::from_secs(200);
 pub(super) const CAPTURE_DEADLINE: Duration = Duration::from_secs(20);
 const UI_CHECK_DEADLINE: Duration = Duration::from_secs(90);
+const RENDER_DEADLINE: Duration = Duration::from_secs(120);
 
 /// get_console_output keeps the newest rows whose lengths add up to at
 /// most this many characters, as Studio's does.
@@ -41,11 +42,17 @@ pub(super) enum Wait {
     /// once play_start has been called, so the Idle before it is not taken
     /// for a failed start; `asked` once it was sent, which waits for a
     /// Local Run that is still stopping, or play_start would refuse it.
-    PlayStart { begun: bool, asked: bool },
+    PlayStart {
+        begun: bool,
+        asked: bool,
+    },
     /// screen_capture's steps.
     Capture(capture::Step),
     /// ui_check's thread.
     UiCheck(ui_check::Step),
+    /// render_effect's and render_sheet's threads.
+    RenderEffect(render_effect::Step),
+    RenderSheet(render_sheet::Step),
 }
 
 struct Pending {
@@ -244,6 +251,22 @@ impl Shell {
                     Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
                 }
             }
+            Job::RenderEffect(shot) => match render_effect::begin(self.edit_dom(), shot) {
+                Ok(step) => (
+                    Wait::RenderEffect(step),
+                    RENDER_DEADLINE,
+                    "render_effect did not finish within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
+            Job::RenderSheet { path } => match render_sheet::begin(self.edit_dom(), &path) {
+                Ok(step) => (
+                    Wait::RenderSheet(step),
+                    RENDER_DEADLINE,
+                    "render_sheet did not finish within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (
                     Wait::Capture(step),
@@ -350,6 +373,8 @@ impl Shell {
             },
             Wait::Capture(step) => self.capture_progress(step, cx),
             Wait::UiCheck(step) => ui_check::progress(step),
+            Wait::RenderEffect(step) => render_effect::progress(step),
+            Wait::RenderSheet(step) => render_sheet::progress(step),
         }
     }
 }

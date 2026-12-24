@@ -22,12 +22,15 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | luau::CONSOLE_OUTPUT
         | luau::SCREEN_CAPTURE
         | luau::UI_CHECK
+        | luau::RENDER_SHEET
         | snapshots::SNAPSHOT
         | snapshots::LIST
         | snapshots::DELETE => vec![ReadPlace],
         "multi_edit" => vec![EditScripts],
         snapshots::RESTORE => vec![EditPlace],
+        // In a scratch copy, but still the client's own code.
         luau::EXECUTE_LUAU
+        | luau::RENDER_EFFECT
         | luau::START_STOP_PLAY
         | input::NAVIGATION
         | input::KEYBOARD

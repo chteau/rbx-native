@@ -188,6 +188,22 @@ pub(crate) enum Job {
         screen: Option<String>,
         per_device: bool,
     },
+    /// `render_effect`, ours.
+    RenderEffect(EffectShot),
+    /// `render_sheet`, ours: the instance at this path from every side.
+    RenderSheet { path: String },
+}
+
+/// What `render_effect` films: `code` run on the client of a scratch copy
+/// of the place, a picture at each of `times` (seconds, in order).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EffectShot {
+    pub code: String,
+    pub times: Vec<f32>,
+    /// An eye and the point it looks at; the player's own camera without.
+    pub camera: Option<([f32; 3], [f32; 3])>,
+    /// A plain floor in place of everything in `Workspace`.
+    pub empty: bool,
 }
 
 /// What a snapshot tool asks the shell for. A snapshot is named by its id

@@ -134,6 +134,8 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
         luau::SCREEN_CAPTURE => luau::capture(arguments, session),
         luau::SAVE_PLACE => luau::save(arguments, session),
         luau::UI_CHECK => luau::ui_check(arguments, session),
+        luau::RENDER_EFFECT => luau::render_effect(arguments, session),
+        luau::RENDER_SHEET => luau::render_sheet(arguments, session),
         publish::NAME => publish::run(arguments, session),
         snapshots::SNAPSHOT | snapshots::RESTORE | snapshots::LIST | snapshots::DELETE => {
             snapshots::run(name, arguments, session)

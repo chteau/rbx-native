@@ -386,5 +386,91 @@
       "idempotentHint": false,
       "openWorldHint": true
     }
+  },
+  {
+    "name": "render_effect",
+    "title": "Render Effect",
+    "description": "rbx-native's own tool, not one of Studio's. Runs Luau on the client of a scratch copy of the place and answers one sheet of pictures, one for each moment in `times`, plus what the code printed. Use it to judge an effect, a tween or a cinematic: one still can't show timing. The game steps by exactly 1/60 s, so a moment is never missed and the same call gives the same pictures. The place itself is not changed and its own Scripts and LocalScripts don't run; ModuleScripts are kept, so the code can require them. The code runs like a LocalScript once the player's character stands: game.Players.LocalPlayer, RunService, TweenService, Emit and a Scriptable camera all work. Without camera_position the pictures come from the player's camera, wherever the code puts it.",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "description": "Luau that builds and plays the effect. Second 0 is when it starts.",
+          "type": "string"
+        },
+        "times": {
+          "description": "When to take the pictures, in seconds from the start: 1 to 12 numbers from 0 to 30.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "camera_position": {
+          "description": "Where the camera stands, in studs. Leave out to use the player's own camera.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "look_at_position": {
+          "description": "The point the camera faces, in studs. Goes with camera_position.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "empty_stage": {
+          "description": "true films on a plain grey floor (its top at height 0) instead of the place's Workspace: quicker, and nothing gets in the way.",
+          "type": "boolean"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "times",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Render Effect",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "render_sheet",
+    "title": "Render Sheet",
+    "description": "rbx-native's own tool, not one of Studio's. One model or part alone on a plain backdrop in neutral light, from six sides on one sheet (front, right side, back, top, three-quarter from above, three-quarter from below), with its size in studs. Use it after every change to a model: a shape that looks right from the front is often wrong from the side. Works on anything holding parts, in Workspace or in storage.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "description": "The full path of the instance, such as Workspace.Tavern.Door or ServerStorage.Car.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Render Sheet",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
   }
 ]

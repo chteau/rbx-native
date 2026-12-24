@@ -119,6 +119,9 @@ pub struct Simulation {
     costs: crate::profile::Costs,
     /// See [`Simulation::set_pacing`].
     pacing: Pacing,
+    /// The tape of a run whose clocks move with its frames, see
+    /// [`Simulation::set_stepped_clock`].
+    stepped: Option<rbx_lua::tape::Tape>,
     /// How long the last frame lasted, when it overran.
     overran: Option<f64>,
     /// What the session's other peers took between this one's last step
@@ -212,6 +215,7 @@ impl Simulation {
             overruled: Vec::new(),
             costs: Default::default(),
             pacing: Pacing::Fixed,
+            stepped: None,
             overran: None,
             others: std::time::Duration::ZERO,
             last_wall: std::time::Duration::ZERO,
@@ -1301,6 +1305,18 @@ impl Simulation {
         self.traced.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
+    /// Every clock scripts can read (`os.clock`, `tick`, `os.time`) moves
+    /// with the frames, 1/60 s each, and `math.random` draws from `seed`.
+    pub(crate) fn set_stepped_clock(&mut self, seed: u32) {
+        let tape = rbx_lua::tape::Tape::stepped(seed);
+        match self.vm.set_tape(tape.clone()) {
+            Ok(()) => self.stepped = Some(tape),
+            Err(err) => self
+                .output
+                .push_text(rbx_lua::LineKind::Error, err.to_string()),
+        }
+    }
+
     /// Record or replay: the clock, randomness and the web's answers go
     /// through `tape`, background asset loads land when `gate` says, and
     /// the changes made are kept for the frame hashes.
@@ -1362,6 +1378,9 @@ impl Simulation {
     /// (after `Heartbeat`: the TouchedOrder golden), the deferred queue.
     pub fn step(&mut self) {
         let step_started = std::time::Instant::now();
+        if let Some(tape) = &self.stepped {
+            tape.advance(1.0 / FRAME_HZ);
+        }
         let script_before = self.vm.profiler().borrow().script_time();
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);

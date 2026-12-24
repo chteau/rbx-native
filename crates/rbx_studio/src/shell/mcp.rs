@@ -22,6 +22,9 @@ use super::{clipboard, Shell};
 
 mod capture;
 mod jobs;
+mod render_effect;
+mod render_sheet;
+mod sheet;
 mod snapshots;
 #[cfg(test)]
 mod tests;
