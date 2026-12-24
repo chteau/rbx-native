@@ -273,7 +273,13 @@ fn a_fixed_order_service_is_always_shown_by_default() {
 
 #[test]
 fn a_deliberately_noisy_service_is_hidden_by_default() {
-    for noisy in ["HttpService", "TestService", "Chat", "InsertService"] {
+    for noisy in [
+        "HttpService",
+        "TestService",
+        "Chat",
+        "InsertService",
+        "CoreGui",
+    ] {
         assert!(!is_default_visible(noisy), "{noisy}");
     }
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Prompt cards and grouped billboards show in Play.** The cards of `ProximityPrompt`s live in `CoreGui`, which the view never got, and a `BillboardGui` kept in a `ScreenGui` was only drawn if it was there when the place opened (@chteau)
 - **Name tags stay on characters whose body is a mesh.** A `BillboardGui`, a `SurfaceGui` or an adornment on a `MeshPart` (any R15 head) was gone as soon as it changed after the mesh had loaded, so labels a game turns on up close never showed (@chteau)
 - **Local Run: a crowd of characters draws about twice as fast.** An arm or a leg that only moved was worked out from scratch every step, skin, decals and all, where a plain block was just put somewhere else. It's just put somewhere else now too, and what a frame moved goes to the graphics card in one trip instead of one per kind of part (@chteau)
 - **Reading and writing properties is faster everywhere.** An instance keeps its properties in one flat list instead of a tree, so scripts, physics, animations and the viewport all spend less time looking them up, and a clone is one copy (@chteau)

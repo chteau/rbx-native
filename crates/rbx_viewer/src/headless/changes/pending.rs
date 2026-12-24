@@ -155,8 +155,9 @@ impl Patcher<'_> {
     /// once it is gone. A `ScreenGui` is an overlay, a `BillboardGui`/
     /// `SurfaceGui` a canvas (and a tree for an editor's canvas, planned
     /// with the screens, see `scene::gui::plan`), and a `Frame` whichever
-    /// holds it. The outermost container counts: one nested in another is
-    /// part of that one's tree and no tree of its own.
+    /// holds it. The outermost of each counts: one nested in another is
+    /// part of that one's tree and no tree of its own, but for a canvas kept
+    /// in a `ScreenGui`, which draws in the world either way.
     ///
     /// Only that tree is re-planned, whatever happened in it (see
     /// [`Screens`]). `written` is a property write on a live instance, which
@@ -167,7 +168,8 @@ impl Patcher<'_> {
     /// writes to is no tree.
     pub(super) fn gui_changed(&mut self, start: Option<Ref>, written: bool) {
         let dom = self.dom;
-        let mut found = None;
+        let mut outer = None;
+        let mut canvas = None;
         let mut current = start;
         while let Some(referent) = current {
             let Some(instance) = dom.get(referent) else {
@@ -176,20 +178,23 @@ impl Patcher<'_> {
             let chain = self.database.superclasses(instance.class());
             let is = |class: &str| chain.iter().any(|name| &**name == class);
             let space = is("BillboardGui") || is("SurfaceGui");
+            if space {
+                canvas = Some(referent);
+            }
             if space || is("ScreenGui") {
-                found = Some((referent, space));
+                outer = Some(referent);
             }
             current = dom.parent(referent);
         }
-        let Some((container, space)) = found else {
+        let Some(container) = outer else {
             return;
         };
         self.pending.screens.root(container);
-        if space {
-            self.pending.spaces.root(container);
+        if let Some(canvas) = canvas {
+            self.pending.spaces.root(canvas);
         }
-        if !written && start == Some(container) {
-            self.pending.placed.insert(container);
+        if !written && (start == outer || start == canvas) {
+            self.pending.placed.extend(start);
         }
     }
 

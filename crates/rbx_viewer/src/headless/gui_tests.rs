@@ -227,6 +227,47 @@ fn a_tree_made_moved_or_destroyed_takes_its_place_without_a_walk() {
     assert_eq!(place.patch(&mut headless), 0);
 }
 
+/// A game groups its billboards in a `ScreenGui`, and prompt cards and chat
+/// bubbles are kept that way too: each is a canvas of its own there, not
+/// part of the screen, whatever happens to it once the place is open.
+#[test]
+fn a_canvas_kept_in_a_screen_is_drawn_from_the_moment_it_comes() {
+    let mut place = place();
+    let mut headless = headless(&place.dom);
+    let shown = |headless: &Headless| headless.loaded.scene().drawn_gui_spaces().len();
+
+    let screen = place
+        .dom
+        .new_instance("ScreenGui", "Tags", Some(place.starter));
+    let tag = canvas(&mut place.dom, "BillboardGui", screen);
+    let on = Variant::Ref(place.parts[1]);
+    place.dom.set_property(tag, "Adornee", on).unwrap();
+    place.patch(&mut headless);
+    assert_eq!(shown(&headless), 3);
+
+    let label = place.dom.new_instance("TextLabel", "Name", Some(tag));
+    place
+        .dom
+        .set_property(label, "Text", Variant::String("Zed".into()))
+        .unwrap();
+    place.patch(&mut headless);
+
+    for (enabled, listed) in [(false, 2), (true, 3)] {
+        place
+            .dom
+            .set_property(tag, "Enabled", Variant::Bool(enabled))
+            .unwrap();
+        place.patch(&mut headless);
+        assert_eq!(shown(&headless), listed);
+    }
+
+    place.dom.set_parent(screen, Some(place.workspace));
+    place.patch(&mut headless);
+    place.dom.remove(screen);
+    place.patch(&mut headless);
+    assert_eq!(shown(&headless), 2);
+}
+
 #[test]
 fn a_template_kept_outside_every_tree_costs_nothing_to_write_to() {
     let mut place = place();

@@ -343,13 +343,14 @@ pub(super) fn whole_moves(dom: &WeakDom, changes: Vec<Change>) -> Vec<Change> {
 /// `snapshots` as the copy `dom` takes them: what a script made at the
 /// root level (an `InputObject`, a service it asked for) or parented to
 /// nil stays out, as the old in-thread mirror kept it, unless the copy
-/// already has it there.
+/// already has it there. `CoreGui` comes in all the same: prompt cards and
+/// chat bubbles are in it, and left out they were never drawn.
 pub(in crate::shell) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
     for snapshot in snapshots.iter_mut() {
         let at = snapshot.referent();
         let rooted =
             dom.get(at).is_some() && dom.parent(at).is_none() && dom.root_refs().contains(&at);
-        if snapshot.at_root() && !rooted {
+        if snapshot.at_root() && !rooted && snapshot.class() != Some("CoreGui") {
             *snapshot = rbx_dom::Snapshot::absent(at);
         }
     }
