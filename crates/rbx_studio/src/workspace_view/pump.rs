@@ -693,8 +693,11 @@ fn run(
                 owed = true;
             }
 
-            // A script's `ParticleEmitter2D:Emit`/`Clear`, from the Command Bar,
-            // a plugin or a running game: queued by the VM, played by the GUI pass.
+            // A script's `Emit`/`Clear` on a particle emitter, from the Command
+            // Bar or a plugin: queued by the VM, played by the next frame.
+            for (emitter, burst) in rbx_lua::take_world_particle_bursts() {
+                rbx_viewer::particle_burst(emitter, burst);
+            }
             for (emitter, burst) in rbx_lua::take_particle_bursts() {
                 rbx_viewer::gui_particle_burst(emitter, burst);
             }

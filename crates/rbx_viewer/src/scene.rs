@@ -93,6 +93,8 @@ pub(crate) use particles::flat::{FlatParticle, FlatSim};
 pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
 pub(crate) use particles::sequence::{eval_color, eval_number};
 pub use particles::set_particle_layers;
+#[cfg(test)]
+pub(crate) use particles::Manner;
 pub(crate) use particles::{Emitter, Simulation};
 use resync::Standing;
 pub(crate) use resync::{Drawn, PartSync};

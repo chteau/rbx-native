@@ -6,6 +6,8 @@ mod beam;
 mod cue;
 mod cull;
 mod editor;
+mod effect_clock;
+pub use effect_clock::hold_effects;
 mod envmap;
 mod filemesh;
 pub(crate) use filemesh::mesh_tangents;
@@ -1139,7 +1141,7 @@ impl Renderer {
             // Before particles: sorting the two passes against each other is out
             // of scope for v1 (see `renderer::beam`'s docs), so beams simply go
             // first, both depth-tested against the opaque pass above.
-            // What a `LightInfluence`-1 beam is tinted by: a normal-less ribbon
+            // What a `LightInfluence`-1 beam or particle is tinted by: a normal-less ribbon
             // has no face to catch the sun, so the flat, average-orientation
             // illumination, the ambient hemisphere plus half of each directional
             // lamp, stands in for "the light in the scene", dimming a beam at
@@ -1165,8 +1167,15 @@ impl Renderer {
                 .draw(queue, device, &mut encoder, targets, eye, view_projection);
             // After opaque geometry, depth-tested against it and re-sorted every
             // frame, see `renderer::particles`.
-            self.particles
-                .draw(queue, device, &mut encoder, targets, eye, view_projection);
+            self.particles.draw(
+                queue,
+                device,
+                &mut encoder,
+                targets,
+                eye,
+                view_projection,
+                env_light,
+            );
 
             // Last of the scene passes, so a canvas blends over the ribbons and
             // particles as well as over opaque geometry, unlike a `ScreenGui`, a

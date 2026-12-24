@@ -26,6 +26,7 @@ use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
 use super::emitter::{seed_of, spend, time_scale, Emitter, Origin};
+use super::manner::Manner;
 use crate::scene::props::{
     bool_or, color3_of_any, color_sequence, flat_color, float_of_any, number_sequence, Properties,
 };
@@ -151,7 +152,6 @@ fn fire(
             (speed * 0.7, speed * 1.1)
         },
         spread_degrees: if inner { (8.0, 8.0) } else { (14.0, 14.0) },
-        direction: rise,
         // Documented: `Heat` "also affects the `ParticleEmitter.Acceleration`
         // of the inner particles". The outer ones are left to coast.
         acceleration: if inner {
@@ -188,6 +188,8 @@ fn fire(
         referent,
         slot: inner as u8,
         volume: origin.centre(),
+        pose: origin.pose(),
+        manner: Manner::plain(Vec3::Y * heat.signum()),
         layers: None,
     }
 }
@@ -212,7 +214,6 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
         lifetime,
         speed: (rise.abs() * 0.8, rise.abs() * 1.2),
         spread_degrees: (10.0, 10.0),
-        direction: origin.up() * if rise < 0.0 { -1.0 } else { 1.0 },
         acceleration: Vec3::ZERO,
         drag: 0.0,
         // Smoke spreads as it rises.
@@ -237,6 +238,8 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
         referent,
         slot: 0,
         volume: origin.centre(),
+        pose: origin.pose(),
+        manner: Manner::plain(if rise < 0.0 { Vec3::NEG_Y } else { Vec3::Y }),
         layers: None,
     }
 }
@@ -258,7 +261,6 @@ fn sparkles(properties: &Properties, origin: Origin, referent: Ref, budget: &mut
         speed: (2.0, 4.0),
         // Sparkles surround the object rather than streaming off one face.
         spread_degrees: (180.0, 180.0),
-        direction: origin.up(),
         acceleration: Vec3::ZERO,
         drag: 0.0,
         size: number_sequence(&[
@@ -284,6 +286,8 @@ fn sparkles(properties: &Properties, origin: Origin, referent: Ref, budget: &mut
         referent,
         slot: 0,
         volume: origin.centre(),
+        pose: origin.pose(),
+        manner: Manner::plain(Vec3::Y),
         layers: None,
     }
 }

@@ -391,7 +391,7 @@ impl UserData for LuaInstance {
                         }
                     }
                 }
-                if matches!(name, "Clear" | "Emit") && class == crate::particles::CLASS {
+                if matches!(name, "Clear" | "Emit") && crate::particles::emits(&class) {
                     let burst = if name == "Emit" {
                         let count: Option<f64> =
                             lua.unpack(args.pop_front().unwrap_or(Value::Nil))?;
@@ -399,11 +399,11 @@ impl UserData for LuaInstance {
                     } else {
                         None
                     };
-                    crate::particles::push(this.referent, burst);
+                    crate::particles::push(&class, this.referent, burst);
                     return Ok(MultiValue::new());
                 }
                 if name == "Emit" {
-                    this.require_class(crate::particles::CLASS, name)?;
+                    this.require_class("ParticleEmitter", name)?;
                 }
                 this.require_class("WireframeHandleAdornment", name)?;
                 Ok(MultiValue::new())

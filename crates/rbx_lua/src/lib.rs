@@ -55,7 +55,7 @@ pub use luau::{
 };
 pub use mlua::Error as LuaError;
 pub use output::{LineKind, Output};
-pub use particles::take_particle_bursts;
+pub use particles::{take_particle_bursts, take_world_particle_bursts};
 pub use printed::{PrintPart, PrintValue, TableDump, TableEntry};
 pub use runtime::{Reported, RunError, RunState, Runtime, Step};
 

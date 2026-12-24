@@ -22,7 +22,6 @@ pub(super) fn emitter(texture: rbx_assets::AssetRef) -> Emitter {
         lifetime: (1.0, 1.0),
         speed: (0.0, 0.0),
         spread_degrees: (0.0, 0.0),
-        direction: Vec3::Y,
         acceleration: Vec3::ZERO,
         drag: 0.0,
         size: flat.clone(),
@@ -50,6 +49,8 @@ pub(super) fn emitter(texture: rbx_assets::AssetRef) -> Emitter {
         referent: Ref::new(1),
         slot: 0,
         volume: Mat4::IDENTITY,
+        pose: Mat4::IDENTITY,
+        manner: crate::scene::Manner::plain(Vec3::Y),
         layers: None,
     }
 }

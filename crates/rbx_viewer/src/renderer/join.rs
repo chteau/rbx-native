@@ -69,7 +69,7 @@ impl Renderer {
             .rebuild(device, queue, &scene.drawn_trails(), images, &quality);
         let emitters = scene.drawn_particle_emitters();
         self.particles
-            .rebuild(device, queue, &emitters, images, &quality);
+            .land(device, queue, &emitters, images, &quality);
         self.adornments
             .replace(device, queue, scene.adornments(), images);
     }

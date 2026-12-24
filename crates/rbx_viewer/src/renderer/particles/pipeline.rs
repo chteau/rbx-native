@@ -11,9 +11,9 @@ use super::super::pipeline::{Target, DEPTH_FORMAT};
 pub(super) const QUAD_CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
 
 const CORNER_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x2];
-const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
+const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 13] = wgpu::vertex_attr_array![
     1 => Float32x3,
-    2 => Float32,
+    2 => Float32x2,
     3 => Float32x3,
     4 => Float32,
     5 => Float32,
@@ -22,6 +22,9 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array
     8 => Float32x4,
     9 => Float32x4,
     10 => Float32,
+    11 => Float32x4,
+    12 => Float32x4,
+    13 => Float32x3,
 ];
 
 const SHADER: &str = include_str!("../particles.wgsl");
@@ -43,7 +46,8 @@ pub(super) struct CameraRaw {
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(super) struct ParticleRaw {
     pub(super) position: [f32; 3],
-    pub(super) size: f32,
+    /// Full width and height, in studs.
+    pub(super) extent: [f32; 2],
     pub(super) color: [f32; 3],
     pub(super) alpha: f32,
     pub(super) rotation: f32,
@@ -56,6 +60,14 @@ pub(super) struct ParticleRaw {
     /// Detail turn, warp turn, base warp and detail warp (UV per full sample).
     pub(super) turns: [f32; 4],
     pub(super) erosion: f32,
+    /// The way it moves (xyz) and its `Facing` (w).
+    pub(super) facing: [f32; 4],
+    /// Where in the texture the flipbook frame shown starts (xy), and the
+    /// next one (zw).
+    pub(super) cells: [f32; 4],
+    /// How much of the texture a frame is (xy), and how far towards the
+    /// next one the particle is (z).
+    pub(super) cell: [f32; 3],
 }
 
 impl ParticleRaw {
@@ -188,10 +200,20 @@ mod tests {
     #[test]
     fn the_shader_reads_the_erosion_field_the_layout_supplies() {
         assert!(SHADER.contains("@location(10) erosion: f32"));
-        assert_eq!(INSTANCE_ATTRIBUTES.len(), 10);
         assert_eq!(INSTANCE_ATTRIBUTES[9].shader_location, 10);
         assert_eq!(
-            INSTANCE_ATTRIBUTES[9].offset + INSTANCE_ATTRIBUTES[9].format.size(),
+            INSTANCE_ATTRIBUTES[9].offset,
+            std::mem::offset_of!(ParticleRaw, erosion) as wgpu::BufferAddress
+        );
+    }
+
+    #[test]
+    fn the_layout_covers_the_whole_particle() {
+        let last = INSTANCE_ATTRIBUTES[INSTANCE_ATTRIBUTES.len() - 1];
+        assert!(SHADER.contains("@location(13) cell: vec3<f32>"));
+        assert_eq!(last.shader_location, 13);
+        assert_eq!(
+            last.offset + last.format.size(),
             std::mem::size_of::<ParticleRaw>() as wgpu::BufferAddress
         );
     }

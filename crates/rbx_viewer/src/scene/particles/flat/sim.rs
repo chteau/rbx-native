@@ -5,7 +5,7 @@ use super::super::emitter::{seed_of, PER_EMITTER_CAP};
 use super::super::layers::{Clocks, LayerState};
 use super::super::rng::Rng;
 use super::super::sequence::{eval_color, eval_number_spread};
-use super::{FlatFrame, FlipbookMode, GuiEmitter};
+use super::{FlatFrame, GuiEmitter, Reel};
 
 struct Particle {
     /// Pixels from the parent's centre, along its turned axes.
@@ -20,9 +20,7 @@ struct Particle {
     spread: f32,
     /// The parent as it was at birth, which an unlocked particle keeps.
     born: FlatFrame,
-    framerate: f32,
-    first_frame: f32,
-    seed: u64,
+    reel: Reel,
     clocks: Clocks,
 }
 
@@ -141,7 +139,6 @@ impl FlatSim {
         let angle =
             (emitter.angle + rng.range(-emitter.spread_angle, emitter.spread_angle)).to_radians();
         let speed = rng.range(emitter.speed.0, emitter.speed.1) * frame.scale;
-        let book = emitter.flipbook;
         let particle = Particle {
             position,
             velocity: [angle.sin() * speed, -angle.cos() * speed],
@@ -151,12 +148,7 @@ impl FlatSim {
             rot_speed: rng.range(emitter.rot_speed.0, emitter.rot_speed.1),
             spread: rng.range(-1.0, 1.0),
             born: frame,
-            framerate: rng.range(book.framerate.0, book.framerate.1).max(0.0),
-            first_frame: match book.start_random {
-                true => rng.range(0.0, book.frames() as f32).floor(),
-                false => 0.0,
-            },
-            seed: (rng.range(0.0, 1.0) * u32::MAX as f32) as u64,
+            reel: emitter.flipbook.reel(rng),
             clocks: emitter
                 .layers
                 .as_deref()
@@ -192,7 +184,9 @@ impl FlatSim {
                 alpha: 1.0
                     - eval_number_spread(&emitter.transparency, t, -particle.spread)
                         .clamp(0.0, 1.0),
-                frames: frames(emitter, particle),
+                frames: emitter
+                    .flipbook
+                    .at(&particle.reel, particle.age, particle.lifetime),
                 layers: emitter
                     .layers
                     .as_deref()
@@ -202,61 +196,4 @@ impl FlatSim {
             }
         })
     }
-}
-
-/// Which flipbook frame a particle shows, the one after it, and how far
-/// between the two it is. Measured in Studio: `Loop` and `PingPong` play at
-/// the particle's own framerate from its first frame, `OneShot` spreads
-/// every frame over the particle's life whatever the framerate, and
-/// `Random` jumps to a random frame at each tick.
-fn frames(emitter: &GuiEmitter, particle: &Particle) -> (u32, u32, f32) {
-    let book = emitter.flipbook;
-    let count = book.frames();
-    if count <= 1 {
-        return (0, 0, 0.0);
-    }
-    let played = particle.first_frame + particle.age * particle.framerate;
-    let (current, next, between) = match book.mode {
-        FlipbookMode::Loop => {
-            let at = played.floor() as u64;
-            (at % count as u64, (at + 1) % count as u64, played.fract())
-        }
-        FlipbookMode::OneShot => {
-            let last = (count - 1) as f32;
-            let at = (particle.first_frame + particle.age / particle.lifetime * count as f32)
-                .clamp(0.0, last);
-            let current = at.floor();
-            (
-                current as u64,
-                (current + 1.0).min(last) as u64,
-                at - current,
-            )
-        }
-        FlipbookMode::PingPong => {
-            let period = 2 * (count as u64 - 1);
-            let bounce = |step: u64| {
-                let step = step % period;
-                match step < count as u64 {
-                    true => step,
-                    false => period - step,
-                }
-            };
-            let at = played.floor() as u64;
-            (bounce(at), bounce(at + 1), played.fract())
-        }
-        FlipbookMode::Random => {
-            let at = played.floor() as u64;
-            let pick = |step: u64| {
-                Rng::new(particle.seed ^ step.wrapping_mul(0x9E37_79B9_7F4A_7C15))
-                    .range(0.0, count as f32)
-                    .min(count as f32 - 1.0) as u64
-            };
-            (pick(at), pick(at + 1), played.fract())
-        }
-    };
-    let between = match book.blend_frames {
-        true => between,
-        false => 0.0,
-    };
-    (current as u32, next as u32, between)
 }

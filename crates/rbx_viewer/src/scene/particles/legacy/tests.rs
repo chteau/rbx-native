@@ -117,8 +117,8 @@ fn a_fire_plans_the_two_emitters_the_docs_describe() {
 fn negative_heat_turns_a_fire_upside_down() {
     let up = plan_of("Fire", vec![("Heat", Variant::Float32(9.0))]);
     let down = plan_of("Fire", vec![("Heat", Variant::Float32(-9.0))]);
-    assert!((up[0].direction - Vec3::Y).length() < 1e-5);
-    assert!((down[0].direction - Vec3::NEG_Y).length() < 1e-5);
+    assert!((up[0].direction() - Vec3::Y).length() < 1e-5);
+    assert!((down[0].direction() - Vec3::NEG_Y).length() < 1e-5);
     // Speed is a magnitude either way: a downward fire is not a negative one.
     assert!(down[0].speed.0 >= 0.0 && down[0].speed.1 > 0.0);
 }
@@ -166,7 +166,7 @@ fn fire_and_smoke_read_the_names_roblox_saves_them_under() {
         let read = |plan: &[Emitter]| {
             (
                 eval_number(&plan[0].size, 0.35),
-                plan[0].direction,
+                plan[0].direction(),
                 eval_number(&plan[0].transparency, 0.0),
                 plan[0].speed,
             )
@@ -200,7 +200,7 @@ fn smoke_particles_are_more_than_twice_their_size_in_studs() {
 #[test]
 fn negative_rise_velocity_sends_smoke_downward() {
     let down = plan_of("Smoke", vec![("RiseVelocity", Variant::Float32(-6.0))]);
-    assert!((down[0].direction - Vec3::NEG_Y).length() < 1e-5);
+    assert!((down[0].direction() - Vec3::NEG_Y).length() < 1e-5);
     assert!(down[0].speed.1 > 0.0);
 }
 
