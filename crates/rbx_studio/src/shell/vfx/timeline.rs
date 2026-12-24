@@ -9,8 +9,7 @@ use rbx_vfx::Kind;
 
 use super::view::tool;
 use super::{kind_name, Gesture, Grab, Shell};
-use crate::shell::chrome::{icon_button, Trigger};
-use crate::shell::menu::{self, MenuId};
+use crate::shell::chrome::{self, icon_button};
 use crate::timeline::paint;
 use crate::tokens;
 
@@ -30,11 +29,12 @@ pub(super) fn kind_icon(kind: Kind) -> IconName {
         Kind::Sound => IconName::Megaphone,
         Kind::Camera => IconName::Camera,
         Kind::Lighting => IconName::Sun,
+        Kind::Figure => IconName::PersonStanding,
     }
 }
 
 impl Shell {
-    pub(super) fn vfx_timeline(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn vfx_timeline(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let width = self
             .vfx
             .bars
@@ -49,8 +49,9 @@ impl Shell {
         let tools = self.vfx_layer_tools(cx);
         let ruler = self.vfx_ruler(width, cx);
         let rows = self.vfx.editor.effect.layers.len();
-        // Grows with the layers, up to a third of a screen or so.
-        let height = (rows as f32 * ROW).clamp(ROW * 4.0, ROW * 9.0);
+        // Grows with the layers, but the picture keeps most of the window.
+        let most = (f32::from(window.viewport_size().height) * 0.14).max(ROW * 4.0);
+        let height = (rows as f32 * ROW).clamp(ROW * 4.0, most);
         v_flex()
             .w_full()
             .flex_none()
@@ -67,15 +68,43 @@ impl Shell {
             .into_any_element()
     }
 
-    fn vfx_layer_tools(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let kinds = Kind::ALL
-            .into_iter()
-            .map(|kind| {
-                menu::item(kind_name(kind))
-                    .icon(kind_icon(kind))
-                    .on_click(move |shell, cx| shell.vfx_edit(cx, |editor| editor.add(kind)))
-            })
-            .collect();
+    /// Every kind of layer by its name, a click away.
+    pub(super) fn vfx_palette(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let kinds =
+            Kind::ALL.into_iter().map(|kind| {
+                chrome::button(kind.name(), "", false)
+                    .debug_selector(move || format!("vfx-add-{}", kind.name()))
+                    .gap(px(4.))
+                    .child(Icon::new(kind_icon(kind)).size(px(13.)))
+                    .child(kind_name(kind))
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.vfx_edit(cx, |editor| editor.add(kind))
+                    }))
+            });
+        h_flex()
+            .id("vfx-palette")
+            .w_full()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.))
+            .px(px(8.))
+            .py(px(5.))
+            .bg(tokens::chrome())
+            .border_t(px(1.))
+            .border_color(tokens::border())
+            .child(
+                div()
+                    .pr(px(4.))
+                    .text_size(tokens::text_sm())
+                    .text_color(tokens::text_label())
+                    .child(t!("vfx-add")),
+            )
+            .children(kinds)
+            .into_any_element()
+    }
+
+    fn vfx_layer_tools(&self, cx: &mut Context<Self>) -> AnyElement {
         let picked = self.vfx.editor.selected.is_some();
         h_flex()
             .w(px(NAMES))
@@ -87,13 +116,6 @@ impl Shell {
             .bg(tokens::chrome())
             .border_r(px(1.))
             .border_color(tokens::border())
-            .child(menu::dropdown(
-                self,
-                MenuId::VfxLayer,
-                Trigger::new(icon_button("vfx-add", IconName::Plus, t!("vfx-add"))),
-                kinds,
-                cx,
-            ))
             .child(
                 tool("vfx-duplicate", IconName::Copy, t!("vfx-duplicate"), picked).on_click(
                     cx.listener(|shell, _, _, cx| shell.vfx_edit(cx, |editor| editor.duplicate())),

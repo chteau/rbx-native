@@ -137,6 +137,12 @@ fn template(layer: &Layer, name: &str, dom: &mut WeakDom, parent: Ref) {
             set(dom, made, class, "Enabled", Variant::Bool(false));
             // Roblox's own default is a flat ribbon that vanishes edge on.
             set(dom, made, class, "FaceCamera", Variant::Bool(true));
+            // Nor half gone and lit by the place, black at night.
+            set(dom, made, class, "LightInfluence", number(0.0));
+            let solid = props::read(class, "Transparency", &Value::from(0));
+            if let Ok(solid) = solid {
+                set(dom, made, class, "Transparency", solid);
+            }
             texture(dom, made, class, text("texture"));
             carry(layer, dom, made, class);
         }
@@ -159,9 +165,59 @@ fn template(layer: &Layer, name: &str, dom: &mut WeakDom, parent: Ref) {
             }
             carry(layer, dom, made, "Sound");
         }
+        Kind::Figure => figure(layer, name, dom, parent),
         // Theirs is the place's own camera and lighting.
         Kind::Camera | Kind::Lighting => {}
     }
+}
+
+/// A block for each piece of a body; the script sizes and moves them.
+fn figure(layer: &Layer, name: &str, dom: &mut WeakDom, parent: Ref) {
+    let db = ReflectionDatabase::shared();
+    let color = |key: &str, default: [f32; 3]| {
+        let held = layer.settings.get(key).map(track::color);
+        held.and_then(Result::ok).unwrap_or(default.to_vec())
+    };
+    let skin = color("skin", [0.96, 0.8, 0.19]);
+    let shirt = color("shirt", [0.05, 0.41, 0.67]);
+    let trousers = color("trousers", [0.29, 0.59, 0.29]);
+    let model = dom.new_instance("Model", name, Some(parent));
+    for (limb, color) in [
+        ("torso", &shirt),
+        ("head", &skin),
+        ("left_arm", &skin),
+        ("right_arm", &skin),
+        ("left_leg", &trousers),
+        ("right_leg", &trousers),
+    ] {
+        let made = loose_part(dom, "Part", limb, model);
+        for face in ["TopSurface", "BottomSurface"] {
+            set(dom, made, "Part", face, Variant::Enum(0));
+        }
+        let material = layer.settings.get("material").and_then(Value::as_str);
+        let material = material.unwrap_or("SmoothPlastic");
+        if let Some(material) = db.enum_value("Material", material) {
+            set(dom, made, "Part", "Material", Variant::Enum(material));
+        }
+        paint(dom, made, "Part", color);
+    }
+    if layer.settings.contains_key("outline") {
+        let rim = dom.new_instance("Highlight", "Outline", Some(model));
+        let color = Variant::Color3(props::color(&color("outline", [1.0; 3])));
+        set(dom, rim, "Highlight", "OutlineColor", color);
+        set(dom, rim, "Highlight", "FillTransparency", number(1.0));
+    }
+}
+
+fn paint(dom: &mut WeakDom, target: Ref, class: &str, color: &[f32]) {
+    let color = props::color(color);
+    let byte = |v: f32| (v * 255.0).round() as u8;
+    let color = Variant::Color3uint8 {
+        r: byte(color.r),
+        g: byte(color.g),
+        b: byte(color.b),
+    };
+    set(dom, target, class, "Color", color);
 }
 
 fn part(layer: &Layer, name: &str, dom: &mut WeakDom, parent: Ref) {
@@ -203,14 +259,7 @@ fn part(layer: &Layer, name: &str, dom: &mut WeakDom, parent: Ref) {
         set(dom, made, class, "Size", vector(&size));
     }
     if let Some(color) = first(track::colors, "color") {
-        let color = props::color(&color);
-        let byte = |v: f32| (v * 255.0).round() as u8;
-        let color = Variant::Color3uint8 {
-            r: byte(color.r),
-            g: byte(color.g),
-            b: byte(color.b),
-        };
-        set(dom, made, class, "Color", color);
+        paint(dom, made, class, &color);
     }
     carry(layer, dom, made, class);
 }

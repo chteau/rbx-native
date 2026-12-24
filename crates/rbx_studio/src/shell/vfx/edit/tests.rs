@@ -1,3 +1,4 @@
+use super::super::rows::rows;
 use super::*;
 
 fn fire() -> Editor {
@@ -12,9 +13,9 @@ fn path(keys: &[&str]) -> Vec<String> {
 fn a_field_reads_and_writes_the_recipe() {
     let mut editor = fire();
     let speed = path(&["props", "Speed"]);
-    assert_eq!(editor.text(0, &speed), "[5,8]");
-    editor.set(0, &speed, "[1, 2]").unwrap();
-    assert_eq!(editor.text(0, &speed), "[1,2]");
+    assert_eq!(editor.text(0, &speed), "6 to 10");
+    editor.set(0, &speed, "1 to 2").unwrap();
+    assert_eq!(editor.text(0, &speed), "1 to 2");
     editor.set(0, &speed, "").unwrap();
     assert_eq!(editor.text(0, &speed), "");
     editor.set(0, &path(&["texture"]), "1234").unwrap();
@@ -87,4 +88,40 @@ fn layers_are_added_copied_and_deleted_with_names_of_their_own() {
     assert_eq!(editor.effect.layers.len(), Kind::ALL.len() + 1);
     while editor.delete() {}
     assert_eq!(editor.selected, None);
+}
+
+#[test]
+fn a_value_is_made_to_change_and_held_still_again() {
+    let mut editor = Editor::new(Effect::new("New"));
+    assert!(editor.add(Kind::Light));
+    let range = path(&["range"]);
+    editor.animate(0, &range).unwrap();
+    editor.set(0, &path(&["range", "1", "1"]), "40").unwrap();
+    editor.add_key(0, &range, 0).unwrap();
+    assert_eq!(editor.text(0, &path(&["range", "1", "0"])), "50%");
+    editor.set(0, &path(&["range", "1", "0"]), "30%").unwrap();
+    editor.set(0, &path(&["range", "1", "2"]), "out").unwrap();
+    assert_eq!(editor.text(0, &range), r#"[[0,24],[0.3,24,"out"],[1,40]]"#);
+    assert!(editor.set(0, &path(&["range", "1", "0"]), "300%").is_err());
+    editor.drop_key(0, &range, 0).unwrap();
+    editor.drop_key(0, &range, 0).unwrap();
+    assert_eq!(editor.text(0, &range), "40");
+}
+
+#[test]
+fn a_colour_dragged_through_many_is_one_step_back() {
+    let mut editor = fire();
+    let color = path(&["color"]);
+    let glow = editor
+        .effect
+        .layers
+        .iter()
+        .position(|l| l.name == "Glow")
+        .unwrap();
+    for shade in ["#ff0000", "#ee0000", "#dd0000"] {
+        editor.slide(glow, &color, shade).unwrap();
+    }
+    assert_eq!(editor.text(glow, &color), "#dd0000");
+    assert!(editor.undo());
+    assert_eq!(editor.effect, fire().effect);
 }

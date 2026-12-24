@@ -2,8 +2,10 @@
 //! from any window. A field's change goes through the recipe's own checks,
 //! so the tab can't make an effect a file or an assistant couldn't.
 
-use rbx_vfx::{schema, Effect, Kind, Layer, Shape, SHORTEST};
+use rbx_vfx::{Effect, Kind, Layer, Shape, SHORTEST};
 use serde_json::{json, Map, Value};
+
+use super::words;
 
 /// Times land on the preview's own frames.
 const SNAP: f32 = 0.05;
@@ -16,6 +18,8 @@ pub(super) struct Editor {
     pub(super) dirty: bool,
     undo: Vec<Effect>,
     redo: Vec<Effect>,
+    /// The setting a colour is being dragged in: one undo for the drag.
+    sliding: Option<(usize, Vec<String>)>,
 }
 
 /// How a bar is dragged.
@@ -23,24 +27,6 @@ pub(super) struct Editor {
 pub(super) enum Grab {
     Move,
     End,
-}
-
-/// What a row of the panel edits: `path` into the layer's recipe.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Row {
-    pub(super) path: Vec<String>,
-    pub(super) label: String,
-    pub(super) help: &'static str,
-    pub(super) control: Control,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Control {
-    Text,
-    Choice(&'static [&'static str]),
-    Flag,
-    /// A field that adds "Name = value" under `path`.
-    Add,
 }
 
 impl Editor {
@@ -51,6 +37,7 @@ impl Editor {
             dirty: false,
             undo: Vec::new(),
             redo: Vec::new(),
+            sliding: None,
         }
     }
 
@@ -61,6 +48,7 @@ impl Editor {
             self.undo.remove(0);
         }
         self.redo.clear();
+        self.sliding = None;
         self.dirty = true;
     }
 
@@ -194,12 +182,7 @@ impl Editor {
         let Some(layer) = self.effect.layers.get(layer) else {
             return String::new();
         };
-        let recipe = layer.to_json();
-        match path.iter().try_fold(&recipe, |held, key| held.get(key)) {
-            None | Some(Value::Null) => String::new(),
-            Some(Value::String(text)) => text.clone(),
-            Some(value) => value.to_string(),
-        }
+        words::shown(path, at(&layer.to_json(), path).unwrap_or(&Value::Null))
     }
 
     /// Writes `text` at `path` of a layer; empty takes the setting away.
@@ -218,8 +201,41 @@ impl Editor {
             .filter(|_| path.len() == 1)
             .and_then(|key| layer.kind.field(key))
             .map(|field| field.shape);
+        let value = value_of(text, path, shape);
+        self.change(at, |recipe| put(recipe, path, value))
+    }
+
+    /// Like [`Editor::set`], for a value that is still being dragged.
+    pub(super) fn slide(
+        &mut self,
+        at: usize,
+        path: &[String],
+        text: &str,
+    ) -> Result<Vec<String>, String> {
+        let same = self
+            .sliding
+            .as_ref()
+            .is_some_and(|(layer, held)| *layer == at && held == path);
+        let steps = self.undo.len();
+        let outcome = self.set(at, path, text);
+        if same && self.undo.len() > steps {
+            self.undo.pop();
+        }
+        self.sliding = Some((at, path.to_vec()));
+        outcome
+    }
+
+    /// One change of a layer's recipe, taken only if the checks take it.
+    fn change(
+        &mut self,
+        at: usize,
+        change: impl FnOnce(&mut Value),
+    ) -> Result<Vec<String>, String> {
+        let Some(layer) = self.effect.layers.get(at) else {
+            return Ok(Vec::new());
+        };
         let mut recipe = layer.to_json();
-        put(&mut recipe, path, value_of(text, path, shape));
+        change(&mut recipe);
         let mut notes = Vec::new();
         let changed = Layer::read(&recipe, at, self.effect.length, &mut notes)
             .map_err(|errors| errors.join("\n"))?;
@@ -236,6 +252,67 @@ impl Editor {
         }
         self.replace(next);
         Ok(notes)
+    }
+
+    /// The value at `path` made to change over the layer, or held still at
+    /// what it starts with.
+    pub(super) fn animate(&mut self, layer: usize, path: &[String]) -> Result<Vec<String>, String> {
+        self.change(layer, |recipe| {
+            let next = match at(recipe, path) {
+                None | Some(Value::Null) => return,
+                Some(held) => match keys(held) {
+                    Some(keys) => keys[0][1].clone(),
+                    None if words::is_list_of_colors(held) => held[0].clone(),
+                    None => json!([[0, held], [1, held]]),
+                },
+            };
+            put(recipe, path, next);
+        })
+    }
+
+    /// One more key, or colour, after the one at `n`: halfway to the next.
+    pub(super) fn add_key(
+        &mut self,
+        layer: usize,
+        path: &[String],
+        n: usize,
+    ) -> Result<Vec<String>, String> {
+        self.change(layer, |recipe| {
+            let Some(Value::Array(list)) = at_mut(recipe, path) else {
+                return;
+            };
+            let Some(mut made) = list.get(n).cloned() else {
+                return;
+            };
+            let when = |key: Option<&Value>| key.and_then(|k| k.get(0)).and_then(Value::as_f64);
+            if let Some(from) = when(list.get(n)) {
+                // After the last there is no room but before it.
+                let to = when(list.get(n + 1)).unwrap_or(1.0);
+                let half = ((from + to) * 500.0).round() / 1000.0;
+                made[0] = json!(half);
+            }
+            list.insert(n + 1, made);
+        })
+    }
+
+    /// Takes a key or a colour out; the last one left stays as the value.
+    pub(super) fn drop_key(
+        &mut self,
+        layer: usize,
+        path: &[String],
+        n: usize,
+    ) -> Result<Vec<String>, String> {
+        self.change(layer, |recipe| {
+            let Some(held) = at_mut(recipe, path) else {
+                return;
+            };
+            if let Some(list) = held.as_array_mut().filter(|list| n < list.len()) {
+                list.remove(n);
+            }
+            if let Some([one]) = held.as_array().map(Vec::as_slice) {
+                *held = one.get(1).unwrap_or(one).clone();
+            }
+        })
     }
 
     /// A new property from "Name = value", under `path`.
@@ -256,6 +333,27 @@ impl Editor {
     }
 }
 
+/// The keys of a value that changes, `[when, value, ...]` each.
+pub(super) fn keys(value: &Value) -> Option<&Vec<Value>> {
+    let list = value.as_array()?;
+    let key = |k: &Value| k.as_array().is_some_and(|k| k.len() >= 2);
+    (!list.is_empty() && list.iter().all(key)).then_some(list)
+}
+
+pub(super) fn at<'a>(held: &'a Value, path: &[String]) -> Option<&'a Value> {
+    path.iter().try_fold(held, |held, key| match held {
+        Value::Array(list) => list.get(key.parse::<usize>().ok()?),
+        held => held.get(key),
+    })
+}
+
+fn at_mut<'a>(held: &'a mut Value, path: &[String]) -> Option<&'a mut Value> {
+    path.iter().try_fold(held, |held, key| match held {
+        Value::Array(list) => list.get_mut(key.parse::<usize>().ok()?),
+        held => held.get_mut(key),
+    })
+}
+
 fn value_of(text: &str, path: &[String], shape: Option<Shape>) -> Value {
     let text = text.trim();
     if text.is_empty() {
@@ -267,7 +365,7 @@ fn value_of(text: &str, path: &[String], shape: Option<Shape>) -> Value {
         Some(Shape::Text) if digits => json!(format!("rbxassetid://{text}")),
         Some(Shape::Text | Shape::Choice(_)) => json!(text),
         None if path == ["name"] => json!(text),
-        _ => serde_json::from_str(text).unwrap_or_else(|_| json!(text)),
+        _ => words::read(text),
     }
 }
 
@@ -275,6 +373,19 @@ fn put(held: &mut Value, path: &[String], value: Value) {
     let Some((key, rest)) = path.split_first() else {
         return;
     };
+    if let Value::Array(list) = held {
+        let Some(at) = key.parse::<usize>().ok().filter(|at| *at <= list.len()) else {
+            return;
+        };
+        if at == list.len() {
+            list.push(Value::Null);
+        }
+        match rest.is_empty() {
+            true => list[at] = value,
+            false => put(&mut list[at], rest, value),
+        }
+        return;
+    }
     let Some(map) = held.as_object_mut() else {
         return;
     };
@@ -297,53 +408,6 @@ fn put(held: &mut Value, path: &[String], value: Value) {
     if key == "path" && inner.get("type").is_none() {
         map.remove(key);
     }
-}
-
-/// The panel's rows for `layer`, in its kind's own order.
-pub(super) fn rows(layer: &Layer) -> Vec<Row> {
-    let row = |path: &[&str], help, control| Row {
-        path: path.iter().map(|&p| p.to_owned()).collect(),
-        label: path.last().unwrap_or(&"").replace('_', " "),
-        help,
-        control,
-    };
-    let mut rows = vec![
-        row(&["name"], "", Control::Text),
-        row(&["start"], "", Control::Text),
-        row(&["length"], "", Control::Text),
-    ];
-    for field in layer.kind.fields() {
-        let (key, help) = (field.key, field.help);
-        match field.shape {
-            Shape::Choice(of) => rows.push(row(&[key], help, Control::Choice(of))),
-            Shape::Flag => rows.push(row(&[key], help, Control::Flag)),
-            Shape::Path => {
-                rows.push(row(&[key, "type"], help, Control::Choice(schema::PATHS)));
-                if let Some(last) = rows.last_mut() {
-                    last.label = key.to_owned();
-                }
-                let kind = layer.settings.get(key).and_then(|p| p.get("type"));
-                let Some(kind) = kind.and_then(Value::as_str) else {
-                    continue;
-                };
-                for part in ["radius", "turns", "tilt", "arms"] {
-                    if part != "arms" || kind == "spiral" {
-                        rows.push(row(&[key, part], help, Control::Text));
-                    }
-                }
-                rows.push(row(&[key, "ease"], help, Control::Choice(schema::EASES)));
-            }
-            Shape::Props(_) | Shape::PropTracks(_) => {
-                let held = layer.settings.get(key).and_then(Value::as_object);
-                for name in held.into_iter().flat_map(Map::keys) {
-                    rows.push(row(&[key, name.as_str()], help, Control::Text));
-                }
-                rows.push(row(&[key], help, Control::Add));
-            }
-            _ => rows.push(row(&[key], help, Control::Text)),
-        }
-    }
-    rows
 }
 
 #[cfg(test)]

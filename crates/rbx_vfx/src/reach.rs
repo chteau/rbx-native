@@ -15,15 +15,20 @@ fn most(value: Option<&Value>) -> f32 {
 }
 
 impl Effect {
-    /// Studs from its origin to about where it ends, from 3 to 80. The far
-    /// sparks don't count in full: what matters is the body of it.
+    /// Studs from its origin to about where it ends, from 3 to 80. What
+    /// matters is the body of it, so the few layers that go farthest, a bolt
+    /// from the sky or a last ring, don't count.
     pub fn reach(&self) -> f32 {
-        self.layers
+        let mut all: Vec<f32> = self
+            .layers
             .iter()
             .filter(|layer| !layer.muted)
             .map(Layer::reach)
-            .fold(3.0, f32::max)
-            .min(80.0)
+            .filter(|reach| *reach > 0.0)
+            .collect();
+        all.sort_by(|a, b| b.total_cmp(a));
+        let body = all.get(all.len() / 3).copied();
+        body.unwrap_or(0.0).clamp(3.0, 80.0)
     }
 }
 
@@ -46,6 +51,7 @@ impl Layer {
             Kind::Part => at + held("size") / 2.0,
             Kind::Beam => held("from").max(held("to")),
             Kind::Trail => at,
+            Kind::Figure => at + 3.0 * held("scale").max(1.0),
             Kind::Light | Kind::Sound | Kind::Camera | Kind::Lighting => 0.0,
         }
     }

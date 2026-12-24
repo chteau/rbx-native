@@ -5,10 +5,17 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
+use crate::schema::{palette, tilt};
 use crate::track::{self, Holds, Track};
 use crate::{props, Effect, Layer, Shape};
 
-const PLAYER: &str = include_str!("player.luau");
+/// One script in pieces, put together in this order.
+const PLAYER: [&str; 4] = [
+    include_str!("player/base.luau"),
+    include_str!("player/layers.luau"),
+    include_str!("player/figure.luau"),
+    include_str!("player/scene.luau"),
+];
 
 /// `templates` names each layer's template, in the layers' order.
 pub(crate) fn module(effect: &Effect, templates: &[String]) -> String {
@@ -31,7 +38,7 @@ pub(crate) fn module(effect: &Effect, templates: &[String]) -> String {
         }
     }
     out.push_str("\t},\n}\n\n");
-    out.push_str(PLAYER);
+    out.push_str(&PLAYER.concat());
     out
 }
 
@@ -75,30 +82,55 @@ fn setting(shape: Shape, value: &Value) -> Option<String> {
                 .collect();
             format!("{{ {} }}", each.join(", "))
         }
-        Shape::Path => {
-            let part = |key: &str, default: f32| {
-                number(
-                    value
-                        .get(key)
-                        .and_then(Value::as_f64)
-                        .map_or(default, |v| v as f32),
-                )
-            };
-            format!(
-                "{{ type = {:?}, radius = {}, turns = {}, tilt = {}, arms = {}, ease = {:?} }}",
-                value.get("type")?.as_str()?,
-                part("radius", 10.0),
-                part("turns", if value["type"] == "burst" { 0.0 } else { 1.0 }),
-                part("tilt", 0.0),
-                part("arms", 2.0),
-                value
-                    .get("ease")
-                    .and_then(Value::as_str)
-                    .unwrap_or("linear"),
-            )
+        Shape::Palette => {
+            let each: Vec<_> = palette(value).ok()?.iter().map(|c| color(c)).collect();
+            format!("{{ {} }}", each.join(", "))
         }
-        Shape::Vector | Shape::Text | Shape::Choice(_) | Shape::Props(_) => return None,
+        Shape::Pose => {
+            let mut each = Vec::new();
+            for (limb, keys) in value.as_object()? {
+                let keys = track::vectors(keys, false).ok()?;
+                each.push(format!("{limb} = {}", track(&keys)));
+            }
+            format!("{{ {} }}", each.join(", "))
+        }
+        Shape::Path => path(value)?,
+        Shape::Color | Shape::Vector | Shape::Text | Shape::Choice(_) | Shape::Props(_) => {
+            return None
+        }
     })
+}
+
+fn path(value: &Value) -> Option<String> {
+    let kind = value.get("type")?.as_str()?;
+    let part = |key: &str, default: f32| {
+        let held = value.get(key).and_then(Value::as_f64);
+        number(held.map_or(default, |v| v as f32))
+    };
+    let still = matches!(kind, "burst" | "sphere" | "scatter");
+    let radius = value.get("radius").cloned().unwrap_or(Value::from(10));
+    let tilted = value.get("tilt").cloned().unwrap_or(Value::from(0));
+    let ease = value.get("ease").and_then(Value::as_str);
+    Some(format!(
+        "{{ type = {kind:?}, radius = {}, turns = {}, tilt = {}, arms = {}, arc = {}, height = {}, loose = {}, ease = {:?} }}",
+        track(&track::numbers(&radius).ok()?),
+        part("turns", if still { 0.0 } else { 1.0 }),
+        track(&tilt(&tilted).ok()?),
+        part("arms", 2.0),
+        part("arc", 360.0),
+        part("height", 0.0),
+        part("loose", 0.0),
+        ease.unwrap_or("linear"),
+    ))
+}
+
+fn color(v: &[f32]) -> String {
+    format!(
+        "Color3.new({}, {}, {})",
+        number(v[0]),
+        number(v[1]),
+        number(v[2])
+    )
 }
 
 fn track(track: &Track) -> String {

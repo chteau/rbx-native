@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::InputState;
@@ -24,12 +25,17 @@ use super::Shell;
 use crate::timeline::Timeline;
 
 mod edit;
+mod gallery;
+mod labels;
 mod panel;
 mod preview;
+mod rows;
 pub(in crate::shell) mod save;
 pub(in crate::shell) mod stage;
+mod steps;
 mod timeline;
 mod view;
+mod words;
 
 use edit::{Editor, Grab};
 use preview::{Orbit, Preview};
@@ -72,8 +78,14 @@ pub(super) struct Vfx {
     /// Where the bars are drawn, as last laid out.
     bars: Rc<Cell<Option<Bounds<Pixels>>>>,
     fields: HashMap<(usize, Vec<String>), (Entity<InputState>, Subscription)>,
+    pickers: HashMap<(usize, Vec<String>), steps::Picker>,
     /// The layer the fields are of.
     fields_of: Option<usize>,
+    /// The effects to start from are up instead of the one being made.
+    gallery: bool,
+    pictures: HashMap<&'static str, Option<Arc<RenderImage>>>,
+    /// The panel shows every setting, not only the first ones to try.
+    more: bool,
     pub(super) focus: FocusHandle,
     pub(super) toast: Option<Toast>,
     /// A scripted run's `vfx-shot`: the clip's middle, once it's all in.
@@ -99,7 +111,11 @@ impl Vfx {
             },
             bars: Rc::default(),
             fields: HashMap::new(),
+            pickers: HashMap::new(),
             fields_of: None,
+            gallery: true,
+            pictures: HashMap::new(),
+            more: false,
             focus: cx.focus_handle(),
             toast: None,
             shot: None,
@@ -114,6 +130,12 @@ impl Vfx {
         &self.editor.effect
     }
 
+    /// They are kept by their place in the layer, which has changed.
+    fn forget_fields(&mut self) {
+        self.fields.clear();
+        self.pickers.clear();
+    }
+
     /// The effect isn't what the clip shows any more.
     fn touched(&mut self) {
         self.preview.touch();
@@ -124,7 +146,8 @@ impl Vfx {
     fn open(&mut self, effect: Effect, folder: Option<Ref>) {
         self.editor = Editor::new(effect);
         self.folder = folder;
-        self.fields.clear();
+        self.gallery = false;
+        self.forget_fields();
         self.time = 0.0;
         self.playing = true;
         self.touched();
@@ -200,8 +223,9 @@ impl Shell {
         }
         if folder == self.vfx.folder {
             // The same effect: one step back brings the person's own back.
+            self.vfx.gallery = false;
             self.vfx.editor.replace(effect.clone());
-            self.vfx.fields.clear();
+            self.vfx.forget_fields();
             self.vfx.touched();
         } else {
             self.vfx.open(effect.clone(), folder);
@@ -230,7 +254,7 @@ impl Shell {
 
     fn vfx_stepped(&mut self, done: bool, cx: &mut Context<Self>) -> bool {
         if done {
-            self.vfx.fields.clear();
+            self.vfx.forget_fields();
             self.vfx.touched();
             cx.notify();
         }
@@ -241,7 +265,7 @@ impl Shell {
     fn vfx_edit(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Editor) -> bool) {
         if edit(&mut self.vfx.editor) {
             // Fields are kept by the layer's place in the list, which moved.
-            self.vfx.fields.clear();
+            self.vfx.forget_fields();
             self.vfx.touched();
         }
         cx.notify();
@@ -267,9 +291,10 @@ impl Shell {
         if vfx.playing {
             let passed = vfx.stepped.map_or(0.0, |at| (now - at).as_secs_f32());
             let total = vfx.editor.effect.total();
-            // Wait for the first pictures instead of playing nothing.
-            if vfx.preview.jpeg(0.0).is_some() {
-                vfx.time += passed.min(0.25);
+            // Never ahead of the pictures: a heavy effect waits for them.
+            let next = vfx.time + passed.min(0.25);
+            if vfx.preview.has(next.min(total)) {
+                vfx.time = next;
             }
             if vfx.time >= total {
                 vfx.playing = vfx.again;
@@ -296,12 +321,16 @@ impl Shell {
         .detach();
     }
 
-    /// `vfx=<starter>` and `vfx-shot=<path>` of a scripted run (see
-    /// `shell::animation::debug`).
+    /// `vfx=<starter>`, or `vfx=<starter>:<layer>` with that one picked, and
+    /// `vfx-shot=<path>` of a scripted run (see `shell::animation::debug`).
     pub(super) fn debug_vfx_starter(&mut self, name: &str, cx: &mut Context<Self>) {
         self.set_document(Document::Vfx, cx);
+        let (name, layer) = name.split_once(':').unwrap_or((name, ""));
         match rbx_vfx::starters::get(name) {
-            Some(effect) => self.vfx.open(effect, None),
+            Some(effect) => {
+                self.vfx.open(effect, None);
+                self.vfx.editor.selected = layer.parse().ok();
+            }
             None => eprintln!("vfx: there is no starter {name}"),
         }
     }
@@ -341,17 +370,6 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Sound => t!("vfx-kind-sound"),
         Kind::Camera => t!("vfx-kind-camera"),
         Kind::Lighting => t!("vfx-kind-lighting"),
-    }
-}
-
-fn starter_name(name: &'static str) -> &'static str {
-    match name {
-        "explosion" => t!("vfx-starter-explosion"),
-        "muzzle-flash" => t!("vfx-starter-muzzle-flash"),
-        "fire" => t!("vfx-starter-fire"),
-        "impact" => t!("vfx-starter-impact"),
-        "charge-up" => t!("vfx-starter-charge-up"),
-        "portal" => t!("vfx-starter-portal"),
-        other => other,
+        Kind::Figure => t!("vfx-kind-figure"),
     }
 }
