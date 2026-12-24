@@ -56,6 +56,7 @@ pub mod session;
 mod sim;
 mod sound;
 mod spatial;
+mod spread;
 mod speech;
 mod streaming;
 mod teams;

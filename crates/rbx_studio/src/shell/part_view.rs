@@ -134,18 +134,16 @@ impl Shell {
         !parts.is_empty()
     }
 
-    /// Rebuilds every dock for the next frame and leaves the bars above and
-    /// below the document as they are, with the same fallback as
+    /// Rebuilds the docks for the next frame, but for those showing a panel
+    /// that keeps its own time ([`keeps_own_time`]), and leaves the bars
+    /// above and below the document as they are, with the same fallback as
     /// [`Shell::refresh_panels`].
     pub(super) fn refresh_docks(&mut self, cx: &mut Context<Self>) {
         if !self.layout.floating().is_empty() || self.play_embedding() {
             cx.notify();
             return;
         }
-        let docks: Vec<Part> = (self.part_views.keys().copied())
-            .filter(|part| matches!(part, Part::Dock(..)))
-            .collect();
-        self.rebuild(&docks, cx);
+        self.rebuild(&due(&self.layout), cx);
     }
 
     fn rebuild(&self, parts: &[Part], cx: &mut Context<Self>) {
@@ -155,13 +153,31 @@ impl Shell {
     }
 }
 
+/// Whether a run already rebuilds `panel` when what it shows changes: the
+/// Explorer (see `explorer_lag`), the Output when something prints and the
+/// Properties when the selection is written to. They are what most layouts
+/// have open, and they were laid out again ten times a second with nothing
+/// new in them, which a slow machine feels.
+fn keeps_own_time(panel: Panel) -> bool {
+    matches!(panel, Panel::Explorer | Panel::Output | Panel::Properties)
+}
+
+/// The docks a run's regular refresh rebuilds.
+fn due(layout: &Layout) -> Vec<Part> {
+    showing_where(layout, |panel| !keeps_own_time(panel))
+}
+
 /// The docks whose open tab is one of `panels`. A panel behind another tab
 /// is not on screen, and its dock has nothing to rebuild.
 fn showing(layout: &Layout, panels: &[Panel]) -> Vec<Part> {
+    showing_where(layout, |panel| panels.contains(&panel))
+}
+
+fn showing_where(layout: &Layout, wanted: impl Fn(Panel) -> bool) -> Vec<Part> {
     let mut parts = Vec::new();
     for edge in Edge::ALL {
         for (index, group) in layout.groups(edge).iter().enumerate() {
-            if group.active().is_some_and(|open| panels.contains(&open)) {
+            if group.active().is_some_and(&wanted) {
                 parts.push(Part::Dock(edge, index));
             }
         }

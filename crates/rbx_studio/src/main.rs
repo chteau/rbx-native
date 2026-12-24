@@ -133,6 +133,7 @@ mod align;
 mod anim_editor;
 mod argon_client;
 mod audio;
+mod auto_level;
 mod avatar_settings;
 mod beta;
 mod camera;
@@ -379,7 +380,13 @@ fn main() {
     crash_log::start_session();
     // Before any place is built: the first build starts at this level
     // instead of the top, which a small GPU may not even fit.
-    rbx_viewer::prefer_level(quality);
+    auto_level::load();
+    rbx_viewer::prefer_level(match quality {
+        rbx_viewer::QualityLevel::Automatic => {
+            rbx_viewer::QualityLevel::Level(auto_level::get())
+        }
+        pinned => pinned,
+    });
 
     // A flag wins over the variable it supersedes: a wrapper script that
     // exports one and then passes the other meant the one it spelled out on
@@ -455,6 +462,7 @@ fn main() {
         // others instead of leaving them on a dead address.
         cx.on_app_quit(|_| {
             crash_log::quit_cleanly();
+            auto_level::save();
             recovery::release_all();
             rbx_presence::client::leave_all(PRESENCE_LEAVE_LIMIT);
             home::untitled::discard_all();

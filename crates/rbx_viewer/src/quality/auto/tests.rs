@@ -57,6 +57,17 @@ fn a_machine_well_inside_its_budget_stays_at_the_top_level() {
     assert_eq!(manager.level(), QualityLevel::MAX);
 }
 
+// A level kept from another session is a start, not a verdict: the machine may
+// have been busy then, or have another GPU now.
+#[test]
+fn a_manager_starting_low_climbs_back_when_there_is_room() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 3);
+    assert_eq!(manager.level(), 3);
+    feed(&mut manager, Duration::from_secs(60), 0.2);
+    assert_eq!(manager.level(), QualityLevel::MAX);
+    assert_eq!(FrameRateManager::starting(TARGET_HZ, 0).level(), 1);
+}
+
 // The first frames are the estimate the start level rests on: nothing may move
 // before there are enough of them to average.
 #[test]

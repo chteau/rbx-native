@@ -115,6 +115,15 @@ pub struct FrameRateManager {
 
 impl FrameRateManager {
     pub fn new(target_hz: f32) -> Self {
+        // The top level is the honest probe: the first frames have to be
+        // drawn at some level, and starting low would mean a machine that
+        // can manage everything spends its first seconds looking worse than
+        // it has to.
+        Self::starting(target_hz, QualityLevel::MAX)
+    }
+
+    /// Starts at `level`, one a manager settled on before on this machine.
+    pub fn starting(target_hz: f32, level: u8) -> Self {
         let hz = if target_hz.is_finite() {
             target_hz.clamp(TARGET_HZ.0, TARGET_HZ.1)
         } else {
@@ -123,11 +132,7 @@ impl FrameRateManager {
 
         FrameRateManager {
             budget: Duration::from_secs_f32(1.0 / hz),
-            // The top level is the honest probe: the first frames have to be
-            // drawn at some level, and starting low would mean a machine that
-            // can manage everything spends its first seconds looking worse than
-            // it has to.
-            level: QualityLevel::MAX,
+            level: level.clamp(QualityLevel::MIN, QualityLevel::MAX),
             window: VecDeque::new(),
             windowed: Duration::ZERO,
             skip: WARMUP_FRAMES,

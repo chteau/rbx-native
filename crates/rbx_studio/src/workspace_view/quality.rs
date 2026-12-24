@@ -46,13 +46,13 @@ impl Quality {
     }
 
     /// Switches mode, applying the level it implies at once. `Automatic` starts
-    /// the manager over: the level it opens on is the top one, which is the only
-    /// honest probe of a machine nothing is yet known about.
+    /// the manager over, from the level it last settled on: the top one, the
+    /// only honest probe, on a machine nothing is yet known about.
     pub(super) fn set(&mut self, mode: QualityLevel, viewer: &mut Headless) {
         self.settling = SETTLE_FRAMES;
         match mode {
             QualityLevel::Automatic => {
-                let manager = FrameRateManager::new(self.target_hz);
+                let manager = FrameRateManager::starting(self.target_hz, crate::auto_level::get());
                 viewer.set_quality(QualityLevel::Level(manager.level()));
                 // The level it opens on, so a level that never moves is in
                 // the session log too.
@@ -84,6 +84,7 @@ impl Quality {
         };
         manager.record(cost);
         if let Some(level) = manager.changed() {
+            crate::auto_level::note(level);
             self.apply(level, viewer);
         }
     }

@@ -259,7 +259,7 @@ impl Spatial {
                         if self.built_from.contains_key(&r) {
                             touched.insert(r);
                         } else {
-                            let built = self.read(db, instance, None);
+                            let built = Self::read(db, instance, None);
                             self.place(r, built);
                             if let Some(&slot) = self.slots.get(&r) {
                                 let entry = &self.entries[slot];
@@ -315,7 +315,7 @@ impl Spatial {
                 }
                 None => {
                     let previous = self.built_from.remove(&referent);
-                    let built = self.read(db, instance, previous);
+                    let built = Self::read(db, instance, previous);
                     let Some(entry) = &built.entry else {
                         return false;
                     };
@@ -346,6 +346,7 @@ impl Spatial {
             .copied()
             .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
         {
+            let mut parts = Vec::new();
             let mut stack = vec![workspace];
             while let Some(at) = stack.pop() {
                 let Some(instance) = dom.get(at) else {
@@ -358,7 +359,12 @@ impl Spatial {
                 if !self.is_part(db, instance.class()) {
                     continue;
                 }
-                let built = self.read(db, instance, previous.remove(&at));
+                parts.push((at, instance, previous.remove(&at)));
+            }
+            let read = crate::spread::map(parts, |(at, instance, previous)| {
+                (at, Self::read(db, instance, previous))
+            });
+            for (at, built) in read {
                 self.place(at, built);
             }
         }
@@ -397,7 +403,7 @@ impl Spatial {
 
     /// A part's entry as it stands, reusing `previous`'s shape while its
     /// shape properties stay the same.
-    fn read(&self, db: &ReflectionDatabase, instance: &Instance, previous: Option<Built>) -> Built {
+    fn read(db: &ReflectionDatabase, instance: &Instance, previous: Option<Built>) -> Built {
         let properties = instance.properties();
         let class = instance.class();
         let same = |old: &Built| {
