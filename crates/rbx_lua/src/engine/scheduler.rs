@@ -532,7 +532,7 @@ impl Deadline {
 /// Roblox's does.
 const INTERNAL_CHUNKS: &[&str] = &[
     "errors", "runner", "run", "yielding", "wait", "watch", "require", "alias", "getfenv",
-    "services",
+    "services", "Edit",
 ];
 
 /// Whether `chunk` is one of the engine's own (see [`INTERNAL_CHUNKS`]) or
@@ -544,8 +544,9 @@ pub(crate) fn internal_chunk(chunk: &str) -> bool {
 /// What Roblox reports for an uncaught error that isn't a string.
 const NO_OUTPUT: &str = "Error occurred, no output from Luau.";
 
-fn report(lua: &Lua, text: String) {
-    let text = text
+/// `trace` without the engine's own frames.
+pub(crate) fn scripts_only(trace: &str) -> String {
+    trace
         .lines()
         .filter(|line| {
             !line.split_once(':').is_some_and(|(chunk, rest)| {
@@ -553,7 +554,11 @@ fn report(lua: &Lua, text: String) {
             })
         })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n")
+}
+
+fn report(lua: &Lua, text: String) {
+    let text = scripts_only(&text);
     engine(lua).host.output(LineKind::Error, text.clone());
     script_error(lua, &text);
 }

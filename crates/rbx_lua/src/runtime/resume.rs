@@ -120,6 +120,7 @@ impl Runtime {
             }
             ran = fire_changes(&self.lua, &changes, Some(first));
         }
+        let ran = ran.and_then(|()| crate::server::edit::tell(&self.lua));
         engine(&self.lua).signals.borrow_mut().settle();
         self.lua.remove_interrupt();
         super::change_history::set_recording(&self.lua, false);

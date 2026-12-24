@@ -2,7 +2,9 @@
 
 use serde::Deserialize;
 
-use crate::class::{ClassDescriptor, FunctionDescriptor, MemberDescriptor, PropertyDescriptor};
+use crate::class::{
+    ClassDescriptor, FunctionDescriptor, MemberDescriptor, ParameterDescriptor, PropertyDescriptor,
+};
 use crate::enums::EnumDescriptor;
 
 // The dump marks classes with no parent (e.g. `Instance`) with this sentinel
@@ -64,12 +66,28 @@ struct RawMember {
     default: Option<String>,
     #[serde(rename = "SimulationAccess", default)]
     simulation: bool,
+    #[serde(rename = "Parameters", default)]
+    parameters: Vec<RawParameter>,
+    #[serde(rename = "ThreadSafety", default)]
+    thread_safety: String,
+}
+
+#[derive(Deserialize)]
+struct RawParameter {
+    #[serde(rename = "Name")]
+    name: String,
+    #[serde(rename = "Type")]
+    value_type: RawValueType,
+    #[serde(rename = "Default", default)]
+    default: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct RawValueType {
     #[serde(rename = "Name")]
     name: String,
+    #[serde(rename = "Category", default)]
+    category: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -119,6 +137,16 @@ impl RawMember {
         );
         !roblox_only && !self.tags.iter().any(|tag| tag == "NotScriptable")
     }
+
+    fn parameters(&self) -> Vec<ParameterDescriptor> {
+        let one = |raw: &RawParameter| ParameterDescriptor {
+            name: raw.name.clone(),
+            value_type: raw.value_type.name.clone(),
+            category: raw.value_type.category.clone(),
+            default: raw.default.clone(),
+        };
+        self.parameters.iter().map(one).collect()
+    }
 }
 
 fn convert_class(raw: RawClass) -> ClassDescriptor {
@@ -135,8 +163,17 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 serde_json::Value::Array(_) => "Tuple".to_owned(),
                 single => single["Name"].as_str().unwrap_or("void").to_owned(),
             },
+            return_category: member.return_type["Category"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            parameters: member.parameters(),
             scriptable: member.scriptable(),
             simulation: member.simulation,
+            parallel: member.thread_safety == "Safe",
+            capabilities: (member.capabilities.as_array().into_iter().flatten())
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .collect(),
         })
         .collect();
     let members_of = |kind: &str| {
@@ -147,6 +184,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 name: member.name.clone(),
                 scriptable: member.scriptable(),
                 simulation: member.simulation,
+                parameters: member.parameters(),
             })
             .collect()
     };
@@ -162,6 +200,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
             member.value_type.map(|value_type| PropertyDescriptor {
                 name: member.name,
                 value_type: value_type.name,
+                type_category: value_type.category,
                 category: member.category,
                 tags: member.tags,
                 can_load: member.serialization.can_load,

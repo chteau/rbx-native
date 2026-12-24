@@ -967,6 +967,11 @@ impl Hooks for ServerHooks {
                 Err(mlua::Error::runtime(message.clone()))
             });
         }
+        if class == "ReflectionService" {
+            if let Some(value) = super::reflection::member(lua, ctx, key)? {
+                return Ok(Some(value));
+            }
+        }
         if let Some(value) = super::remote::member(
             lua,
             ctx,

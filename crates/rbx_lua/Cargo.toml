@@ -50,6 +50,12 @@ unicode-segmentation = "1"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # Script:GetHash is the MD5 of its Source, the crate rbx_binary uses.
 md-5 = "0.10"
+# EncodingService's other hashes and its Zstandard; all already in the build
+# through rbx_presence, rbx_tc and rbx_binary.
+blake2 = "0.10"
+ruzstd = "0.9"
+sha1 = "0.10"
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 # `CLOCK_THREAD_CPUTIME_ID`: script time on a script-paced run.

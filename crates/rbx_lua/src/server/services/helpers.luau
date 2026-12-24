@@ -610,6 +610,55 @@ function ENCODING.Base64Decode(_, input)
 	return out
 end
 
+local function algorithm(value, enum)
+	if value == nil then
+		fail("Argument 2 missing or nil")
+	end
+	if typeof(value) ~= "EnumItem" or value.EnumType ~= enum then
+		fail(`Unable to cast {typeof(value)} to {tostring(enum)}`)
+	end
+	return value.Name
+end
+
+function ENCODING.ComputeStringHash(_, input, kind)
+	if input == nil then
+		fail("Argument 1 missing or nil")
+	end
+	return host.hash(algorithm(kind, Enum.HashAlgorithm), tostring(input))
+end
+
+function ENCODING.ComputeBufferHash(_, input, kind)
+	if type(input) ~= "buffer" then
+		fail("Argument 1 missing or nil")
+	end
+	return buffer.fromstring(host.hash(algorithm(kind, Enum.HashAlgorithm), buffer.tostring(input)))
+end
+
+local function packed(input, kind)
+	if type(input) ~= "buffer" then
+		fail("Argument 1 missing or nil")
+	end
+	algorithm(kind, Enum.CompressionAlgorithm)
+	return buffer.tostring(input)
+end
+
+-- One level only: our encoder has no slower, tighter one.
+function ENCODING.CompressBuffer(_, input, kind)
+	return buffer.fromstring(host.pack(packed(input, kind)))
+end
+
+function ENCODING.DecompressBuffer(_, input, kind)
+	local out = host.unpack(packed(input, kind))
+	if not out then
+		fail("DecompressBuffer: decompression failed - Unspecified error code")
+	end
+	return buffer.fromstring(out)
+end
+
+function ENCODING.GetDecompressedBufferSize(_, input, kind)
+	return host.unpacked_size(packed(input, kind))
+end
+
 local TABLES = {
 	EncodingService = ENCODING,
 	Debris = DEBRIS,

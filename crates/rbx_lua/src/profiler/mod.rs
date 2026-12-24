@@ -189,10 +189,48 @@ impl Profiler {
     }
 }
 
+/// `debug.traceback`, which names the scripts' frames and not those of the
+/// engine's own Luau in between, as Roblox's has none to name.
+fn traceback(lua: &Lua, debug: &mlua::Table) -> mlua::Result<()> {
+    let native: mlua::Function = debug.get("traceback")?;
+    let own = lua.create_function(move |lua, mut args: mlua::MultiValue| {
+        let of_thread = matches!(args.front(), Some(Value::Thread(_)));
+        let message = match args.get(usize::from(of_thread)) {
+            Some(Value::String(message)) => message.to_string_lossy(),
+            _ => String::new(),
+        };
+        if !of_thread {
+            // One level more: this function stands between.
+            let level = match args.get(1) {
+                Some(Value::Integer(level)) => *level + 1,
+                Some(Value::Number(level)) => *level as i64 + 1,
+                _ => 2,
+            };
+            let first = args.pop_front().unwrap_or(Value::Nil);
+            args = mlua::MultiValue::from_vec(vec![first, Value::Integer(level)]);
+        }
+        let trace: Value = native.call(args)?;
+        let Value::String(text) = &trace else {
+            return Ok(trace);
+        };
+        let text = text.to_string_lossy();
+        // The message is the script's own, whatever it looks like.
+        let (head, frames) = text.split_at(message.len().min(text.len()));
+        let mut kept = crate::engine::scheduler::scripts_only(frames);
+        if frames.ends_with('\n') && !kept.is_empty() {
+            kept.push('\n');
+        }
+        lua.create_string(format!("{head}{kept}"))
+            .map(Value::String)
+    })?;
+    debug.set("traceback", own)
+}
+
 /// `debug.profilebegin(label)` / `debug.profileend()` and
 /// `debug.setmemorycategory(tag)` / `resetmemorycategory()`.
 pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
     let debug: mlua::Table = lua.globals().get("debug")?;
+    traceback(lua, &debug)?;
     debug.set(
         "profilebegin",
         lua.create_function(|lua, label: Variadic<Value>| {
