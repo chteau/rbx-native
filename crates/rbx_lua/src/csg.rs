@@ -448,15 +448,13 @@ pub fn stretch(db: &ReflectionDatabase, operation: &Instance) -> DVec3 {
 /// carries in the place itself, with nothing uploaded. Its tree goes, since
 /// carving it again would bring the old shape back.
 ///
-/// Working out what a hollow shape collides with takes long enough to feel,
-/// so while one is still being dragged about (`settled` false) it collides
-/// as its hull.
+/// It collides as its hull: working out more than that takes seconds for a
+/// detailed model, see [`collision`].
 pub fn put_mesh(
     dom: &mut WeakDom,
     db: &ReflectionDatabase,
     referent: Ref,
     mesh: &solidmesh::Triangles,
-    settled: bool,
 ) {
     let local = mesh.solid();
     let Some((lo, hi)) = local.bounds() else {
@@ -474,12 +472,18 @@ pub fn put_mesh(
     let size = Variant::Vector3(vector3((hi - lo) * by));
     set(dom, db, referent, "Size", size);
     set(dom, db, referent, "InitialSize", made);
-    let pieces = if settled {
-        Fidelity::Default
-    } else {
-        Fidelity::Hull
-    };
-    bake(dom, db, referent, &local, mesh.encode(), pieces);
+    bake(dom, db, referent, &local, mesh.encode(), Fidelity::Hull);
+}
+
+/// What a mesh made by hand really collides as. Seconds of work for a
+/// detailed one, so it's worked out away from the window.
+pub fn collision(mesh: &solidmesh::Triangles) -> Vec<u8> {
+    csgphs::encode(&mesh.solid(), Fidelity::Default)
+}
+
+/// Gives the operation `referent` the [`collision`] of its mesh.
+pub fn settle(dom: &mut WeakDom, db: &ReflectionDatabase, referent: Ref, collision: Vec<u8>) {
+    set(dom, db, referent, "PhysicalConfigData", shared(collision));
 }
 
 /// Rewrites `operation`'s `PhysicalConfigData` for the `CollisionFidelity`

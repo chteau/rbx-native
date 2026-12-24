@@ -171,7 +171,7 @@ impl Shell {
         self.modeling.color = color;
         if !self.modeling.faces.is_empty() {
             let faces = Select::ids(self.modeling.faces.iter().copied().collect());
-            self.add_step(Step::Paint { faces, color }, cx);
+            self.add_step(Step::paint(faces, color), cx);
         }
         cx.notify();
     }

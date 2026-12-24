@@ -7,17 +7,22 @@
 //! There's no window and no GPU in here.
 
 mod corners;
+mod forms;
 mod mesh;
 mod ops;
+mod recipe;
 mod save;
 mod select;
+mod shade;
 mod shapes;
 mod step;
+mod words;
 
 pub use corners::Corners;
 pub use mesh::{Face, Mesh};
+pub use recipe::Recipe;
 pub use select::Select;
-pub use step::{Axis, Look, Recipe, Step};
+pub use step::{Axis, Look, Step};
 
 /// Roblox refuses a union with more triangles than this.
 pub const MAX_TRIANGLES: usize = 20_000;

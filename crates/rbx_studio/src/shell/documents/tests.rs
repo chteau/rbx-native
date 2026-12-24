@@ -12,6 +12,9 @@ fn a_beta_document_is_nowhere_until_its_beta_is_on() {
     assert!(!documents.tabs().contains(&Document::Modeling));
     documents.close(Document::Modeling);
     assert!(!documents.closed().contains(&Document::Modeling));
+    assert!(!documents.tabs().contains(&Document::Vfx));
+    documents.close(Document::Vfx);
+    assert!(!documents.closed().contains(&Document::Vfx));
 }
 
 #[test]

@@ -34,3 +34,5 @@ beta-sample-describe = Gates nothing. Listed only when RBX_STUDIO_BETA_SAMPLE is
 beta-error-no-config-dir = no config directory for beta.json
 beta-modeling-name = 3D Modeling
 beta-modeling-describe = A tab for making 3D models out of shapes and steps: click a face and drag to push it, round edges, carve, mirror and repeat, and change any step later. The model is an ordinary union in your place, with nothing uploaded.
+beta-vfx-name = VFX Editor
+beta-vfx-describe = A tab for making effects out of layers on a timeline: particles, parts, beams, trails, lights, sounds, camera shots and lighting, with a preview of the script your game will run. Save writes ordinary instances and one ModuleScript into ReplicatedStorage.

@@ -150,3 +150,17 @@ fn a_guides_model_recipes_build_without_a_note() {
         assert!(model.notes.is_empty(), "{:?}", model.notes);
     }
 }
+
+/// The recipes a guide shows are ones `edit_effect` takes as they are.
+#[test]
+fn a_guides_effect_recipe_is_a_good_one() {
+    let (_, body) = text(call(&json!({ "name": "build-vfx" })));
+    let blocks: Vec<_> = body.split("```json").skip(1).collect();
+    assert!(!blocks.is_empty());
+    for block in blocks {
+        let block = block.split("```").next().unwrap_or_default();
+        let recipe: Value = serde_json::from_str(block).unwrap();
+        let read = rbx_vfx::Effect::read(&recipe).unwrap_or_else(|errors| panic!("{errors:?}"));
+        assert!(read.notes.is_empty(), "{:?}", read.notes);
+    }
+}

@@ -17,6 +17,8 @@ pub(super) fn edit(arguments: &Value, session: &mut Session) -> Outcome {
         recipe: json(arguments, "recipe")?,
         add_steps: list(arguments, "add_steps")?,
         step_changes: list(arguments, "step_changes")?,
+        smooth: number(arguments, "smooth")?,
+        shade: number(arguments, "shade")?,
         position: match arguments.get("position") {
             None | Some(Value::Null) => None,
             Some(value) => Some(luau::vector(value)?),
@@ -35,6 +37,16 @@ fn json(arguments: &Value, key: &str) -> Result<Option<Value>, String> {
             .map(Some)
             .map_err(|err| format!("{key} is not valid JSON: {err}")),
         Some(value) => Ok(Some(value.clone())),
+    }
+}
+
+fn number(arguments: &Value, key: &str) -> Result<Option<f64>, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => match value.as_f64() {
+            Some(number) => Ok(Some(number)),
+            None => Err(format!("{key} is a number")),
+        },
     }
 }
 

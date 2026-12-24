@@ -79,6 +79,8 @@ rbx_import = { path = "../rbx_import" }
 rbx_ugc = { path = "../rbx_ugc" }
 # Models as recipes: the 3D Modeling tab and the `edit_model` tool.
 rbx_modeler = { path = "../rbx_modeler" }
+# Effects as recipes: the VFX tab and the `edit_effect` tool.
+rbx_vfx = { path = "../rbx_vfx" }
 # The UI Editor's "Import from Figma…": sign-in, the API and the class
 # guesses. Its own dependencies are all already in the tree.
 rbx_figma = { path = "../rbx_figma" }

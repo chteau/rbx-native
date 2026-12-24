@@ -534,5 +534,87 @@
       "idempotentHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "edit_effect",
+    "title": "Edit Effect",
+    "description": "rbx-native's own tool, not one of Studio's. Makes or changes a visual effect from a JSON recipe of layers on a timeline, and answers a sheet of pictures of it at the moments in `times`. The kinds of layer are particles, part, beam, trail, light, sound, camera and lighting. With save true it goes in the place as ReplicatedStorage.Effects.<name>: ordinary instances to clone and one ModuleScript, Play, that plays them with play(cframe), so the game needs nothing else. Start from a starter or a recipe of your own, look at the pictures, then send only what changes in `layer_changes`. A wrong recipe changes nothing and every mistake is listed with the settings that layer takes. The build-vfx skill explains the recipe and what makes an effect look good. Works with the VFX Editor beta on or off; when its tab is open it shows the result.",
+    "inputSchema": {
+      "properties": {
+        "effect": {
+          "description": "The effect to change: its name in ReplicatedStorage.Effects or its full path. With a recipe or starter, the name to make it under. Leave out to change the one the VFX Editor's tab shows.",
+          "type": "string"
+        },
+        "recipe": {
+          "description": "The whole effect: {\"name\", \"length\" (seconds), \"looped\", \"layers\": [{\"name\", \"kind\", \"start\", \"length\", ...the kind's settings}]}. A setting that moves is a list of keys [when, value, ease], when from 0 to 1 over the layer.",
+          "type": "object"
+        },
+        "starter": {
+          "description": "Start from a ready effect instead of a recipe.",
+          "enum": [
+            "explosion",
+            "muzzle-flash",
+            "fire",
+            "impact",
+            "charge-up",
+            "portal"
+          ],
+          "type": "string"
+        },
+        "layer_changes": {
+          "description": "Changes laid over the effect, one object per layer, found by its \"name\": settings given replace the old ones, null takes one away, \"remove\": true deletes the layer, and a new name with a \"kind\" adds one. Properties under \"props\" are merged, so name only the ones that change.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "save": {
+          "description": "true writes it into the place as one undo step, over the effect of that name if there is one. Leave out to only look.",
+          "type": "boolean"
+        },
+        "times": {
+          "description": "When to take the pictures, in seconds from the start: 1 to 12 numbers from 0 to 30. Leave out for six moments over its length.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "camera_position": {
+          "description": "Where the camera stands, in studs; the effect plays at 0, 5, 0 on a grey floor at height 0. Leave out for a view that fits it, or for the effect's own camera layer.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "look_at_position": {
+          "description": "The point the camera faces, in studs. Goes with camera_position.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "show_recipe": {
+          "description": "true answers the whole recipe too, to read an effect somebody else made.",
+          "type": "boolean"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Edit Effect",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
   }
 ]

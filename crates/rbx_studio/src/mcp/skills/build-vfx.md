@@ -210,7 +210,32 @@ Fill rate kills phones, not particle counts. Ten particles filling the screen co
 - Skip or thin out effects beyond about 150 studs.
 - Avoid full-screen flashes more than 3 times a second: they can trigger seizures. Respect `GuiService.ReducedMotionEnabled` for shake.
 
-## 9. Look at it
+## 9. The quick way in rbx-native: `edit_effect`
+
+With rbx-native's MCP tool `edit_effect` you write the layers as a recipe and get pictures of the moments back. With `save` it becomes ordinary instances under `ReplicatedStorage.Effects.<name>` and one ModuleScript, played with `require(path.Play).play(cframe)`. The user can open the same effect in the VFX Editor tab. Build by hand (section 6) when the effect has to follow something in the game.
+
+```json
+{"name": "Ice hit", "length": 0.8, "layers": [
+  {"name": "Flash", "kind": "part", "start": 0, "length": 0.15, "shape": "Ball",
+   "size": [[0, 1], [1, 9, "out"]], "transparency": [[0, 0], [1, 1]], "color": "#eefaff"},
+  {"name": "Shards", "kind": "part", "start": 0, "length": 0.7, "count": 16, "shape": "Wedge",
+   "material": "Ice", "vary": 0.6, "aim": true, "size": [[0, [0.4, 0.4, 2]], [0.7, [0.4, 0.4, 2]], [1, 0]],
+   "color": "#a8e4ff", "path": {"type": "burst", "radius": 9}},
+  {"name": "Mist", "kind": "particles", "start": 0, "length": 0.1, "burst": 14,
+   "texture": "rbxasset://textures/particles/smoke_main.dds",
+   "props": {"Lifetime": [0.4, 0.7], "Speed": [6, 16], "Drag": 5, "SpreadAngle": [180, 180],
+    "Size": [[0, 1], [1, 5]], "Transparency": [[0, 0.5], [1, 1]], "Color": "#d8f4ff"}},
+  {"name": "Light", "kind": "light", "start": 0, "length": 0.3, "color": "#8fdcff",
+   "brightness": [[0, 8], [1, 0, "out"]], "range": 20}
+]}
+```
+
+- `start` and `length` are seconds. A setting that moves is a list of keys `[when, value, ease]`, `when` from 0 to 1 over the layer, `ease` one of linear, in, out, inout, step.
+- Kinds: `particles` (`burst`, `rate`, `area`), `part` (`shape` or `mesh`, `count`, `stagger`), `beam` (`from`, `to`, `width`), `trail`, `light`, `sound`, `camera` (`from` and `look_at`, or only `shake`), `lighting` (`lighting`, `grade`, `bloom`; a key of `null` is what the place had).
+- `path` moves the copies of a layer: `orbit`, `spiral`, `pull` or `burst`, with `radius`, `turns`, `tilt`. `props` takes any other property by its Roblox name, sequences as `[[time, value]]` and colours as `"#rrggbb"`.
+- Change one thing at a time with `layer_changes`: `[{"name": "Mist", "burst": 8}]`. A wrong setting is refused with the list of what that layer takes.
+
+## 10. Look at it
 
 1. **`render_effect`** (rbx-native's MCP tool) runs your code in a scratch copy of the place and answers one sheet of pictures at the seconds you list. The place isn't touched, so try as often as you like and write the effect into the place only when it's right. `empty_stage` gives a plain floor. In Studio, use `screen_capture`. Take the wind-up, the hit, 0.1 s after, halfway through the fade and near the end. With a reference, set the same moments side by side.
 2. Look on a dark background and on a bright one. Additive layers vanish against a daytime sky; if yours does, it needs a darker edge layer or smoke behind it.

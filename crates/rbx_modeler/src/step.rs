@@ -6,117 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::select::Select;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Recipe {
-    pub steps: Vec<Step>,
-    /// Edges bent less than this many degrees are shaded round.
-    #[serde(default = "smooth")]
-    pub smooth: f64,
-}
-
-fn smooth() -> f64 {
-    40.0
-}
-
-impl Recipe {
-    pub fn new(steps: Vec<Step>) -> Recipe {
-        Recipe {
-            steps,
-            smooth: smooth(),
-        }
-    }
-
-    /// Reads a recipe, or a bare list of steps. The error names the step
-    /// at fault, which serde alone would not.
-    pub fn parse(text: &str) -> Result<Recipe, String> {
-        let value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        Recipe::from_value(value)
-    }
-
-    pub fn from_value(value: serde_json::Value) -> Result<Recipe, String> {
-        let (steps, smooth) = match value {
-            serde_json::Value::Array(steps) => (steps, smooth()),
-            serde_json::Value::Object(mut map) => {
-                let steps = match map.remove("steps") {
-                    Some(serde_json::Value::Array(steps)) => steps,
-                    _ => return Err("a model needs a `steps` list".into()),
-                };
-                let angle = match map.remove("smooth") {
-                    Some(v) => v.as_f64().ok_or("`smooth` is a number of degrees")?,
-                    None => smooth(),
-                };
-                if let Some(extra) = map.keys().next() {
-                    return Err(format!(
-                        "a model has no `{extra}`, only `steps` and `smooth`"
-                    ));
-                }
-                (steps, angle)
-            }
-            _ => return Err("a model is a list of steps".into()),
-        };
-        let steps = steps
-            .into_iter()
-            .enumerate()
-            .map(|(at, step)| Step::read(step).map_err(|e| format!("step {}: {e}", at + 1)))
-            .collect::<Result<_, _>>()?;
-        Ok(Recipe { steps, smooth })
-    }
-
-    /// The recipe with some of its steps changed: each of `changes` says
-    /// which by its place (`"step"`, from 1) and gives fields to lay over
-    /// it, `null` to take one away, or `"remove": true`. A new `do` starts
-    /// that step over. Places are those before any change.
-    pub fn changed(&self, changes: &[serde_json::Value]) -> Result<Recipe, String> {
-        let mut steps: Vec<Option<serde_json::Value>> = self
-            .steps
-            .iter()
-            .map(|s| serde_json::to_value(s).ok())
-            .collect();
-        for change in changes {
-            let mut change = change
-                .as_object()
-                .cloned()
-                .ok_or("a step change is an object")?;
-            let at = change
-                .remove("step")
-                .and_then(|n| n.as_u64())
-                .ok_or("a step change says which `step`, from 1")? as usize;
-            let count = steps.len();
-            let slot = at
-                .checked_sub(1)
-                .and_then(|i| steps.get_mut(i))
-                .ok_or_else(|| format!("there is no step {at}, there are {count}"))?;
-            if change.remove("remove") == Some(serde_json::Value::Bool(true)) {
-                *slot = None;
-                continue;
-            }
-            if change.contains_key("do") {
-                *slot = Some(serde_json::Value::Object(change));
-                continue;
-            }
-            let Some(step) = slot.as_mut().and_then(|s| s.as_object_mut()) else {
-                return Err(format!("step {at} was removed by another change"));
-            };
-            for (field, value) in change {
-                if value.is_null() {
-                    step.remove(&field);
-                } else {
-                    step.insert(field, value);
-                }
-            }
-        }
-        let steps = steps.into_iter().flatten().collect();
-        let mut recipe = Recipe::from_value(serde_json::Value::Array(steps))?;
-        recipe.smooth = self.smooth;
-        Ok(recipe)
-    }
-
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_default()
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Axis {
@@ -148,6 +37,10 @@ pub struct Look {
     pub turn: [f64; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// A second one on the other side of the model's middle, across this
+    /// axis: an ear, a leg, a wing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<Axis>,
 }
 
 fn is_zero(v: &[f64; 3]) -> bool {
@@ -227,6 +120,51 @@ pub enum Step {
         radius: Radius,
         #[serde(default = "tube_sides")]
         sides: u32,
+        #[serde(flatten)]
+        look: Look,
+    },
+    /// The smallest solid round these corners: a rock, a skull, a gem.
+    Hull {
+        points: Vec<[f64; 3]>,
+        #[serde(flatten)]
+        look: Look,
+    },
+    /// A skin over cross-sections, each `[x, y, z, wide, tall]` and maybe a
+    /// roll: bodies, necks, tails, legs, boats.
+    Loft {
+        sections: Vec<Vec<f64>>,
+        #[serde(default = "tube_sides")]
+        sides: u32,
+        #[serde(flatten)]
+        look: Look,
+    },
+    /// A blade from 0, 0, 0 up, its ridge to the front: claws, horns,
+    /// feathers, leaves, scales.
+    Spike {
+        length: f64,
+        width: f64,
+        thick: f64,
+        /// How wide its foot is, of `width`.
+        #[serde(default = "half")]
+        base: f64,
+        /// How far up it is widest.
+        #[serde(default = "third")]
+        belly: f64,
+        /// Degrees it curls backwards on the way up.
+        #[serde(default, skip_serializing_if = "none")]
+        bend: f64,
+        #[serde(default = "one")]
+        cuts: u32,
+        /// The colour it fades to at its end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tip: Option<[u8; 3]>,
+        #[serde(flatten)]
+        look: Look,
+    },
+    /// A thin sheet through corners in space, in order: wings, sails.
+    Sheet {
+        points: Vec<[f64; 3]>,
+        thick: f64,
         #[serde(flatten)]
         look: Look,
     },
@@ -358,10 +296,70 @@ pub enum Step {
     Paint {
         #[serde(default, skip_serializing_if = "Select::is_all")]
         faces: Select,
-        color: [u8; 3],
+        /// Their own colour when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<[u8; 3]>,
+        /// The colour it turns to at the far end of `along`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<[u8; 3]>,
+        #[serde(default = "up", skip_serializing_if = "is_up")]
+        along: Axis,
+        /// How much lighter or darker each face may be, 0 to 1.
+        #[serde(default, skip_serializing_if = "none")]
+        vary: f64,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        seed: u32,
+    },
+    /// Copies of the shape `with` laid over the faces in rows, like roof
+    /// tiles, and the first one taken away. Made at 0, 0, 0 it lies with
+    /// its up going `along` and its front looking out.
+    Cover {
+        with: String,
+        #[serde(default, skip_serializing_if = "Select::is_all")]
+        faces: Select,
+        spacing: f64,
+        /// How far apart the rows are, `spacing` when not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<f64>,
+        #[serde(default = "down")]
+        along: [f64; 3],
+        #[serde(default, skip_serializing_if = "none")]
+        lift: f64,
+        #[serde(default, skip_serializing_if = "none")]
+        vary: f64,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        seed: u32,
     },
     /// Takes a whole shape out again.
     Remove { part: String },
+}
+
+fn half() -> f64 {
+    0.5
+}
+
+fn third() -> f64 {
+    0.35
+}
+
+fn none(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
+}
+
+fn up() -> Axis {
+    Axis::Y
+}
+
+fn is_up(axis: &Axis) -> bool {
+    *axis == Axis::Y
+}
+
+fn down() -> [f64; 3] {
+    [0.0, -1.0, 0.0]
 }
 
 fn ball_detail() -> u32 {
@@ -381,128 +379,4 @@ fn bend_axis() -> Axis {
 pub enum Radius {
     One(f64),
     Each(Vec<f64>),
-}
-
-const LOOK: [&str; 4] = ["name", "at", "turn", "color"];
-
-impl Step {
-    /// The word `do` holds, and every field that kind takes: a field
-    /// misspelled has to be said, not passed over.
-    const KINDS: [(&'static str, &'static [&'static str], bool); 24] = [
-        ("box", &["size"], true),
-        ("cylinder", &["radius", "height", "top", "sides"], true),
-        ("ball", &["size", "detail"], true),
-        ("lathe", &["profile", "sides"], true),
-        ("outline", &["points", "depth"], true),
-        ("tube", &["path", "radius", "sides"], true),
-        ("push", &["faces", "by", "scale"], false),
-        ("inset", &["faces", "by", "each"], false),
-        ("move", &["faces", "by"], false),
-        ("turn", &["faces", "by", "about"], false),
-        ("scale", &["faces", "by", "about"], false),
-        (
-            "bevel",
-            &["faces", "width", "rounds", "sharper_than"],
-            false,
-        ),
-        ("slice", &["faces", "axis", "at"], false),
-        ("smooth", &["part", "times"], false),
-        ("mirror", &["axis", "at", "part"], false),
-        ("repeat", &["count", "by", "turn", "about", "part"], false),
-        ("carve", &["tool", "from"], false),
-        ("join", &[], false),
-        ("bend", &["degrees", "axis", "part"], false),
-        ("twist", &["degrees", "part"], false),
-        ("taper", &["top", "part"], false),
-        ("rough", &["by", "size", "seed", "part"], false),
-        ("paint", &["faces", "color"], false),
-        ("remove", &["part"], false),
-    ];
-
-    pub fn read(value: serde_json::Value) -> Result<Step, String> {
-        let map = value.as_object().ok_or("a step is an object")?;
-        let word = map
-            .get("do")
-            .and_then(|v| v.as_str())
-            .ok_or("a step says what to `do`")?;
-        let kinds = Step::KINDS.iter();
-        let Some((_, fields, look)) = kinds.clone().find(|(name, ..)| *name == word) else {
-            let known: Vec<_> = kinds.map(|(name, ..)| *name).collect();
-            return Err(format!("there's no \"{word}\", only {}", known.join(", ")));
-        };
-        let taken =
-            |key: &str| key == "do" || fields.contains(&key) || (*look && LOOK.contains(&key));
-        if let Some(wrong) = map.keys().find(|key| !taken(key)) {
-            let mut known = fields.to_vec();
-            if *look {
-                known.extend(LOOK);
-            }
-            return Err(format!(
-                "{word} has no `{wrong}`, it takes {}",
-                known.join(", ")
-            ));
-        }
-        let word = word.to_owned();
-        serde_json::from_value(value).map_err(|e| format!("{word}: {e}"))
-    }
-
-    /// Every word a step can start with.
-    pub fn words() -> impl Iterator<Item = &'static str> {
-        Step::KINDS.iter().map(|(word, ..)| *word)
-    }
-
-    /// What this step can be given, `name` and `at` and so on last.
-    pub fn fields(&self) -> Vec<&'static str> {
-        let word = self.word();
-        let kind = Step::KINDS.iter().find(|(name, ..)| *name == word);
-        let mut fields = kind.map_or(Vec::new(), |(_, fields, _)| fields.to_vec());
-        if kind.is_some_and(|(.., look)| *look) {
-            fields.extend(LOOK);
-        }
-        fields
-    }
-
-    /// The step with one field given another value, or none (`null`), which
-    /// brings the usual one back.
-    pub fn with(&self, field: &str, value: serde_json::Value) -> Result<Step, String> {
-        let mut json = serde_json::to_value(self).map_err(|e| e.to_string())?;
-        if let Some(map) = json.as_object_mut() {
-            if value.is_null() {
-                map.remove(field);
-            } else {
-                map.insert(field.to_owned(), value);
-            }
-        }
-        Step::read(json)
-    }
-
-    /// The word this step is written with.
-    pub fn word(&self) -> &'static str {
-        match self {
-            Step::Box { .. } => "box",
-            Step::Cylinder { .. } => "cylinder",
-            Step::Ball { .. } => "ball",
-            Step::Lathe { .. } => "lathe",
-            Step::Outline { .. } => "outline",
-            Step::Tube { .. } => "tube",
-            Step::Push { .. } => "push",
-            Step::Inset { .. } => "inset",
-            Step::Move { .. } => "move",
-            Step::Turn { .. } => "turn",
-            Step::Scale { .. } => "scale",
-            Step::Bevel { .. } => "bevel",
-            Step::Slice { .. } => "slice",
-            Step::Smooth { .. } => "smooth",
-            Step::Mirror { .. } => "mirror",
-            Step::Repeat { .. } => "repeat",
-            Step::Carve { .. } => "carve",
-            Step::Join {} => "join",
-            Step::Bend { .. } => "bend",
-            Step::Twist { .. } => "twist",
-            Step::Taper { .. } => "taper",
-            Step::Rough { .. } => "rough",
-            Step::Paint { .. } => "paint",
-            Step::Remove { .. } => "remove",
-        }
-    }
 }

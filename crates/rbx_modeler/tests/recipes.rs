@@ -260,7 +260,7 @@ fn a_mistake_is_named_with_its_step() {
         .starts_with("step 2: there's no \"extrude\", only box, "));
     assert_eq!(
         failed(r#"[{"do":"box","size":[1,1,1],"colour":[1,2,3]}]"#),
-        "step 1: box has no `colour`, it takes size, name, at, turn, color"
+        "step 1: box has no `colour`, it takes size, name, at, turn, color, mirror"
     );
     assert!(failed(r#"[{"do":"box"}]"#).contains("size"));
     assert!(failed(r#"[{"do":"push","by":1}]"#).contains("start with a shape"));
@@ -350,4 +350,106 @@ fn a_step_is_changed_by_its_place() {
     assert!(change(r#"[{"step":2,"bye":1}]"#)
         .unwrap_err()
         .contains("bye"));
+}
+
+#[test]
+fn the_shapes_creatures_are_made_of_are_closed() {
+    // A cube's corners and one inside: six whole faces, not twelve.
+    let cube = made(
+        r#"[{"do":"hull","points":[[0,0,0],[2,0,0],[0,2,0],[2,2,0],[0,0,2],[2,0,2],[0,2,2],[2,2,2],[1,1,1]]}]"#,
+    );
+    near(cube.mesh.volume(), 8.0, 1e-9);
+    assert_eq!(cube.mesh.faces.len(), 6);
+    assert!(
+        failed(r#"[{"do":"hull","points":[[0,0,0],[1,0,0],[0,1,0],[1,1,0]]}]"#)
+            .contains("one plane")
+    );
+    // A body along Z is as wide as said along X, whichever way it goes.
+    for way in ["5", "-5"] {
+        let body = made(&format!(
+            r#"[{{"do":"loft","sides":8,"sections":[[0,2,0,0,0],[0,2,{way},4,2],[0,3,{way}0,1,1]]}}]"#
+        ));
+        let (low, high) = body.mesh.bounds().unwrap();
+        near(high.x - low.x, 4.0, 1e-6);
+        near(low.y, 1.0, 0.1);
+    }
+    let leg = made(r#"[{"do":"loft","sections":[[0,0,0,2,3],[0,4,0,2,3]],"sides":8}]"#);
+    let (low, high) = leg.mesh.bounds().unwrap();
+    near(high.x - low.x, 2.0, 1e-6);
+    near(high.z - low.z, 3.0, 1e-6);
+    assert!(
+        failed(r#"[{"do":"loft","sections":[[0,0,0,1,1],[0,1,0,0,0],[0,2,0,1,1]]}]"#)
+            .contains("section 2")
+    );
+    made(r#"[{"do":"sheet","thick":0.1,"points":[[0,0,0],[4,0,0],[4,3,1],[2,1.5,0.5],[0,3,0]]}]"#);
+}
+
+#[test]
+fn a_spike_stands_up_and_curls_backwards() {
+    let straight = made(r#"[{"do":"spike","length":3,"width":1,"thick":0.5}]"#);
+    let (low, high) = straight.mesh.bounds().unwrap();
+    near(low.y, 0.0, 1e-9);
+    near(high.y, 3.0, 1e-9);
+    near(high.x - low.x, 1.0, 1e-9);
+    // The ridge is to the front.
+    assert!(-low.z > high.z);
+    let horn =
+        made(r#"[{"do":"spike","length":3,"width":1,"thick":0.5,"bend":90,"cuts":5,"base":1}]"#);
+    let (_, high) = horn.mesh.bounds().unwrap();
+    near(high.z, 6.0 / std::f64::consts::PI, 1e-6);
+}
+
+#[test]
+fn a_mirrored_shape_comes_with_its_twin() {
+    let ears = made(
+        r#"[{"do":"spike","name":"ear","length":1,"width":0.5,"thick":0.2,"at":[2,0,0],"turn":[0,0,-30],"mirror":"x"}]"#,
+    );
+    let (low, high) = ears.mesh.bounds().unwrap();
+    near(low.x, -high.x, 1e-9);
+    assert!(high.x > 2.0);
+}
+
+#[test]
+fn a_cover_lies_on_the_faces_and_takes_the_first_one_away() {
+    let tiled = made(
+        r#"[{"do":"cylinder","name":"tower","radius":2,"height":4,"sides":24},
+            {"do":"spike","name":"tile","length":0.8,"width":0.6,"thick":0.1,"base":1},
+            {"do":"cover","with":"tile","faces":{"part":"tower","facing":[0,0,-1],"within":89},"spacing":0.6,"rows":0.5}]"#,
+    );
+    let mesh = &tiled.mesh;
+    let tiles: Vec<usize> = (0..mesh.faces.len())
+        .filter(|&f| mesh.faces[f].last)
+        .collect();
+    let copies = tiles.len() / 5;
+    // Half round a tower 4 high, 0.6 by 0.5 each.
+    assert!((55..=95).contains(&copies), "{copies}");
+    for f in tiles {
+        let c = mesh.center(f);
+        // On the front half, near the wall, and below where a row starts.
+        assert!(c.z < 0.3, "{c}");
+        near(c.x.hypot(c.z), 2.0, 0.25);
+    }
+    assert!(failed(
+        r#"[{"do":"spike","name":"tile","length":1,"width":1,"thick":1},{"do":"cover","with":"tile","spacing":1}]"#
+    )
+    .contains("besides"));
+}
+
+#[test]
+fn paint_runs_from_one_colour_to_another() {
+    let built = made(
+        r#"[{"do":"box","size":[1,4,1]},{"do":"slice","axis":"y","at":[-1,0,1]},
+            {"do":"paint","color":[0,0,0],"to":[200,100,0]}]"#,
+    );
+    let mesh = &built.mesh;
+    for f in 0..mesh.faces.len() {
+        let red = f64::from(mesh.faces[f].color[0]);
+        near(red, (mesh.center(f).y + 2.0) / 4.0 * 200.0, 1.0);
+    }
+    // Uneven, but the same every time.
+    let steps = r#"[{"do":"box","size":[1,1,1],"color":[100,100,100]},{"do":"paint","vary":0.2}]"#;
+    let faces = made(steps).mesh.faces;
+    assert!(faces.iter().any(|f| f.color != faces[0].color));
+    assert!(faces.iter().all(|f| (80..=120).contains(&f.color[0])));
+    assert_eq!(faces, made(steps).mesh.faces);
 }

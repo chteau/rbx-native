@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 use glam::{DMat3, DQuat, DVec3, EulerRot};
 
 use crate::mesh::{newell, Face, Mesh};
-use crate::step::{Look, Radius};
+use crate::step::{Axis, Look, Radius};
 
 /// Most sides or subdivisions a shape takes: a typo of 1000 is a frozen
 /// editor otherwise.
@@ -17,14 +17,14 @@ pub(crate) fn turned(degrees: [f64; 3]) -> DMat3 {
     DMat3::from_quat(DQuat::from_euler(EulerRot::YXZ, y, x, z))
 }
 
-fn positive(what: &str, values: &[f64]) -> Result<(), String> {
+pub(crate) fn positive(what: &str, values: &[f64]) -> Result<(), String> {
     match values.iter().find(|v| !(**v > 0.0 && v.is_finite())) {
         Some(v) => Err(format!("{what} has to be above 0, not {v}")),
         None => Ok(()),
     }
 }
 
-fn sided(sides: u32) -> Result<u32, String> {
+pub(crate) fn sided(sides: u32) -> Result<u32, String> {
     if (3..=MAX_SIDES).contains(&sides) {
         Ok(sides)
     } else {
@@ -32,7 +32,7 @@ fn sided(sides: u32) -> Result<u32, String> {
     }
 }
 
-type Shell = (Vec<DVec3>, Vec<Vec<u32>>);
+pub(crate) type Shell = (Vec<DVec3>, Vec<Vec<u32>>);
 
 pub(crate) fn block(size: [f64; 3]) -> Result<Shell, String> {
     positive("`size`", &size)?;
@@ -277,6 +277,27 @@ pub(crate) fn place(mesh: &mut Mesh, shell: Shell, look: &Look, word: &str) {
         &look.name
     });
     append(mesh, made, Some(part));
+    if let Some(axis) = look.mirror {
+        twin(mesh, axis);
+    }
+}
+
+/// The shape just placed once more, flipped over the middle of the model.
+fn twin(mesh: &mut Mesh, axis: Axis) {
+    let axis = axis.index();
+    let made: Vec<Face> = mesh.faces.iter().filter(|f| f.last).cloned().collect();
+    let mut other = std::collections::HashMap::new();
+    for mut face in made {
+        for p in &mut face.ring {
+            *p = *other.entry(*p).or_insert_with(|| {
+                let mut q = mesh.points[*p as usize];
+                q[axis] = -q[axis];
+                mesh.push_point(q)
+            });
+        }
+        face.ring.reverse();
+        mesh.faces.push(face);
+    }
 }
 
 /// Adds `other`'s faces with their own points, in `part` if given.

@@ -24,6 +24,13 @@ pub(crate) struct Model {
 
 impl Model {
     pub fn make(recipe: Recipe) -> Result<Model, String> {
+        let mut model = Model::draft(recipe)?;
+        model.corners.shade(model.recipe.shade);
+        Ok(model)
+    }
+
+    /// The model without its baked shadows, for the steps of a drag.
+    pub fn draft(recipe: Recipe) -> Result<Model, String> {
         let built = rbx_modeler::build(&recipe).map_err(|problem| problem.to_string())?;
         let corners = built.mesh.corners(recipe.smooth);
         let count = corners.triangles.len();
@@ -110,10 +117,9 @@ pub(crate) fn write(
     r: Ref,
     model: &Model,
     before: [f64; 3],
-    settled: bool,
 ) {
     let stands = frame(dom, db, r, before);
-    rbx_lua::csg::put_mesh(dom, db, r, &model.corners.triangles(), settled);
+    rbx_lua::csg::put_mesh(dom, db, r, &model.corners.triangles());
     if let (Some(stands), Some(mut at)) = (stands, cframe(dom, r)) {
         let to = stands.transform_point3(DVec3::from(model.corners.middle));
         at.position = Vector3Data {
@@ -129,6 +135,28 @@ pub(crate) fn write(
     if let Some(blob) = blob {
         let _ = dom.set_property(r, ATTRIBUTES, blob);
     }
+}
+
+/// What `model` really collides as, for [`settle`]: seconds of work for a
+/// detailed one, so never on the window's thread.
+pub(crate) fn collision(model: &Corners) -> Vec<u8> {
+    rbx_lua::csg::collision(&model.triangles())
+}
+
+/// Gives the union `r` its worked out [`collision`], unless it has become
+/// another model since: `text` is the recipe it was worked out for.
+pub(crate) fn settle(
+    dom: &mut WeakDom,
+    db: &ReflectionDatabase,
+    r: Ref,
+    text: &str,
+    collision: Vec<u8>,
+) -> bool {
+    let same = text_of(dom, r).is_some_and(|now| now == text);
+    if same {
+        rbx_lua::csg::settle(dom, db, r, collision);
+    }
+    same
 }
 
 /// The place's `Workspace`, made when it has none.
@@ -172,7 +200,7 @@ pub(crate) fn create(
     ] {
         let _ = dom.set_property(r, name, value);
     }
-    write(dom, db, r, model, [0.0; 3], true);
+    write(dom, db, r, model, [0.0; 3]);
     r
 }
 
@@ -240,7 +268,7 @@ mod tests {
         let second = model(
             r#"[{"do":"box","size":[4,2,4]},{"do":"push","faces":{"facing":[0,1,0]},"by":2}]"#,
         );
-        write(&mut dom, &db, r, &second, first.corners.middle, false);
+        write(&mut dom, &db, r, &second, first.corners.middle);
         let is = corner(&dom, second.corners.middle);
         assert!((was - is).length() < 1e-5, "{was} {is}");
         let by = rbx_lua::csg::stretch(&db, dom.get(r).unwrap());

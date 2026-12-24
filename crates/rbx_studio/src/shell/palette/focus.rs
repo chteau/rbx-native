@@ -116,6 +116,7 @@ impl Shell {
             Document::UiEditor => self.focus_ui_canvas(window, cx),
             Document::Animation => window.focus(&self.anim.focus, cx),
             Document::Modeling => window.focus(&self.modeling.focus, cx),
+            Document::Vfx => window.focus(&self.vfx.focus, cx),
         }
     }
 }

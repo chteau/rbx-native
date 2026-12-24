@@ -275,13 +275,19 @@ impl Shell {
             self.viewport
                 .update(cx, |view, cx| view.set_screen(None, cx));
         }
-        if self.document == Document::Modeling && document != Document::Modeling {
-            self.leave_modeling(cx);
+        if document != self.document {
+            match self.document {
+                Document::Modeling => self.leave_modeling(cx),
+                Document::Vfx => self.leave_vfx(cx),
+                _ => {}
+            }
         }
-        let shaping = document == Document::Modeling && self.document != Document::Modeling;
+        let entered = document != self.document;
         self.document = document;
-        if shaping {
-            self.enter_modeling(cx);
+        match document {
+            Document::Modeling if entered => self.enter_modeling(cx),
+            Document::Vfx if entered => self.enter_vfx(cx),
+            _ => {}
         }
         self.update_discord();
         self.sync_explorer_filter(cx);
@@ -349,7 +355,10 @@ impl Shell {
         // view, and the editor's own panel the place Properties would (a
         // posed part's raw CFrame is no help while animating); asking for
         // either by name brings it back, as on the canvas.
-        if matches!(self.document, Document::Animation | Document::Modeling) {
+        if matches!(
+            self.document,
+            Document::Animation | Document::Modeling | Document::Vfx
+        ) {
             hidden.extend([Panel::Output, Panel::Properties]);
         }
         hidden.extend(self.document_hides());
@@ -371,7 +380,7 @@ impl Shell {
         match self.document {
             Document::Scripts => vec![Panel::Viewport],
             // The 3D view is part of this document's own layout.
-            Document::Animation | Document::Modeling => {
+            Document::Animation | Document::Modeling | Document::Vfx => {
                 [Panel::Viewport].into_iter().chain(SCRIPT_TOOLS).collect()
             }
             _ => SCRIPT_TOOLS.to_vec(),

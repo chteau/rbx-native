@@ -19,7 +19,7 @@ use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
 use super::snapshots::{Answer, Snapshots};
-use super::{edit_model, render_effect, render_sheet, ui_check};
+use super::{edit_effect, edit_model, render_effect, render_sheet, ui_check};
 
 const LUAU_DEADLINE: Duration = Duration::from_secs(100);
 const PLAY_DEADLINE: Duration = Duration::from_secs(200);
@@ -54,6 +54,7 @@ pub(super) enum Wait {
     RenderEffect(render_effect::Step),
     RenderSheet(render_sheet::Step),
     EditModel(edit_model::Step),
+    EditEffect(edit_effect::Step),
 }
 
 struct Pending {
@@ -276,6 +277,14 @@ impl Shell {
                 ),
                 Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
             },
+            Job::EditEffect(edit) => match self.edit_effect(*edit, cx) {
+                Ok(step) => (
+                    Wait::EditEffect(step),
+                    RENDER_DEADLINE,
+                    "edit_effect did not finish its pictures within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (
                     Wait::Capture(step),
@@ -385,6 +394,7 @@ impl Shell {
             Wait::RenderEffect(step) => render_effect::progress(step),
             Wait::RenderSheet(step) => render_sheet::progress(step),
             Wait::EditModel(step) => edit_model::progress(step),
+            Wait::EditEffect(step) => edit_effect::progress(step),
         }
     }
 }

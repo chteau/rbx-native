@@ -105,7 +105,7 @@ fn changed(held: Option<Recipe>, edit: &ModelEdit) -> Result<Recipe, String> {
             .map_err(|err| format!("add_steps, step {}: {err}", at + 1))?;
         recipe.steps.push(step);
     }
-    Ok(recipe)
+    recipe.finished(edit.smooth, edit.shade)
 }
 
 /// A copy of the place with the model in it, which the place never sees.
@@ -122,7 +122,7 @@ fn pictured(
             .and_then(|text| Recipe::parse(&text).ok())
             .and_then(|recipe| Model::make(recipe).ok())
             .map_or([0.0; 3], |model| model.corners.middle);
-        modeling::write(&mut dom, db, r, model, before, false);
+        modeling::write(&mut dom, db, r, model, before);
         return (dom, r);
     }
     let workspace = modeling::workspace(&mut dom);
@@ -145,7 +145,10 @@ fn told(model: &Model, whole: bool) -> String {
         said.push_str(&format!("- {note}\n"));
     }
     if whole {
-        said.push_str(&format!("Steps, smooth {}:\n", model.recipe.smooth));
+        said.push_str(&format!(
+            "Steps, smooth {}, shade {}:\n",
+            model.recipe.smooth, model.recipe.shade
+        ));
         for (at, step) in model.recipe.steps.iter().enumerate() {
             let step = serde_json::to_string(step).unwrap_or_default();
             said.push_str(&format!("{}. {step}\n", at + 1));

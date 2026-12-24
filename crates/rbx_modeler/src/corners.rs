@@ -14,11 +14,24 @@ pub struct Corners {
     pub normals: Vec<[f32; 3]>,
     /// One for each triangle.
     pub colors: Vec<[u8; 3]>,
+    /// How lit each corner is, three for each triangle, or empty when the
+    /// recipe asks for no shade.
+    pub shades: Vec<u8>,
     /// The face each triangle is part of, so a click can find it.
     pub faces: Vec<u32>,
     /// Where that middle is, in the recipe's own numbers.
     pub middle: [f64; 3],
     pub size: [f64; 3],
+}
+
+impl Corners {
+    /// Bakes soft shadows in, `strength` from 0 to 1.
+    pub fn shade(&mut self, strength: f64) {
+        self.shades = match strength > 0.0 {
+            true => crate::shade::shade(self, strength.min(1.0)),
+            false => Vec::new(),
+        };
+    }
 }
 
 impl Mesh {

@@ -137,11 +137,12 @@ impl Shell {
             return;
         }
         push.by = by;
-        self.push_to(false, cx);
+        // Its baked shadows wait until it is let go.
+        self.push_to(Model::draft, cx);
     }
 
     /// Rebuilds the model with the held faces where the mouse has them.
-    fn push_to(&mut self, settled: bool, cx: &mut Context<Self>) {
+    fn push_to(&mut self, make: fn(Recipe) -> Result<Model, String>, cx: &mut Context<Self>) {
         let (Some(mut push), Some(r)) = (self.modeling.drag.take(), self.modeling.target) else {
             return;
         };
@@ -158,13 +159,13 @@ impl Shell {
         let at = recipe.steps.len().checked_sub(1);
         // A wall pushed through another makes nothing; the last good shape
         // stays under the mouse.
-        if let Ok(model) = Model::make(recipe) {
+        if let Ok(model) = make(recipe) {
             if !push.moved {
                 self.push_history();
                 push.moved = true;
             }
             let before = self.modeling.model.corners.middle;
-            keep::write(&mut self.dom, &self.database, r, &model, before, settled);
+            keep::write(&mut self.dom, &self.database, r, &model, before);
             let changes = self.dom.take_changes();
             self.reflect_changes(&changes, cx);
             self.record_history_change(changes);
@@ -180,11 +181,11 @@ impl Shell {
         cx.notify();
     }
 
-    /// Lets go: the last step once more, with what it collides with worked
-    /// out in full.
+    /// Lets go.
     pub(super) fn end_push(&mut self, cx: &mut Context<Self>) {
         if self.modeling.drag.as_ref().is_some_and(|push| push.moved) {
-            self.push_to(true, cx);
+            self.push_to(Model::make, cx);
+            self.settle_shown(cx);
         }
         self.modeling.drag = None;
     }

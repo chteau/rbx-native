@@ -122,6 +122,7 @@ pub(crate) use settings_window::open::{
 };
 pub(crate) use team_presence::key_arrived;
 pub(crate) use ugc::VISUAL_BETA_ID as UGC_VISUAL_BETA_ID;
+pub(crate) use vfx::BETA_ID as VFX_BETA_ID;
 pub(crate) use video_upload::{enabled as video_upload_enabled, BETA_ID as VIDEO_UPLOADS_BETA_ID};
 pub(crate) use view_snap::PresetView;
 mod toolbox;
@@ -167,6 +168,7 @@ pub(crate) mod tooltip;
 mod ugc;
 mod ui_editor;
 mod update_planning;
+mod vfx;
 mod video_upload;
 mod view_snap;
 mod viewport_dock;
@@ -501,6 +503,8 @@ pub(crate) struct Shell {
     anim: animation::Animation,
     /// The 3D Modeling tab, see `shell::modeling`.
     modeling: modeling::Modeling,
+    /// The VFX tab, see `shell::vfx`.
+    vfx: vfx::Vfx,
     /// Why the last Union, Intersect, Negate or Separate failed, over the 3D
     /// view; see `shell::solid_modeling`.
     solid_toast: Option<animation::toast::Toast>,
@@ -1203,6 +1207,7 @@ impl Shell {
             ui,
             anim: animation::Animation::new(cx).with_seams(anim_sheet_height, anim_names_width),
             modeling: modeling::Modeling::new(cx),
+            vfx: vfx::Vfx::new(cx),
             solid_toast: None,
             quality: selector,
             dom,
@@ -2727,6 +2732,7 @@ impl Render for Shell {
                 shell.drag_scrub(event.position.x, event.modifiers, window, cx);
                 shell.drag_inspector(event.position.x, event.modifiers, cx);
                 shell.anim_seam_drag(event.position, cx);
+                shell.vfx_drag(event, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -2737,6 +2743,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.vfx_release(cx);
                     shell.end_bar_drag(cx);
                 }),
             )
@@ -2753,6 +2760,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.vfx_release(cx);
                     shell.end_bar_drag(cx);
                 }),
             )

@@ -2,8 +2,10 @@
 
 mod bevel;
 mod copy;
+mod cover;
 mod deform;
 mod heal;
+mod paint;
 mod region;
 mod slice;
 mod smooth;
@@ -11,6 +13,7 @@ mod solid;
 
 use glam::{DMat3, DVec3};
 
+use crate::forms;
 use crate::mesh::Mesh;
 use crate::select::Select;
 use crate::shapes;
@@ -50,11 +53,39 @@ pub(crate) fn apply(mesh: &mut Mesh, step: &Step) -> Result<Note, String> {
             sides,
             look,
         } => Some((shapes::tube(path, radius, *sides)?, look)),
+        Step::Hull { points, look } => Some((forms::hull(points)?, look)),
+        Step::Loft {
+            sections,
+            sides,
+            look,
+        } => Some((forms::loft(sections, *sides)?, look)),
+        Step::Spike {
+            length,
+            width,
+            thick,
+            base,
+            belly,
+            bend,
+            cuts,
+            look,
+            ..
+        } => {
+            let shell = forms::spike(*length, *width, *thick, *base, *belly, *bend, *cuts)?;
+            Some((shell, look))
+        }
+        Step::Sheet {
+            points,
+            thick,
+            look,
+        } => Some((forms::sheet(points, *thick)?, look)),
         _ => None,
     };
     if let Some((shell, look)) = shell {
         mesh.faces.iter_mut().for_each(|f| f.last = false);
         shapes::place(mesh, shell, look, step.word());
+        if let Step::Spike { tip: Some(tip), .. } = step {
+            forms::fade(mesh, *tip);
+        }
         return Ok(None);
     }
     if mesh.faces.is_empty() {
@@ -123,11 +154,37 @@ pub(crate) fn apply(mesh: &mut Mesh, step: &Step) -> Result<Note, String> {
             seed,
             part,
         } => deform::rough(mesh, *by, *size, *seed, part.as_deref()),
-        Step::Paint { faces, color } => {
-            for face in faces.pick(mesh)? {
-                mesh.faces[face].color = *color;
-            }
-            Ok(None)
+        Step::Paint {
+            faces,
+            color,
+            to,
+            along,
+            vary,
+            seed,
+        } => {
+            let picked = faces.pick(mesh)?;
+            paint::paint(mesh, &picked, *color, *to, *along, *vary, *seed)
+        }
+        Step::Cover {
+            with,
+            faces,
+            spacing,
+            rows,
+            along,
+            lift,
+            vary,
+            seed,
+        } => {
+            let picked = faces.pick(mesh)?;
+            let lay = cover::Lay {
+                spacing: *spacing,
+                rows: rows.unwrap_or(*spacing),
+                along: DVec3::from(*along),
+                lift: *lift,
+                vary: *vary,
+                seed: *seed,
+            };
+            cover::cover(mesh, with, &picked, &lay)
         }
         Step::Remove { part } => {
             let gone = of_part(mesh, Some(part))?;

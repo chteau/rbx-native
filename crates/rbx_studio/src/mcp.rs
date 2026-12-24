@@ -194,6 +194,8 @@ pub(crate) enum Job {
     RenderSheet { path: String },
     /// `edit_model`, ours.
     EditModel(Box<ModelEdit>),
+    /// `edit_effect`, ours.
+    EditEffect(Box<EffectEdit>),
 }
 
 /// What `edit_model` was asked. With nothing to change it is a look.
@@ -205,9 +207,26 @@ pub(crate) struct ModelEdit {
     pub recipe: Option<serde_json::Value>,
     pub add_steps: Vec<serde_json::Value>,
     pub step_changes: Vec<serde_json::Value>,
+    pub smooth: Option<f64>,
+    pub shade: Option<f64>,
     pub position: Option<[f32; 3]>,
     pub save: bool,
     pub show_recipe: bool,
+}
+
+/// An `edit_effect` call: where the effect comes from (a recipe, a starter,
+/// or the one `effect` names), what is changed, and what is done with it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct EffectEdit {
+    pub effect: Option<String>,
+    pub recipe: Option<serde_json::Value>,
+    pub starter: Option<String>,
+    pub changes: Option<serde_json::Value>,
+    pub save: bool,
+    pub show_recipe: bool,
+    /// Empty: moments picked over the effect's length.
+    pub times: Vec<f32>,
+    pub camera: Option<([f32; 3], [f32; 3])>,
 }
 
 /// What `render_effect` films: `code` run on the client of a scratch copy

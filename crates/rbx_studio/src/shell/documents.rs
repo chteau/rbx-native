@@ -18,6 +18,7 @@ impl Document {
             Document::UiEditor => "ui_editor",
             Document::Animation => "animation",
             Document::Modeling => "modeling",
+            Document::Vfx => "vfx",
         }
     }
 
@@ -30,7 +31,11 @@ impl Document {
     /// Whether there is any trace of it: a beta's document has none, no
     /// tab, no "+" row and no command, until the beta is on.
     pub(super) fn offered(self) -> bool {
-        self != Document::Modeling || crate::beta::enabled(super::modeling::BETA_ID)
+        match self {
+            Document::Modeling => crate::beta::enabled(super::modeling::BETA_ID),
+            Document::Vfx => crate::beta::enabled(super::vfx::BETA_ID),
+            _ => true,
+        }
     }
 }
 

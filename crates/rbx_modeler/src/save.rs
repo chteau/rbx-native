@@ -11,6 +11,7 @@ impl Corners {
             triangles: self.triangles.clone(),
             normals: self.normals.clone(),
             colors: self.colors.clone(),
+            shades: self.shades.clone(),
         }
     }
 }

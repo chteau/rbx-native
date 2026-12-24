@@ -22,6 +22,7 @@ use crate::modeling::{self as keep, Model};
 
 mod drag;
 mod panel;
+mod settle;
 mod stage;
 mod tools;
 mod view;
@@ -45,6 +46,8 @@ pub(super) struct Modeling {
     step: Option<usize>,
     drag: Option<drag::Push>,
     color: [u8; 3],
+    /// Collisions being worked out, see `settle`.
+    settling: std::collections::HashMap<Ref, Task<()>>,
     fields: Vec<Field>,
     /// The step the fields are of.
     fields_of: Option<usize>,
@@ -66,6 +69,7 @@ impl Modeling {
             step: None,
             drag: None,
             color: [163, 162, 165],
+            settling: Default::default(),
             fields: Vec::new(),
             fields_of: None,
             staged: None,
@@ -193,7 +197,7 @@ impl Shell {
         let (r, new) = match target.filter(|r| self.dom.get(*r).is_some()) {
             Some(r) => {
                 let middle = self.middle_of(r);
-                keep::write(&mut self.dom, &self.database, r, model, middle, true);
+                keep::write(&mut self.dom, &self.database, r, model, middle);
                 (r, false)
             }
             None => {
@@ -212,6 +216,7 @@ impl Shell {
         }
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
+        self.settle_model(r, model, cx);
         cx.notify();
         Ok(r)
     }

@@ -62,3 +62,24 @@ fn a_rebuild_follows_the_quality_toggle_it_is_given() {
     assert!(!pass.enabled);
     assert!(pass.live.is_empty());
 }
+
+// A script's `Instance.new("Trail")` is patched in, never rebuilt for: the
+// place it lands in may have held none to upload the white texture for.
+#[test]
+fn a_trail_made_after_the_load_has_a_texture_to_draw_through() {
+    let Some((device, queue)) = crate::gpu::for_tests() else {
+        return;
+    };
+    let target = Target {
+        format: crate::renderer::post::HDR_FORMAT,
+        samples: 1,
+    };
+    let mut quality = QualityLevel::Automatic.profile();
+    quality.trails = true;
+
+    let mut pass = Trails::new(&device, &queue, target, &[], &Answered::default(), &quality);
+    pass.replace(&[trail()]);
+
+    let slot = pass.live[0].2;
+    assert!(pass.textures.get(slot).is_some());
+}

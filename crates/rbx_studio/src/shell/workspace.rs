@@ -152,6 +152,7 @@ impl Shell {
             Document::UiEditor => self.ui_editor(window, cx),
             Document::Animation => self.animation_editor(window, cx),
             Document::Modeling => self.modeling_editor(window, cx),
+            Document::Vfx => self.vfx_editor(window, cx),
         }
     }
 

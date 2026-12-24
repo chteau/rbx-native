@@ -125,6 +125,7 @@ impl Modeling {
             at: self.spot(unit),
             turn: [0.0; 3],
             color: Some(self.color),
+            mirror: None,
         };
         let faces = Select::ids(self.faces.iter().copied().collect());
         let part = self.picked_part();
@@ -183,10 +184,7 @@ impl Modeling {
                 axis: Axis::Y,
                 at: vec![round(middle.y)],
             },
-            Tool::Paint => Step::Paint {
-                faces,
-                color: self.color,
-            },
+            Tool::Paint => Step::paint(faces, self.color),
             Tool::Smooth => Step::Smooth { part, times: 1 },
             Tool::Mirror => Step::Mirror {
                 axis: Axis::X,

@@ -77,15 +77,18 @@ pub(crate) enum Document {
     Animation,
     /// Models made of steps, a beta, see `shell::modeling`.
     Modeling,
+    /// Effects on a timeline, a beta, see `shell::vfx`.
+    Vfx,
 }
 
 impl Document {
-    pub(super) const ALL: [Document; 5] = [
+    pub(super) const ALL: [Document; 6] = [
         Document::Viewport,
         Document::Scripts,
         Document::UiEditor,
         Document::Animation,
         Document::Modeling,
+        Document::Vfx,
     ];
 
     /// The tab's title: the place's own name on its tab, since that tab
@@ -106,6 +109,7 @@ impl Document {
             Document::UiEditor => t!("misc4-document-ui-editor"),
             Document::Animation => t!("misc4-document-animation"),
             Document::Modeling => t!("modeling-document"),
+            Document::Vfx => t!("vfx-document"),
         }
     }
 
@@ -116,6 +120,7 @@ impl Document {
             Document::UiEditor => IconName::LayoutDashboard,
             Document::Animation => IconName::Film,
             Document::Modeling => IconName::Cuboid,
+            Document::Vfx => IconName::Sparkles,
         }
     }
 }

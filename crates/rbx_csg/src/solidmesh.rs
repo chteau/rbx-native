@@ -220,6 +220,9 @@ pub struct Triangles {
     /// One for each corner, three to a triangle.
     pub normals: Vec<[f32; 3]>,
     pub colors: Vec<[u8; 3]>,
+    /// How lit each corner is, 255 being its colour as it is; empty for a
+    /// mesh with no shadows baked in.
+    pub shades: Vec<u8>,
 }
 
 impl Triangles {
@@ -233,26 +236,32 @@ impl Triangles {
         let mut corners: [Vec<u32>; 3] = Default::default();
         let at: Vec<u32> = self.positions.iter().map(|p| positions.index(*p)).collect();
         let (each, _) = self.normals.as_chunks::<3>();
-        for ((triangle, normal), color) in self.triangles.iter().zip(each).zip(&self.colors) {
+        let faces = self.triangles.iter().zip(each).zip(&self.colors);
+        for (t, ((triangle, normal), color)) in faces.enumerate() {
             let [a, b, c] = triangle.map(|i| at[i as usize]);
             if a == b || b == c || a == c {
                 continue;
             }
             corners[0].extend([a, b, c]);
             corners[1].extend(normal.map(|n| normals.index(n)));
-            corners[2].extend([colors.index(color.map(|c| f32::from(c) / 255.0)); 3]);
+            corners[2].extend([0, 1, 2].map(|corner| {
+                let lit = self.shades.get(t * 3 + corner).copied().unwrap_or(255);
+                colors.index(color.map(|c| f32::from(c) / 255.0 * f32::from(lit) / 255.0))
+            }));
         }
         blob(&positions, &normals, &colors, &corners)
     }
 }
 
 /// A decoded blob: positions, and per triangle its three position indices,
-/// its corners' normals and its colour (its first corner's).
+/// its corners' normals and colours, and one colour for the whole of it (its
+/// first corner's).
 pub struct Decoded {
     pub positions: Vec<[f32; 3]>,
     pub triangles: Vec<[u32; 3]>,
     pub normals: Vec<[[f32; 3]; 3]>,
     pub colors: Vec<[u8; 3]>,
+    pub corner_colors: Vec<[[u8; 3]; 3]>,
 }
 
 fn solid(
@@ -351,13 +360,17 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
         return None;
     }
     let triangles: Vec<[u32; 3]> = position_corners.as_chunks::<3>().0.to_vec();
-    let colors = (0..triangles.len())
-        .map(|t| {
-            color_corners.get(t * 3).map_or(crate::DEFAULT_COLOR, |&i| {
+    let color = |corner: usize| {
+        color_corners
+            .get(corner)
+            .map_or(crate::DEFAULT_COLOR, |&i| {
                 colors[i as usize].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
             })
-        })
+    };
+    let corner_colors: Vec<[[u8; 3]; 3]> = (0..triangles.len())
+        .map(|t| [0, 1, 2].map(|corner| color(t * 3 + corner)))
         .collect();
+    let colors = corner_colors.iter().map(|[first, ..]| *first).collect();
     let normals = normal_corners
         .as_chunks::<3>()
         .0
@@ -369,6 +382,7 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
         triangles,
         normals,
         colors,
+        corner_colors,
     })
 }
 
