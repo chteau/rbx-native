@@ -39,6 +39,10 @@ dependencies. `./scripts/check.sh` is the gate every change is held to,
 warnings`, and the full test suite. Run it before opening a PR; CI runs the
 same script.
 
+While you work, `./scripts/test-changed.sh` is the quick version: it lints
+the crates you changed since your last push and tests them and every crate
+built on them (`--list` only says which).
+
 Some tests need real Roblox files this repository intentionally does not
 ship (see [README.md](README.md#assets--fixtures)); they're `#[ignore]`d and
 read a path from an environment variable, so they're skipped cleanly if you
