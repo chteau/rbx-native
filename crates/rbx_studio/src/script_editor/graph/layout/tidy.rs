@@ -327,7 +327,7 @@ fn level_with_consumers(graph: &Graph, placed: &BTreeSet<NodeId>, v: NodeId) -> 
         sum += to[1] - (from[1] - node.y);
         n += 1;
     }
-    (n > 0).then(|| sum / n as f32)
+    (n > 0).then_some(sum / n as f32)
 }
 
 /// Where a run node should sit to put its run-order pin level with the one
