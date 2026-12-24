@@ -1,13 +1,22 @@
 ---
 name: build-3d-modeling
-description: Modeling, rigging and animating 3D meshes (low-poly creatures, characters, props, buildings) in Blender for Roblox, at an art director's standard. Covers the look-measure-fix loop, rebuilding a model from a reference picture or a multi-view art sheet (checking the views agree, measuring, fitting with a solver, held-out views, class maps on a grid), low-poly style and facet budgets, rigging and walk cycles, and the Roblox export limits and checks. Pull it before making any MeshPart, creature or animated model outside Studio's parts.
+description: Modeling, rigging and animating 3D meshes (low-poly creatures, characters, props, buildings) in Blender for Roblox, at an art director's standard. Covers choosing between Parts, an in-editor mesh and Blender, the look-measure-fix loop, blocking out a silhouette, low-poly style and facet budgets, shading and bevels, rigging and walk cycles, and the Roblox export limits and checks. Pull it before making any MeshPart, creature or animated model outside Studio's parts; to match a picture or art sheet, add build-match-reference.
 ---
 
 # 3D modeling for Roblox
 
 Goal: meshes an experienced 3D artist would sign off on, not a script that ran. Every decision here ends in an image you looked at. These rules come from rebuilding a low-poly dragon, a griffin and a marble bust from AI art sheets until they matched, then rigging, animating and exporting them for Roblox. Most of them were learned by getting it wrong first.
 
-For anything made of Parts, use `build-modeling`. For getting a finished file into the place, use `build-importing-assets` (`import_model`).
+## Pick the way first
+
+| The thing | Way | Guide |
+|---|---|---|
+| Walls, rooms, furniture, anything blocky | Parts | `build-modeling`, `build-modular-kits` |
+| One clean shape: a vase, a pipe, a bevelled crate, a blade, an arch | A mesh built by script in the editor | `build-mesh-in-place` |
+| Creatures, characters, sculpted or skinned things, baked textures | Blender, if the user has it | this one |
+| It exists already as a file | Import | `build-importing-assets` (`import_model`) |
+
+No Blender and no yes to installing one? Say what an in-editor mesh can and can't do for this request, then do the best version of that. Don't stop at "I can't".
 
 ## Before you start
 
@@ -19,10 +28,10 @@ For anything made of Parts, use `build-modeling`. For getting a finished file in
 ## The loop (never skip a step)
 
 1. **Classify** the request: style (low-poly, stylized, realistic, hard-surface), use (prop, environment piece, creature, character, accessory), budget. Ask one question only when the style is ambiguous and changes the result.
-2. **Read the references** into a written spec, measured facts apart from guesses. When the model must look like a given picture, measure it (see "Matching a reference").
+2. **Read the references** into a written spec, measured facts apart from guesses. When the model must look like a given picture, measure it (see `build-match-reference`).
 3. **Plan:** big masses first, then secondary forms, then detail. Pick a technique per part.
 4. **Build** from a script with one `build()` entry point, so every revision is reproducible and a refit is a rerun. Keep every number that defines the shape in tables at the top (rings, joints, radii); the rig and the fitter read the same tables.
-5. **Look.** Render a contact sheet: front, side, back, top orthographic plus a 3/4 perspective, in solid (form), wireframe (topology) and colour. Open it.
+5. **Look.** Render a contact sheet: front, side, back, top orthographic plus a 3/4 perspective, in solid (form), wireframe (topology) and colour. Open it. Once the model is in the place, `render_sheet` (rbx-native's MCP tool) gives six sides of it in the engine's own light, which is the one players see.
 6. **Critique and fix at least once,** in this order: silhouette, proportion, parts connecting, then surface. Write what was wrong in the build script as a comment.
 7. **Validate** geometry: non-manifold edges, flipped normals, loose vertices, zero-area faces, coplanar faces of two objects (they z-fight and render as black patches in Cycles), transforms applied, triangle count per mesh.
 8. **Export** and read the file back (see "Roblox export").
@@ -38,6 +47,24 @@ Never say you looked at something you didn't receive as an image.
 - Images can't show non-manifold edges, flipped normals on closed meshes or triangle counts. Run the geometry checks every time too.
 - Judge detail in close-up crops at full resolution. At whole-model size a buried eye or a nose swallowed by a beard is invisible.
 - To find what a wrong patch of the render is, ray-cast from the camera through that pixel and read the object's name. Don't guess.
+
+## Blockout: get it right in ten shapes
+
+- **Ten to fifteen plain masses first,** nothing else. If it isn't recognisable as solid black shapes at thumbnail size, no detail will save it.
+- **Exaggerate the one thing it's about.** A heavy hammer has a head too big for its handle. Real proportions look weak from a game camera.
+- **Avoid even splits.** Divide a shape about 70/30, not 50/50; a cluster is one big, two middle, several small.
+- **Rest for the eye.** Keep detail in 20 to 30% of the surface (the face, the working end) and leave the rest calm.
+- **Taper and lean.** Few real things are perfectly parallel. A few degrees on table legs, walls and barrels removes the "made of boxes" look.
+- **Show how it's built:** a handle goes into something, a plank sits on a beam, a strap goes round. Parts that only touch look like toys.
+- Put a 5-stud character next to it from the first blockout on.
+
+## Edges and shading
+
+- **No edge is perfectly sharp.** A small bevel (1 to 3% of the part's size, one or two segments) catches a line of light, and that line is most of what makes a hard-surface model look finished. Skip it on things under 20 pixels on screen.
+- **Bevel, then weighted normals:** big faces stay flat, only the bevel is rounded. Without them the whole panel looks puffy.
+- **Mark an edge hard where the angle passes about 30 to 45 degrees** and split the UVs there too.
+- **Long thin triangles shade badly** on curved surfaces. Keep them on flat faces.
+- **Curves need sides where they show:** 6 for a chair leg, 12 to 16 for a barrel, 24 or more for something the camera sits next to.
 
 ## Low-poly style
 
@@ -56,82 +83,7 @@ Low-poly is a style, not a shortage. Every face is visible, so every face is a d
 
 ## Matching a reference picture
 
-Eyeballing doesn't work. The first dragon builds placed every point by reading the sheet by eye: each point looked plausible and was off by 10 to 30%, and the errors added up into wrong proportions. Measuring fixed it; fitting fixed it more.
-
-### Check the views agree first
-
-An AI-generated art sheet is not an orthographic drawing set. On the dragon sheet:
-- the front view hung the wing tips at height 1.5 while the side view kept them at 2.6;
-- the side view swept the wings far back while the top view spread them sideways;
-- the back view was drawn from a raised camera, so no orthographic projection fit it;
-- the top view, scaled to match the body's length, made the body half as wide as the front view did.
-
-No single 3D model can match every view of a sheet like that. Before modeling:
-
-1. **Calibrate each view:** units per pixel, ground line, centre line. Put a pixel grid over the picture before writing down any coordinate.
-2. **Cross-check** heights, spans and part positions between views.
-3. **Report every contradiction to the user and ask which view wins.** "1:1" then means the best compromise, with the views the user cares about weighted highest.
-4. If two pictures are meant to show one object, check they really do. Two "views" of the marble bust were two different generated busts.
-
-### Measure in classes, at the sheet's own scale
-
-- Split each view into classes by colour (body, membrane, pale feathers, eye; background). Check the class image by eye before trusting any score built on it.
-- Render the model with one flat colour per class, from the sheet's own camera, at the sheet's own pixel scale. Score each class with IoU (intersection over union) and make red/cyan difference images. "Looks off" becomes a number and a place.
-- **Every material must map to a class.** A renamed material that fell out of the map made a class "drop" from 0.44 to 0.29. That was a measurement bug, not the model.
-- **The sheet is lit; a flat render isn't.** Shadowed sides of pale plates count as dark in the sheet's class map, so that class tops out near 0.45 whatever the geometry. Also compare a shaded render (SSIM per region catches busy or flat surfaces), and compare the median colour of each class, not just its mask: back-lit wing membranes rendered navy where the sheet was violet, and a little emission fixed it.
-- **Picture colours are sRGB; Blender base colours are linear.** Convert with `(c / 255) ^ 2.2` before typing a colour in, or it renders washed out.
-
-### Landmarks and cameras (for a perspective picture)
-
-- Use only fixed points of the model as landmarks: eye centres, horn tips, beak tip, paw centres. Never silhouette extremes (top of a wing, edge of a mane): they are different surface points in each view. Fixed points agree to about 0.03 units across views; silhouette points disagree by 0.25 to 0.55.
-- Fit the camera alone first, on four to six fixed points, then triangulate landmarks from every view and place parts on them. That fixed a body that was 40% too long and hind legs 65% too wide.
-- A camera that drifts somewhere implausible (below the ground, steeply above a level shot) is compensating for a wrong model. Lock it and fix the model.
-- Check which side a limb is on by projection, not by guess. When a label is doubtful, try both and keep the one with the smaller triangulation error.
-
-### Fit with a solver, not by hand
-
-- **Build a parametric template** for the creature type (biped, quadruped, winged, serpent): spine and tail rings, limb rings, wing joints, bone radii, plus lists of plates, claws and crest spikes. A solver can move every one of those numbers.
-- **Fit it with 2D proxies, without Blender in the loop:** project the template's rings and bones, draw the convex hull of each consecutive pair, score IoU against every view, and run an optimizer (differential evolution, then Powell). It runs in 20 to 100 seconds on one core and beat every round of hand tuning. On the dragon, three solver passes (wings, body rings, bone radii and panel colours) took silhouette IoU from 0.70 to 0.80; hand edits gave about 0.01 a round.
-- **One geometry definition.** The fitter and the builder must import the same shape code. Two copies drift apart (bone radii, scallop rules), and then the fit is for a model you're not building.
-- **Constrain the anatomy:**
-  - smoothness between rings;
-  - tails taper;
-  - widths a view can't see stay tied to heights (unconstrained, the fit flattened the tail into a ribbon, because the front view never sees its width);
-  - limb chains run outward and fingers point away from the body;
-  - bone radii capped at the drawn bar width (IoU will otherwise fatten a forearm into a slab and fill an open wing arch with membrane, because both cover silhouette).
-- **Name your priors and pick them by reading the views.** "The wrist is the high point" was written for a swept wing, and it silently ruled out the bat-arch wing every other view showed. Keep alternatives (swept, bat, hanging) as named modes and choose one before fitting.
-- **Fit geometry first, then discrete choices** (which panel is which colour, which parts exist), searched exhaustively when small (2^8 = 256 panel colourings took seconds), then refit.
-- **When a parameter keeps running to its limit,** the part's shape is usually wrong: rebuild the shape. Sometimes the tilt is real; test the alternative and keep the better result.
-
-### Keep a held-out view and look from other angles
-
-- **Fitting only front and side overfits.** Both fitted views reached 0.80; the top view, never fitted, scored 0.46. Always score a view the fit never saw.
-- **A better score can look worse.** Giving the wing solver more freedom took the silhouette to 0.825 and turned the wing into a crumpled fold from any other angle. Anatomy penalties cost 0.008 and fixed the look. Every fit needs a look from an angle it did not optimise.
-
-### Read the class maps on a grid, not the mean score
-
-The biggest late gains came from looking, not from the score. Put the sheet's class map and the model's side by side, both in flat class colours, on a 1-unit grid, and read them part by part: what is too long, too wide, too high, the wrong colour. One look at the dragon showed the wing's upper third should be solid dark, the bib ended too low, the eyes were three times too big and the mane didn't reach far enough. Four fixes, none of which the mean IoU asked for, and every one held or lowered the score while the model looked closer.
-
-- **A class mask can't tell the near leg from the far one.** The fit covered both side-view legs with one fat leg (a "bear" look). Slim symmetric legs cost 0.02 and look right. Read legs from a close-up grid, not the fit.
-- **The score can't see design.** Which wing panels are dark is a choice that reads differently from the front and from the side. Decide it by eye on both views.
-
-### When two views disagree, use a part that is edge-on in one of them
-
-A sheet that contradicts itself can often still be matched. The front view wanted the wing fingers hanging down to the knees; the side view wanted nothing hanging behind the hip. Splitting the difference satisfied neither. Hanging the fingers straight down at the wrist's depth puts their membrane strips face-on to the front camera and edge-on to the side camera, so both views were right at once. The same trick put pale feathers on the chest side: laid flat against the body (normal along X, very thin), they show from the side and vanish from the front, which is exactly what the two views drew.
-
-### Image-to-3D models are a side tool, not the pipeline
-
-A local image-to-3D model (TripoSR) gave slab wings on the whole creature and rocks on separate parts, even after fitting and re-faceting, and its head was worse than the procedural one. It also needs about 3.6 GB and 50 seconds per image on CPU, which is too heavy for a low-end laptop. Use one only behind the install question, for a starting blockout.
-
-### The pipeline that worked
-
-1. Segment each view into classes (colour thresholds on a plain background; a segmentation model only if the user agrees to install it).
-2. Calibrate the views, cross-check them, report contradictions, ask which view wins.
-3. Pick or extend a parametric template for the creature type.
-4. Fit it to every view's silhouette and classes with 2D proxies sharing the builder's geometry, with anatomy penalties, weighted by the user's priorities. Geometry first, then discrete choices, then refit.
-5. Style pass: facet budget per part to the reference's facet size; surface detail ray-cast onto the fitted skin.
-6. Score the fitted views, a held-out view and a shaded render; then read the class maps on a grid and close-ups of each part next to the reference. The numbers find where it's wrong; the close-ups find why.
-7. Rig from the fitted tables, animate, export, validate.
+Eyeballing a picture puts every point 10 to 30% off, and the errors add up. When the model has to look like a given picture or art sheet, pull `build-match-reference` and follow it: check the views agree, measure, fit with a solver, keep a view the fit never saw. For a loose "in this style" reference, the written spec from step 2 is enough.
 
 ## Realistic and sculpted forms
 

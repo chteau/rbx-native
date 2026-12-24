@@ -7,6 +7,8 @@ description: UI tweening with TweenService (durations, easing choices, press fee
 
 Part 1 covers UI and property tweens. Part 2 covers character and rig animation.
 
+To make a character move well (runs, attacks, idles) or match a clip, add `animate-from-reference`. For effects, `build-vfx`.
+
 # Part 1: TweenService
 
 ## TweenInfo

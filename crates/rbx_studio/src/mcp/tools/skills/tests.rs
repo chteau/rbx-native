@@ -122,7 +122,9 @@ fn building_snippets_run_in_the_edit_runtime() {
     use rbx_dom::{Instance, Ref, WeakDom};
     use rbx_reflection::ReflectionDatabase;
 
-    for skill in skills().filter(|skill| skill.name.starts_with("build-")) {
+    for skill in skills()
+        .filter(|skill| skill.name.starts_with("build-") || skill.name == "animate-from-reference")
+    {
         let blocks = skill.body.split("```lua").skip(1);
         for block in blocks.map(|rest| rest.split("```").next().unwrap_or_default()) {
             let mut dom = WeakDom::new();

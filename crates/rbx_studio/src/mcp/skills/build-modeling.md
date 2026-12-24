@@ -44,7 +44,7 @@ B.placeOn(lamp, base) -- centred on the top face, flush
   - `B.fence({points}, {height, spacing, rails})`: posts and rails along a path, for fences and railings.
   - `B.surfaceBelow(part)`: the Y of the top face under a part.
 - `B.group(name, things, primary)`: a Model with its pivot at the bottom centre.
-- `B.views(target)`: five `screen_capture` cameras (3/4, front, side, top, player eye). Capture every one.
+- `B.views(target)`: five `screen_capture` cameras (3/4, front, side, top, player eye). Capture every one. In rbx-native, `render_sheet` with the model's path gives six sides in one call; still take the player eye one.
 
 `C.build(root)` lints what you built: `floating`, `unbalanced` (resting on supports that aren't under its centre), `zfight` (coplanar faces of different colours), `gap` (hairlines under 0.05), `deep_overlap`, `thin`, `tiny`, `off_grid` (block sizes), `unanchored`, `invisible_collider`, `door` (an opening an R15 can't walk through), `budget`. It returns `{ok, summary, counts, issues = {{kind, path, detail}}}`; print `summary` and the issues. Options: `{ignore = {floating = true}}` skips a kind on purpose (an obby's platforms float by design, say so in one line), `budget = 800` warns past that many parts, `ground = Y` when the floor isn't the lowest part. Ignore a kind only when the whole build means it; otherwise fix the part.
 
