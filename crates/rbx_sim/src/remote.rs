@@ -650,7 +650,7 @@ fn moved(c: CFrameData, by: [f64; 3]) -> CFrameData {
 /// flattened and made unit.
 fn flat(x: f64, z: f64) -> Option<[f64; 2]> {
     let n = x.hypot(z);
-    (n > 1e-6).then(|| [x / n, z / n])
+    (n > 1e-6).then_some([x / n, z / n])
 }
 
 impl Predictor {
