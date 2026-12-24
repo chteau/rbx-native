@@ -103,9 +103,24 @@ impl LuaInstance {
             .map(|referent| LuaInstance::new(referent, self.ctx.clone()))
     }
 
-    fn find_ancestor(&self, test: impl Fn(&rbx_dom::Instance) -> bool) -> Option<InstanceRef> {
-        tree::find_ancestor_where(&self.ctx.dom(), self.referent, &test)
-            .map(|referent| LuaInstance::new(referent, self.ctx.clone()))
+    /// The nearest ancestor `test` accepts. `game` is no DOM node but tops
+    /// everything in the place: `game_fits` says whether it would do.
+    fn find_ancestor(
+        &self,
+        lua: &Lua,
+        game_fits: bool,
+        test: impl Fn(&rbx_dom::Instance) -> bool,
+    ) -> Result<Value> {
+        let found = tree::find_ancestor_where(&self.ctx.dom(), self.referent, &test);
+        match found {
+            Some(referent) => LuaInstance::new(referent, self.ctx.clone()).into_lua(lua),
+            None if game_fits && self.in_place() => LuaGame::shared(lua, &self.ctx),
+            None => Ok(Value::Nil),
+        }
+    }
+
+    fn in_place(&self) -> bool {
+        tree::in_place(&self.ctx.dom(), self.ctx.database(), self.referent)
     }
 
     pub(crate) fn referent(&self) -> Ref {
@@ -326,22 +341,24 @@ impl UserData for LuaInstance {
                 }))
             },
         );
-        methods.add_method("FindFirstAncestor", |_, this, name: String| {
-            Ok(this.find_ancestor(|i| i.name() == name))
+        methods.add_method("FindFirstAncestor", |lua, this, name: String| {
+            this.find_ancestor(lua, name == "game", |i| i.name() == name)
         });
-        methods.add_method("FindFirstAncestorOfClass", |_, this, class: String| {
-            Ok(this.find_ancestor(|i| i.class() == class))
+        methods.add_method("FindFirstAncestorOfClass", |lua, this, class: String| {
+            this.find_ancestor(lua, class == "DataModel", |i| i.class() == class)
         });
-        methods.add_method("FindFirstAncestorWhichIsA", |_, this, class: String| {
+        methods.add_method("FindFirstAncestorWhichIsA", |lua, this, class: String| {
             let db = this.ctx.database();
-            Ok(this.find_ancestor(|i| db.is_subclass_of(i.class(), &class)))
+            this.find_ancestor(lua, LuaGame::is_a(&class), |i| {
+                db.is_subclass_of(i.class(), &class)
+            })
         });
         methods.add_method("IsDescendantOf", |_, this, other: Value| {
             let Some(ancestor) = instance_arg(&other)? else {
                 // `game` is not a DOM node, yet everything in the place is
                 // under it.
                 let is_game = matches!(&other, Value::UserData(u) if u.is::<LuaGame>());
-                return Ok(is_game && tree::parent_of(&this.ctx.dom(), this.referent).is_some());
+                return Ok(is_game && this.in_place());
             };
             Ok(ancestor != this.referent
                 && tree::is_ancestor_of(&this.ctx.dom(), ancestor, this.referent))
@@ -688,7 +705,7 @@ impl UserData for LuaInstance {
                             // A root is a service (its parent is `game`) or an
                             // instance nothing holds (nil).
                             None if this.ctx.database().is_service(&this.class()?) => {
-                                LuaGame::new(this.ctx.clone()).into_lua(lua)
+                                LuaGame::shared(lua, &this.ctx)
                             }
                             None => Ok(Value::Nil),
                         };

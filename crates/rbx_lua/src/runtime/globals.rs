@@ -34,7 +34,7 @@ pub(crate) fn install_globals(lua: &Lua, ctx: &Ctx) -> Result<(), LuaError> {
     datatypes::register(lua)?;
     globals.set("Instance", instance::constructors(lua, ctx.clone())?)?;
     globals.set("Enum", LuaEnums::new(ctx.clone()))?;
-    globals.set("game", LuaGame::new(ctx.clone()))?;
+    globals.set("game", LuaGame::shared(lua, ctx)?)?;
 
     let workspace = {
         let dom = ctx.dom();

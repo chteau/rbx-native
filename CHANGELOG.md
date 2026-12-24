@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`workspace.Parent == game` is true.** Reading a service's `Parent` made a new `game` each time, equal to no other, so comparing it, using it as a table key or finding it with `table.find` all failed. There's one `game` now (@chteau)
+- **`IsDescendantOf(game)` says whether an instance is really in the place.** It was true for anything with a parent, even a part in a model that was never put in the place or was taken out of it, and false for services like `workspace`. `FindFirstAncestorOfClass("DataModel")`, `FindFirstAncestorWhichIsA` and `FindFirstAncestor` find `game` too (@chteau)
+- **`version()` gives the RbxNative release.** It gave the number of an internal crate, always 0.1.0, and so did the `version` that plugins and kits read, so none of them could tell what they were running in (@chteau)
 - **Prompt cards and grouped billboards show in Play.** The cards of `ProximityPrompt`s live in `CoreGui`, which the view never got, and a `BillboardGui` kept in a `ScreenGui` was only drawn if it was there when the place opened (@chteau)
 - **Name tags stay on characters whose body is a mesh.** A `BillboardGui`, a `SurfaceGui` or an adornment on a `MeshPart` (any R15 head) was gone as soon as it changed after the mesh had loaded, so labels a game turns on up close never showed (@chteau)
 - **Local Run: a crowd of characters draws about twice as fast.** An arm or a leg that only moved was worked out from scratch every step, skin, decals and all, where a plain block was just put somewhere else. It's just put somewhere else now too, and what a frame moved goes to the graphics card in one trip instead of one per kind of part (@chteau)

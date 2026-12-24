@@ -52,9 +52,18 @@ fn game_api() {
 }
 
 #[test]
-fn version_global() {
+fn version_is_the_release_not_this_crates_own() {
+    // Read from the workspace itself: this crate's number is what `version()`
+    // is built from, so comparing with that would prove nothing.
+    let workspace = include_str!("../../../Cargo.toml");
+    let release = workspace
+        .split("[workspace.package]")
+        .nth(1)
+        .and_then(|rest| rest.lines().find_map(|l| l.strip_prefix("version = ")))
+        .expect("the workspace names a version")
+        .trim_matches('"');
     let out = lines("print(version())");
-    assert_eq!(out[0], env!("CARGO_PKG_VERSION"));
+    assert_eq!(out[0], release);
 }
 
 #[test]

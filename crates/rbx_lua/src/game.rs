@@ -11,13 +11,28 @@ use crate::ctx::Ctx;
 use crate::instance::{instance_arg, instance_list, tree, LuaInstance};
 use crate::lua_enum::LuaEnumItem;
 
+const GAME: &str = "rbxn.game";
+
 pub(crate) struct LuaGame {
     ctx: Ctx,
 }
 
 impl LuaGame {
-    pub(crate) fn new(ctx: Ctx) -> Self {
-        LuaGame { ctx }
+    /// The one `game` this VM holds. Every route to it gives the same value,
+    /// so `workspace.Parent == game` and a table keyed by `game` work.
+    pub(crate) fn shared(lua: &mlua::Lua, ctx: &Ctx) -> mlua::Result<Value> {
+        let held: Value = lua.named_registry_value(GAME)?;
+        if held.is_userdata() {
+            return Ok(held);
+        }
+        let game = LuaGame { ctx: ctx.clone() }.into_lua(lua)?;
+        lua.set_named_registry_value(GAME, &game)?;
+        Ok(game)
+    }
+
+    /// Whether `game:IsA(class)`.
+    pub(crate) fn is_a(class: &str) -> bool {
+        matches!(class, "DataModel" | "ServiceProvider" | "Instance")
     }
 
     fn service(dom: &WeakDom, class: &str) -> Option<Ref> {
@@ -265,24 +280,15 @@ impl UserData for LuaGame {
         // its own name to give.
         either(methods, "GetFullName", |_, _, ()| Ok("game"));
         either(methods, "IsA", |_, _, class: String| {
-            Ok(matches!(
-                class.as_str(),
-                "DataModel" | "ServiceProvider" | "Instance"
-            ))
+            Ok(LuaGame::is_a(&class))
         });
         // Everything in the place is under `game`, and `game` is under
-        // nothing. Services and unparented instances are both DOM roots: an
-        // instance is in the place when its topmost ancestor is a service.
+        // nothing.
         either(methods, "IsAncestorOf", |_, this, other: Value| {
-            let Some(mut top) = instance_arg(&other)? else {
+            let Some(target) = instance_arg(&other)? else {
                 return Ok(false);
             };
-            let dom = this.ctx.dom();
-            while let Some(parent) = tree::parent_of(&dom, top) {
-                top = parent;
-            }
-            let db = this.ctx.database();
-            Ok(dom.get(top).is_some_and(|i| db.is_service(i.class())))
+            Ok(tree::in_place(&this.ctx.dom(), this.ctx.database(), target))
         });
         either(methods, "IsDescendantOf", |_, _, _other: Value| Ok(false));
         // Every service is already there, so nothing is waited for.

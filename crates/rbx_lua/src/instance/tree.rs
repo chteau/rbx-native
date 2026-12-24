@@ -1,6 +1,7 @@
 //! Tree walks that `WeakDom` does not expose directly.
 
 use rbx_dom::{Ref, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 /// An instance's parent, from the DOM's own reverse edges: an instance with no
 /// parent can still have children, and those are out of reach of a walk from
@@ -49,6 +50,17 @@ pub(crate) fn is_ancestor_of(dom: &WeakDom, ancestor: Ref, target: Ref) -> bool 
         at = parent_of(dom, current);
     }
     false
+}
+
+/// Whether `target` is in the place, under `game`. Services and unparented
+/// instances are both DOM roots, so it is when its topmost ancestor (or it
+/// itself) is a service.
+pub(crate) fn in_place(dom: &WeakDom, db: &ReflectionDatabase, target: Ref) -> bool {
+    let mut top = target;
+    while let Some(parent) = parent_of(dom, top) {
+        top = parent;
+    }
+    dom.get(top).is_some_and(|i| db.is_service(i.class()))
 }
 
 /// Depth-first pre-order descendants, the order Roblox's `GetDescendants` uses.
