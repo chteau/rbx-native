@@ -12,6 +12,8 @@
 //! delta-coded index per triangle corner (see [`write_deltas`]): a corner
 //! takes its position, normal, uv and colour from separate pools.
 
+mod apart;
+
 use std::collections::HashMap;
 
 use glam::DVec3;
@@ -139,15 +141,6 @@ impl Welder {
         self.cells.entry(cell).or_default().push(next);
         next
     }
-
-    fn write(&self, out: &mut Vec<u8>) {
-        out.extend((self.values.len() as u64).to_le_bytes());
-        for value in &self.values {
-            for c in value {
-                out.extend(c.to_le_bytes());
-            }
-        }
-    }
 }
 
 /// `solid` (in the union's own space) as a `SolidMeshHolder` blob, every
@@ -194,11 +187,15 @@ fn blob(
 ) -> Vec<u8> {
     let mut body = TAG.to_vec();
     body.extend(0u32.to_le_bytes());
-    positions.write(&mut body);
+    let (points, position_corners) = apart::apart(&positions.values, position_corners);
+    body.extend((points.len() as u64).to_le_bytes());
+    for c in points.iter().flatten() {
+        body.extend(c.to_le_bytes());
+    }
     normals.write(&mut body);
     Pool::<2>::new().write(&mut body);
     colors.write(&mut body);
-    write_stream(&mut body, position_corners);
+    write_stream(&mut body, &position_corners);
     write_stream(&mut body, normal_corners);
     write_stream(&mut body, &[]);
     write_stream(&mut body, color_corners);

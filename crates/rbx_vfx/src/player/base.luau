@@ -54,10 +54,11 @@ local function along(path, i, count, k)
 		local a = (i - 1) / gaps * math.rad(path.arc) + turn
 		at = Vector3.new(math.cos(a), 0, math.sin(a)) * radius
 	elseif path.type == "spiral" then
-		-- An arm of a galaxy: the angle grows outwards, the inside turns faster.
+		-- An arm of a galaxy: the angle grows outwards, the inside turns faster,
+		-- but in a loop, where the end has to meet the start.
 		-- `loose` copies stray from it, never twice the same way.
 		local out = math.sqrt(i / count) * (1 + path.loose * ((i * 0.56984) % 1 - 0.5))
-		local a = (i % path.arms) * TAU / path.arms + out * 4.5 + turn * (1.6 - out)
+		local a = (i % path.arms) * TAU / path.arms + out * 4.5 + turn * (DATA.looped and 1 or 1.6 - out)
 		a += path.loose * ((i * 0.754878) % 1 - 0.5) * TAU / path.arms
 		local lift = math.noise(i * 0.71, 3.3) * 0.12 * (1 - out)
 		at = Vector3.new(math.cos(a) * out, lift, math.sin(a) * out) * radius

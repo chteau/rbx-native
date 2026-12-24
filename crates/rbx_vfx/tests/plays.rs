@@ -150,6 +150,28 @@ fn every_path_goes_where_it_says() {
 }
 
 #[test]
+fn a_looping_spiral_ends_where_it_starts() {
+    let effect = effect(json!({"length": 1, "looped": true, "layers": [
+        {"kind": "part", "count": 9, "path": {"type": "spiral", "radius": 10, "arms": 3, "turns": 1}},
+    ]}));
+    let lines = play(
+        &effect,
+        "local scene = Effect.build(CFrame.new(0, 50, 0))
+        local first = {}
+        scene:seek(0)
+        for i, part in workspace.Effect:GetChildren() do first[i] = part.Position end
+        scene:seek(0.9999)
+        local most = 0
+        for i, part in workspace.Effect:GetChildren() do
+            most = math.max(most, (part.Position - first[i]).Magnitude)
+        end
+        print(#first >= 9, most < 0.1)",
+        0.2,
+    );
+    assert_eq!(lines, ["true true"]);
+}
+
+#[test]
 fn two_overlapping_effects_give_the_place_back_its_own_light() {
     let effect = effect(json!({"length": 0.6, "layers": [
         {"kind": "lighting", "lighting": {"Brightness": [[0, null], [0.5, 0], [1, null]]}},

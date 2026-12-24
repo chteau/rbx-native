@@ -2,7 +2,7 @@
 
 use image::{imageops, Rgba, RgbaImage};
 
-/// One picture's size. Three across fit the 1568 px Claude reads without
+/// One picture's size. Three across fit the 1568 px an assistant reads without
 /// scaling down.
 pub(super) const CELL: (u32, u32) = (512, 288);
 const COLUMNS: u32 = 3;
