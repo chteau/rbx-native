@@ -142,7 +142,7 @@ fn building_snippets_run_in_the_edit_runtime() {
 fn a_guides_model_recipes_build_without_a_note() {
     let (_, body) = text(call(&json!({ "name": "build-model-in-steps" })));
     let blocks: Vec<_> = body.split("```json").skip(1).collect();
-    assert_eq!(blocks.len(), 3);
+    assert_eq!(blocks.len(), 4);
     for block in blocks {
         let block = block.split("```").next().unwrap_or_default();
         let recipe = rbx_modeler::Recipe::parse(block).unwrap();

@@ -9,7 +9,8 @@ use rbx_modeler::{Corners, Mesh};
 use rbx_viewer::pick::Ray;
 use rbx_viewer::{Fill, Segment};
 
-use super::Shell;
+use super::handles::{Handles, Way};
+use super::{Pick, Shell};
 use crate::modeling as keep;
 use crate::tokens;
 
@@ -25,6 +26,11 @@ pub(super) struct Lit {
     faces: BTreeSet<usize>,
     hover: Option<usize>,
     frame: DMat4,
+    handles: Option<Handles>,
+    over: Option<Way>,
+    /// The points shown, the one under the cursor and the one picked.
+    points: Vec<[f64; 3]>,
+    dot: [Option<usize>; 2],
 }
 
 fn alpha(mut color: [f32; 4], a: f32) -> [f32; 4] {
@@ -64,8 +70,9 @@ pub(super) fn fills(
     frame: DMat4,
     faces: &BTreeSet<usize>,
     hover: Option<usize>,
+    strength: f32,
 ) -> Vec<Fill> {
-    let picked = alpha(tokens::linear(tokens::viewport_selection()), 0.45);
+    let picked = alpha(tokens::linear(tokens::viewport_selection()), strength);
     let under = alpha(tokens::linear(tokens::viewport_hover()), 0.25);
     let lift = DVec3::from(corners.size).length() * LIFT;
     corners
@@ -132,6 +139,34 @@ fn meet(from: DVec3, way: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f64> {
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
 }
 
+/// Handles of a size that changes in steps, so a camera gliding past does
+/// not have them drawn again for nothing.
+fn steady(mut handles: Handles) -> Handles {
+    handles.reach = (handles.reach.max(1e-6).ln() * 24.0).round();
+    handles.reach = (handles.reach / 24.0).exp();
+    handles
+}
+
+/// The points of a step, a dot each.
+fn dots(points: &[[f64; 3]], [over, picked]: [Option<usize>; 2], frame: DMat4) -> Vec<Segment> {
+    let dot = |(i, p): (usize, &[f64; 3])| {
+        let at = frame.transform_point3(DVec3::from(*p)).as_vec3();
+        let color = match (over == Some(i), picked == Some(i)) {
+            (true, _) => tokens::viewport_hover(),
+            (_, true) => tokens::viewport_joint_selected(),
+            _ => tokens::viewport_joint(),
+        };
+        Segment {
+            from: at,
+            to: at,
+            color: tokens::linear(color),
+            on_top: true,
+            width: if picked == Some(i) { 15.0 } else { 11.0 },
+        }
+    };
+    points.iter().enumerate().map(dot).collect()
+}
+
 impl Shell {
     /// From the shown model's own numbers to the world.
     pub(super) fn model_frame(&self) -> Option<DMat4> {
@@ -148,22 +183,37 @@ impl Shell {
         if self.modeling.staged != Some(target) {
             self.modeling.staged = Some(target);
             self.modeling.lit = None;
+            let alone = !self.modeling.around;
             self.viewport.update(cx, |view, _| {
-                view.set_isolation(Some(vec![target]));
+                view.set_isolation(alone.then(|| vec![target]));
             });
             self.look_at_model(cx);
         }
+        let points = self.modeling.shown_points();
         let now = Lit {
             faces: self.modeling.faces.clone(),
             hover: self.modeling.hover,
             frame,
+            handles: self.model_handles().map(steady),
+            over: self.modeling.over,
+            points: points.map_or(Vec::new(), |(_, points)| points),
+            dot: [self.modeling.dot, self.modeling.point],
         };
         if self.modeling.lit.as_ref() == Some(&now) {
             return;
         }
         let (mesh, corners) = (&self.modeling.model.mesh, &self.modeling.model.corners);
-        let lines = edges(mesh, frame);
-        let fills = fills(mesh, corners, frame, &now.faces, now.hover);
+        let mut lines = edges(mesh, frame);
+        if let Some(handles) = &now.handles {
+            lines.extend(handles.lines(frame, now.over));
+        }
+        lines.extend(dots(&now.points, now.dot, frame));
+        // A whole shape is tinted, a face picked to be worked on is lit.
+        let strength = match self.modeling.pick {
+            Pick::Faces => 0.45,
+            _ => 0.14,
+        };
+        let fills = fills(mesh, corners, frame, &now.faces, now.hover, strength);
         let (low, middle) = floor(mesh, frame);
         let grid = crate::shell::animation::stage_grid(middle, low);
         self.modeling.lit = Some(now);
@@ -184,7 +234,7 @@ impl Shell {
     }
 
     /// Points the camera at the whole model from its front and above.
-    pub(super) fn look_at_model(&self, cx: &mut Context<Self>) {
+    pub(super) fn look_at_model(&mut self, cx: &mut Context<Self>) {
         let Some(frame) = self.model_frame() else {
             return;
         };
@@ -194,7 +244,9 @@ impl Shell {
             .as_vec3();
         let across = frame.transform_vector3(DVec3::from(corners.size)).length() as f32;
         let from = Vec3::new(-0.6, 0.45, -1.0).normalize();
-        let eye = centre + from * (across * 1.15).max(2.0);
+        let eye = centre + from * (across * 0.85).max(2.0);
+        // Known before a frame is drawn from there.
+        self.modeling.eye = eye.as_dvec3();
         let view = self.viewport.read(cx);
         view.look_at(eye.to_array(), centre.to_array());
     }

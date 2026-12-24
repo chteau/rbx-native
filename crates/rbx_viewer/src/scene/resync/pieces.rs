@@ -87,9 +87,15 @@ impl Scene {
             return Ok(Drawn::Gone);
         }
         match entry.patched(&self.resolved_file_meshes) {
-            // A texture, `SurfaceAppearance` set or material sample not
-            // finished downloading: the same "not landed yet" case as the
-            // mesh itself not resolving, so the box until it does.
+            // Carved for an earlier scene, whose last union of this shape
+            // was deleted before this one was built: with the shape carried
+            // inline nothing is on its way
+            // that would ever bring the mesh, only a load puts it back.
+            None if entry.is_inline() => Err(Rebuild::Asset),
+            // An asset's mesh, a texture, `SurfaceAppearance` set or material
+            // sample not finished downloading: the same "not landed yet"
+            // case as the mesh itself not resolving, so the box until it
+            // does.
             None => {
                 part.suppressed = false;
                 self.resolved_file_meshes.remove(referent);

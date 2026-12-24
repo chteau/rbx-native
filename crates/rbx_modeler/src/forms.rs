@@ -1,7 +1,7 @@
 //! The shapes creatures and plants are made of: a chunk from corners, a
 //! body through cross-sections, a spike and a thin sheet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
 use glam::{DQuat, DVec3};
@@ -33,16 +33,12 @@ pub(crate) fn hull(points: &[[f64; 3]]) -> Result<Shell, String> {
     }
     let mut rings = Vec::new();
     for (_, of) in groups {
-        let mut next: HashMap<u32, u32> = HashMap::new();
-        for [a, b, c] in of {
-            for (p, q) in [(a, b), (b, c), (c, a)] {
-                if next.get(&q) == Some(&p) {
-                    next.remove(&q);
-                } else {
-                    next.insert(p, q);
-                }
-            }
-        }
+        // Every edge first: round a corner of three triangles or more, two
+        // leave it at once until their other ways are known.
+        let edges = |[a, b, c]: [u32; 3]| [(a, b), (b, c), (c, a)];
+        let all: HashSet<(u32, u32)> = of.iter().copied().flat_map(edges).collect();
+        let outer = all.iter().filter(|(p, q)| !all.contains(&(*q, *p)));
+        let next: HashMap<u32, u32> = outer.copied().collect();
         let Some(start) = next.keys().min().copied() else {
             continue;
         };
@@ -208,7 +204,11 @@ pub(crate) fn fade(mesh: &mut Mesh, tip: [u8; 3]) {
     let made: Vec<&mut Face> = mesh.faces.iter_mut().filter(|f| f.last).collect();
     // One foot and rows of four is an odd number, so an even one is two.
     let count = made.len();
-    let each = if count % 2 == 0 { count / 2 } else { count };
+    let each = if count.is_multiple_of(2) {
+        count / 2
+    } else {
+        count
+    };
     let rows = (each.saturating_sub(1) / 4).max(1) as f64;
     for (at, face) in made.into_iter().enumerate() {
         let row = (at % each).saturating_sub(1) / 4;

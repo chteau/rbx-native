@@ -14,6 +14,8 @@ pub struct Face {
     pub color: [u8; 3],
     /// Which shape it came from, into [`Mesh::parts`].
     pub part: u32,
+    /// The step that shape is, by its place in the list, from 0.
+    pub step: u32,
     /// Made or moved by the last step: what `{"last": true}` picks.
     pub last: bool,
 }

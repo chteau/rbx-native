@@ -20,17 +20,35 @@ use super::chrome::Document;
 use super::Shell;
 use crate::modeling::{self as keep, Model};
 
+mod debug;
 mod drag;
+mod edit;
+mod finish;
+mod gallery;
+mod handles;
+mod held;
+mod palette;
 mod panel;
 mod settle;
 mod stage;
+mod steps;
 mod tools;
+mod trace;
 mod view;
 
 pub(crate) const BETA_ID: &str = "3d-modeling";
 
 /// A text field of the picked step, by the name of what it sets.
 type Field = (&'static str, Entity<InputState>, Subscription);
+
+/// What a click in the 3D view picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Pick {
+    #[default]
+    Shapes,
+    Faces,
+    Points,
+}
 
 pub(super) struct Modeling {
     /// The union in the place.
@@ -44,7 +62,27 @@ pub(super) struct Modeling {
     hover: Option<usize>,
     /// The step whose settings show.
     step: Option<usize>,
-    drag: Option<drag::Push>,
+    held: Option<drag::Held>,
+    pick: Pick,
+    grip: handles::Grip,
+    /// The handle and the point under the cursor, and the point picked.
+    over: Option<handles::Way>,
+    dot: Option<usize>,
+    point: Option<usize>,
+    /// Edits done to the side across too.
+    symmetry: bool,
+    /// The rest of the place shown with the model.
+    around: bool,
+    /// Where the camera is, for handles the same size from anywhere.
+    eye: glam::DVec3,
+    trace: Option<trace::Trace>,
+    /// The colour field, made when it is first shown.
+    hex: Option<(Entity<InputState>, Subscription)>,
+    /// The colour written in it.
+    hex_of: [u8; 3],
+    /// Whether what goes for the whole model is unfolded, once it was
+    /// clicked.
+    finish: Option<bool>,
     color: [u8; 3],
     /// Collisions being worked out, see `settle`.
     settling: std::collections::HashMap<Ref, Task<()>>,
@@ -59,7 +97,7 @@ pub(super) struct Modeling {
 }
 
 impl Modeling {
-    pub(super) fn new(cx: &mut Context<Shell>) -> Modeling {
+    pub(super) fn new(focus: FocusHandle) -> Modeling {
         Modeling {
             target: None,
             text: String::new(),
@@ -67,14 +105,26 @@ impl Modeling {
             faces: BTreeSet::new(),
             hover: None,
             step: None,
-            drag: None,
+            held: None,
+            pick: Pick::default(),
+            grip: Default::default(),
+            over: None,
+            dot: None,
+            point: None,
+            symmetry: false,
+            around: false,
+            eye: glam::DVec3::ZERO,
+            trace: None,
+            hex: None,
+            hex_of: [0; 3],
+            finish: None,
             color: [163, 162, 165],
             settling: Default::default(),
             fields: Vec::new(),
             fields_of: None,
             staged: None,
             lit: None,
-            focus: cx.focus_handle(),
+            focus,
             toast: None,
         }
     }
@@ -90,6 +140,8 @@ impl Modeling {
         self.model = model;
         self.faces.clear();
         self.hover = None;
+        self.over = None;
+        self.dot = None;
         self.lit = None;
         self.fields_of = None;
         let steps = self.model.recipe.steps.len();
@@ -105,7 +157,8 @@ impl Modeling {
     fn clear(&mut self) {
         self.hold(None, String::new(), Model::default());
         self.step = None;
-        self.drag = None;
+        self.held = None;
+        self.point = None;
     }
 }
 
@@ -125,7 +178,7 @@ impl Shell {
 
     /// Another document comes up: the 3D view shows the whole place again.
     pub(super) fn leave_modeling(&mut self, cx: &mut Context<Self>) {
-        self.end_push(cx);
+        self.end_drag(cx);
         self.unstage_model(cx);
         self.modeling.lit = None;
         self.viewport.update(cx, |view, _| view.set_modeling(false));
@@ -163,7 +216,7 @@ impl Shell {
         let Some(r) = self.modeling.target else {
             return;
         };
-        if self.modeling.drag.is_some() {
+        if self.modeling.held.is_some() {
             return;
         }
         match keep::text_of(&self.dom, r) {
@@ -237,9 +290,20 @@ impl Shell {
     /// Makes the shown model what `recipe` says, or says why that can't be.
     /// The faces the last step made stay picked, ready for the next.
     fn remodel(&mut self, recipe: Recipe, step: Option<usize>, cx: &mut Context<Self>) -> bool {
+        self.remodel_as("Model", recipe, step, cx)
+    }
+
+    /// [`Shell::remodel`], a new model getting `name`.
+    fn remodel_as(
+        &mut self,
+        name: &str,
+        recipe: Recipe,
+        step: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         cx.notify();
         let made = Model::make(recipe).and_then(|model| {
-            let r = self.save_model(self.modeling.target, "Model", &model, None, true, cx)?;
+            let r = self.save_model(self.modeling.target, name, &model, None, true, cx)?;
             Ok((r, model))
         });
         match made {
@@ -250,6 +314,9 @@ impl Shell {
                 let text = keep::text_of(&self.dom, r).unwrap_or_default();
                 self.modeling.hold(Some(r), text, model);
                 self.modeling.step = step;
+                if self.modeling.pick != Pick::Faces {
+                    self.modeling.light_shape();
+                }
                 true
             }
             Err(err) => {
@@ -265,7 +332,9 @@ impl Shell {
     fn add_step(&mut self, step: Step, cx: &mut Context<Self>) {
         let mut recipe = self.modeling.model.recipe.clone();
         if recipe.steps.is_empty() {
-            recipe.smooth = Recipe::new(Vec::new()).smooth;
+            recipe = Recipe::new(Vec::new());
+            // Soft shadows are what makes a first box look like something.
+            recipe.shade = finish::SHADE;
         }
         // What a shape or a cut makes is a whole shape, not a pick.
         let keeps = matches!(
@@ -279,7 +348,7 @@ impl Shell {
         );
         recipe.steps.push(step);
         let at = recipe.steps.len() - 1;
-        if self.remodel(recipe, Some(at), cx) && keeps {
+        if self.remodel(recipe, Some(at), cx) && keeps && self.modeling.pick == Pick::Faces {
             self.pick_last();
         }
     }
@@ -303,25 +372,6 @@ impl Shell {
         }
         let step = self.modeling.step.map(|s| s.min(recipe.steps.len() - 1));
         self.remodel(recipe, step, cx);
-    }
-
-    /// `modeling=<recipe file>` and `modeling-faces=<n>/<n>` of a scripted
-    /// run (see `shell::animation::debug`).
-    pub(super) fn debug_modeling(&mut self, path: &str, cx: &mut Context<Self>) {
-        self.set_document(Document::Modeling, cx);
-        let read = std::fs::read_to_string(path).map_err(|err| err.to_string());
-        match read.and_then(|text| Recipe::parse(&text)) {
-            Ok(recipe) => {
-                self.modeling.clear();
-                self.remodel(recipe, None, cx);
-            }
-            Err(err) => eprintln!("modeling: {err}"),
-        }
-    }
-
-    pub(super) fn debug_modeling_faces(&mut self, faces: &str, cx: &mut Context<Self>) {
-        self.modeling.faces = faces.split('/').filter_map(|n| n.parse().ok()).collect();
-        cx.notify();
     }
 }
 

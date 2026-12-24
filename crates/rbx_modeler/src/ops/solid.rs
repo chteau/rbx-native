@@ -14,20 +14,20 @@ use crate::shapes::append;
 /// carry three bytes of colour along.
 #[derive(Default)]
 struct Origins {
-    seen: Vec<([u8; 3], u32)>,
+    seen: Vec<([u8; 3], u32, u32)>,
 }
 
 impl Origins {
-    fn put(&mut self, color: [u8; 3], part: u32) -> [u8; 3] {
-        let at = self.seen.iter().position(|s| *s == (color, part));
+    fn put(&mut self, color: [u8; 3], part: u32, step: u32) -> [u8; 3] {
+        let at = self.seen.iter().position(|s| *s == (color, part, step));
         let at = at.unwrap_or_else(|| {
-            self.seen.push((color, part));
+            self.seen.push((color, part, step));
             self.seen.len() - 1
         });
         [at as u8, (at >> 8) as u8, (at >> 16) as u8]
     }
 
-    fn get(&self, [a, b, c]: [u8; 3]) -> ([u8; 3], u32) {
+    fn get(&self, [a, b, c]: [u8; 3]) -> ([u8; 3], u32, u32) {
         self.seen[usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16]
     }
 }
@@ -36,7 +36,7 @@ fn solid(mesh: &Mesh, faces: &[usize], origins: &mut Origins) -> Solid {
     let mut polygons = Vec::new();
     for &f in faces {
         let face = &mesh.faces[f];
-        let color = origins.put(face.color, face.part);
+        let color = origins.put(face.color, face.part, face.step);
         for triangle in triangulate(mesh, f) {
             let [a, b, c] = triangle.map(|p| mesh.points[p as usize]);
             if let Some(plane) = Plane::from_points(a, b, c) {
@@ -57,7 +57,7 @@ fn back(solid: &Solid, origins: &Origins, parts: &[String]) -> Result<Mesh, Stri
         ..Mesh::default()
     };
     for polygon in &solid.polygons {
-        let (color, part) = origins.get(polygon.color);
+        let (color, part, step) = origins.get(polygon.color);
         let ring = polygon
             .vertices
             .iter()
@@ -67,6 +67,7 @@ fn back(solid: &Solid, origins: &Origins, parts: &[String]) -> Result<Mesh, Stri
             ring,
             color,
             part,
+            step,
             last: true,
         });
     }

@@ -1206,7 +1206,7 @@ impl Shell {
             style_scroll: ScrollHandle::new(),
             ui,
             anim: animation::Animation::new(cx).with_seams(anim_sheet_height, anim_names_width),
-            modeling: modeling::Modeling::new(cx),
+            modeling: modeling::Modeling::new(cx.focus_handle()),
             vfx: vfx::Vfx::new(cx),
             solid_toast: None,
             quality: selector,

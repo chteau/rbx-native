@@ -2,6 +2,7 @@
 //! is darker than one out in the open. A low-poly model has no texture to
 //! tell its overlapping pieces apart, and this does it without one.
 
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 use glam::DVec3;
@@ -15,6 +16,8 @@ const REACH: f64 = 0.16;
 /// How far a ray starts in from its corner, towards the triangle's middle:
 /// from the very edge it would run along the neighbour's face.
 const IN: f64 = 0.12;
+/// Triangles turned less apart than this are one side, and shaded as one.
+const SAME: f64 = 0.95;
 /// Triangles in one leaf of the tree.
 const LEAF: usize = 4;
 
@@ -139,9 +142,10 @@ pub(crate) fn shade(corners: &Corners, strength: f64) -> Vec<u8> {
     let reach = DVec3::from(corners.size).length() * REACH;
     let tree = Tree::new(triangles.clone());
     let sky = sky();
-    let one = |triangle: &[DVec3; 3]| -> [u8; 3] {
+    let faces = |[a, b, c]: &[DVec3; 3]| (*b - *a).cross(*c - *a).normalize_or(DVec3::Y);
+    let one = |triangle: &[DVec3; 3]| -> [f64; 3] {
         let [a, b, c] = *triangle;
-        let out = (b - a).cross(c - a).normalize_or(DVec3::Y);
+        let out = faces(triangle);
         let (right, up) = out.any_orthonormal_pair();
         let middle = (a + b + c) / 3.0;
         triangle.map(|corner| {
@@ -152,21 +156,37 @@ pub(crate) fn shade(corners: &Corners, strength: f64) -> Vec<u8> {
                 .filter_map(|way| tree.nearest(from, way, reach))
                 .map(|t| 1.0 - (t / reach).powi(2))
                 .sum();
-            let lit = 1.0 - strength * dark / RAYS as f64;
-            // In steps, so corners share their colours in the file.
-            ((lit * 32.0).round() * 8.0).clamp(0.0, 255.0) as u8
+            dark / RAYS as f64
         })
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let share = triangles.len().div_ceil(threads).max(64);
-    std::thread::scope(|scope| {
+    let dark: Vec<f64> = std::thread::scope(|scope| {
         let parts: Vec<_> = triangles
             .chunks(share)
-            .map(|part| scope.spawn(|| part.iter().flat_map(&one).collect::<Vec<u8>>()))
+            .map(|part| scope.spawn(|| part.iter().flat_map(&one).collect::<Vec<f64>>()))
             .collect();
         parts
             .into_iter()
             .flat_map(|part| part.join().unwrap_or_default())
             .collect()
-    })
+    });
+    // Each triangle looks from its own inside, so two halves of one flat
+    // side would see a small thing by their shared corner differently, and
+    // show as a zigzag.
+    let outs: Vec<DVec3> = triangles.iter().map(faces).collect();
+    let mut round: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (corner, &p) in corners.triangles.iter().flatten().enumerate() {
+        round.entry(p).or_default().push(corner);
+    }
+    let level = |(corner, p): (usize, &u32)| {
+        let out = outs[corner / 3];
+        let like = round[p].iter().filter(|&&c| outs[c / 3].dot(out) > SAME);
+        let (sum, count) = like.fold((0.0, 0.0), |(sum, n), &c| (sum + dark[c], n + 1.0));
+        let lit = 1.0 - strength * sum / count;
+        // In steps, so corners share their colours in the file.
+        ((lit * 32.0).round() * 8.0).clamp(0.0, 255.0) as u8
+    };
+    let every = corners.triangles.iter().flatten();
+    every.enumerate().map(level).collect()
 }

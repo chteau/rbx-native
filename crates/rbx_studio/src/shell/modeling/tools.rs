@@ -2,9 +2,10 @@
 //! and one on a house are not the same width.
 
 use glam::DVec3;
-use rbx_modeler::{Axis, Look, Mesh, Select, Step};
+use rbx_modeler::{Axis, Look, Mesh, Radius, Select, Step};
 
-use super::Modeling;
+use super::edit::with_twins;
+use super::{Modeling, Pick};
 
 /// The buttons, in the order they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +15,12 @@ pub(super) enum Tool {
     Ball,
     Cone,
     Ring,
+    Pipe,
+    Vase,
+    Rock,
+    Body,
+    Spike,
+    Wing,
     Push,
     Inset,
     Bevel,
@@ -24,14 +31,25 @@ pub(super) enum Tool {
     Repeat,
     Carve,
     Join,
+    Cover,
+    Bend,
+    Twist,
+    Taper,
+    Rough,
 }
 
-pub(super) const SHAPES: [Tool; 5] = [
+pub(super) const SHAPES: [Tool; 11] = [
     Tool::Box,
     Tool::Cylinder,
     Tool::Ball,
     Tool::Cone,
     Tool::Ring,
+    Tool::Pipe,
+    Tool::Vase,
+    Tool::Rock,
+    Tool::Body,
+    Tool::Spike,
+    Tool::Wing,
 ];
 pub(super) const FACES: [Tool; 5] = [
     Tool::Push,
@@ -40,12 +58,46 @@ pub(super) const FACES: [Tool; 5] = [
     Tool::Slice,
     Tool::Paint,
 ];
-pub(super) const WHOLE: [Tool; 5] = [
+pub(super) const WHOLE: [Tool; 10] = [
     Tool::Smooth,
     Tool::Mirror,
     Tool::Repeat,
     Tool::Carve,
     Tool::Join,
+    Tool::Cover,
+    Tool::Bend,
+    Tool::Twist,
+    Tool::Taper,
+    Tool::Rough,
+];
+
+const ROCK: [[f64; 3]; 10] = [
+    [-0.45, -0.4, -0.3],
+    [0.4, -0.4, -0.4],
+    [0.5, -0.4, 0.3],
+    [-0.3, -0.4, 0.45],
+    [-0.5, 0.05, 0.1],
+    [0.1, 0.1, -0.5],
+    [0.5, 0.0, 0.0],
+    [0.05, 0.05, 0.5],
+    [-0.15, 0.5, -0.1],
+    [0.25, 0.4, 0.15],
+];
+/// A plain animal's body, nose to rump.
+const BODY: [[f64; 5]; 5] = [
+    [0.0, 0.1, -1.0, 0.3, 0.3],
+    [0.0, 0.1, -0.6, 0.6, 0.65],
+    [0.0, 0.0, 0.0, 0.7, 0.7],
+    [0.0, 0.0, 0.6, 0.55, 0.6],
+    [0.0, 0.05, 1.0, 0.2, 0.25],
+];
+const WING: [[f64; 3]; 6] = [
+    [0.0, 0.0, 0.0],
+    [0.5, 0.15, 0.0],
+    [0.7, -0.05, 0.0],
+    [1.5, 0.5, 0.0],
+    [0.9, 1.1, 0.0],
+    [0.0, 0.6, 0.0],
 ];
 
 /// To a hundredth of a stud, so a field reads as something a person typed.
@@ -63,7 +115,7 @@ pub(super) fn free_name(mesh: &Mesh, word: &str) -> String {
 
 impl Modeling {
     /// The shape the picked faces are of, if they are all of one.
-    fn picked_part(&self) -> Option<String> {
+    pub(super) fn picked_part(&self) -> Option<String> {
         let mesh = &self.model.mesh;
         let mut parts = self.faces.iter().filter_map(|&f| mesh.faces.get(f));
         let part = parts.next()?.part;
@@ -81,8 +133,12 @@ impl Modeling {
             return Err(t!("modeling-need-shape"));
         }
         match tool {
-            Tool::Push | Tool::Inset if self.faces.is_empty() => Err(t!("modeling-need-face")),
-            Tool::Carve if self.picked_part().is_none() || self.model.mesh.parts.len() < 2 => {
+            Tool::Push | Tool::Inset if self.faces.is_empty() || self.pick != Pick::Faces => {
+                Err(t!("modeling-need-face"))
+            }
+            Tool::Carve | Tool::Cover
+                if self.picked_part().is_none() || self.model.mesh.parts.len() < 2 =>
+            {
                 Err(t!("modeling-need-tool"))
             }
             _ => Ok(()),
@@ -95,7 +151,11 @@ impl Modeling {
         let Some((low, high)) = mesh.bounds() else {
             return [0.0, round(size / 2.0), 0.0];
         };
-        let at = match self.faces.iter().next().filter(|&&f| f < mesh.faces.len()) {
+        let faces = match self.pick {
+            Pick::Faces => &self.faces,
+            _ => &Default::default(),
+        };
+        let at = match faces.iter().next().filter(|&&f| f < mesh.faces.len()) {
             Some(&face) => mesh.center(face) + mesh.normal(face) * size / 2.0,
             None => DVec3::new(
                 high.x + size * 0.75,
@@ -120,15 +180,32 @@ impl Modeling {
         };
         let some = round((unit * 0.1).max(0.01));
         let u = round(unit);
+        let at = self.spot(unit);
         let look = |word: &str| Look {
             name: free_name(mesh, word),
-            at: self.spot(unit),
+            at,
             turn: [0.0; 3],
             color: Some(self.color),
-            mirror: None,
+            // One on the middle line is its own other side.
+            mirror: (self.symmetry && at[0].abs() > unit * 0.3).then_some(Axis::X),
         };
-        let faces = Select::ids(self.faces.iter().copied().collect());
+        // Drawn from its foot or its corners, so it stands on its spot.
+        let foot = |word: &str| {
+            let mut look = look(word);
+            look.at[1] = round(look.at[1] - unit / 2.0);
+            look
+        };
+        let picked: Vec<usize> = self.faces.iter().copied().collect();
         let part = self.picked_part();
+        // A whole shape by its name: that holds when a step before changes
+        // how many faces there are.
+        let faces = match part.clone().filter(|_| self.pick != Pick::Faces) {
+            Some(part) => Select {
+                part: Some(part),
+                ..Select::default()
+            },
+            None => Select::ids(with_twins(mesh, &picked, self.symmetry)),
+        };
         match tool {
             Tool::Box => Step::Box {
                 size: [u; 3],
@@ -203,6 +280,80 @@ impl Modeling {
                 from: None,
             },
             Tool::Join => Step::Join {},
+            Tool::Pipe => Step::Tube {
+                path: vec![[0.0; 3], [0.0, u, 0.0], [u, round(unit * 1.5), 0.0]],
+                radius: Radius::One(round(unit * 0.15)),
+                sides: 10,
+                look: foot("pipe"),
+            },
+            Tool::Vase => Step::Lathe {
+                profile: [[0.3, 0.0], [0.5, 0.35], [0.4, 0.7], [0.2, 0.85], [0.3, 1.0]]
+                    .map(|p| p.map(|v| round(v * unit)))
+                    .to_vec(),
+                sides: 16,
+                look: foot("vase"),
+            },
+            // A lump with corners to pull about.
+            Tool::Rock => Step::Hull {
+                points: ROCK.map(|p| p.map(|v| round(v * unit))).to_vec(),
+                look: look("rock"),
+            },
+            Tool::Body => Step::Loft {
+                sections: BODY.map(|s| s.map(|v| round(v * unit)).to_vec()).to_vec(),
+                sides: 8,
+                look: look("body"),
+            },
+            Tool::Spike => Step::Spike {
+                length: u,
+                width: round(unit * 0.4),
+                thick: round(unit * 0.25),
+                base: 0.8,
+                belly: 0.35,
+                bend: 25.0,
+                cuts: 3,
+                tip: None,
+                look: foot("spike"),
+            },
+            Tool::Wing => Step::Sheet {
+                points: WING.map(|p| p.map(|v| round(v * unit))).to_vec(),
+                thick: round((unit * 0.05).max(0.02)),
+                look: foot("wing"),
+            },
+            Tool::Cover => Step::Cover {
+                // On everything else: `Select` has no "not", so on the
+                // shape the copies are for, the first that isn't this one.
+                faces: Select {
+                    part: mesh
+                        .parts
+                        .iter()
+                        .find(|p| Some(*p) != part.as_ref())
+                        .cloned(),
+                    ..Select::default()
+                },
+                with: part.unwrap_or_default(),
+                spacing: round((unit * 0.25).max(0.05)),
+                rows: None,
+                along: [0.0, -1.0, 0.0],
+                lift: 10.0,
+                vary: 0.15,
+                seed: 1,
+            },
+            Tool::Bend => Step::Bend {
+                degrees: 30.0,
+                axis: Axis::Z,
+                part,
+            },
+            Tool::Twist => Step::Twist {
+                degrees: 45.0,
+                part,
+            },
+            Tool::Taper => Step::Taper { top: 0.6, part },
+            Tool::Rough => Step::Rough {
+                by: some,
+                size: round(unit * 0.5),
+                seed: 1,
+                part,
+            },
         }
     }
 }

@@ -7,6 +7,7 @@
 //! There's no window and no GPU in here.
 
 mod corners;
+mod edit;
 mod forms;
 mod mesh;
 mod ops;
@@ -22,7 +23,8 @@ pub use corners::Corners;
 pub use mesh::{Face, Mesh};
 pub use recipe::Recipe;
 pub use select::Select;
-pub use step::{Axis, Look, Step};
+pub use shapes::turned;
+pub use step::{Axis, Look, Radius, Step};
 
 /// Roblox refuses a union with more triangles than this.
 pub const MAX_TRIANGLES: usize = 20_000;
@@ -75,6 +77,10 @@ pub fn build_until(recipe: &Recipe, count: usize) -> Result<Built, Problem> {
             message,
         };
         let note = ops::apply(&mut built.mesh, step).map_err(problem)?;
+        if step.look().is_some() {
+            let made = built.mesh.faces.iter_mut().filter(|f| f.last);
+            made.for_each(|f| f.step = at as u32);
+        }
         built
             .notes
             .extend(note.map(|n| format!("step {}: {n}", at + 1)));

@@ -12,7 +12,7 @@ use crate::step::{Axis, Look, Radius};
 const MAX_SIDES: u32 = 128;
 
 /// Roblox's `CFrame.fromOrientation` order, what a part's `Orientation` is.
-pub(crate) fn turned(degrees: [f64; 3]) -> DMat3 {
+pub fn turned(degrees: [f64; 3]) -> DMat3 {
     let [x, y, z] = degrees.map(f64::to_radians);
     DMat3::from_quat(DQuat::from_euler(EulerRot::YXZ, y, x, z))
 }
@@ -264,6 +264,7 @@ pub(crate) fn place(mesh: &mut Mesh, shell: Shell, look: &Look, word: &str) {
                 ring,
                 color: look.color.unwrap_or(rbx_csg::DEFAULT_COLOR),
                 part: 0,
+                step: 0,
                 last: true,
             })
             .collect(),

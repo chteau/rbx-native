@@ -28,7 +28,7 @@
 //! would), `document=viewport|animation|ui|modeling|vfx` (switch the central
 //! document), `window-shot=<path>` (the whole window as a PNG, with the
 //! `window-shot` cargo feature), `modeling=<recipe file>` (that model in the 3D
-//! Modeling tab), `modeling-faces=<n>/<n>` (those faces picked there),
+//! Modeling tab), `modeling-do=<what>` (see `shell::modeling::debug`),
 //! `vfx=<starter>` (that effect in the VFX tab), `vfx-shot=<path>` (its
 //! preview as a JPEG, waited for), `vfx-save` (Save to place),
 //! `done` (the auto-rigger's Done), `delete-rig` (delete the auto-rigged or
@@ -390,7 +390,7 @@ impl Shell {
                     }
                 }
                 "modeling" => self.debug_modeling(arg, cx),
-                "modeling-faces" => self.debug_modeling_faces(arg, cx),
+                "modeling-do" => self.debug_modeling_do(arg, cx),
                 #[cfg(feature = "window-shot")]
                 "window-shot" => {
                     self.debug_window_shot(arg.into(), cx);

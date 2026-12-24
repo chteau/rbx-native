@@ -2,39 +2,18 @@
 //! to, spelled the way the recipe spells it so an assistant's work and a
 //! person's read alike.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_modeler::{Select, Step};
 use serde_json::Value;
 
 use super::{Shell, ToastKind};
 use crate::shell::chrome;
 use crate::tokens;
 
-const WIDTH: f32 = 280.0;
-const LABEL: f32 = 84.0;
-
-/// Colours to start from, Roblox-bright and earthy alike; any other goes in
-/// the step's own `color` field.
-const SWATCHES: [[u8; 3]; 14] = [
-    [245, 245, 245],
-    [163, 162, 165],
-    [70, 72, 78],
-    [27, 28, 32],
-    [196, 40, 28],
-    [226, 125, 45],
-    [245, 205, 48],
-    [75, 151, 75],
-    [40, 90, 60],
-    [62, 140, 200],
-    [38, 60, 140],
-    [122, 72, 160],
-    [124, 82, 48],
-    [214, 180, 130],
-];
+const WIDTH: f32 = 300.0;
+const LABEL: f32 = 92.0;
 
 pub(super) fn word_name(word: &'static str) -> &'static str {
     match word {
@@ -44,6 +23,11 @@ pub(super) fn word_name(word: &'static str) -> &'static str {
         "lathe" => t!("modeling-lathe"),
         "outline" => t!("modeling-outline"),
         "tube" => t!("modeling-tube"),
+        "hull" => t!("modeling-hull"),
+        "loft" => t!("modeling-loft"),
+        "spike" => t!("modeling-spike"),
+        "sheet" => t!("modeling-sheet"),
+        "cover" => t!("modeling-cover"),
         "push" => t!("modeling-push"),
         "inset" => t!("modeling-inset"),
         "move" => t!("modeling-move"),
@@ -97,13 +81,77 @@ pub(super) fn typed(text: &str) -> Value {
         .unwrap_or_else(|_| Value::String(text.to_owned()))
 }
 
-/// What a step does, in a few words beside its name.
-fn gist(step: &Step) -> String {
-    let json = serde_json::to_value(step).unwrap_or_default();
-    ["name", "part", "tool", "by", "width", "at", "degrees"]
-        .iter()
-        .find_map(|key| json.get(key))
-        .map_or(String::new(), |value| shown(Some(value)))
+/// What a field is called on screen; the recipe's own word is its tooltip.
+pub(super) fn field_name(name: &'static str) -> &'static str {
+    match name {
+        "size" => t!("modeling-field-size"),
+        "radius" => t!("modeling-field-radius"),
+        "height" => t!("modeling-field-height"),
+        "top" => t!("modeling-field-top"),
+        "sides" => t!("modeling-field-sides"),
+        "detail" => t!("modeling-field-detail"),
+        "profile" => t!("modeling-field-profile"),
+        "points" => t!("modeling-field-points"),
+        "sections" => t!("modeling-field-sections"),
+        "path" => t!("modeling-field-path"),
+        "depth" => t!("modeling-field-depth"),
+        "length" => t!("modeling-field-length"),
+        "width" => t!("modeling-field-width"),
+        "thick" => t!("modeling-field-thick"),
+        "base" => t!("modeling-field-base"),
+        "belly" => t!("modeling-field-belly"),
+        "bend" | "degrees" => t!("modeling-field-degrees"),
+        "cuts" => t!("modeling-field-cuts"),
+        "tip" => t!("modeling-field-tip"),
+        "faces" => t!("modeling-field-faces"),
+        "by" => t!("modeling-field-by"),
+        "scale" => t!("modeling-field-scale"),
+        "each" => t!("modeling-field-each"),
+        "about" => t!("modeling-field-about"),
+        "rounds" => t!("modeling-field-rounds"),
+        "sharper_than" => t!("modeling-field-sharper"),
+        "axis" => t!("modeling-field-axis"),
+        "part" => t!("modeling-field-part"),
+        "times" => t!("modeling-field-times"),
+        "count" => t!("modeling-field-count"),
+        "tool" => t!("modeling-field-tool"),
+        "from" => t!("modeling-field-from"),
+        "seed" => t!("modeling-field-seed"),
+        "color" => t!("modeling-field-color"),
+        "to" => t!("modeling-field-to"),
+        "along" => t!("modeling-field-along"),
+        "vary" => t!("modeling-field-vary"),
+        "with" => t!("modeling-field-with"),
+        "spacing" => t!("modeling-field-spacing"),
+        "rows" => t!("modeling-field-rows"),
+        "lift" => t!("modeling-field-lift"),
+        "name" => t!("modeling-field-name"),
+        "at" => t!("modeling-field-at"),
+        "turn" => t!("modeling-field-turn"),
+        "mirror" => t!("modeling-field-mirror"),
+        other => other,
+    }
+}
+
+/// One press of − or + on a number: one for a count, else about a tenth of
+/// it, in round figures.
+pub(super) fn nudged(value: &Value, up: bool) -> Option<Value> {
+    let way = if up { 1.0 } else { -1.0 };
+    if let Some(n) = value
+        .as_i64()
+        .filter(|n| *n >= 1 && value.is_i64() || value.is_u64())
+    {
+        return Some(serde_json::json!((n + way as i64).max(1)));
+    }
+    let n = value.as_f64()?;
+    let tenth = (n.abs() * 0.1).max(0.01);
+    let unit = 10f64.powf(tenth.log10().floor());
+    let by = [1.0, 2.0, 5.0, 10.0]
+        .map(|k| k * unit)
+        .into_iter()
+        .min_by(|a, b| (a - tenth).abs().total_cmp(&(b - tenth).abs()))?;
+    let next = ((n / by).round() + way) * by;
+    Some(serde_json::json!((next * 1000.0).round() / 1000.0))
 }
 
 impl Shell {
@@ -112,6 +160,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let finish = self.modeling_finish(window, cx);
         let steps = self.modeling_steps(cx);
         let settings = self.modeling_settings(window, cx);
         v_flex()
@@ -122,7 +171,7 @@ impl Shell {
             .bg(tokens::dock())
             .border_l(px(1.))
             .border_color(tokens::border())
-            .child(self.modeling_swatches(cx))
+            .child(finish)
             .child(
                 v_flex()
                     .id("modeling-steps")
@@ -135,93 +184,6 @@ impl Shell {
             )
             .children(settings)
             .into_any_element()
-    }
-
-    fn modeling_swatches(&self, cx: &mut Context<Self>) -> AnyElement {
-        let now = self.modeling.color;
-        let swatch = |(n, color): (usize, [u8; 3])| {
-            let [r, g, b] = color.map(u32::from);
-            div()
-                .id(("modeling-color", n))
-                .size(px(16.))
-                .rounded(px(3.))
-                .bg(rgb(r << 16 | g << 8 | b))
-                .border(px(if color == now { 2. } else { 1. }))
-                .border_color(match color == now {
-                    true => tokens::check_on(),
-                    false => tokens::border(),
-                })
-                .cursor_pointer()
-                .on_click(cx.listener(move |shell, _, _, cx| shell.modeling_color(color, cx)))
-        };
-        h_flex()
-            .flex_none()
-            .flex_wrap()
-            .p(px(8.))
-            .gap(px(4.))
-            .border_b(px(1.))
-            .border_color(tokens::border())
-            .children(SWATCHES.into_iter().enumerate().map(swatch))
-            .into_any_element()
-    }
-
-    /// A colour picked paints the picked faces; with none, it is what the
-    /// next shape comes in.
-    fn modeling_color(&mut self, color: [u8; 3], cx: &mut Context<Self>) {
-        self.modeling.color = color;
-        if !self.modeling.faces.is_empty() {
-            let faces = Select::ids(self.modeling.faces.iter().copied().collect());
-            self.add_step(Step::paint(faces, color), cx);
-        }
-        cx.notify();
-    }
-
-    fn modeling_steps(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let picked = self.modeling.step;
-        let steps = self.modeling.model.recipe.steps.iter().enumerate();
-        steps
-            .map(|(at, step)| {
-                h_flex()
-                    .id(("modeling-step", at))
-                    .flex_none()
-                    .h(tokens::hit_target())
-                    .px(px(6.))
-                    .gap(px(6.))
-                    .items_center()
-                    .rounded(px(4.))
-                    .cursor_pointer()
-                    .when(picked == Some(at), |row| row.bg(tokens::field_select()))
-                    .on_click(cx.listener(move |shell, _, window, cx| {
-                        window.focus(&shell.modeling.focus, cx);
-                        shell.modeling.step = Some(at);
-                        cx.notify();
-                    }))
-                    .child(small(format!("{}", at + 1), tokens::text_muted()).w(px(18.)))
-                    .child(small(word_name(step.word()).into(), tokens::text_strong()))
-                    .child(
-                        small(gist(step), tokens::text_muted())
-                            .flex_1()
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .child(
-                        div()
-                            .id(("modeling-step-remove", at))
-                            .p(px(3.))
-                            .rounded(px(3.))
-                            .hover(|this| this.bg(tokens::chrome()))
-                            .child(Icon::new(IconName::X).size(px(11.)))
-                            .tooltip(|window, cx| {
-                                crate::shell::tooltip::text(t!("modeling-step-remove"), window, cx)
-                            })
-                            .on_click(cx.listener(move |shell, _, _, cx| {
-                                cx.stop_propagation();
-                                shell.remove_step(at, cx);
-                            })),
-                    )
-                    .into_any_element()
-            })
-            .collect()
     }
 
     fn modeling_settings(
@@ -241,33 +203,40 @@ impl Shell {
                 .collect();
         }
         let takes_faces = json.get("faces").is_some() || step.fields().contains(&"faces");
+        let bar = self.modeling_step_bar(at, &step, cx);
         let rows = self.modeling.fields.iter().map(|(name, input, _)| {
+            let name = *name;
+            let number = json.get(name).filter(|v| v.is_number()).cloned();
+            let nudge = |id: &'static str, sign: &'static str, up: bool| {
+                let next = number.as_ref().and_then(|v| nudged(v, up));
+                next.map(|next| {
+                    chrome::button((id, name.len()), sign, false)
+                        .id(SharedString::from(format!("{id}-{name}")))
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.modeling_set(at, name, next.clone(), cx);
+                        }))
+                })
+            };
+            let (less, more) = (
+                nudge("modeling-less", "−", false),
+                nudge("modeling-more", "+", true),
+            );
             h_flex()
                 .gap(tokens::label_gap())
                 .items_center()
                 .child(
-                    small((*name).to_owned(), tokens::text_label())
+                    small(field_name(name).to_owned(), tokens::text_label())
+                        .id(SharedString::from(format!("modeling-label-{name}")))
                         .w(px(LABEL))
-                        .flex_none(),
+                        .flex_none()
+                        .truncate()
+                        .tooltip(move |window, cx| crate::shell::tooltip::text(name, window, cx)),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(tokens::input_height())
-                        .px(tokens::input_padding())
-                        .bg(tokens::field_select())
-                        .rounded(px(4.))
-                        .flex()
-                        .items_center()
-                        .child(
-                            Input::new(input)
-                                .appearance(false)
-                                .with_size(tokens::field_size())
-                                .h_full(),
-                        ),
-                )
+                .child(super::finish::boxed(input))
+                .children(less)
+                .children(more)
         });
+        let rows: Vec<_> = rows.collect();
         let panel = v_flex()
             .id("modeling-settings")
             .flex_none()
@@ -277,10 +246,7 @@ impl Shell {
             .gap(px(5.))
             .border_t(px(1.))
             .border_color(tokens::border())
-            .child(small(
-                word_name(step.word()).to_owned(),
-                tokens::text_strong(),
-            ))
+            .child(bar)
             .children(rows)
             .when(takes_faces && !self.modeling.faces.is_empty(), |this| {
                 this.child(
@@ -342,7 +308,7 @@ impl Shell {
     }
 }
 
-fn small(text: String, color: Rgba) -> Div {
+pub(super) fn small(text: String, color: Rgba) -> Div {
     div()
         .text_size(tokens::text_sm())
         .text_color(color)

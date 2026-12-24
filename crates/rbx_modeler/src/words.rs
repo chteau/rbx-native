@@ -106,7 +106,11 @@ impl Step {
 
     /// What this step can be given, `name` and `at` and so on last.
     pub fn fields(&self) -> Vec<&'static str> {
-        let word = self.word();
+        Step::fields_of(self.word())
+    }
+
+    /// [`Step::fields`] of the step written with `word`.
+    pub fn fields_of(word: &str) -> Vec<&'static str> {
         let kind = Step::KINDS.iter().find(|(name, ..)| *name == word);
         let mut fields = kind.map_or(Vec::new(), |(_, fields, _)| fields.to_vec());
         if kind.is_some_and(|(.., look)| *look) {

@@ -2,7 +2,7 @@
 //! steps do, the result has to stay closed: Studio draws a stand-in box for
 //! a union with a hole in its mesh.
 
-use rbx_modeler::{build, build_until, Built, Recipe};
+use rbx_modeler::{build, build_until, Axis, Built, Recipe, Step};
 
 fn made(steps: &str) -> Built {
     let built = build(&Recipe::parse(steps).unwrap()).unwrap_or_else(|e| panic!("{e}"));
@@ -452,4 +452,170 @@ fn paint_runs_from_one_colour_to_another() {
     assert!(faces.iter().any(|f| f.color != faces[0].color));
     assert!(faces.iter().all(|f| (80..=120).contains(&f.color[0])));
     assert_eq!(faces, made(steps).mesh.faces);
+}
+
+fn step(text: &str) -> Step {
+    Step::read(serde_json::from_str(text).unwrap()).unwrap()
+}
+
+fn box_of(step: &Step) -> [[f64; 3]; 2] {
+    let built = build(&Recipe::new(vec![step.clone()])).unwrap();
+    let (low, high) = built.mesh.bounds().unwrap();
+    [low.to_array(), high.to_array()]
+}
+
+#[test]
+fn a_shape_is_moved_turned_and_stretched_by_hand() {
+    let shapes = [
+        r#"{"do":"box","size":[1,2,3],"at":[4,1,0]}"#,
+        r#"{"do":"tube","path":[[1,0,0],[1,2,0],[2,3,1]],"radius":0.2}"#,
+        r#"{"do":"hull","points":[[0,0,0],[2,0,0],[0,2,0],[0,0,2]],"at":[1,1,1]}"#,
+        r#"{"do":"sheet","points":[[0,0,0],[2,0,0],[2,2,1],[0,2,1]],"thick":0.1}"#,
+        r#"{"do":"loft","sections":[[0,0,0,1,1],[0,1,1,2,1],[0,1,3,0,0]]}"#,
+        r#"{"do":"spike","length":2,"width":1,"thick":0.4,"at":[0,3,0]}"#,
+        r#"{"do":"outline","points":[[0,0],[2,0],[1,2]],"depth":0.5}"#,
+        r#"{"do":"lathe","profile":[[1,0],[0.5,2]]}"#,
+        r#"{"do":"cylinder","radius":1,"height":2,"at":[0,0,2]}"#,
+    ];
+    for text in shapes {
+        let shape = step(text);
+        let middle = shape.middle().unwrap();
+        let there = shape.moved([1.0, -2.0, 0.5]).unwrap().middle().unwrap();
+        for i in 0..3 {
+            near(there[i] - middle[i], [1.0, -2.0, 0.5][i], 1e-2);
+        }
+        // Half a turn about its own middle leaves its box where it was.
+        let round = shape.spun(Axis::Y, 180.0, middle).unwrap();
+        let grown = shape.stretched([2.0; 3], middle).unwrap();
+        let (was, spun, twice) = (box_of(&shape), box_of(&round), box_of(&grown));
+        for i in 0..3 {
+            near(spun[0][i], was[0][i], 1e-2);
+            near(
+                twice[1][i] - twice[0][i],
+                2.0 * (was[1][i] - was[0][i]),
+                2e-2,
+            );
+            near((twice[1][i] + twice[0][i]) / 2.0, middle[i], 2e-2);
+        }
+    }
+    assert!(step(r#"{"do":"join"}"#).moved([1.0; 3]).is_none());
+}
+
+#[test]
+fn a_point_goes_where_it_is_dragged_however_the_shape_is_turned() {
+    let tube = step(
+        r#"{"do":"tube","path":[[0,0,0],[0,2,0]],"radius":[0.2,0.4],"at":[3,0,0],"turn":[0,90,30]}"#,
+    );
+    let to = [5.0, 1.0, -2.0];
+    let moved = tube.with_point(1, to).unwrap();
+    for (i, to) in to.into_iter().enumerate() {
+        near(moved.points()[1][i], to, 2e-3);
+        near(moved.points()[0][i], tube.points()[0][i], 1e-9);
+    }
+    let more = tube.with_more(0).unwrap();
+    assert_eq!(more.points().len(), 3);
+    build(&Recipe::new(vec![more.clone()])).unwrap();
+    assert_eq!(more.without_point(1).unwrap(), tube);
+    assert!(tube.without_point(0).is_none(), "a tube needs two");
+}
+
+#[test]
+fn a_face_knows_its_step_and_its_twin() {
+    let built = made(
+        r#"[{"do":"box","size":[2,1,1]},{"do":"ball","size":[1,1,1],"at":[3,0,0],"mirror":"x"},
+            {"do":"push","faces":{"facing":[1,0,0],"part":"box"},"by":0.2}]"#,
+    );
+    let mesh = &built.mesh;
+    assert!(mesh.faces.iter().all(|f| f.step == f.part));
+    let ball: Vec<usize> = (0..mesh.faces.len())
+        .filter(|&f| mesh.faces[f].step == 1 && mesh.center(f).x > 0.0)
+        .collect();
+    let twins = mesh.twins(&ball, Axis::X);
+    assert_eq!(twins.len(), ball.len());
+    assert!(twins.iter().all(|&f| mesh.center(f).x < 0.0));
+}
+
+#[test]
+fn a_shape_under_a_lid_is_darker_than_one_in_the_open() {
+    let steps = r#"[{"do":"box","name":"floor","size":[8,1,8]},{"do":"slice","axis":"x","at":[0]},
+        {"do":"box","size":[4,0.2,8],"at":[-2,1,0]}]"#;
+    let recipe = Recipe::parse(steps).unwrap().finished(None, Some(1.0));
+    let recipe = recipe.unwrap();
+    assert!(recipe.to_json().contains("\"shade\":1"));
+    assert_eq!(Recipe::parse(&recipe.to_json()).unwrap(), recipe);
+    let mesh = build(&recipe).unwrap().mesh;
+    let mut corners = mesh.corners(recipe.smooth);
+    assert!(corners.shades.is_empty());
+    corners.shade(recipe.shade);
+    assert_eq!(corners.shades.len(), corners.triangles.len() * 3);
+    let lit = |under: bool| {
+        let mine = (0..corners.triangles.len()).filter(|&t| {
+            let f = corners.faces[t] as usize;
+            mesh.normal(f).y > 0.9 && mesh.center(f).y < 0.6 && (mesh.center(f).x < 0.0) == under
+        });
+        let of: Vec<f64> = mine
+            .flat_map(|t| corners.shades[t * 3..t * 3 + 3].iter())
+            .map(|s| f64::from(*s))
+            .collect();
+        of.iter().sum::<f64>() / of.len() as f64
+    };
+    assert!(lit(true) < 140.0, "{}", lit(true));
+    assert!(lit(false) > 200.0, "{}", lit(false));
+    // The same in the file: one colour, many depths of it.
+    let back = rbx_csg::solidmesh::decode(&corners.triangles().encode()).unwrap();
+    assert_eq!(back.triangles.len(), corners.triangles.len());
+    let darkest = back.corner_colors.iter().flatten().map(|c| c[0]).min();
+    assert!(darkest.unwrap() < 90);
+    assert!(Recipe::parse(r#"{"steps":[],"shade":2}"#).is_err());
+}
+
+#[test]
+fn a_spike_fades_to_its_tip_on_both_sides() {
+    let built = made(
+        r#"[{"do":"spike","length":4,"width":1,"thick":0.4,"cuts":4,"base":1,"belly":0,"color":[0,0,0],"tip":[200,100,0],"at":[2,0,0],"mirror":"x"}]"#,
+    );
+    let mesh = &built.mesh;
+    let sides = (0..mesh.faces.len()).filter(|&f| mesh.normal(f).y.abs() < 0.9);
+    for f in sides {
+        let row = (mesh.center(f).y).floor();
+        near(
+            f64::from(mesh.faces[f].color[0]),
+            (row + 0.5) / 4.0 * 200.0,
+            1.0,
+        );
+    }
+}
+
+#[test]
+fn a_hull_with_a_many_sided_flat_is_closed() {
+    // Its foot has six corners, and the triangles of it come in an order
+    // that has two of them leaving one corner before the third is met.
+    let built = made(
+        r#"[{"do":"hull","points":[[0.013,0,0.151],[0.018,0.792,0.209],[-0.124,0,0.087],
+        [-0.172,0.792,0.12],[-0.137,0,-0.064],[-0.19,0.792,-0.089],[-0.013,0,-0.151],
+        [-0.018,0.792,-0.209],[0.124,0,-0.087],[0.172,0.792,-0.12],[0.137,0,0.064],
+        [0.19,0.792,0.089],[0.025,1.2,-0.021]]}]"#,
+    );
+    assert!(built.mesh.closed());
+}
+
+#[test]
+fn both_halves_of_a_flat_side_are_shaded_alike() {
+    // A thin trim round a drum, low on its sides.
+    let built = made(
+        r#"[{"do":"cylinder","radius":1,"height":2,"sides":24},
+        {"do":"tube","path":[[0,-0.4,0],[0,-0.3,0]],"radius":1.02,"sides":24}]"#,
+    );
+    let mut corners = built.mesh.corners(0.0);
+    corners.shade(1.0);
+    let mut seen = std::collections::HashMap::new();
+    for (t, of) in corners.triangles.iter().enumerate() {
+        let [a, b, c] = of.map(|p| glam::Vec3::from(corners.points[p as usize]));
+        let out = (b - a).cross(c - a).normalize().to_array();
+        let out = out.map(|v| (v * 100.0).round() as i32);
+        for (k, &p) in of.iter().enumerate() {
+            let lit = corners.shades[t * 3 + k];
+            assert_eq!(*seen.entry((p, out)).or_insert(lit), lit);
+        }
+    }
 }
