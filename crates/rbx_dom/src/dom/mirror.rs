@@ -76,6 +76,14 @@ impl Snapshot {
     pub fn at_root(&self) -> bool {
         matches!(self.held, Held::Whole(_)) && self.parent.is_none()
     }
+
+    /// The instance's class, where the snapshot holds it whole.
+    pub fn class(&self) -> Option<&str> {
+        match &self.held {
+            Held::Whole(instance) => Some(instance.class()),
+            _ => None,
+        }
+    }
 }
 
 impl WeakDom {
