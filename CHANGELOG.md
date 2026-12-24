@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A lot more of the API answers from the command bar like Studio's.** `Humanoid:MoveTo`, `Sound:Play`, `Animator:LoadAnimation`, `ContextActionService`, `UserInputService`, `GuiService`, `VRService` and friends did nothing in Edit and said so once in the Output. They now do what Studio's edit mode does, or give the error it gives: "You must publish this place to the web to access DataStore." and the like. Checked against real Studio, call by call (@chteau)
+- **The command bar stops warning about calls that do nothing in Studio either.** `Tool:Activate`, `TextBox:CaptureFocus`, `Humanoid:ChangeState` and others said they weren't implemented. `ScriptEditorService:GetEditorSource` and `UpdateSourceAsync` and `Motor:SetDesiredAngle` work there now (@chteau)
 - **`ReflectionService` works**, in Edit and in Local Run: classes, properties, methods with their parameters, and events (@chteau)
 - **`EncodingService` hashes and compresses.** `ComputeStringHash`, `ComputeBufferHash`, `CompressBuffer`, `DecompressBuffer` and `GetDecompressedBufferSize`, with the same digests as Roblox (@chteau)
 - **`LogService:Info`, `Warn`, `Error`, `Output`, `Log` and `GetLogger` work from the command bar**, and so does `LogService.MessageOut`, which never fired there (@chteau)
