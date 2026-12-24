@@ -9,6 +9,8 @@
 //! editor lends it ([`set_edit_world`]). Without one the services still
 //! answer, and what only the simulation knows is left to the caller.
 
+mod own;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -145,6 +147,26 @@ pub(crate) fn member(
     let db = ctx.database();
     let is = |base: &str| db.is_subclass_of(class, base);
     match class {
+        // Loaded and played by the run's own code, properties included.
+        "AnimationTrack" if WORLD.get().is_some() => {
+            use crate::hooks::Hooks;
+            return shared(lua, ctx).index(lua, ctx, referent, class, key);
+        }
+        "Sound" if key == "IsPlaying" || key == "IsPaused" => {
+            let playing = matches!(
+                ctx.dom()
+                    .get(referent)
+                    .and_then(|i| i.properties().get("Playing")),
+                Some(rbx_dom::Variant::Bool(true))
+            );
+            return Ok(Some(Value::Boolean(playing == (key == "IsPlaying"))));
+        }
+        "ReflectionService" => return super::reflection::member(lua, ctx, key),
+        "ContextActionService" => {
+            // Kept for `GetBoundActionInfo`: the editor's keys stay the
+            // editor's, so none is ever triggered.
+            return super::input::member(lua, None, class, key, super::Device::default());
+        }
         "TweenService" | "Tween" => return super::tween::member(lua, referent, class, key),
         "PhysicsService" => return shared(lua, ctx).physics_service(lua, key),
         "Debris" | "EncodingService" | "PathfindingService" | "Path" => {
@@ -173,6 +195,15 @@ pub(crate) fn member(
                     | "GetFocusedTextBox"
                     | "GetStringForKeyCode"
                     | "GetLastInputType"
+                    | "GetGamepadState"
+                    | "GamepadSupports"
+                    | "IsNavigationGamepad"
+                    | "SetNavigationGamepad"
+                    | "GetDeviceAcceleration"
+                    | "GetDeviceGravity"
+                    | "GetDeviceRotation"
+                    | "GetImageForKeyCode"
+                    | "RecenterUserHeadCFrame"
             ) {
                 let device = super::Device::default();
                 return super::input::member(lua, None, class, key, device);
@@ -267,8 +298,14 @@ const PLAIN: &[&str] = &[
     "LocalizationTable",
     "MarkerCurve",
     "Motor",
+    "HapticService",
+    "VRService",
+    "GuiService",
+    "DragDetector",
+    "UIDragDetector",
+    "InputAction",
+    "InputBinding",
     "Pose",
-    "ReflectionService",
     "RotationCurve",
     "SharedTableRegistry",
     "StyleQuery",
@@ -278,6 +315,12 @@ const PLAIN: &[&str] = &[
     "UIPageLayout",
     "ValueCurve",
     "Vector3Curve",
+];
+
+const ANIMATOR: &[&str] = &[
+    "GetPlayingAnimationTracks",
+    "GetTrackByAnimationId",
+    "LoadAnimation",
 ];
 
 /// The same for single methods of classes that aren't plain throughout.
@@ -295,7 +338,24 @@ const PLAIN_MEMBERS: &[(&str, &[&str])] = &[
             "RemoveAccessories",
             "ReplaceBodyPartR15",
             "UnequipTools",
+            "GetRelativeVelocityAtFloor",
+            "PlayEmote",
+            "PlayEmoteAsync",
         ],
+    ),
+    ("Animator", ANIMATOR),
+    ("AnimationController", ANIMATOR),
+    ("AudioPlayer", &["Play", "Stop"]),
+    ("VideoFrame", &["Play", "Pause"]),
+    ("RocketPropulsion", &["Fire", "Abort"]),
+    (
+        "RunService",
+        &["BindToSimulation", "GetPredictionStatus", "IsResimulating"],
+    ),
+    ("ContentProvider", &["GetAssetFetchStatus"]),
+    (
+        "TeleportService",
+        &["GetTeleportSetting", "SetTeleportSetting"],
     ),
     ("BasePart", &["ApplyImpulseAtPosition"]),
     ("Players", &["GetPlayerFromCharacter"]),
@@ -318,6 +378,12 @@ pub(crate) fn fallback(
     key: &str,
 ) -> Result<Option<Value>> {
     use crate::hooks::Hooks;
+    let own: Value = own::module(lua, ctx)?
+        .get::<mlua::Function>("member")?
+        .call((class, key))?;
+    if !own.is_nil() {
+        return Ok(Some(own));
+    }
     let db = ctx.database();
     let function = db
         .resolve_member(class, key)
@@ -326,7 +392,9 @@ pub(crate) fn fallback(
     let plain = PLAIN.iter().any(|base| db.is_subclass_of(class, base))
         || (PLAIN_MEMBERS.iter())
             .any(|(base, keys)| keys.contains(&key) && db.is_subclass_of(class, base));
-    if !function || !(plain || wires) {
+    // `ApplyDescription#apply`: a service module's own call to the simulation.
+    let inner = class == "Humanoid" && key.contains('#');
+    if !inner && (!function || !(plain || wires)) {
         return Ok(None);
     }
     shared(lua, ctx).index(lua, ctx, referent, class, key)
@@ -336,4 +404,24 @@ pub(crate) fn fallback(
 /// without a run (tweens).
 pub(crate) fn frame(lua: &Lua, dt: f64) -> Result<()> {
     super::tween::step(lua, dt)
+}
+
+/// Tells `LogService.MessageOut` what was printed since the last time.
+pub(crate) fn tell(lua: &Lua) -> Result<()> {
+    let (Some(history), Some(seen)) = (
+        crate::engine::engine(lua).host.log_history(),
+        lua.app_data_ref::<LogsSeen>().map(|seen| seen.0.clone()),
+    ) else {
+        return Ok(());
+    };
+    super::log_out::fire(lua, &history, &seen)
+}
+
+/// How many of the Output's lines Edit's `MessageOut` has gone through.
+struct LogsSeen(std::rc::Rc<std::cell::Cell<u64>>);
+
+/// Edit's `MessageOut` tells of what `history` gets from now on.
+pub(crate) fn hear(lua: &Lua, history: &crate::LogHistory) {
+    let seen = std::cell::Cell::new(history.pushed());
+    lua.set_app_data(LogsSeen(std::rc::Rc::new(seen)));
 }

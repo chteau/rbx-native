@@ -349,6 +349,15 @@ impl Ctx {
         &self.database
     }
 
+    /// A line of `LogService:Info`: printed as any other, but of a kind of
+    /// its own to whoever reads the log.
+    pub(crate) fn info(&self, text: String) {
+        if let Some(history) = &*self.log.borrow() {
+            history.push(crate::MessageType::Info, text.clone());
+        }
+        self.output.borrow_mut().push_text(LineKind::Print, text);
+    }
+
     pub(crate) fn print(&self, kind: LineKind, parts: Vec<PrintPart>) {
         if let Some(history) = &*self.log.borrow() {
             history.push(kind.into(), crate::printed::text(&parts));

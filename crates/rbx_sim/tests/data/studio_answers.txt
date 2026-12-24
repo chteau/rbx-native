@@ -2045,3 +2045,463 @@
 = boolean:true
 ?edit settings().Rendering.QualityLevel ~= nil, settings():GetService("RenderSettings") ~= nil
 = boolean:true | boolean:true
+# What does nothing or answers its own way in Edit: services and classes
+# whose methods need a run, players or a published place.
+?edit local h=Instance.new("Humanoid") return h:MoveTo(Vector3.new(5,0,0)), h.WalkToPoint, h.WalkToPart
+= nil:nil | Vector3:5, 0, 0 | nil:nil
+?edit local h=Instance.new("Humanoid") h:MoveTo(Vector3.new(5,0,0), part) return h.WalkToPoint, h.WalkToPart
+= Vector3:5, -700, 0 | Instance:P
+?edit Instance.new("Humanoid"):MoveTo()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("Humanoid"):MoveTo(5)
+= ERROR Unable to cast double to Vector3
+?edit local h=Instance.new("Humanoid") h:Move(Vector3.new(1,0,0)) return h.MoveDirection
+= Vector3:0, 0, 0
+?edit local h=Instance.new("Humanoid") h:Move(Vector3.new(3,4,0), true) return h.MoveDirection
+= Vector3:0, 0, 0
+?edit Instance.new("Humanoid"):Move()
+= ERROR Argument 1 missing or nil
+?edit local h=Instance.new("Humanoid") h:ChangeState(Enum.HumanoidStateType.Jumping) return h:GetState()
+= EnumItem:Enum.HumanoidStateType.None
+?edit local h=Instance.new("Humanoid") h:ChangeState() return h:GetState()
+= EnumItem:Enum.HumanoidStateType.None
+?edit local h=Instance.new("Humanoid") h:ChangeState("Bad")
+=
+?edit Instance.new("Humanoid"):GetRelativeVelocityAtFloor(Vector3.zero)
+= Vector3:0, 0, 0
+?edit Instance.new("Humanoid"):GetCanCollideOnDeath()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("Humanoid"):PlayEmoteAsync("wave")
+= ERROR No emote exists with name wave
+?edit Instance.new("Humanoid"):PlayEmote("wave")
+= ERROR No emote exists with name wave
+?edit Instance.new("Humanoid"):ApplyDescriptionAsync(Instance.new("HumanoidDescription"))
+= ERROR Humanoid::ApplyDescription() DataModel was not available
+?edit Instance.new("Humanoid"):ApplyDescription(Instance.new("HumanoidDescription"))
+= ERROR Humanoid::ApplyDescription() DataModel was not available
+?edit local s=Instance.new("Sound",part) s:Play() return s.Playing, s.IsPlaying, s.TimePosition, s.PlayOnRemove
+= boolean:true | boolean:true | number:0 | boolean:false
+?edit local s=Instance.new("Sound") s:Play() return s.Playing, s.IsPlaying
+= boolean:true | boolean:true
+?edit local s=Instance.new("Sound",part) s:Play() s:Pause() return s.Playing, s.IsPaused
+= boolean:false | boolean:true
+?edit local s=Instance.new("Sound",part) s:Play() s:Stop() return s.Playing, s.IsPaused, s.TimePosition
+= boolean:false | boolean:true | number:0
+?edit local s=Instance.new("Sound",part) s:Pause() s:Resume() return s.Playing, s.IsPaused
+= boolean:true | boolean:false
+?edit local s=Instance.new("Sound",part) s.TimePosition=3 s:Stop() return s.TimePosition
+= number:3
+?edit Instance.new("Sound"):Play(1)
+=
+?edit game:GetService("SoundService"):PlayLocalSound(Instance.new("Sound"))
+=
+?edit game:GetService("SoundService"):PlayLocalSound()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("Animator"):GetPlayingAnimationTracks()
+= {0}
+?edit Instance.new("Animator"):LoadAnimation(Instance.new("Animation"))
+= ERROR LoadAnimation requires the asset id to not be empty
+?edit Instance.new("Animator"):LoadAnimation()
+= ERROR Argument 1 missing or nil
+?edit local r=Instance.new("Model",folder) local h=Instance.new("Humanoid",r) local a=Instance.new("Animator",h) return a:LoadAnimation(Instance.new("Animation"))
+= ERROR LoadAnimation requires the asset id to not be empty
+?edit local r=Instance.new("Model",folder) local h=Instance.new("Humanoid",r) local a=Instance.new("Animator",h) local n=Instance.new("Animation") n.AnimationId="rbxassetid://507771019" local t=a:LoadAnimation(n) t:Play() return t.IsPlaying, #a:GetPlayingAnimationTracks(), t.Animation==n
+= boolean:true | number:1 | boolean:true
+?edit local r=Instance.new("Model",folder) local h=Instance.new("Humanoid",r) local a=Instance.new("Animator",h) local n=Instance.new("Animation") n.AnimationId="rbxassetid://507771019" local t=a:LoadAnimation(n) t:Play() t:Stop() return t.IsPlaying, #a:GetPlayingAnimationTracks()
+= boolean:false | number:1
+?edit Instance.new("Animator"):StepAnimations(0.1)
+=
+?edit Instance.new("Animator"):GetTrackByAnimationId("rbxassetid://1")
+= nil:nil
+?edit Instance.new("Animator"):ApplyJointVelocities({})
+=
+?edit Instance.new("AnimationController"):LoadAnimation(Instance.new("Animation"))
+= ERROR LoadAnimation requires the asset id to not be empty
+?edit Instance.new("AnimationController"):GetPlayingAnimationTracks()
+= {0}
+?edit Instance.new("Tool"):Activate()
+=
+?edit Instance.new("Tool"):Deactivate()
+=
+?edit local t=Instance.new("Tool") local n=0 t.Activated:Connect(function() n+=1 end) t:Activate() task.wait() return n
+= number:0
+?edit Instance.new("Seat"):Sit(Instance.new("Humanoid"))
+=
+?edit Instance.new("Seat"):Sit()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("VehicleSeat"):Sit(Instance.new("Humanoid"))
+=
+?edit Instance.new("ProximityPrompt"):InputHoldBegin()
+=
+?edit Instance.new("ProximityPrompt"):InputHoldEnd()
+=
+?edit Instance.new("TextBox"):CaptureFocus()
+=
+?edit Instance.new("TextBox"):ReleaseFocus()
+=
+?edit local t=Instance.new("TextBox") t:CaptureFocus() return t:IsFocused()
+= boolean:false
+?edit Instance.new("BodyVelocity"):GetLastForce()
+= Vector3:0, 0, 0
+?edit Instance.new("BodyPosition"):GetLastForce()
+= Vector3:0, 0, 0
+?edit Instance.new("BodyVelocity").lastForce
+= function:function: 0x6c79654de1445f62
+?edit Instance.new("RocketPropulsion"):Fire()
+=
+?edit Instance.new("RocketPropulsion"):Abort()
+=
+?edit Instance.new("Dialog"):GetCurrentPlayers()
+= {0}
+?edit Instance.new("DragDetector"):GetReferenceFrame()
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+?edit Instance.new("DragDetector"):RestartDrag()
+=
+?edit Instance.new("DragDetector"):AddConstraintFunction(1,function() end)
+= RBXScriptConnection:Connection
+?edit Instance.new("DragDetector"):SetDragStyleFunction(function() end)
+=
+?edit Instance.new("DragDetector"):SetPermissionPolicyFunction(function() end)
+=
+?edit Instance.new("UIDragDetector"):GetReferencePosition()
+= UDim2:{0, 0}, {0, 0}
+?edit Instance.new("UIDragDetector"):GetReferenceRotation()
+= number:0
+?edit Instance.new("UIDragDetector"):AddConstraintFunction(1,function() end)
+= RBXScriptConnection:Connection
+?edit Instance.new("UIDragDetector"):SetDragStyleFunction(function() end)
+=
+?edit Instance.new("ControllerPartSensor"):GetExtents()
+= Vector3:0, 0, 0 | Vector3:0, 0, 0
+?edit Instance.new("InputAction"):GetState()
+= boolean:false
+?edit local a=Instance.new("InputAction") a.Type=Enum.InputActionType.Direction2D return a:GetState()
+= Vector2:0, 0
+?edit local a=Instance.new("InputAction") a:Fire(true) return a:GetState()
+= boolean:false
+?edit Instance.new("InputBinding"):Fire(true)
+= ERROR InputBinding:Fire() can only be called when Type is Scriptable
+?edit Instance.new("FaceControls"):GetStaticFacialPose()
+= ERROR FaceControls:GetStaticFacialPose is not yet enabled
+?edit Instance.new("RemoteEvent"):FireServer()
+=
+?edit Instance.new("RemoteEvent"):FireAllClients(1)
+=
+?edit Instance.new("RemoteEvent"):FireClient(1)
+= ERROR Unable to cast value to Object
+?edit Instance.new("RemoteEvent"):FireClient()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("UnreliableRemoteEvent"):FireServer()
+=
+?edit Instance.new("UnreliableRemoteEvent"):FireAllClients(1)
+=
+?edit Instance.new("UnreliableRemoteEvent"):FireClient()
+= ERROR Argument 1 missing or nil
+?edit Instance.new("RemoteFunction"):InvokeClient()
+= ERROR Argument 1 missing or nil
+?edit workspace:ZoomToExtents()
+=
+?edit Instance.new("AudioAnalyzer"):GetSpectrum()
+= {0}
+?edit local a=Instance.new("AudioPlayer") a:Play() return a.IsPlaying
+= boolean:true
+?edit Instance.new("VideoFrame"):Play()
+=
+?edit local v=Instance.new("VideoFrame") v:Play() return v.Playing
+= boolean:true
+?edit local v=Instance.new("VideoFrame") v:Play() v:Pause() return v.Playing
+= boolean:false
+?edit game:GetService("ContextActionService"):BindAction("askA", function() end, false, Enum.KeyCode.F)
+=
+?edit local c=game:GetService("ContextActionService") c:BindAction("askA", function() end, false, Enum.KeyCode.F) local n=0 for k in c:GetAllBoundActionInfo() do if k=="askA" then n+=1 end end c:UnbindAction("askA") return n, c:GetBoundActionInfo("askA")
+= number:1 | {0}
+?edit local c=game:GetService("ContextActionService") c:BindActionAtPriority("askB", function() end, false, 3000, Enum.KeyCode.F) local p=c:GetBoundActionInfo("askB").priorityLevel c:UnbindAction("askB") return p
+= number:3000
+?edit game:GetService("ContextActionService"):GetBoundActionInfo("nope")
+= {0}
+?edit game:GetService("ContextActionService"):UnbindAction("nope")
+=
+?edit game:GetService("ContextActionService"):UnbindAction()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("ContextActionService"):GetButton("nope")
+= nil:nil
+?edit game:GetService("ContextActionService"):SetTitle("nope","x")
+=
+?edit game:GetService("ContextActionService"):GetCurrentLocalToolIcon()
+= ""
+?edit game:GetService("ContextActionService"):BindAction()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("UserInputService"):GetMouseLocation()
+= Vector2:-1, -1
+?edit game:GetService("UserInputService"):GetFocusedTextBox()
+= nil:nil
+?edit game:GetService("UserInputService"):GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+= boolean:false
+?edit game:GetService("UserInputService"):IsNavigationGamepad(Enum.UserInputType.Gamepad1)
+= boolean:false
+?edit game:GetService("UserInputService"):SetNavigationGamepad(Enum.UserInputType.Gamepad1, false)
+=
+?edit game:GetService("UserInputService"):GetDeviceAcceleration()
+= Instance:InputObject
+?edit game:GetService("UserInputService"):GetDeviceGravity()
+= Instance:InputObject
+?edit game:GetService("UserInputService"):GetImageForKeyCode(Enum.KeyCode.A)
+= ""
+?edit game:GetService("UserInputService"):RecenterUserHeadCFrame()
+=
+?edit game:GetService("GuiService"):IsTenFootInterface()
+= boolean:false
+?edit game:GetService("GuiService"):GetEmotesMenuOpen()
+= boolean:false
+?edit game:GetService("GuiService"):GetInspectMenuEnabled()
+= boolean:true
+?edit game:GetService("GuiService"):GetGameplayPausedNotificationEnabled()
+= boolean:true
+?edit game:GetService("GuiService"):CloseInspectMenu()
+=
+?edit game:GetService("GuiService"):Select(Instance.new("Frame"))
+= ERROR Calling GuiService:Select() on an instance that is not a descendant of a BasePlayerGui
+?edit game:GetService("GuiService"):SetGameplayPausedNotificationEnabled(true)
+=
+?edit game:GetService("HapticService"):IsVibrationSupported(Enum.UserInputType.Gamepad1)
+= boolean:false
+?edit game:GetService("HapticService"):IsMotorSupported(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large)
+= boolean:false
+?edit game:GetService("HapticService"):GetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large)
+= number:0
+?edit game:GetService("HapticService"):SetMotor(Enum.UserInputType.Gamepad1, Enum.VibrationMotor.Large, 0)
+=
+?edit game:GetService("VRService"):GetUserCFrame(Enum.UserCFrame.Head)
+= CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+?edit game:GetService("VRService"):GetUserCFrameEnabled(Enum.UserCFrame.Head)
+= boolean:false
+?edit game:GetService("VRService"):GetTouchpadMode(Enum.VRTouchpad.Left)
+= EnumItem:Enum.VRTouchpadMode.VirtualThumbstick
+?edit game:GetService("VRService"):RecenterUserHeadCFrame()
+=
+?edit game:GetService("StarterGui"):SetCore("ResetButtonCallback", true)
+= ERROR SetCore: ResetButtonCallback has not been registered by the CoreScripts
+?edit game:GetService("StarterGui"):SetCore("Nope", true)
+= ERROR SetCore: Nope has not been registered by the CoreScripts
+?edit game:GetService("StarterGui"):GetCore("Nope")
+= ERROR GetCore: Nope has not been registered by the CoreScripts
+?edit game:GetService("ReplicatedFirst"):RemoveDefaultLoadingScreen()
+=
+?edit game:GetService("RunService"):IsResimulating()
+= boolean:false
+?edit game:GetService("RunService"):GetPredictionStatus(part)
+= EnumItem:Enum.PredictionStatus.None
+?edit game:GetService("RunService"):SetPredictionMode(part, Enum.PredictionMode.Off)
+=
+?edit game:GetService("RunService"):BindToSimulation(function() end)
+= RBXScriptConnection:Connection
+?edit game:GetService("LogService"):Info("ask info")
+=
+?edit game:GetService("LogService"):Warn("ask warn")
+=
+?edit game:GetService("LogService"):Error("ask error")
+= ERROR {4}
+?edit game:GetService("LogService"):Output("ask output")
+=
+?edit game:GetService("LogService"):Log(Enum.MessageType.MessageInfo, "ask log")
+=
+?edit game:GetService("LogService"):GetLogger("ask")
+= Object:Logger
+? #game:GetService("ReflectionService"):GetClasses() > 100
+= boolean:true
+? local c=game:GetService("ReflectionService"):GetClasses()[1] local k={} for n in c do table.insert(k,n) end table.sort(k) return table.concat(k,",")
+= "Display,Name,Permits,Serialized,Superclass"
+? local c=game:GetService("ReflectionService"):GetClass("Part") local k={} for n,v in c do table.insert(k,n..":"..typeof(v)..":"..tostring(v)) end table.sort(k) return table.concat(k,",")
+= "Display:table:table: 0xc6dba28403b41fa3,Name:string:Part,Permits:table:table: 0x195bd559ccb666ba,Serialized:boolean:true,Subclasses:table:table: 0xe0d199318e2a77e8,Superclass:string:FormFactorPart"
+? game:GetService("ReflectionService"):GetClass("Nope")
+= nil:nil
+? #game:GetService("ReflectionService"):GetPropertiesOfClass("Part") > 20
+= boolean:true
+? local c=game:GetService("ReflectionService"):GetPropertiesOfClass("Part")[1] local k={} for n,v in c do table.insert(k,n..":"..typeof(v)..":"..tostring(v)) end table.sort(k) return table.concat(k,",")
+= "Display:table:table: 0xee81f06734ba79db,Name:string:Shape,Owner:string:Part,Permits:table:table: 0x85743ffad2f68dda,Serialized:boolean:false,Type:table:table: 0x754e6ad55d6c916d"
+? #game:GetService("ReflectionService"):GetPropertiesOfClass("Nope")
+= ERROR t:1: attempt to get length of a nil value
+? local c=game:GetService("ReflectionService"):GetMethodsOfClass("Part")[1] local k={} for n,v in c do table.insert(k,n..":"..typeof(v)..":"..tostring(v)) end table.sort(k) return table.concat(k,",")
+= "Display:table:table: 0x5dac3ffb0647af7b,Name:string:AngularAccelerationToTorque,Owner:string:BasePart,Parameters:table:table: 0xeb1358641925ffb3,Permits:table:table: 0xc948c4a0feecf469,ReleaseState:string:Stable,ReturnType:table:table: 0x078cef6e0e661054"
+? local c=game:GetService("ReflectionService"):GetEventsOfClass("Part")[1] local k={} for n,v in c do table.insert(k,n..":"..typeof(v)..":"..tostring(v)) end table.sort(k) return table.concat(k,",")
+= "Display:table:table: 0x673ba88801a74da0,Name:string:LocalSimulationTouched,Owner:string:BasePart,Parameters:table:table: 0x4e44eb8f93db3752,Permits:table:table: 0xb99d9f857e0b40d4"
+?edit game:GetService("DataStoreService"):GetDataStore("ask")
+= ERROR You must publish this place to the web to access DataStore.
+?edit game:GetService("DataStoreService"):GetGlobalDataStore()
+= ERROR You must publish this place to the web to access DataStore.
+?edit game:GetService("DataStoreService"):GetOrderedDataStore("ask")
+= ERROR You must publish this place to the web to access DataStore.
+?edit game:GetService("DataStoreService"):GetDataStore()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("MemoryStoreService"):GetHashMap("ask")
+= ERROR You must publish this place to use MemoryStoreService.
+?edit game:GetService("MemoryStoreService"):GetQueue("ask")
+= ERROR You must publish this place to use MemoryStoreService.
+?edit game:GetService("MemoryStoreService"):GetSortedMap("ask")
+= ERROR You must publish this place to use MemoryStoreService.
+?edit game:GetService("TeleportService"):GetLocalPlayerTeleportData()
+= nil:nil
+?edit game:GetService("TeleportService"):GetTeleportSetting("x")
+= nil:nil
+?edit local t=game:GetService("TeleportService") t:SetTeleportSetting("ask",5) return t:GetTeleportSetting("ask")
+= number:5
+?edit game:GetService("TeleportService"):GetArrivingTeleportGui()
+= nil:nil
+?edit game:GetService("TeleportService"):SetTeleportGui(Instance.new("ScreenGui"))
+=
+?edit game:GetService("ContentProvider"):PreloadAsync({})
+=
+?edit game:GetService("ContentProvider"):PreloadAsync()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("LocalizationService"):GetTranslatorForPlayerAsync()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("JointsService"):ShowPermissibleJoints()
+=
+?edit game:GetService("GamepadService"):EnableGamepadCursor()
+=
+?edit game:GetService("GamepadService"):DisableGamepadCursor()
+=
+? local b=buffer.fromstring(string.rep("a",100)) local E=game:GetService("EncodingService") return buffer.tostring(E:DecompressBuffer(E:CompressBuffer(b,Enum.CompressionAlgorithm.Zstd,1),Enum.CompressionAlgorithm.Zstd))==string.rep("a",100)
+= boolean:true
+? local E=game:GetService("EncodingService") local h=E:ComputeStringHash("abc",Enum.HashAlgorithm.Sha256) return typeof(h), (typeof(h)=="buffer" and buffer.len(h) or #h)
+= "string" | number:32
+? local E=game:GetService("EncodingService") local o={} for _,a in Enum.HashAlgorithm:GetEnumItems() do local h=E:ComputeStringHash("abc",a) if typeof(h)=="buffer" then h=buffer.tostring(h) end table.insert(o,a.Name.."="..(h:gsub(".",function(c) return string.format("%02x",c:byte()) end))) end return table.concat(o," ")
+= "Blake2b=bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319 Blake3=6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85 Md5=900150983cd24fb0d6963f7d28e17f72 Sha1=a9993e364706816aba3e25717850c26c9cd0d89d Sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+? local E=game:GetService("EncodingService") local h=E:ComputeBufferHash(buffer.fromstring("abc"),Enum.HashAlgorithm.Md5) return typeof(h)
+= "buffer"
+? local E=game:GetService("EncodingService") local b=buffer.fromstring(string.rep("a",100)) return E:GetDecompressedBufferSize(E:CompressBuffer(b,Enum.CompressionAlgorithm.Zstd,1),Enum.CompressionAlgorithm.Zstd)
+= number:100
+? local o={} for i,p in game:GetService("ReflectionService"):GetClasses() do if i<=25 then table.insert(o,p.Name) end end return table.concat(o," ")
+= "Accessory AccessoryDescription Accoutrement Actor AdGui AdPlacement AdPortal AdService AdvancedDragger AirController AlignOrientation AlignPosition AnalyticsService AngularVelocity Animation AnimationClip AnimationClipProvider AnimationConstraint AnimationController AnimationFromVideoCreatorService AnimationGraphDefinition AnimationNode AnimationNodeDefinition AnimationPlayer AnimationRigData"
+? local o={} for _,p in game:GetService("ReflectionService"):GetClasses() do if not p.Superclass then table.insert(o,p.Name) end end return table.concat(o," ")
+= "Object"
+? game:GetService("ReflectionService"):GetClass()
+= ERROR Argument 2 missing or nil
+? game:GetService("ReflectionService"):GetPropertiesOfClass()
+= ERROR Argument 2 missing or nil
+? game:GetService("ReflectionService"):GetPropertiesOfClass("Nope")
+= nil:nil
+? game:GetService("ReflectionService"):GetMethodsOfClass("Nope")
+= nil:nil
+? game:GetService("ReflectionService"):GetEventsOfClass("Nope")
+= nil:nil
+? table.isfrozen(game:GetService("ReflectionService"):GetClass("Part"))
+= boolean:true
+?edit local l=game:GetService("LogService"):GetLogger("ask") return tostring(l),typeof(l),l.ClassName
+= "Logger" | "Object" | "Logger"
+?edit task.wait(0.1) local l=game:GetService("LogService") local g=l:GetLogger("ask") local got={} local c=l.MessageOut:Connect(function(m,t) table.insert(got,m.."/"..t.Name) end) g:Info("hey") g:Warn("w") task.wait(0.2) c:Disconnect() return table.concat(got," ; ")
+= "hey/MessageInfo ; w/MessageWarning"
+?edit game:GetService("LogService"):GetLogger("ask")==game:GetService("LogService"):GetLogger("ask")
+= boolean:true
+?edit game:GetService("LogService"):GetLogger()
+= ERROR t:1: missing argument #2 (string expected)
+?edit game:GetService("LogService"):Info()
+= ERROR Argument 2 missing or nil
+?edit game:GetService("LogService"):Info(5)
+=
+?edit game:GetService("LogService"):Log("x","y")
+= ERROR Unable to cast string to MessageType
+?edit local s=Instance.new("Sound",part) s:Play() s:Pause() return s.Playing, s.IsPlaying, s.IsPaused
+= boolean:false | boolean:false | boolean:true
+?edit local s=Instance.new("Sound",part) return s.Playing, s.IsPlaying, s.IsPaused
+= boolean:false | boolean:false | boolean:true
+?edit local s=Instance.new("Sound",part) s:Play() s:Stop() return s.Playing, s.IsPlaying, s.IsPaused
+= boolean:false | boolean:false | boolean:true
+?edit local s=Instance.new("Sound",part) local n={} for _,e in {"Played","Paused","Resumed","Stopped"} do s[e]:Connect(function(i) table.insert(n,e..":"..i) end) end s:Play() s:Pause() s:Resume() s:Stop() task.wait(0.1) return table.concat(n," ")
+= "Played: Paused: Resumed: Stopped:"
+?edit local s=Instance.new("Sound") s.TimePosition=3 s:Play() return s.TimePosition
+= number:3
+?edit local h=Instance.new("Humanoid") h:MoveTo(Vector3.new(5,0,0), hit) return h.WalkToPoint
+= Vector3:-295, -700, -300
+?edit local a=Instance.new("InputAction") a:Fire(true) return a.Enabled, a.Parent
+= boolean:true | nil:nil
+?edit local a=Instance.new("InputAction") a.Type=Enum.InputActionType.Direction1D return a:GetState()
+= number:0
+?edit local a=Instance.new("InputAction") a.Type=Enum.InputActionType.Direction3D return a:GetState()
+= Vector3:0, 0, 0
+?edit local a=Instance.new("InputBinding") return a.Type
+= EnumItem:Enum.InputBindingType.Automatic
+?edit local a=Instance.new("InputBinding") a.Type=Enum.InputBindingType.Scriptable return a:Fire(true)
+=
+?edit Instance.new("RemoteEvent"):FireClient(part)
+=
+?edit Instance.new("RemoteFunction"):InvokeClient(part)
+= ERROR Argument 1 is invalid: expected 'Player' instance type
+?edit Instance.new("RemoteFunction"):InvokeClient(1)
+= ERROR Unable to cast value to Object
+?edit Instance.new("RemoteEvent"):FireServer(1,2)
+=
+?edit local r=Instance.new("RemoteEvent") local n=0 r.OnServerEvent:Connect(function() n+=1 end) r:FireServer() task.wait(0.1) return n
+= number:1
+?edit local r=Instance.new("RemoteEvent") local n=0 r.OnClientEvent:Connect(function() n+=1 end) r:FireAllClients() task.wait(0.1) return n
+= number:1
+?edit local r=Instance.new("RemoteEvent",folder) local n=0 r.OnServerEvent:Connect(function() n+=1 end) r:FireServer() task.wait(0.1) return n
+= number:1
+?edit local r=Instance.new("RemoteFunction",folder) r.OnServerInvoke=function() return 7 end return r:InvokeServer()
+= number:7
+?edit local r=Instance.new("BindableEvent") local n=0 r.Event:Connect(function() n+=1 end) r:Fire() task.wait(0.1) return n
+= number:1
+?edit local h=Instance.new("Humanoid") return h:GetCanCollideOnDeath(Enum.BodyPartR15.Head)
+= ERROR Unable to cast value to Object
+?edit Instance.new("Humanoid"):GetCanCollideOnDeath(part)
+= ERROR Argument 2 missing or nil
+? local E=game:GetService("EncodingService") return E:CompressBuffer(buffer.fromstring("a"),Enum.CompressionAlgorithm.Zstd)
+= buffer:buffer: 0xf54d85123b11a989
+? game:GetService("EncodingService"):CompressBuffer()
+= ERROR Argument 1 missing or nil
+? game:GetService("EncodingService"):CompressBuffer("a",Enum.CompressionAlgorithm.Zstd)
+= ERROR Argument 1 missing or nil
+? game:GetService("EncodingService"):DecompressBuffer(buffer.fromstring("nonsense"),Enum.CompressionAlgorithm.Zstd)
+= ERROR DecompressBuffer: decompression failed - Unspecified error code
+? game:GetService("EncodingService"):GetDecompressedBufferSize(buffer.fromstring("nonsense"),Enum.CompressionAlgorithm.Zstd)
+= nil:nil
+? game:GetService("EncodingService"):ComputeStringHash("abc")
+= ERROR Argument 2 missing or nil
+? game:GetService("EncodingService"):ComputeStringHash()
+= ERROR Argument 1 missing or nil
+? game:GetService("EncodingService"):ComputeBufferHash("abc",Enum.HashAlgorithm.Md5)
+= ERROR Argument 1 missing or nil
+? local b=game:GetService("EncodingService"):ComputeBufferHash(buffer.fromstring("abc"),Enum.HashAlgorithm.Md5) return buffer.len(b), buffer.readu8(b,0)
+= number:16 | number:144
+? local b=game:GetService("EncodingService"):ComputeStringHash("",Enum.HashAlgorithm.Blake3) return (b:gsub(".",function(c) return string.format("%02x",c:byte()) end))
+= "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+?edit game:GetService("DataStoreService"):GetRequestBudgetForRequestType()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("MemoryStoreService"):GetHashMap()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("MessagingService"):PublishAsync("ask",1)
+= ERROR MessagingService can only be executed by game server
+?edit game:GetService("ContextActionService"):BindAction("askC")
+= ERROR Argument 2 missing or nil
+?edit game:GetService("ContextActionService"):BindAction("askC", 5, false, Enum.KeyCode.F)
+= ERROR Unable to cast double to Function
+?edit game:GetService("ContextActionService"):SetTitle()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence()
+= ERROR Argument 1 missing or nil
+?edit game:GetService("RunService"):BindToRenderStep("ask",100,function() end)
+=
+?edit game:GetService("ContentProvider"):GetAssetFetchStatus("rbxassetid://507771019")
+= EnumItem:Enum.AssetFetchStatus.Success
+?edit game:GetService("ContentProvider"):PreloadAsync(5)
+= ERROR Unable to cast double to Array
+?edit game:GetService("ContentProvider"):PreloadAsync({part})
+=
+? local E=game:GetService("EncodingService") local o={} for _,n in {0,1,64,65,1024,1025,2048,2049,3072,5000} do local b=buffer.create(n) for i=0,n-1 do buffer.writeu8(b,i,i%251) end local h=E:ComputeBufferHash(b,Enum.HashAlgorithm.Blake3) local s="" for i=0,31 do s..=string.format("%02x",buffer.readu8(h,i)) end table.insert(o,n.."="..s) end return table.concat(o," ")
+= "0=af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262 1=2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213 64=4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98 65=de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee 1024=42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7 1025=d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444 2048=e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a 2049=5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030 3072=b98cb0ff3623be03326b373de6b9095218513e64f1ee2edd2525c7ad1e5cffd2 5000=ee78d92070de3df1c57c37002abf0a6b1a6589acdeef4d8ffac7cf3d9e8f2836"
+# No keyframes are read before the animation's first frame, so its length,
+# loop and priority are still the defaults.
+?known local r=Instance.new("Model",folder) local h=Instance.new("Humanoid",r) local a=Instance.new("Animator",h) local n=Instance.new("Animation") n.AnimationId="rbxassetid://507771019" local t=a:LoadAnimation(n) return t.Length, t.IsPlaying, t.Speed, t.Priority, t.Looped, t.WeightCurrent
+= number:1.0833419561386108 | boolean:false | number:1 | EnumItem:Enum.AnimationPriority.Core | boolean:true | number:0
+# Studio waits for a handler; ours says there is none.
+?known Instance.new("RemoteFunction"):InvokeServer()
+= HANGS
+# The API dump leaves out seven of the spellings Studio lists.
+?known #game:GetService("ReflectionService"):GetPropertiesOfClass("Part", {ExcludeInherited=true})
+= number:2
+# An id of the clip's content there, a fresh one here.
+?known game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(Instance.new("KeyframeSequence"))
+= "f25413323a93d8928c155abc5c7b6abd"
+# Without a gamepad, Studio still lists 24 idle buttons.
+?known game:GetService("UserInputService"):GetGamepadState(Enum.UserInputType.Gamepad1)
+= {24}

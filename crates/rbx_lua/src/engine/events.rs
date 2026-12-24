@@ -575,15 +575,18 @@ fn bindable_function(
             })?)?,
         // `…Server` calls pass `nil` for the player the server would see;
         // `…Client` calls drop the player they name.
-        "FireServer" if is("RemoteEvent") => {
+        "FireServer" if is("BaseRemoteEvent") => {
             lua.create_function(move |lua, (_this, mut args): (Value, MultiValue)| {
                 args.push_front(Value::Nil);
                 signal::fire_from_script(lua, &instance_key(referent, "OnServerEvent"), args)
             })?
         }
-        "FireClient" | "FireAllClients" if is("RemoteEvent") => {
+        "FireClient" | "FireAllClients" if is("BaseRemoteEvent") => {
             let skip = usize::from(key == "FireClient");
             lua.create_function(move |lua, (_this, args): (Value, MultiValue)| {
+                if skip == 1 {
+                    a_client(args.front())?;
+                }
                 let args: MultiValue = args.into_iter().skip(skip).collect();
                 signal::fire_from_script(lua, &instance_key(referent, "OnClientEvent"), args)
             })?
@@ -593,6 +596,14 @@ fn bindable_function(
             call_through(
                 lua,
                 lua.create_function(move |lua, args: MultiValue| {
+                    if !server {
+                        a_client(args.front())?;
+                        if !is_player(lua, args.front()) {
+                            return Err(mlua::Error::runtime(
+                                "Argument 1 is invalid: expected 'Player' instance type",
+                            ));
+                        }
+                    }
                     let side = if server { "server" } else { "client" };
                     let callback: Option<Function> = registry_table(lua, ON_INVOKE_KEY)?
                         .get(format!("{side}:{}", ref_key(referent)))?;
@@ -615,6 +626,28 @@ fn bindable_function(
         _ => return Ok(None),
     };
     Ok(Some(Value::Function(f)))
+}
+
+fn is_player(lua: &Lua, value: Option<&Value>) -> bool {
+    let Some(Value::UserData(u)) = value else {
+        return false;
+    };
+    let Ok(player) = u.borrow::<crate::instance::LuaInstance>() else {
+        return false;
+    };
+    let ctx = crate::engine::engine(lua).ctx.clone();
+    let dom = ctx.dom();
+    dom.get(player.referent())
+        .is_some_and(|i| i.class() == "Player")
+}
+
+/// The player a remote is sent to has to be an instance.
+fn a_client(player: Option<&Value>) -> Result<()> {
+    match player {
+        None | Some(Value::Nil) => Err(mlua::Error::runtime("Argument 1 missing or nil")),
+        Some(Value::UserData(u)) if u.is::<crate::instance::LuaInstance>() => Ok(()),
+        Some(_) => Err(mlua::Error::runtime("Unable to cast value to Object")),
+    }
 }
 
 /// A method that calls the function `get(args…)` returns with the rest of

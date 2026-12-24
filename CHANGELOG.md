@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A lot more of the API answers from the command bar like Studio's.** `Humanoid:MoveTo`, `Sound:Play`, `Animator:LoadAnimation`, `ContextActionService`, `UserInputService`, `GuiService`, `VRService` and friends did nothing in Edit and said so once in the Output. They now do what Studio's edit mode does, or give the error it gives: "You must publish this place to the web to access DataStore." and the like. Checked against real Studio, call by call (@chteau)
+- **`ReflectionService` works**, in Edit and in Local Run: classes, properties, methods with their parameters, and events (@chteau)
+- **`EncodingService` hashes and compresses.** `ComputeStringHash`, `ComputeBufferHash`, `CompressBuffer`, `DecompressBuffer` and `GetDecompressedBufferSize`, with the same digests as Roblox (@chteau)
+- **`LogService:Info`, `Warn`, `Error`, `Output`, `Log` and `GetLogger` work from the command bar**, and so does `LogService.MessageOut`, which never fired there (@chteau)
+- **`debug.traceback()` only names your scripts.** It listed our own internal files too (@chteau)
+- **`RemoteEvent:FireClient` and `RemoteFunction:InvokeClient` say so when they aren't given a player.** They went through and nothing came of it (@chteau)
 - **A thousand small script answers checked one by one against Roblox Studio.** Values, types, defaults and error texts, in the command bar and in Local Run: a quarter of them were off, and they're all fixed but seven that are written down with their reason. The list is a test now, so they stay right (@chteau)
 - **`TweenService`, `Debris`, `PhysicsService`, `PathfindingService` and friends work in Edit.** From the command bar they did nothing and said so once in the Output; for plugins a tween jumped straight to its end. They're the same ones Local Run uses now, and so are `Model:MoveTo`, `SetPrimaryPartCFrame`, `GetConnectedParts`, a `Humanoid`'s states, curves, keyframes, style rules, `Camera:WorldToViewportPoint` and about 250 methods in all (@chteau)
 - **Raycasts and overlap queries in Edit hit the real shape.** `workspace:Raycast` and the others took every part for a box from the command bar, balls, wedges and meshes too (@chteau)

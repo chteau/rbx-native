@@ -5,6 +5,8 @@
 pub struct PropertyDescriptor {
     pub name: String,
     pub value_type: String,
+    /// The dump's category for that type (`Class`, `Enum`, `Primitive`).
+    pub type_category: String,
     /// The dump's `Category` field (e.g. `"Data"`, `"Appearance"`,
     /// `"Part"`), used to group properties the way Studio's own Properties
     /// panel does. Always present in the dump, no `Option` needed.
@@ -91,10 +93,27 @@ pub struct FunctionDescriptor {
     /// The dump's `ReturnType` name (`void`, `Array`, `Instance`), `Tuple`
     /// for a list of several.
     pub return_type: String,
+    /// The dump's category for that type (`Class`, `Enum`, `Primitive`).
+    pub return_category: String,
+    pub parameters: Vec<ParameterDescriptor>,
     /// See [`MemberDescriptor::scriptable`].
     pub scriptable: bool,
     /// See [`PropertyDescriptor::simulation`].
     pub simulation: bool,
+    /// Whether an Actor's script may call it in parallel.
+    pub parallel: bool,
+    /// The capabilities a sandboxed script needs to call it.
+    pub capabilities: Vec<String>,
+}
+
+/// One argument of a function or an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParameterDescriptor {
+    pub name: String,
+    pub value_type: String,
+    pub category: String,
+    /// What leaving it out means, as the dump spells it (`false`, `nil`).
+    pub default: Option<String>,
 }
 
 impl FunctionDescriptor {
@@ -118,4 +137,5 @@ pub struct MemberDescriptor {
     pub scriptable: bool,
     /// See [`PropertyDescriptor::simulation`].
     pub simulation: bool,
+    pub parameters: Vec<ParameterDescriptor>,
 }

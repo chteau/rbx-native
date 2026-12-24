@@ -2038,6 +2038,7 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
 /// The host calls of the services added after the stores: teleports,
 /// notices, raw properties, text measuring, the arrival and the device.
 fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
+    super::encoding::add(lua, host)?;
     let r = runtime.clone();
     host.set(
         "stream_request",

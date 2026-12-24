@@ -135,6 +135,7 @@ impl Runtime {
         let lua = crate::luau::new_vm();
         lua.set_compiler(crate::luau::script_compiler());
         lua.set_app_data(HookSlot(Rc::new(CommandBarHooks)));
+        crate::server::edit::hear(&lua, &host.history.borrow());
 
         install_globals(&lua, &ctx)?;
         lua.globals()
@@ -195,6 +196,7 @@ impl Runtime {
         crate::engine::engine(&self.lua)
             .ctx
             .record_log(history.clone());
+        crate::server::edit::hear(&self.lua, &history);
         *self.host.history.borrow_mut() = history;
     }
 
