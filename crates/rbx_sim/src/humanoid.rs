@@ -498,7 +498,7 @@ fn relative_to_camera(dom: &WeakDom, v: [f64; 3], swimming: bool) -> [f64; 3] {
     }
     let flat = |x: f64, z: f64| {
         let length = (x * x + z * z).sqrt();
-        (length > 1e-4).then(|| [x / length, z / length])
+        (length > 1e-4).then_some([x / length, z / length])
     };
     let Some(ahead) = flat(-r[2], -r[8]).or_else(|| flat(r[1], r[7])) else {
         return v;

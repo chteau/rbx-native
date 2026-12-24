@@ -269,7 +269,7 @@ impl Shell {
             .filter(|&element| self.child_of(element, ASPECT).is_none())
             .filter_map(|element| {
                 let placed = box_of(&boxes, element)?;
-                (placed.rect[3] > 0.0).then(|| (element, placed.rect[2] / placed.rect[3]))
+                (placed.rect[3] > 0.0).then_some((element, placed.rect[2] / placed.rect[3]))
             })
             .collect();
         self.edit_gui_tree(

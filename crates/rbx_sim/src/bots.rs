@@ -356,7 +356,7 @@ fn jump(bot: &mut Bot, actions: &mut Vec<Action>) {
 pub(crate) fn keys_towards(dir: [f64; 2], camera: Option<&CFrameData>) -> Vec<&'static str> {
     let flat = |x: f64, z: f64| {
         let len = x.hypot(z);
-        (len > 1e-6).then(|| [x / len, z / len])
+        (len > 1e-6).then_some([x / len, z / len])
     };
     let (look, right) = camera
         .and_then(|c| {
