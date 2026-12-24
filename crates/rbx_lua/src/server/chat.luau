@@ -202,12 +202,18 @@ local function displayBubble(_, adornee, text)
 	host.write(m, "Text", tostring(text or ""))
 	host.write(m, "Status", Enum.TextChatMessageStatus.Success)
 	host.write(m, "MessageId", host.guid())
+	local style
 	local f = callback(TextChatService, "OnBubbleAdded")
 	if f then
-		local ok, err = pcall(f, m, adornee)
+		local ok, answer = pcall(f, m, adornee)
 		if not ok then
-			warn(err)
+			warn(answer)
+		elseif typeof(answer) == "Instance" and answer:IsA("BubbleChatMessageProperties") then
+			style = answer
 		end
+	end
+	if host.client() then
+		host.bubble(adornee, m.Text, style)
 	end
 	host.fire(TextChatService, "BubbleDisplayed", adornee, m)
 end
