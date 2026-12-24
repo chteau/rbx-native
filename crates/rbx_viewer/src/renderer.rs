@@ -1167,6 +1167,10 @@ impl Renderer {
                 .draw(queue, device, &mut encoder, targets, eye, view_projection);
             // After opaque geometry, depth-tested against it and re-sorted every
             // frame, see `renderer::particles`.
+            // Studio lights a particle by the brighter ambient and about a
+            // quarter of what the sun gives a wall facing it.
+            let particle_light = 1.4 * l.ambient
+                + (l.sun_color + l.fill_color) * self.calibration.lamp_scale() / 3.0;
             self.particles.draw(
                 queue,
                 device,
@@ -1174,7 +1178,7 @@ impl Renderer {
                 targets,
                 eye,
                 view_projection,
-                env_light,
+                particle_light,
             );
 
             // Last of the scene passes, so a canvas blends over the ribbons and

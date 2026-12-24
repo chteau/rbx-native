@@ -178,16 +178,30 @@ pub fn encode(solid: &Solid) -> Vec<u8> {
             color_corners.extend([color; 3]);
         }
     }
+    blob(
+        &positions,
+        &normals,
+        &colors,
+        &[position_corners, normal_corners, color_corners],
+    )
+}
+
+fn blob(
+    positions: &Welder,
+    normals: &Pool<3>,
+    colors: &Pool<3>,
+    [position_corners, normal_corners, color_corners]: &[Vec<u32>; 3],
+) -> Vec<u8> {
     let mut body = TAG.to_vec();
     body.extend(0u32.to_le_bytes());
     positions.write(&mut body);
     normals.write(&mut body);
     Pool::<2>::new().write(&mut body);
     colors.write(&mut body);
-    write_stream(&mut body, &position_corners);
-    write_stream(&mut body, &normal_corners);
+    write_stream(&mut body, position_corners);
+    write_stream(&mut body, normal_corners);
     write_stream(&mut body, &[]);
-    write_stream(&mut body, &color_corners);
+    write_stream(&mut body, color_corners);
 
     let length = (body.len() as u32).to_le_bytes();
     let mut out = vec![3, 1];
@@ -198,35 +212,79 @@ pub fn encode(solid: &Solid) -> Vec<u8> {
     out
 }
 
-/// A decoded blob: positions, and per triangle its three position indices
-/// and its colour (its first corner's).
+/// A mesh that brings its own normals, for a surface shaded round.
+#[derive(Debug, Clone, Default)]
+pub struct Triangles {
+    pub positions: Vec<[f32; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    /// One for each corner, three to a triangle.
+    pub normals: Vec<[f32; 3]>,
+    pub colors: Vec<[u8; 3]>,
+}
+
+impl Triangles {
+    pub fn solid(&self) -> Solid {
+        solid(&self.positions, &self.triangles, &self.colors, None)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let (mut positions, mut normals, mut colors) =
+            (Welder::default(), Pool::new(), Pool::new());
+        let mut corners: [Vec<u32>; 3] = Default::default();
+        let at: Vec<u32> = self.positions.iter().map(|p| positions.index(*p)).collect();
+        let (each, _) = self.normals.as_chunks::<3>();
+        for ((triangle, normal), color) in self.triangles.iter().zip(each).zip(&self.colors) {
+            let [a, b, c] = triangle.map(|i| at[i as usize]);
+            if a == b || b == c || a == c {
+                continue;
+            }
+            corners[0].extend([a, b, c]);
+            corners[1].extend(normal.map(|n| normals.index(n)));
+            corners[2].extend([colors.index(color.map(|c| f32::from(c) / 255.0)); 3]);
+        }
+        blob(&positions, &normals, &colors, &corners)
+    }
+}
+
+/// A decoded blob: positions, and per triangle its three position indices,
+/// its corners' normals and its colour (its first corner's).
 pub struct Decoded {
     pub positions: Vec<[f32; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    pub normals: Vec<[[f32; 3]; 3]>,
     pub colors: Vec<[u8; 3]>,
+}
+
+fn solid(
+    positions: &[[f32; 3]],
+    triangles: &[[u32; 3]],
+    colors: &[[u8; 3]],
+    model: Option<glam::DMat4>,
+) -> Solid {
+    let mirrored = model.is_some_and(|m| m.determinant() < 0.0);
+    let polygons = triangles
+        .iter()
+        .zip(colors)
+        .filter_map(|(triangle, &color)| {
+            let [a, b, c] = triangle.map(|i| {
+                let p = DVec3::from(positions[i as usize].map(f64::from));
+                model.map_or(p, |m| m.transform_point3(p))
+            });
+            let (b, c) = if mirrored { (c, b) } else { (b, c) };
+            Some(Polygon {
+                vertices: vec![a, b, c],
+                plane: Plane::from_points(a, b, c)?,
+                color,
+            })
+        })
+        .collect();
+    Solid { polygons }
 }
 
 impl Decoded {
     /// The mesh as a solid placed by `model`, each face its triangle's colour.
     pub fn solid(&self, model: glam::DMat4) -> Solid {
-        let mirrored = model.determinant() < 0.0;
-        let polygons = self
-            .triangles
-            .iter()
-            .zip(&self.colors)
-            .filter_map(|(triangle, &color)| {
-                let [a, b, c] = triangle.map(|i| {
-                    model.transform_point3(DVec3::from(self.positions[i as usize].map(f64::from)))
-                });
-                let (b, c) = if mirrored { (c, b) } else { (b, c) };
-                Some(Polygon {
-                    vertices: vec![a, b, c],
-                    plane: Plane::from_points(a, b, c)?,
-                    color,
-                })
-            })
-            .collect();
-        Solid { polygons }
+        solid(&self.positions, &self.triangles, &self.colors, Some(model))
     }
 }
 
@@ -300,9 +358,16 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
             })
         })
         .collect();
+    let normals = normal_corners
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|corners| corners.map(|i| normals[i as usize]))
+        .collect();
     Some(Decoded {
         positions,
         triangles,
+        normals,
         colors,
     })
 }

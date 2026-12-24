@@ -1,0 +1,326 @@
+//! Whole recipes, the way the tab and an assistant write them. Whatever the
+//! steps do, the result has to stay closed: Studio draws a stand-in box for
+//! a union with a hole in its mesh.
+
+use rbx_modeler::{build, build_until, Built, Recipe};
+
+fn made(steps: &str) -> Built {
+    let built = build(&Recipe::parse(steps).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(built.mesh.closed(), "left open: {steps}");
+    assert!(built.mesh.volume() > 0.0, "inside out: {steps}");
+    built
+}
+
+fn failed(steps: &str) -> String {
+    match Recipe::parse(steps) {
+        Err(message) => message,
+        Ok(recipe) => build(&recipe).unwrap_err().to_string(),
+    }
+}
+
+fn near(a: f64, b: f64, by: f64) {
+    assert!((a - b).abs() < by, "{a} is not {b}");
+}
+
+#[test]
+fn every_shape_is_closed_and_as_large_as_asked() {
+    let pi = std::f64::consts::PI;
+    for (steps, volume, by) in [
+        (r#"[{"do":"box","size":[2,3,4]}]"#, 24.0, 1e-9),
+        (
+            r#"[{"do":"cylinder","radius":1,"height":2,"sides":64}]"#,
+            2.0 * pi,
+            0.02,
+        ),
+        (
+            r#"[{"do":"cylinder","radius":1,"height":3,"top":0,"sides":64}]"#,
+            pi,
+            0.02,
+        ),
+        (
+            r#"[{"do":"ball","size":[2,2,2],"detail":16}]"#,
+            pi * 4.0 / 3.0,
+            0.05,
+        ),
+        (
+            r#"[{"do":"lathe","profile":[[0,0],[1,0],[1,2],[0,2]],"sides":64}]"#,
+            2.0 * pi,
+            0.02,
+        ),
+        (
+            r#"[{"do":"outline","points":[[0,0],[2,0],[2,1],[1,1],[1,2],[0,2]],"depth":2}]"#,
+            6.0,
+            1e-9,
+        ),
+        (
+            r#"[{"do":"outline","points":[[0,2],[2,2],[2,0],[0,0]],"depth":1}]"#,
+            4.0,
+            1e-9,
+        ),
+        (
+            r#"[{"do":"tube","path":[[0,0,0],[0,4,0]],"radius":1,"sides":64}]"#,
+            4.0 * pi,
+            0.03,
+        ),
+        (
+            r#"[{"do":"tube","path":[[0,0,0],[0,4,0],[4,4,0]],"radius":0.5,"sides":32}]"#,
+            2.0 * pi,
+            0.1,
+        ),
+    ] {
+        near(made(steps).mesh.volume(), volume, by);
+    }
+}
+
+#[test]
+fn a_push_grows_walls_and_leaves_the_face_picked() {
+    let built = made(
+        r#"[{"do":"box","size":[2,2,2]},
+            {"do":"push","faces":{"facing":[0,1,0]},"by":3},
+            {"do":"push","faces":{"last":true},"by":1,"scale":0.5}]"#,
+    );
+    let frustum = (4.0 + 1.0 + 2.0) / 3.0;
+    near(built.mesh.volume(), 8.0 + 12.0 + frustum, 1e-9);
+    assert_eq!(built.mesh.faces.iter().filter(|f| f.last).count(), 1);
+}
+
+#[test]
+fn an_inset_then_a_push_in_makes_a_tray() {
+    let tray = r#"[{"do":"box","size":[4,2,4]},
+        {"do":"inset","faces":{"facing":[0,1,0]},"by":0.5},
+        {"do":"push","faces":{"last":true},"by":-1.5}]"#;
+    near(made(tray).mesh.volume(), 32.0 - 9.0 * 1.5, 1e-9);
+}
+
+#[test]
+fn an_inset_too_wide_says_how_far_it_went() {
+    let built =
+        made(r#"[{"do":"box","size":[2,2,2]},{"do":"inset","faces":{"facing":[0,1,0]},"by":3}]"#);
+    assert!(
+        built.notes[0].contains("room for 0.95"),
+        "{:?}",
+        built.notes
+    );
+}
+
+#[test]
+fn a_bevel_takes_the_edges_off_and_rounds_them() {
+    let once = made(r#"[{"do":"box","size":[4,4,4]},{"do":"bevel","width":0.5}]"#);
+    // 6 sides, 12 strips and 8 corners.
+    assert_eq!(once.mesh.faces.len(), 26);
+    let round = made(r#"[{"do":"box","size":[4,4,4]},{"do":"bevel","width":0.5,"rounds":3}]"#);
+    let (one, more) = (once.mesh.volume(), round.mesh.volume());
+    assert!(64.0 > more && more > one, "{one} {more}");
+    // A box with edges of radius 0.5, by the usual sum.
+    let pi = std::f64::consts::PI;
+    let ideal = 27.0 + 6.0 * 9.0 * 0.5 + 12.0 * 3.0 * pi * 0.25 / 4.0 + 4.0 / 3.0 * pi * 0.125;
+    near(more, ideal, 0.15);
+}
+
+#[test]
+fn a_bevel_on_one_side_or_round_a_cylinder_stays_closed() {
+    made(
+        r#"[{"do":"box","size":[4,4,4]},{"do":"bevel","faces":{"facing":[0,1,0]},"width":0.5,"rounds":2}]"#,
+    );
+    made(r#"[{"do":"cylinder","radius":2,"height":2},{"do":"bevel","width":0.2,"rounds":2}]"#);
+    made(
+        r#"[{"do":"outline","points":[[0,0],[4,0],[4,2],[2,2],[2,4],[0,4]],"depth":2},{"do":"bevel","width":0.3,"rounds":2}]"#,
+    );
+    made(r#"[{"do":"cylinder","radius":2,"height":3,"top":0},{"do":"bevel","width":0.2}]"#);
+    let wide = made(r#"[{"do":"box","size":[1,4,4]},{"do":"bevel","width":2}]"#);
+    assert!(wide.notes[0].contains("only had room"), "{:?}", wide.notes);
+}
+
+#[test]
+fn a_slice_gives_faces_to_push_on() {
+    let built = made(
+        r#"[{"do":"box","size":[6,1,2]},
+            {"do":"slice","axis":"x","at":[-1,1]},
+            {"do":"push","faces":{"facing":[0,1,0],"min":[-1,-9,-9],"max":[1,9,9]},"by":2}]"#,
+    );
+    near(built.mesh.volume(), 12.0 + 8.0, 1e-9);
+    // Only some faces cut: their neighbours take the new points too.
+    made(
+        r#"[{"do":"box","size":[6,1,2]},{"do":"slice","faces":{"facing":[0,1,0]},"axis":"x","at":[0]}]"#,
+    );
+    // Through the notch of an L, where the cut leaves the face and comes back.
+    made(
+        r#"[{"do":"outline","points":[[0,0],[3,0],[3,3],[2,3],[2,1],[1,1],[1,3],[0,3]],"depth":1},{"do":"slice","axis":"y","at":[2]}]"#,
+    );
+}
+
+#[test]
+fn a_mirror_joins_the_halves_at_the_seam() {
+    let built = made(r#"[{"do":"box","size":[2,2,2],"at":[1,0,0]},{"do":"mirror","axis":"x"}]"#);
+    assert_eq!(
+        built.mesh.faces.len(),
+        10,
+        "both faces in the mirror are gone"
+    );
+    near(built.mesh.volume(), 16.0, 1e-9);
+}
+
+#[test]
+fn repeat_places_every_copy() {
+    let row = made(r#"[{"do":"box","size":[1,1,1]},{"do":"repeat","count":4,"by":[2,0,0]}]"#);
+    assert_eq!(row.mesh.bounds().unwrap().1.x, 6.5);
+    let ring = made(
+        r#"[{"do":"box","size":[1,1,1],"at":[5,0,0]},{"do":"repeat","count":4,"turn":[0,90,0]}]"#,
+    );
+    let (lo, hi) = ring.mesh.bounds().unwrap();
+    near(lo.x, -5.5, 1e-9);
+    near(hi.z, 5.5, 1e-9);
+}
+
+#[test]
+fn carving_leaves_the_shapes_it_misses_alone() {
+    let built = made(
+        r#"[{"do":"box","name":"wall","size":[8,8,1],"color":[200,0,0]},
+            {"do":"box","name":"far","size":[1,1,1],"at":[20,0,0]},
+            {"do":"box","name":"hole","size":[2,3,3],"color":[0,200,0]},
+            {"do":"carve","tool":"hole"}]"#,
+    );
+    near(built.mesh.volume(), 64.0 - 6.0 + 1.0, 1e-6);
+    let part = |name: &str| {
+        let id = built.mesh.parts.iter().position(|p| p == name).unwrap() as u32;
+        built.mesh.faces.iter().filter(move |f| f.part == id)
+    };
+    assert_eq!(part("far").count(), 6);
+    assert_eq!(part("hole").count(), 0);
+    // The hole's walls go with the wall, in the colour of what cut them.
+    assert!(part("wall").any(|f| f.color == [0, 200, 0]));
+    assert!(part("wall").any(|f| f.color == [200, 0, 0]));
+}
+
+#[test]
+fn a_round_hole_through_a_beveled_block() {
+    made(
+        r#"[{"do":"box","size":[4,2,4]},{"do":"bevel","width":0.2,"rounds":2},
+            {"do":"cylinder","name":"drill","radius":1,"height":5,"sides":24},
+            {"do":"carve","tool":"drill"}]"#,
+    );
+}
+
+/// Cuts at every angle, which is where a boolean leaves hairlines.
+#[test]
+fn many_turned_cuts_still_come_out_closed() {
+    for turn in 0..12 {
+        let t = f64::from(turn) * 7.3;
+        made(&format!(
+            r#"[{{"do":"cylinder","radius":2,"height":4,"sides":24,"turn":[0,0,{t}]}},
+                {{"do":"box","name":"cut","size":[6,3,5],"at":[0,-1.4,0.3],"turn":[{t},0,0]}},
+                {{"do":"carve","tool":"cut"}},
+                {{"do":"cylinder","name":"drill","radius":0.4,"height":9,"at":[0.3,0,0.2]}},
+                {{"do":"carve","tool":"drill"}}]"#
+        ));
+    }
+}
+
+#[test]
+fn join_leaves_nothing_inside() {
+    let built = made(
+        r#"[{"do":"box","size":[2,2,2]},{"do":"box","size":[2,2,2],"at":[1,0.5,0.5]},{"do":"join"}]"#,
+    );
+    near(built.mesh.volume(), 16.0 - 1.0 * 1.5 * 1.5, 1e-6);
+}
+
+#[test]
+fn deforming_keeps_it_closed() {
+    let post = r#"{"do":"box","size":[1,8,1]},{"do":"slice","axis":"y","at":[-3,-2,-1,0,1,2,3]}"#;
+    for step in [
+        r#"{"do":"bend","degrees":90}"#,
+        r#"{"do":"bend","degrees":-60,"axis":"x"}"#,
+        r#"{"do":"twist","degrees":180}"#,
+        r#"{"do":"taper","top":0.3}"#,
+        r#"{"do":"taper","top":0}"#,
+        r#"{"do":"rough","by":0.1}"#,
+        r#"{"do":"smooth","times":2}"#,
+    ] {
+        made(&format!("[{post},{step}]"));
+    }
+    let bent = made(&format!(r#"[{post},{{"do":"bend","degrees":90}}]"#));
+    assert!(bent.mesh.bounds().unwrap().1.x > 4.0, "leans to +x");
+    let bare = made(r#"[{"do":"box","size":[1,8,1]},{"do":"twist","degrees":90}]"#);
+    assert!(bare.notes[0].contains("slice"), "{:?}", bare.notes);
+}
+
+#[test]
+fn the_same_recipe_numbers_its_faces_the_same() {
+    let steps = r#"[{"do":"cylinder","radius":2,"height":2},{"do":"bevel","width":0.2,"rounds":3},
+        {"do":"slice","axis":"x","at":[0]},{"do":"smooth"}]"#;
+    let first = made(steps).mesh;
+    for _ in 0..5 {
+        assert_eq!(made(steps).mesh, first);
+    }
+}
+
+#[test]
+fn a_mistake_is_named_with_its_step() {
+    assert!(failed(r#"[{"do":"box","size":[1,1,1]},{"do":"extrude"}]"#)
+        .starts_with("step 2: there's no \"extrude\", only box, "));
+    assert_eq!(
+        failed(r#"[{"do":"box","size":[1,1,1],"colour":[1,2,3]}]"#),
+        "step 1: box has no `colour`, it takes size, name, at, turn, color"
+    );
+    assert!(failed(r#"[{"do":"box"}]"#).contains("size"));
+    assert!(failed(r#"[{"do":"push","by":1}]"#).contains("start with a shape"));
+    assert!(
+        failed(r#"[{"do":"box","size":[1,1,1]},{"do":"push","faces":{"part":"lid"},"by":1}]"#)
+            .contains("no shape is named \"lid\" (there is: box)")
+    );
+    assert!(failed(r#"[{"do":"box","size":[0,1,1]}]"#).contains("above 0"));
+}
+
+#[test]
+fn a_recipe_reads_back_as_written() {
+    let text = r#"{"steps":[{"do":"box","size":[1.0,2.0,3.0],"name":"a"},{"do":"push","faces":{"ids":[2]},"by":1.0,"scale":1.0}],"smooth":25.0}"#;
+    let recipe = Recipe::parse(text).unwrap();
+    assert_eq!(recipe.to_json(), text);
+    assert_eq!(Recipe::parse(&recipe.to_json()).unwrap(), recipe);
+}
+
+#[test]
+fn stopping_early_gives_the_model_as_it_was() {
+    let recipe = Recipe::parse(r#"[{"do":"box","size":[1,1,1]},{"do":"push","by":1}]"#).unwrap();
+    assert!(build(&recipe).is_err(), "a whole box has no side to push");
+    assert_eq!(build_until(&recipe, 1).unwrap().mesh.faces.len(), 6);
+}
+
+#[test]
+fn shading_is_round_over_soft_edges_and_flat_over_sharp_ones() {
+    let mesh = made(r#"[{"do":"cylinder","radius":1,"height":2,"sides":16}]"#).mesh;
+    let round = mesh.corners(40.0);
+    assert_eq!(round.triangles.len(), mesh.triangle_count());
+    assert_eq!(round.normals.len(), round.triangles.len() * 3);
+    let point = |t: usize, c: usize| round.points[round.triangles[t][c] as usize];
+    for t in 0..round.triangles.len() {
+        for c in 0..3 {
+            let n = round.normals[t * 3 + c];
+            if n[1].abs() < 0.5 {
+                let p = point(t, c);
+                assert!(
+                    (n[0] * p[0] + n[2] * p[2] - 1.0).abs() < 1e-4,
+                    "points straight out"
+                );
+            } else {
+                assert!((n[1].abs() - 1.0).abs() < 1e-6, "the caps stay flat");
+            }
+        }
+    }
+    let flat = mesh.corners(5.0);
+    assert!(flat.normals.iter().zip(&round.normals).any(|(a, b)| a != b));
+}
+
+#[test]
+fn a_saved_model_keeps_its_shape_colours_and_shading() {
+    let mesh = made(
+        r#"[{"do":"cylinder","radius":2,"height":3,"color":[10,20,30]},{"do":"bevel","width":0.2,"rounds":3}]"#,
+    )
+    .mesh;
+    let corners = mesh.corners(40.0);
+    let back = rbx_csg::solidmesh::decode(&corners.triangles().encode()).unwrap();
+    assert_eq!(back.triangles.len(), corners.triangles.len());
+    assert!((back.solid(glam::DMat4::IDENTITY).volume() - mesh.volume()).abs() < 1e-3);
+    assert!(back.colors.iter().all(|c| *c == [10, 20, 30]));
+    assert_eq!(back.normals.concat(), corners.normals);
+}

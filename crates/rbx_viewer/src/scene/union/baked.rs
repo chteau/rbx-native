@@ -167,16 +167,20 @@ fn solid_mesh(mesh: rbx_csg::solidmesh::Decoded) -> Decoded {
         colors: Vec::new(),
         indices: Vec::new(),
     };
-    for (triangle, [r, g, b]) in mesh.triangles.iter().zip(mesh.colors) {
+    let corners = mesh.triangles.iter().zip(mesh.normals).zip(mesh.colors);
+    for ((triangle, normals), [r, g, b]) in corners {
         let corners = triangle.map(|i| Vec3::from(mesh.positions[i as usize]));
         let normal = (corners[1] - corners[0])
             .cross(corners[2] - corners[0])
             .normalize_or_zero()
             .to_array();
-        for corner in corners {
+        for (corner, own) in corners.into_iter().zip(normals) {
+            // The blob's own where it has one: a union smoothed over its
+            // edges, or a model made in the editor.
+            let own = Vec3::from(own).normalize_or(Vec3::from(normal));
             decoded.indices.push(decoded.positions.len() as u32);
             decoded.positions.push(corner.to_array());
-            decoded.normals.push(normal);
+            decoded.normals.push(own.to_array());
             decoded.colors.push([r, g, b, 255]);
         }
     }

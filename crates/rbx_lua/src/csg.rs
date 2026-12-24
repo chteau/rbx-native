@@ -382,43 +382,8 @@ pub fn build(
         set(dom, db, referent, "RenderFidelity", Variant::Enum(0));
         set(dom, db, referent, "SmoothingAngle", Variant::Float32(0.0));
         set(dom, db, referent, "UsePartColor", Variant::Bool(false));
-        set(
-            dom,
-            db,
-            referent,
-            "SolidMeshHolder",
-            shared(solidmesh::encode(&local)),
-        );
-        set(
-            dom,
-            db,
-            referent,
-            "PhysicalConfigData",
-            shared(csgphs::encode(&local, Fidelity::Default)),
-        );
-        set(
-            dom,
-            db,
-            referent,
-            "TriangleCount",
-            Variant::Int32(triangle_count(&local)),
-        );
-        if let Some(mass) = local.mass_properties() {
-            for (name, value) in [
-                ("UnscaledCofm", mass.centroid),
-                ("UnscaledVolInertiaDiags", mass.inertia_diagonal),
-                ("UnscaledVolInertiaOffDiags", mass.inertia_off_diagonal),
-            ] {
-                set(dom, db, referent, name, Variant::Vector3(vector3(value)));
-            }
-            set(
-                dom,
-                db,
-                referent,
-                "UnscaledVolume",
-                Variant::Float32(mass.volume as f32),
-            );
-        }
+        let blob = solidmesh::encode(&local);
+        bake(dom, db, referent, &local, blob, Fidelity::Default);
         if let Some(raw) = tree
             .then(|| child_data(dom, db, operation, &parts, at.inverse()))
             .flatten()
@@ -433,6 +398,69 @@ pub fn build(
         });
     }
     made
+}
+
+/// Saves `local`, an operation's solid in its own space, as its geometry:
+/// `blob` to draw, the pieces to collide with and the mass.
+fn bake(
+    dom: &mut WeakDom,
+    db: &ReflectionDatabase,
+    referent: Ref,
+    local: &Solid,
+    blob: Vec<u8>,
+    pieces: Fidelity,
+) {
+    set(dom, db, referent, "SolidMeshHolder", shared(blob));
+    let pieces = csgphs::encode(local, pieces);
+    set(dom, db, referent, "PhysicalConfigData", shared(pieces));
+    let count = Variant::Int32(triangle_count(local));
+    set(dom, db, referent, "TriangleCount", count);
+    if let Some(mass) = local.mass_properties() {
+        for (name, value) in [
+            ("UnscaledCofm", mass.centroid),
+            ("UnscaledVolInertiaDiags", mass.inertia_diagonal),
+            ("UnscaledVolInertiaOffDiags", mass.inertia_off_diagonal),
+        ] {
+            set(dom, db, referent, name, Variant::Vector3(vector3(value)));
+        }
+        let volume = Variant::Float32(mass.volume as f32);
+        set(dom, db, referent, "UnscaledVolume", volume);
+    }
+}
+
+/// Gives the operation `referent` a mesh made by hand, in its own space with
+/// its box about the middle. This is how a model made in the editor is kept:
+/// Studio forgets an `EditableMesh` when it saves, and loads what a union
+/// carries in the place itself, with nothing uploaded. Its tree goes, since
+/// carving it again would bring the old shape back.
+///
+/// Working out what a hollow shape collides with takes long enough to feel,
+/// so while one is still being dragged about (`settled` false) it collides
+/// as its hull.
+pub fn put_mesh(
+    dom: &mut WeakDom,
+    db: &ReflectionDatabase,
+    referent: Ref,
+    mesh: &solidmesh::Triangles,
+    settled: bool,
+) {
+    let local = mesh.solid();
+    let Some((lo, hi)) = local.bounds() else {
+        return;
+    };
+    if let Some(instance) = dom.get_mut(referent) {
+        clear_stale_geometry(instance);
+        instance.properties_mut().remove("ChildData2");
+    }
+    let size = Variant::Vector3(vector3(hi - lo));
+    set(dom, db, referent, "Size", size.clone());
+    set(dom, db, referent, "InitialSize", size);
+    let pieces = if settled {
+        Fidelity::Default
+    } else {
+        Fidelity::Hull
+    };
+    bake(dom, db, referent, &local, mesh.encode(), pieces);
 }
 
 /// Rewrites `operation`'s `PhysicalConfigData` for the `CollisionFidelity`

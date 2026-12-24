@@ -27,6 +27,13 @@ use crate::scene::{Emitter, Simulation};
 use bytemuck::Zeroable;
 use pipeline::{CameraRaw, ParticleRaw, QUAD_CORNERS};
 
+/// `LightInfluence` counts on this curve: 0.1 already takes a third of the
+/// way, 0.5 nearly three quarters (Studio 0.750, six values in ten lightings).
+const INFLUENCE_GAMMA: f32 = 1.0 / 2.2;
+/// How much of its own colour an unlit particle gives into the tone curve:
+/// Studio draws greys 32 to 255 as 13 to 224 where all of it gives 20 to 237.
+const UNLIT: f32 = 0.74;
+
 /// One [`Emitter`]'s live GPU state: its own simulation, and which uploaded
 /// image it draws through.
 struct Live {
@@ -465,7 +472,8 @@ impl Particles {
                 let manner = &live.emitter.manner;
                 // `Brightness` and the place's light are the two ends of
                 // `LightInfluence`: at 1 the first has no say (Studio 0.750).
-                let light = Vec3::splat(live.emitter.gain).lerp(env_light, manner.light_influence);
+                let influence = manner.light_influence.max(0.0).powf(INFLUENCE_GAMMA);
+                let light = Vec3::splat(live.emitter.gain).lerp(env_light, influence) * UNLIT;
                 let facing = manner.facing as u32 as f32;
                 let flipbook = manner.flipbook;
                 live.simulation

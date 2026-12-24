@@ -74,6 +74,16 @@ fn quad_frame(forward: vec3<f32>, facing: vec4<f32>) -> mat2x3<f32> {
             return mat2x3<f32>(right, cross(right, along));
         }
     }
+    if (facing.w == 0.0) {
+        // Flat to the screen, not turned to the eye: near the edges of a wide
+        // view the two differ. The view projection's first two rows are the
+        // camera's right and up, scaled.
+        let m = camera.view_projection;
+        return mat2x3<f32>(
+            normalize(vec3<f32>(m[0][0], m[1][0], m[2][0])),
+            normalize(vec3<f32>(m[0][1], m[1][1], m[2][1])),
+        );
+    }
     var right = cross(up_axis, forward);
     if (dot(right, right) < 1e-6) {
         // Looking straight down/up at the particle: world-up cannot build a

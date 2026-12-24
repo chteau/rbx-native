@@ -155,7 +155,16 @@ impl Simulation {
         self.owed += emitter.rate * dt;
         while self.owed >= 1.0 && (self.particles.len() as u32) < emitter.cap {
             self.owed -= 1.0;
+            let count = self.particles.len();
             self.spawn(emitter);
+            // Born along the step, not all at its end: a slow frame would
+            // send them out in waves otherwise.
+            if let Some(particle) = self.particles.get_mut(count) {
+                let since = (self.owed / emitter.rate).min(dt);
+                particle.position += particle.velocity * since;
+                particle.rotation += particle.rot_speed * since;
+                particle.age = since.min(particle.lifetime * 0.99);
+            }
         }
     }
 
