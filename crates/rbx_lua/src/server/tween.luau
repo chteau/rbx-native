@@ -155,10 +155,16 @@ local function setState(tween, name)
 	host.setState(tween.id, Enum.PlaybackState[name].Value)
 end
 
+local function enlist(id)
+	table.insert(order, id)
+	host.playing(true)
+end
+
 local function unlist(id)
 	local i = table.find(order, id)
 	if i then
 		table.remove(order, i)
+		host.playing(#order > 0)
 	end
 end
 
@@ -225,7 +231,7 @@ local function start(tween)
 	tween.repetition = 0
 	tween.timer = 0
 	tween.phase = tween.info.DelayTime > 0 and "delay" or "play"
-	table.insert(order, tween.id)
+	enlist(tween.id)
 	setState(tween, tween.phase == "delay" and "Delayed" or "Playing")
 end
 
@@ -268,15 +274,30 @@ local function advance(tween, dt)
 	write(tween, ease(t, info.EasingStyle.Name, info.EasingDirection.Name))
 end
 
+-- What a number is to the engine, for "Unable to cast double to ...".
+local function castName(value)
+	local kind = typeof(value)
+	return if kind == "number" then "double" elseif kind == "string" or kind == "boolean" then kind else "value"
+end
+
+local function argument(n, value, kind, name)
+	if value == nil then
+		error(string.format("Argument %d missing or nil", n), 4)
+	end
+	if typeof(value) ~= kind then
+		error(string.format("Unable to cast %s to %s", castName(value), name or kind), 4)
+	end
+end
+
 local function create(_, instance, info, goals)
-	if typeof(instance) ~= "Instance" then
-		error("TweenService:Create failed because Instance is null", 3)
+	if instance ~= nil and typeof(instance) ~= "Instance" then
+		error("Unable to cast value to Object", 3)
 	end
-	if typeof(info) ~= "TweenInfo" then
-		error("Unable to cast value to TweenInfo", 3)
-	end
-	if type(goals) ~= "table" then
-		error("Unable to cast value to Dictionary", 3)
+	argument(2, info, "TweenInfo")
+	argument(3, goals, "table", "Dictionary")
+	-- Studio makes a tween of nothing too: it plays, and moves nothing.
+	if instance == nil then
+		goals = {}
 	end
 	local list = {}
 	for name, goal in goals do
@@ -314,7 +335,7 @@ local function create(_, instance, info, goals)
 		id = id,
 		object = object,
 		instance = instance,
-		target = host.id(instance),
+		target = if instance then host.id(instance) else id,
 		info = info,
 		goals = list,
 		state = "Begin",
@@ -322,19 +343,61 @@ local function create(_, instance, info, goals)
 	return object
 end
 
+local function float(value)
+	return vector.create(value, 0, 0).x
+end
+
+-- An enum argument, which may be given by name.
+local function item(enum, value)
+	return if type(value) == "string" then enum[value] else value
+end
+
+-- The critically damped spring Studio's Lua and C++ share (Game Programming
+-- Gems 4, 1.10): the new value and velocity `dt` later.
+local function smoothDamp(_, current, target, velocity, smoothTime, maxSpeed, dt)
+	for n, value in { current, target, velocity } do
+		if typeof(value) ~= typeof(current) then
+			error(string.format("Argument %d missing or nil", n), 3)
+		end
+	end
+	argument(4, smoothTime, "number")
+	smoothTime = math.max(smoothTime, 0.0001)
+	dt = dt or 1 / 60
+	local omega = 2 / smoothTime
+	local x = omega * dt
+	local decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+	local change = current - target
+	local length = if type(change) == "number" then math.abs(change) else change.Magnitude
+	local furthest = (maxSpeed or math.huge) * smoothTime
+	if length > furthest then
+		change *= furthest / length
+	end
+	local goal = current - change
+	local push = (velocity + change * omega) * dt
+	local speed = (velocity - push * omega) * decay
+	local result = goal + (change + push) * decay
+	if type(result) == "number" then
+		return float(result), float(speed)
+	end
+	return result, speed
+end
+
 local function getValue(_, alpha, style, direction)
 	if type(alpha) ~= "number" then
 		error(string.format("Unable to cast %s to float", typeof(alpha)), 3)
 	end
+	style = item(Enum.EasingStyle, style)
+	direction = item(Enum.EasingDirection, direction)
 	if style == Enum.EasingStyle.Spring or style == Enum.EasingStyle.Bezier then
 		error("TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier", 3)
 	end
-	return ease(alpha, style.Name, direction.Name)
+	return float(ease(float(alpha), style.Name, direction.Name))
 end
 
 local service = {
 	Create = create,
 	GetValue = getValue,
+	SmoothDamp = smoothDamp,
 }
 
 -- `TweenService` members.
@@ -349,7 +412,7 @@ local methods = {
 			return
 		end
 		if tween.state == "Paused" and tween.phase then
-			table.insert(order, tween.id)
+			enlist(tween.id)
 			setState(tween, tween.phase == "delay" and "Delayed" or "Playing")
 			return
 		end

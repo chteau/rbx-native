@@ -108,12 +108,15 @@ fn ray(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     table.set(
         "new",
-        lua.create_function(|_, (origin, direction): (LuaVector3, LuaVector3)| {
-            Ok(LuaRay {
-                origin: origin.0,
-                direction: direction.0,
-            })
-        })?,
+        lua.create_function(
+            |_, (origin, direction): (Option<LuaVector3>, Option<LuaVector3>)| {
+                let zero = LuaVector3::new(0.0, 0.0, 0.0);
+                Ok(LuaRay {
+                    origin: origin.unwrap_or(zero).0,
+                    direction: direction.unwrap_or(zero).0,
+                })
+            },
+        )?,
     )?;
     Ok(table)
 }

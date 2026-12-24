@@ -683,8 +683,9 @@ fn module_of(class: &str) -> Option<&'static str> {
         "MarketplaceService" => "MarketplaceService",
         "HttpService" => "HttpService",
         "PathfindingService" | "Path" => "PathfindingService",
-        "Debris" | "Players" | "Player" | "RunService" | "ContentProvider" | "ReplicatedFirst"
-        | "UserSettings" | "UserGameSettings" | "PlayerScripts" | "ScriptContext" => "Helpers",
+        "Debris" | "EncodingService" | "Players" | "Player" | "RunService" | "ContentProvider"
+        | "ReplicatedFirst" | "UserSettings" | "UserGameSettings" | "PlayerScripts"
+        | "ScriptContext" => "Helpers",
         "TeleportService" | "TeleportOptions" | "TeleportAsyncResult" => "TeleportService",
         "WebStreamClient" => "HttpService",
         "BadgeService" => "BadgeService",
@@ -772,12 +773,21 @@ const WORLD: &[(&str, &[&str])] = &[
             "GetScale",
             "ScaleTo",
             "TranslateBy",
+            "SetPrimaryPartCFrame",
+            "GetPrimaryPartCFrame",
             "AddPersistentPlayer",
             "RemovePersistentPlayer",
             "GetPersistentPlayers",
         ],
     ),
-    ("Camera", &["GetPartsObscuringTarget", "ZoomToExtents"]),
+    (
+        "Camera",
+        &[
+            "GetPartsObscuringTarget",
+            "ZoomToExtents",
+            "GetRenderCFrame",
+        ],
+    ),
     ("Beam", &["SetTextureOffset"]),
     (
         "Terrain",

@@ -766,7 +766,7 @@ fn get_service_creates_a_missing_service() {
     let output = runtime
         .run("local rs = game:GetService('RunService') print(rs.Name, rs == game:GetService('RunService'))")
         .unwrap();
-    assert_eq!(output.lines(), ["RunService true"]);
+    assert_eq!(output.lines(), ["Run Service true"]);
     let dom = runtime.dom();
     assert!(dom
         .root_refs()

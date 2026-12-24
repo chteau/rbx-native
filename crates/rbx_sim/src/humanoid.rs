@@ -236,6 +236,11 @@ impl State {
     }
 }
 
+/// Whether `Enum.HumanoidStateType` has an item called `name`.
+pub(crate) fn is_state(name: &str) -> bool {
+    State::from_name(name).is_some()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Rig {
     R6,
@@ -337,6 +342,8 @@ pub struct Humanoids {
     /// `GetState` keeps answering (Studio 0.751: a character whose parts
     /// are all gone, `RequiresNeck` off, still reads Running or Physics).
     last_state: BTreeMap<Ref, State>,
+    /// The states a script turned off on a humanoid not in the world yet.
+    disabled: BTreeMap<Ref, u32>,
     /// Live humanoids that had a neck when they stopped being run because
     /// their root changed: run again, they keep that, though the neck may
     /// be gone by then (a fall into the void takes the parts over a few
@@ -885,7 +892,7 @@ impl Humanoids {
                 running: 0.0,
                 speed: 0.0,
                 had_neck,
-                disabled: 0,
+                disabled: self.disabled.remove(&humanoid).unwrap_or(0),
                 stand,
                 hip,
                 half: [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0],
@@ -1822,6 +1829,9 @@ impl Humanoids {
     ) -> Result<CallReply, String> {
         let state_arg = |i: usize| match args.get(i) {
             Some(Arg::Enum { item, .. }) => State::from_name(item).ok_or("bad state".to_owned()),
+            // An enum argument may be given by name.
+            Some(Arg::String(item)) => State::from_name(item)
+                .ok_or("Invalid value for enum 'HumanoidStateType'".to_owned()),
             _ => Err(format!("Argument {} missing or nil", i + 1)),
         };
         match method {
@@ -1848,21 +1858,24 @@ impl Humanoids {
                 let state = state_arg(0)?;
                 let on = matches!(args.get(1), Some(Arg::Bool(true)));
                 self.register(dom, db, humanoid);
-                if let Some(c) = self.characters.get_mut(&humanoid) {
-                    if on {
-                        c.disabled &= !(1 << state.index());
-                    } else {
-                        c.disabled |= 1 << state.index();
-                    }
+                let disabled = match self.characters.get_mut(&humanoid) {
+                    Some(c) => &mut c.disabled,
+                    None => self.disabled.entry(humanoid).or_default(),
+                };
+                if on {
+                    *disabled &= !(1 << state.index());
+                } else {
+                    *disabled |= 1 << state.index();
                 }
                 Ok(CallReply::default())
             }
             "GetStateEnabled" => {
                 let state = state_arg(0)?;
-                let on = self
-                    .characters
-                    .get(&humanoid)
-                    .is_none_or(|c| c.disabled & (1 << state.index()) == 0);
+                let disabled = match self.characters.get(&humanoid) {
+                    Some(c) => c.disabled,
+                    None => self.disabled.get(&humanoid).copied().unwrap_or(0),
+                };
+                let on = disabled & (1 << state.index()) == 0;
                 Ok(CallReply::value(Arg::Bool(on)))
             }
             "Move" => {

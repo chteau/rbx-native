@@ -97,7 +97,7 @@ pub(super) struct CommandBarHooks;
 /// The services Studio's edit DataModel holds from the start (Studio 0.748,
 /// `game:GetChildren()` from its command bar), which `game.<Name>` reaches
 /// there without a `GetService` first.
-const STUDIO_EDIT_SERVICES: [&str; 112] = [
+pub(crate) const STUDIO_EDIT_SERVICES: [&str; 112] = [
     "AnalyticsService",
     "AnimationClipProvider",
     "AssetService",
@@ -230,6 +230,9 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
+        if let Some(value) = crate::server::edit::member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
         if let Some(value) = crate::engine::edit_physics::member(lua, ctx, referent, class, key)? {
             return Ok(Some(value));
         }
@@ -282,6 +285,7 @@ impl Hooks for CommandBarHooks {
         key: &str,
         value: &Value,
     ) -> Result<bool> {
+        crate::property::refuse_read_only(ctx, class, key)?;
         events::new_index(lua, ctx, referent, class, key, value)
     }
 
@@ -294,7 +298,23 @@ impl Hooks for CommandBarHooks {
         STUDIO_EDIT_SERVICES.contains(&name)
     }
 
+    fn fallback(
+        &self,
+        lua: &Lua,
+        ctx: &Ctx,
+        referent: Ref,
+        class: &str,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        crate::server::edit::fallback(lua, ctx, referent, class, key)
+    }
+
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
+        // Loaded is something a game does; Studio's edit DataModel never.
+        if key == "IsLoaded" {
+            let f = lua.create_function(|_, _: mlua::MultiValue| Ok(false))?;
+            return Ok(Some(Value::Function(f)));
+        }
         if let Some(value) = crate::studio::game_member(lua, key)? {
             return Ok(Some(value));
         }

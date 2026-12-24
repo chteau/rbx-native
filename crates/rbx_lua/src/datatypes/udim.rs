@@ -195,7 +195,8 @@ pub(crate) fn udim2(lua: &Lua) -> Result<Table> {
     )?;
     table.set(
         "fromScale",
-        lua.create_function(|_, (x, y): (f32, f32)| {
+        lua.create_function(|_, (x, y): (Option<f32>, Option<f32>)| {
+            let (x, y) = (x.unwrap_or_default(), y.unwrap_or_default());
             Ok(LuaUDim2(UDim2 {
                 x: UDim {
                     scale: x,
@@ -212,7 +213,8 @@ pub(crate) fn udim2(lua: &Lua) -> Result<Table> {
         "fromOffset",
         // Any number goes, cut to an integer the way `UDim2.new` cuts it
         // (a NaN or an infinity from a script's maths doesn't throw).
-        lua.create_function(|_, (x, y): (f64, f64)| {
+        lua.create_function(|_, (x, y): (Option<f64>, Option<f64>)| {
+            let (x, y) = (x.unwrap_or_default(), y.unwrap_or_default());
             Ok(LuaUDim2(UDim2 {
                 x: UDim {
                     scale: 0.0,

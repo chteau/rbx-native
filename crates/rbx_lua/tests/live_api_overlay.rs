@@ -104,9 +104,9 @@ fn a_script_drives_a_class_only_the_overlay_has() {
     assert_eq!(
         warnings,
         [
-            "FutureWidget.Simulate isn't simulated by Local Run yet",
-            "FutureWidget.Reset isn't simulated by Local Run yet",
-            "FutureWidget.Pulsed isn't simulated by Local Run yet",
+            "FutureWidget.Simulate isn't implemented yet",
+            "FutureWidget.Reset isn't implemented yet",
+            "FutureWidget.Pulsed isn't implemented yet",
         ]
     );
     let printed: Vec<&String> = output
@@ -120,7 +120,7 @@ fn a_script_drives_a_class_only_the_overlay_has() {
         printed,
         [
             "0.5 Enum.FutureMode.Wild true Glow,glow,Mode",
-            "table 0 nil",
+            "table 0",
             "RBXScriptConnection true",
             "false Nope is not a valid member of FutureWidget \"Workspace.Widget\"",
         ]

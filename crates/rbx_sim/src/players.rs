@@ -1232,6 +1232,10 @@ pub(crate) fn call(
         ("Players", "GetPlayerByUserId") => {
             let id = match args.first() {
                 Some(Arg::Number(n)) => *n as i64,
+                Some(Arg::String(s)) => match s.trim().parse::<f64>() {
+                    Ok(n) => n as i64,
+                    Err(_) => return Err("Unable to cast string to User".into()),
+                },
                 _ => return Err("Argument 1 missing or nil".into()),
             };
             let found = players_of(dom).into_iter().find(|p| {
@@ -1380,6 +1384,13 @@ pub(crate) fn model_move_to(
     model: Ref,
     args: &[Arg],
 ) -> Result<CallReply, String> {
+    // Out of the world there is nowhere to move it: Studio leaves it be.
+    let in_world = std::iter::successors(Some(model), |r| dom.parent(*r))
+        .filter_map(|r| dom.get(r))
+        .any(|i| db.is_subclass_of(i.class(), "WorldRoot"));
+    if !in_world {
+        return Ok(CallReply::default());
+    }
     use rapier3d::parry::bounding_volume::BoundingVolume;
     use rapier3d::parry::query::{cast_shapes, intersection_test, ShapeCastOptions};
     use rapier3d::prelude::{Pose, SharedShape, Vector};

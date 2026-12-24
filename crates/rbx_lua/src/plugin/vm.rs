@@ -42,8 +42,6 @@ pub(crate) fn build(env: Rc<Env>) -> Result<Lua> {
     globals.set("warn", output_function(&lua, OutputKind::Warn)?)?;
     super::require::install(&lua)?;
     globals.set("require", super::require::require_for(&lua, Value::Nil)?)?;
-    // Deprecated spellings Roblox still answers to.
-    globals.set("Game", globals.get::<Value>("game")?)?;
 
     crate::engine::install(&lua, env.engine.clone())?;
     plugin_object::install(&lua)?;

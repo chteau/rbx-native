@@ -146,6 +146,17 @@ fn selector_matches(engine: &Engine, selector: &Selector, root: Ref, referent: R
         && steps_match(engine, &selector.ancestors, selector.anchor, root, referent)
 }
 
+/// `Instance:QueryDescendants`: what matches `selector` under `root`, in
+/// `GetDescendants` order.
+pub(crate) fn query_descendants(lua: &Lua, root: Ref, selector: &str) -> Result<Vec<Ref>> {
+    let engine = crate::engine::engine(lua);
+    let query = Query::parse(selector, engine.ctx.database()).map_err(mlua::Error::runtime)?;
+    let mut found = crate::instance::tree::descendants(&engine.ctx.dom(), root);
+    found
+        .retain(|referent| (query.0.iter()).any(|s| selector_matches(&engine, s, root, *referent)));
+    Ok(found)
+}
+
 /// Whether `from`'s ancestors strictly under `root` satisfy `steps`, the
 /// nearest first; with no steps left, how the leftmost hangs off the root.
 fn steps_match(

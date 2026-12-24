@@ -385,6 +385,17 @@ fn plugin_member(lua: &Lua, key: &str) -> Result<Value> {
 }
 
 impl Hooks for PluginHooks {
+    fn fallback(
+        &self,
+        lua: &Lua,
+        ctx: &Ctx,
+        referent: Ref,
+        class: &str,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        crate::server::edit::fallback(lua, ctx, referent, class, key)
+    }
+
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
         if let Some(value) = crate::studio::game_member(lua, key)? {
             return Ok(Some(value));
@@ -462,6 +473,7 @@ impl Hooks for PluginHooks {
         key: &str,
         value: &Value,
     ) -> Result<bool> {
+        crate::property::refuse_read_only(ctx, class, key)?;
         if events::new_index(lua, ctx, referent, class, key, value)? {
             return Ok(true);
         }

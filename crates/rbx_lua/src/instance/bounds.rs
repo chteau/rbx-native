@@ -47,15 +47,15 @@ pub(super) fn bounding_box(
                 if corner & 4 == 0 { -half[2] } else { half[2] },
             ];
             let m = frame.rotation;
-            let world = [
-                frame.position.x + m[0] * local[0] + m[1] * local[1] + m[2] * local[2],
-                frame.position.y + m[3] * local[0] + m[4] * local[1] + m[5] * local[2],
-                frame.position.z + m[6] * local[0] + m[7] * local[1] + m[8] * local[2],
-            ];
+            // From the pivot, so a model far from the origin measures the
+            // same as one on it.
             let d = [
-                world[0] - pivot.position.x,
-                world[1] - pivot.position.y,
-                world[2] - pivot.position.z,
+                frame.position.x - pivot.position.x
+                    + (m[0] * local[0] + m[1] * local[1] + m[2] * local[2]),
+                frame.position.y - pivot.position.y
+                    + (m[3] * local[0] + m[4] * local[1] + m[5] * local[2]),
+                frame.position.z - pivot.position.z
+                    + (m[6] * local[0] + m[7] * local[1] + m[8] * local[2]),
             ];
             for axis in 0..3 {
                 let value = r[axis] * d[0] + r[3 + axis] * d[1] + r[6 + axis] * d[2];

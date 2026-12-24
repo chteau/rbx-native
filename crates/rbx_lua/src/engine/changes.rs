@@ -265,7 +265,7 @@ impl Firing<'_> {
 }
 
 /// What Roblox fires for a script's write to `name` on a `class`, measured
-/// in Studio (each write's `Changed` names, sorted): a part's move fires its
+/// in Studio (each write's `Changed` names): a part's move fires its
 /// views and the assembly's centre of mass, a colour its `BrickColor`, what
 /// weighs its assembly's mass, a text its derived text. `TextBounds` is
 /// left out: it fires on its own when the bounds move.
@@ -273,14 +273,14 @@ fn derived(db: &ReflectionDatabase, class: &str, name: &str) -> Option<&'static 
     let is = |base| db.is_subclass_of(class, base);
     Some(match name {
         "CFrame" if is("BasePart") => &[
-            "AssemblyCenterOfMass",
             "CFrame",
-            "Orientation",
             "Position",
+            "AssemblyCenterOfMass",
+            "Orientation",
             "Rotation",
         ],
         "Color" if is("BasePart") => &["BrickColor", "Color"],
-        "Size" if is("BasePart") => &["AssemblyMass", "Mass", "Size"],
+        "Size" if is("BasePart") => &["Size", "AssemblyMass", "Mass"],
         "Anchored" if is("BasePart") => &["Anchored", "AssemblyCenterOfMass", "AssemblyMass"],
         "Massless" if is("BasePart") => &["AssemblyMass", "Massless"],
         "Shape" if is("BasePart") => &["AssemblyCenterOfMass", "AssemblyMass", "Shape"],
@@ -299,13 +299,19 @@ fn derived(db: &ReflectionDatabase, class: &str, name: &str) -> Option<&'static 
         }
         "BackgroundColor3" if is("GuiObject") => &["BackgroundColor", "BackgroundColor3"],
         "CFrame" if class == "Camera" => &["CFrame", "CoordinateFrame"],
-        "Font" if matches!(class, "TextLabel" | "TextButton" | "TextBox") => &["Font", "FontFace"],
+        // The two are written together, `FontFace` first: it tells for both.
+        "FontFace" if has_font(class) => &["Font", "FontFace"],
+        "Font" if has_font(class) => &[],
         "FieldOfView" if class == "Camera" => {
             &["DiagonalFieldOfView", "FieldOfView", "MaxAxisFieldOfView"]
         }
         "Disabled" if is("BaseScript") => &["Disabled", "Enabled"],
         _ => return None,
     })
+}
+
+fn has_font(class: &str) -> bool {
+    matches!(class, "TextLabel" | "TextButton" | "TextBox")
 }
 
 /// What a script's write to an attachment's frame fires: the frame and its
@@ -382,10 +388,10 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
             Change::Property { referent, name }
                 if name != "Tags" && !engine.signals.borrow().may_listen(*referent) => {}
             Change::Property { referent, name } => firing.property(&ctx, *referent, name)?,
-            // Gone by now (an undo took back an insert): its `Destroying`
-            // comes from `Removed`, and a `ChildAdded` handler reading the
-            // child's `Name` would only hit a destroyed instance.
-            Change::Parent { referent, .. } if ctx.dom().get(*referent).is_none() => {}
+            // Gone without a trace (an undo took back an insert): a
+            // `ChildAdded` handler couldn't even read its `Name`. One a
+            // script destroyed since still can, and Studio still tells.
+            Change::Parent { referent, .. } if ctx.dom().get_or_destroyed(*referent).is_none() => {}
             Change::Parent { referent, old, new } => firing.parent(*referent, *old, *new)?,
             Change::Added(referent) => {
                 // `new_instance` with a parent logs the parenting too; that

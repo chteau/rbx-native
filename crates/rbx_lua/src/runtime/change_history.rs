@@ -76,6 +76,9 @@ pub(super) fn member(lua: &Lua, key: &str) -> Result<Option<Value>> {
         "TryBeginRecording" if read(lua, |h| h.recording) => {
             lua.create_function(|_, _: Variadic<Value>| Ok(Value::Nil))?
         }
+        // The editor makes one step of a whole run by itself, so there is
+        // nothing to mark in the middle of one and no recording to end.
+        "SetWaypoint" | "FinishRecording" => lua.create_function(|_, _: Variadic<Value>| Ok(()))?,
         _ => return Ok(None),
     };
     Ok(Some(Value::Function(function)))
@@ -103,7 +106,7 @@ mod tests {
         let mut runtime = Runtime::new(dom, ReflectionDatabase::embedded()).unwrap();
         runtime.set_history(undo.map(Into::into), redo.map(Into::into));
         let mut lines = runtime.run(PROBE).unwrap().lines().to_vec();
-        lines.retain(|line| !line.contains("isn't simulated"));
+        lines.retain(|line| !line.contains("isn't implemented"));
         lines
     }
 

@@ -10,15 +10,15 @@ use super::{LuaCFrame, IDENTITY};
 use crate::datatypes::vector3::LuaVector3;
 use crate::datatypes::{located, number_arg, typeof_name};
 
-fn v3(x: f32, y: f32, z: f32) -> Vector3Data {
+pub(super) fn v3(x: f32, y: f32, z: f32) -> Vector3Data {
     Vector3Data { x, y, z }
 }
 
-fn dot(a: Vector3Data, b: Vector3Data) -> f32 {
+pub(super) fn dot(a: Vector3Data, b: Vector3Data) -> f32 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-fn cross(a: Vector3Data, b: Vector3Data) -> Vector3Data {
+pub(super) fn cross(a: Vector3Data, b: Vector3Data) -> Vector3Data {
     v3(
         a.y * b.z - a.z * b.y,
         a.z * b.x - a.x * b.z,
@@ -26,7 +26,7 @@ fn cross(a: Vector3Data, b: Vector3Data) -> Vector3Data {
     )
 }
 
-fn scale(a: Vector3Data, s: f32) -> Vector3Data {
+pub(super) fn scale(a: Vector3Data, s: f32) -> Vector3Data {
     v3(a.x * s, a.y * s, a.z * s)
 }
 
@@ -34,7 +34,7 @@ fn sub(a: Vector3Data, b: Vector3Data) -> Vector3Data {
     v3(a.x - b.x, a.y - b.y, a.z - b.z)
 }
 
-fn unit(a: Vector3Data) -> Option<Vector3Data> {
+pub(super) fn unit(a: Vector3Data) -> Option<Vector3Data> {
     let m = dot(a, a).sqrt();
     (m > 1e-12).then(|| scale(a, 1.0 / m))
 }
@@ -138,9 +138,23 @@ pub(crate) fn matrix_to_quat(c: &LuaCFrame) -> [f32; 4] {
 
 fn from_axis_angle(axis: Vector3Data, angle: f32) -> LuaCFrame {
     // A zero axis divides by zero: Roblox hands back a NaN rotation.
-    let axis = scale(axis, 1.0 / dot(axis, axis).sqrt());
-    let (s, c) = (angle / 2.0).sin_cos();
-    quat_to_matrix([axis.x * s, axis.y * s, axis.z * s, c], v3(0.0, 0.0, 0.0))
+    let Vector3Data { x, y, z } = scale(axis, 1.0 / dot(axis, axis).sqrt());
+    let (s, c) = angle.sin_cos();
+    let t = 1.0 - c;
+    LuaCFrame(CFrameData {
+        position: v3(0.0, 0.0, 0.0),
+        rotation: [
+            t * x * x + c,
+            t * x * y - s * z,
+            t * x * z + s * y,
+            t * x * y + s * z,
+            t * y * y + c,
+            t * y * z - s * x,
+            t * x * z - s * y,
+            t * y * z + s * x,
+            t * z * z + c,
+        ],
+    })
 }
 
 fn to_axis_angle(c: &LuaCFrame) -> (Vector3Data, f32) {
@@ -158,7 +172,7 @@ fn to_axis_angle(c: &LuaCFrame) -> (Vector3Data, f32) {
     }
 }
 
-fn to_euler_xyz(c: &LuaCFrame) -> (f32, f32, f32) {
+pub(crate) fn to_euler_xyz(c: &LuaCFrame) -> (f32, f32, f32) {
     let r = &c.0.rotation;
     let ry = r[2].clamp(-1.0, 1.0).asin();
     if r[2].abs() < 0.99999 {
@@ -279,6 +293,13 @@ fn construct(lua: &Lua, args: Vec<Value>) -> Result<LuaCFrame> {
                 rotation,
             }))
         }
+        2 => Err(located(
+            lua,
+            &format!(
+                "invalid argument #1 to 'new' (Vector3 expected, got {})",
+                typeof_name(&args[0])
+            ),
+        )),
         _ => Err(mlua::Error::runtime(
             "CFrame.new called with an invalid argument list",
         )),

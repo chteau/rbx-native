@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use mlua::{AnyUserData, Lua, Result, Value};
+use mlua::{AnyUserData, FromLuaMulti, Lua, MultiValue, Result, Value};
 use rbx_dom::{CFrameData, Ref, Vector3Data, WeakDom};
 
 use super::Physics;
@@ -52,6 +52,16 @@ impl QueryFilter {
             at = dom.parent(here);
         }
         false
+    }
+}
+
+/// A method's arguments, `self` first, a wrong one worded as an instance
+/// method's ("Argument 2 missing or nil") and not a plain function's.
+struct OnInstance<A>(A);
+
+impl<A: FromLuaMulti> FromLuaMulti for OnInstance<A> {
+    fn from_lua_multi(args: MultiValue, lua: &Lua) -> Result<Self> {
+        A::from_lua_args(args, 1, Some("LuaInstance.query"), lua).map(OnInstance)
     }
 }
 
@@ -262,12 +272,12 @@ pub(super) fn member(
     let function = match key {
         "Raycast" => lua.create_function(
             move |lua,
-                  (_, origin, direction, params): (
+                  OnInstance((_, origin, direction, params)): OnInstance<(
                 Value,
                 LuaVector3,
                 LuaVector3,
                 Option<AnyUserData>,
-            )| {
+            )>| {
                 let filter = raycast_filter(&params)?;
                 let hit = physics.raycast(array(origin.0), array(direction.0), &filter);
                 hit_value(lua, &ctx, hit)
@@ -275,13 +285,13 @@ pub(super) fn member(
         )?,
         "Blockcast" => lua.create_function(
             move |lua,
-                  (_, cframe, size, direction, params): (
+                  OnInstance((_, cframe, size, direction, params)): OnInstance<(
                 Value,
                 LuaCFrame,
                 LuaVector3,
                 LuaVector3,
                 Option<AnyUserData>,
-            )| {
+            )>| {
                 let filter = raycast_filter(&params)?;
                 let hit = physics.shapecast(
                     &QueryShape::Box(array(size.0)),
@@ -294,13 +304,13 @@ pub(super) fn member(
         )?,
         "Spherecast" => lua.create_function(
             move |lua,
-                  (_, position, radius, direction, params): (
+                  OnInstance((_, position, radius, direction, params)): OnInstance<(
                 Value,
                 LuaVector3,
                 f64,
                 LuaVector3,
                 Option<AnyUserData>,
-            )| {
+            )>| {
                 let filter = raycast_filter(&params)?;
                 let hit = physics.shapecast(
                     &QueryShape::Ball(radius),
@@ -313,12 +323,12 @@ pub(super) fn member(
         )?,
         "Shapecast" => lua.create_function(
             move |lua,
-                  (_, part, direction, params): (
+                  OnInstance((_, part, direction, params)): OnInstance<(
                 Value,
                 AnyUserData,
                 LuaVector3,
                 Option<AnyUserData>,
-            )| {
+            )>| {
                 let part = part_ref(&part)?;
                 let from = cframe_of_part(lua, &ctx, part)?;
                 let filter = raycast_filter(&params)?;
@@ -329,40 +339,43 @@ pub(super) fn member(
         )?,
         "GetPartBoundsInBox" => lua.create_function(
             move |lua,
-                  (_, cframe, size, params): (
+                  OnInstance((_, cframe, size, params)): OnInstance<(
                 Value,
                 LuaCFrame,
                 LuaVector3,
                 Option<AnyUserData>,
-            )| {
+            )>| {
                 let filter = overlap_filter(&params)?;
                 let found =
                     physics.overlap(&QueryShape::Box(array(size.0)), &cframe.0, false, &filter);
                 instances(lua, &ctx, found)
             },
         )?,
-        "GetPartBoundsInRadius" => {
-            lua.create_function(
-                move |lua,
-                      (_, position, radius, params): (
-                    Value,
-                    LuaVector3,
-                    f64,
-                    Option<AnyUserData>,
-                )| {
-                    let filter = overlap_filter(&params)?;
-                    let found = physics.overlap(
-                        &QueryShape::Ball(radius),
-                        &cframe_at(position.0),
-                        false,
-                        &filter,
-                    );
-                    instances(lua, &ctx, found)
-                },
-            )?
-        }
+        "GetPartBoundsInRadius" => lua.create_function(
+            move |lua,
+                  OnInstance((_, position, radius, params)): OnInstance<(
+                Value,
+                LuaVector3,
+                f64,
+                Option<AnyUserData>,
+            )>| {
+                let filter = overlap_filter(&params)?;
+                let found = physics.overlap(
+                    &QueryShape::Ball(radius),
+                    &cframe_at(position.0),
+                    false,
+                    &filter,
+                );
+                instances(lua, &ctx, found)
+            },
+        )?,
         "GetPartsInPart" => lua.create_function(
-            move |lua, (_, part, params): (Value, AnyUserData, Option<AnyUserData>)| {
+            move |lua,
+                  OnInstance((_, part, params)): OnInstance<(
+                Value,
+                AnyUserData,
+                Option<AnyUserData>,
+            )>| {
                 let part = part_ref(&part)?;
                 let at = cframe_of_part(lua, &ctx, part)?;
                 let filter = overlap_filter(&params)?;

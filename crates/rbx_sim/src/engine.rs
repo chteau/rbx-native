@@ -183,7 +183,7 @@ pub(crate) fn call(
         };
     }
     if crate::teams::is_method(class, method) {
-        return Ok(crate::teams::call(&dom, db, referent));
+        return crate::teams::call(&dom, db, referent);
     }
     // `Emit(count)` (16 when not given) and `Clear()`, for the renderer.
     if matches!(class, "ParticleEmitter" | "ParticleEmitter2D") {

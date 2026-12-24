@@ -215,10 +215,18 @@ pub(crate) fn color_sequence_keypoint(lua: &Lua) -> Result<Table> {
 }
 
 const NUMBER_SEQUENCE_USAGE: &str =
-    "NumberSequence.new expects a number, two numbers, or a table of keypoints";
+    "NumberSequence.new(): table of NumberSequenceKeypoints expected.";
 
 /// Studio's refusal of a keypoint list that doesn't span 0 to 1.
-fn ends(what: &str, mut times: impl DoubleEndedIterator<Item = f32>) -> Result<()> {
+fn ends(
+    what: &str,
+    mut times: impl DoubleEndedIterator<Item = f32> + ExactSizeIterator,
+) -> Result<()> {
+    if times.len() < 2 {
+        return Err(mlua::Error::runtime(format!(
+            "{what}: requires at least 2 keypoints"
+        )));
+    }
     if times.next() != Some(0.0) {
         return Err(mlua::Error::runtime(format!(
             "{what} must start at time=0.0"
@@ -241,9 +249,6 @@ pub(crate) fn number_sequence(lua: &Lua) -> Result<Table> {
                 let mut keypoints = Vec::new();
                 for keypoint in points.sequence_values::<LuaNumberSequenceKeypoint>() {
                     keypoints.push(keypoint?.0);
-                }
-                if keypoints.is_empty() {
-                    return Err(mlua::Error::runtime(NUMBER_SEQUENCE_USAGE));
                 }
                 ends("NumberSequence", keypoints.iter().map(|k| k.time))?;
                 Ok(LuaNumberSequence(NumberSequence { keypoints }))
@@ -290,8 +295,7 @@ pub(crate) fn number_sequence(lua: &Lua) -> Result<Table> {
     Ok(table)
 }
 
-const COLOR_SEQUENCE_USAGE: &str =
-    "ColorSequence.new expects a Color3, two Color3s, or a table of keypoints";
+const COLOR_SEQUENCE_USAGE: &str = "ColorSequence.new(): table of ColorSequenceKeypoints expected.";
 
 pub(crate) fn color_sequence(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
@@ -302,9 +306,6 @@ pub(crate) fn color_sequence(lua: &Lua) -> Result<Table> {
                 let mut keypoints = Vec::new();
                 for keypoint in points.sequence_values::<LuaColorSequenceKeypoint>() {
                     keypoints.push(keypoint?.0);
-                }
-                if keypoints.is_empty() {
-                    return Err(mlua::Error::runtime(COLOR_SEQUENCE_USAGE));
                 }
                 ends("ColorSequence", keypoints.iter().map(|k| k.time))?;
                 Ok(LuaColorSequence(ColorSequence { keypoints }))

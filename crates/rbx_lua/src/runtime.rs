@@ -10,6 +10,7 @@ mod resume;
 mod selection;
 #[cfg(test)]
 mod tests;
+mod wording;
 
 use std::cell::{Ref as CellRef, RefCell};
 use std::fmt;
@@ -30,7 +31,7 @@ use crate::output::{LineKind, Output};
 use crate::LuaError;
 
 pub(crate) use globals::{install_globals, install_shared, printidentity};
-pub(crate) use host::{compile_in, install_require};
+pub(crate) use host::{compile_in, install_require, STUDIO_EDIT_SERVICES};
 use host::{CommandBar, CommandBarHooks};
 pub use report::Reported;
 

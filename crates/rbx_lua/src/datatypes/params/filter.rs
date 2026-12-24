@@ -11,6 +11,7 @@ use rbx_dom::{Ref, Vector3Data};
 
 use crate::ctx::Ctx;
 use crate::datatypes::vector3::LuaVector3;
+use crate::datatypes::{g9, typeof_name};
 use crate::instance::LuaInstance;
 use crate::lua_enum::LuaEnumItem;
 
@@ -24,6 +25,11 @@ fn enum_item(lua: &Lua, enum_name: &str, item: &str) -> Result<AnyUserData> {
 
 /// The name of an `Enum.<enum_name>` item, rejecting items of other enums.
 fn enum_item_name(value: &Value, enum_name: &str) -> Result<String> {
+    if matches!(value, Value::String(_)) {
+        return Err(mlua::Error::runtime(format!(
+            "Invalid value for enum '{enum_name}'"
+        )));
+    }
     if let Value::UserData(data) = value {
         let matches = data
             .borrow::<LuaEnumItem>()
@@ -34,7 +40,7 @@ fn enum_item_name(value: &Value, enum_name: &str) -> Result<String> {
     }
     Err(mlua::Error::runtime(format!(
         "Enum.{enum_name} item expected, got {}",
-        value.type_name()
+        typeof_name(value)
     )))
 }
 
@@ -46,7 +52,7 @@ fn instance_arg(value: &Value) -> Result<LuaInstance> {
     }
     Err(mlua::Error::runtime(format!(
         "Instance expected, got {}",
-        value.type_name()
+        typeof_name(value)
     )))
 }
 
@@ -75,7 +81,10 @@ macro_rules! filter_fields {
         $fields.add_field_method_get("FilterDescendantsInstances", |lua, this| {
             lua.create_sequence_from(this.held.iter().cloned())
         });
-        $fields.add_field_method_set("FilterDescendantsInstances", |_, this, table: Table| {
+        $fields.add_field_method_set("FilterDescendantsInstances", |_, this, list: Value| {
+            let Value::Table(table) = list else {
+                return Err(mlua::Error::runtime("Invalid value type; expected a table"));
+            };
             this.held = instances_from_table(&table)?;
             this.filter = this.held.iter().map(LuaInstance::referent).collect();
             Ok(())
@@ -91,6 +100,11 @@ macro_rules! filter_fields {
             this.include = is_include(&enum_item_name(&value, "RaycastFilterType")?);
             Ok(())
         });
+        $fields.add_field_method_get("BruteForceAllSlow", |_, this| Ok(this.brute_force));
+        $fields.add_field_method_set("BruteForceAllSlow", |_, this, on: bool| {
+            this.brute_force = on;
+            Ok(())
+        });
         $fields.add_field_method_get("CollisionGroup", |_, this| Ok(this.collision_group.clone()));
         $fields.add_field_method_set("CollisionGroup", |_, this, group: String| {
             this.collision_group = group;
@@ -104,8 +118,32 @@ macro_rules! filter_fields {
     };
 }
 
+fn no_member(key: &Value, of: &str) -> mlua::Error {
+    match key.to_string() {
+        Ok(key) => mlua::Error::runtime(format!("{key} is not a valid member of {of}")),
+        Err(error) => error,
+    }
+}
+
+/// The end of `tostring(params)`, the fields both kinds have.
+fn shared_text(brute_force: bool, respect: bool, group: &str, held: &[LuaInstance]) -> String {
+    let names: Vec<String> = held.iter().map(LuaInstance::display_name).collect();
+    format!(
+        "BruteForceAllSlow={brute_force}, RespectCanCollide={respect}, CollisionGroup={group}, \
+         FilterDescendantsInstances={{{}}}",
+        names.join(", ")
+    )
+}
+
 macro_rules! filter_methods {
-    ($methods:ident) => {
+    ($methods:ident, $name:literal) => {
+        $methods.add_meta_function(MetaMethod::Index, |_, (_, key): (Value, Value)| {
+            Err::<Value, _>(no_member(&key, $name))
+        });
+        $methods.add_meta_function(
+            MetaMethod::NewIndex,
+            |_, (_, key, _): (Value, Value, Value)| Err::<(), _>(no_member(&key, $name)),
+        );
         $methods.add_method_mut("AddToFilter", |_, this, value: Value| {
             let added = instances_from_value(&value)?;
             this.filter.extend(added.iter().map(LuaInstance::referent));
@@ -125,6 +163,8 @@ pub(crate) struct LuaRaycastParams {
     pub(crate) collision_group: String,
     pub(crate) respect_can_collide: bool,
     pub(crate) brute_force: bool,
+    margin: f32,
+    size_gradient: f32,
 }
 
 impl LuaRaycastParams {
@@ -137,6 +177,8 @@ impl LuaRaycastParams {
             collision_group: "Default".to_string(),
             respect_can_collide: false,
             brute_force: false,
+            margin: 0.0,
+            size_gradient: 0.0,
         }
     }
 }
@@ -150,15 +192,34 @@ impl UserData for LuaRaycastParams {
             this.ignore_water = on;
             Ok(())
         });
-        fields.add_field_method_get("BruteForceAllSlow", |_, this| Ok(this.brute_force));
-        fields.add_field_method_set("BruteForceAllSlow", |_, this, on: bool| {
-            this.brute_force = on;
+        fields.add_field_method_get("Margin", |_, this| Ok(this.margin));
+        fields.add_field_method_set("Margin", |_, this, margin: f32| {
+            this.margin = margin;
+            Ok(())
+        });
+        fields.add_field_method_get("SizeGradient", |_, this| Ok(this.size_gradient));
+        fields.add_field_method_set("SizeGradient", |_, this, gradient: f32| {
+            this.size_gradient = gradient;
             Ok(())
         });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        filter_methods!(methods);
+        filter_methods!(methods, "RaycastParams");
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(format!(
+                "RaycastParams{{IgnoreWater={}, Margin={}, SizeGradient={}, {}}}",
+                this.ignore_water,
+                g9(this.margin),
+                g9(this.size_gradient),
+                shared_text(
+                    this.brute_force,
+                    this.respect_can_collide,
+                    &this.collision_group,
+                    &this.held
+                )
+            ))
+        });
     }
 }
 
@@ -171,6 +232,8 @@ pub(crate) struct LuaOverlapParams {
     pub(crate) collision_group: String,
     pub(crate) respect_can_collide: bool,
     pub(crate) max_parts: u32,
+    brute_force: bool,
+    tolerance: f32,
 }
 
 impl LuaOverlapParams {
@@ -182,6 +245,8 @@ impl LuaOverlapParams {
             collision_group: "Default".to_string(),
             respect_can_collide: false,
             max_parts: 0,
+            brute_force: false,
+            tolerance: 0.0,
         }
     }
 }
@@ -190,6 +255,11 @@ impl UserData for LuaOverlapParams {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "OverlapParams");
         filter_fields!(fields);
+        fields.add_field_method_get("Tolerance", |_, this| Ok(this.tolerance));
+        fields.add_field_method_set("Tolerance", |_, this, tolerance: f32| {
+            this.tolerance = tolerance;
+            Ok(())
+        });
         fields.add_field_method_get("MaxParts", |_, this| Ok(this.max_parts));
         fields.add_field_method_set("MaxParts", |_, this, count: u32| {
             this.max_parts = count;
@@ -198,7 +268,20 @@ impl UserData for LuaOverlapParams {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        filter_methods!(methods);
+        filter_methods!(methods, "OverlapParams");
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            Ok(format!(
+                "OverlapParams{{MaxParts={}, Tolerance={}, {}}}",
+                this.max_parts,
+                g9(this.tolerance),
+                shared_text(
+                    this.brute_force,
+                    this.respect_can_collide,
+                    &this.collision_group,
+                    &this.held
+                )
+            ))
+        });
     }
 }
 
@@ -264,6 +347,26 @@ impl UserData for LuaRaycastResult {
                 this.ctx.clone(),
             )
             .interned(lua)
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_function(MetaMethod::Index, |_, (_, key): (Value, Value)| {
+            Err::<Value, _>(mlua::Error::runtime(format!(
+                "'{}' is not a valid member of RaycastResult",
+                key.to_string()?
+            )))
+        });
+        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
+            let dom = this.ctx.dom();
+            let hit = dom.get(this.instance).map_or("nil", |i| i.name());
+            let text = |v: Vector3Data| [v.x, v.y, v.z].map(g9).join(", ");
+            Ok(format!(
+                "RaycastResult{{{hit} @ {}; normal = {}; material = {}}}",
+                text(this.position),
+                text(this.normal),
+                this.material
+            ))
         });
     }
 }

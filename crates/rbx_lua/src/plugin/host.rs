@@ -118,7 +118,7 @@ impl PluginHost {
                 let signals = env.engine.signals.borrow();
                 // A `MessageOut` connection hears the editor's own lines too,
                 // which arrive with no dispatch of their own.
-                crate::engine::frame::listened(&signals)
+                crate::engine::frame::listened(&env.engine)
                     || signals
                         .connections
                         .iter()

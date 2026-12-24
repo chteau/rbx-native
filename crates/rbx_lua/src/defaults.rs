@@ -162,7 +162,7 @@ pub(crate) fn apply(ctx: &Ctx, class: &str, referent: Ref) {
         "Part" => {
             let _ = dom.set_property(referent, "shape", Variant::Enum(PART_TYPE_BLOCK));
         }
-        "TrussPart" => {
+        "TrussPart" | "CornerWedgePart" => {
             let size = Vector3Data {
                 x: 2.0,
                 y: 2.0,
@@ -174,20 +174,117 @@ pub(crate) fn apply(ctx: &Ctx, class: &str, referent: Ref) {
     }
 }
 
-/// The `Name` `Instance.new` gives `class`: its class name, except where
-/// Studio's reads otherwise.
+/// The `Name` a new `class` starts with: its class name, except where
+/// Studio's reads otherwise (every creatable class compared, Studio 0.751).
 pub(crate) fn name(class: &str) -> &str {
     match class {
-        "IntValue" | "NumberValue" | "StringValue" | "BoolValue" | "ObjectValue"
-        | "CFrameValue" | "Vector3Value" => "Value",
+        "IntValue"
+        | "NumberValue"
+        | "StringValue"
+        | "BoolValue"
+        | "ObjectValue"
+        | "CFrameValue"
+        | "Vector3Value"
+        | "Color3Value"
+        | "BrickColorValue"
+        | "RayValue"
+        | "BinaryStringValue"
+        | "IntConstrainedValue"
+        | "DoubleConstrainedValue" => "Value",
+        "BindableEvent" => "Event",
+        "BindableFunction" => "Function",
+        "SpecialMesh" | "BlockMesh" | "CylinderMesh" | "FileMesh" => "Mesh",
         "BloomEffect" => "Bloom",
         "BlurEffect" => "Blur",
         "ColorCorrectionEffect" => "ColorCorrection",
+        "ColorGradingEffect" => "ColorGrading",
         "SunRaysEffect" => "SunRays",
         "DepthOfFieldEffect" => "DepthOfField",
-        "SpecialMesh" => "Mesh",
         "WedgePart" => "Wedge",
+        "CornerWedgePart" => "CornerWedge",
         "TrussPart" => "Truss",
+        "UnionOperation" => "Union",
+        "IntersectOperation" => "Intersection",
+        "NegateOperation" => "NegativePart",
+        "BodyColors" => "Body Colors",
+        "Shirt" | "Pants" => "Clothing",
+        "ShirtGraphic" => "Shirt Graphic",
+        "GeneratedFolder" => "Folder",
+        "Hint" => "Message",
+        "NumberPose" => "Pose",
+        "Plane" => "PlaneConstraint",
+        "RunService" => "Run Service",
+        "ScriptContext" => "Script Context",
+        "TeleportService" => "Teleport Service",
+        _ if NAMED_INSTANCE.binary_search(&class).is_ok() => "Instance",
         _ => class,
+    }
+}
+
+/// The service whose fresh `Name` is `name`, where that isn't its class
+/// name (`game["Run Service"]`).
+pub(crate) fn service_named(name: &str) -> Option<&'static str> {
+    ["RunService", "ScriptContext", "TeleportService"]
+        .into_iter()
+        .find(|class| self::name(class) == name)
+}
+
+/// The classes Studio never gave a name: a new one is called `Instance`.
+/// Sorted, for the lookup.
+const NAMED_INSTANCE: &[&str] = &[
+    "AnimationGraphDefinition",
+    "AnimationNodeDefinition",
+    "AnimationValueNodeDefinition",
+    "AnimationValueOutputDefinition",
+    "Annotation",
+    "AudioSearchParams",
+    "BubbleChatMessageProperties",
+    "CompositeValueCurve",
+    "CurveAnimation",
+    "DataStoreGetOptions",
+    "DataStoreIncrementOptions",
+    "DataStoreOptions",
+    "DataStoreSetOptions",
+    "EulerRotationCurve",
+    "ExperienceInviteOptions",
+    "FloatCurve",
+    "FunctionalTest",
+    "GetTextBoundsParams",
+    "HiddenSurfaceRemovalAsset",
+    "HumanoidController",
+    "MarkerCurve",
+    "PartOperationAsset",
+    "PluginAction",
+    "ReflectionMetadata",
+    "ReflectionMetadataCallbacks",
+    "ReflectionMetadataClass",
+    "ReflectionMetadataClasses",
+    "ReflectionMetadataEnum",
+    "ReflectionMetadataEnumItem",
+    "ReflectionMetadataEnums",
+    "ReflectionMetadataEvents",
+    "ReflectionMetadataFunctions",
+    "ReflectionMetadataMember",
+    "ReflectionMetadataProperties",
+    "ReflectionMetadataYieldFunctions",
+    "RotationCurve",
+    "StateMachineTransitionDefinition",
+    "TeleportOptions",
+    "TextChatMessageProperties",
+    "ValueCurve",
+    "Vector3Curve",
+    "VehicleController",
+    "VisualizationMode",
+    "VisualizationModeCategory",
+    "WorkspaceAnnotation",
+];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unnamed_classes_stay_sorted() {
+        assert!(super::NAMED_INSTANCE
+            .windows(2)
+            .all(|pair| pair[0] < pair[1]));
     }
 }

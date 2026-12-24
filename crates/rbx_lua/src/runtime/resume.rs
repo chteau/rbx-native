@@ -167,7 +167,7 @@ impl Runtime {
     /// Fires `RunService`'s frame events if something listens and a frame
     /// has passed since they last did, or since the first connection.
     fn frame(&mut self, now: f64) -> mlua::Result<()> {
-        if !frame::listened(&engine(&self.lua).signals.borrow()) {
+        if !frame::listened(&engine(&self.lua)) {
             self.last_frame = None;
             return Ok(());
         }
@@ -188,7 +188,7 @@ impl Runtime {
     /// When the next frame is due, while something listens. A connection
     /// made since [`Self::frame`] ran counts its first frame from now.
     fn next_frame(&mut self, now: f64) -> Option<f64> {
-        let listened = frame::listened(&engine(&self.lua).signals.borrow());
+        let listened = frame::listened(&engine(&self.lua));
         listened.then(|| *self.last_frame.get_or_insert(now) + FRAME)
     }
 

@@ -993,7 +993,7 @@ local tries = {
     pivotto = function() model:PivotTo(CFrame.new()) end,
     setcf = function() part.CFrame = CFrame.new() end,
     clone = function() return model:Clone() end,
-    waitchild = function() return model:WaitForChild("Part", 0) end,
+    waitchild = function() return model:WaitForChild("Part", 0.01) end,
     tween = function() game:GetService("TweenService"):Create(part, TweenInfo.new(1), { Transparency = 1 }):Play() end,
     w2s = function() return workspace.CurrentCamera:WorldToViewportPoint(part.Position) end,
     collection = function() return #game:GetService("CollectionService"):GetTagged("Car") end,

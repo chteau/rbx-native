@@ -5,6 +5,7 @@
 use mlua::{Lua, Result, Table, Value};
 
 use super::signal::{self, LuaSignal, Owner, SignalKey, Signals};
+use super::Engine;
 use crate::plugin::api::Arg;
 
 const EVENTS: [&str; 7] = [
@@ -24,8 +25,14 @@ fn key(event: &str) -> SignalKey {
     SignalKey::new(Owner::Service("RunService"), event)
 }
 
-/// Whether anything in `signals` hears the next frame.
-pub(crate) fn listened(signals: &Signals) -> bool {
+/// Whether anything waits for the next frame: a connection, or a tween
+/// that is playing.
+pub(crate) fn listened(engine: &Engine) -> bool {
+    let signals = engine.signals.borrow();
+    engine.tweening.get() || heard(&signals)
+}
+
+fn heard(signals: &Signals) -> bool {
     EVENTS
         .iter()
         .chain([&BOUND])
@@ -37,6 +44,7 @@ pub(crate) fn listened(signals: &Signals) -> bool {
 /// stand for: PostSimulation is Heartbeat, PreSimulation is Stepped and
 /// PreRender is RenderStepped. The bound functions run right before those.
 pub(crate) fn fire(lua: &Lua, now: f64, dt: f64, mut report: impl FnMut(Result<()>)) {
+    report(crate::server::edit::frame(lua, dt));
     let mut fire = |event: &str, args: &[Arg]| report(signal::fire(lua, &key(event), args));
     fire("Heartbeat", &[Arg::Number(dt)]);
     fire("PostSimulation", &[Arg::Number(dt)]);

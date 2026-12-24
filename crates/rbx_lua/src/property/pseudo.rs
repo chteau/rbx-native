@@ -14,7 +14,7 @@ use rbx_dom::{BrickColor, CFrameData, Color3Data, Ref, Variant, Vector3Data};
 use super::missing_instance;
 use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
-use crate::datatypes::misc::LuaBrickColor;
+use crate::datatypes::misc::{brick_channel, LuaBrickColor};
 use crate::datatypes::vector3::LuaVector3;
 use crate::instance::LuaInstance;
 
@@ -32,7 +32,7 @@ fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
     }
     Err(mlua::Error::runtime(format!(
         "Unable to assign property {name}. Vector3 expected, got {}",
-        value.type_name()
+        crate::datatypes::typeof_name(value)
     )))
 }
 
@@ -359,7 +359,7 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         "Axis" | "SecondaryAxis" | "WorldAxis" | "WorldSecondaryAxis" | "WorldPosition"
         | "WorldOrientation" | "WorldCFrame" => attachment_get(lua, ctx, referent, name),
         "ClockTime" => super::clock::get(ctx, referent),
-        "GetMinutesAfterMidnight" | "SetMinutesAfterMidnight" | "GetSunDirection"
+        "GetMinutesAfterMidnight" | "SetMinutesAfterMidnight" | "GetMoonPhase" | "GetSunDirection"
         | "GetMoonDirection" => {
             super::clock::method(lua, ctx, referent, name)
         }
@@ -388,14 +388,32 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             Some(grip) => LuaVector3(grip.position).into_lua(lua).map(Some),
             None => Ok(None),
         },
+        "GripRight" | "GripUp" | "GripForward" if is_class(ctx, referent, "Tool")? => {
+            let Some(CFrameData { rotation: r, .. }) = frame(ctx, referent, "Grip")? else {
+                return Ok(None);
+            };
+            match name {
+                "GripRight" => LuaVector3::new(r[0], r[3], r[6]),
+                "GripUp" => LuaVector3::new(r[1], r[4], r[7]),
+                _ => LuaVector3::new(-r[2], -r[5], -r[8]),
+            }
+            .into_lua(lua)
+            .map(Some)
+        }
         "Orientation" | "Rotation" => {
             let Some(frame) = cframe(ctx, referent)? else {
                 return Ok(None);
             };
-            let (rx, ry, rz) = LuaCFrame(frame).to_euler_angles_yxz();
-            // `+ 0.0` drops the sign of a zero: Studio reads `0, 0, 0` for
-            // an upright part, not `-0, 0, 0`.
-            LuaVector3::new(to_deg(rx) + 0.0, to_deg(ry) + 0.0, to_deg(rz) + 0.0)
+            // `Rotation` is X, Y, Z about the axes in that order.
+            let (rx, ry, rz) = match name {
+                "Rotation" => crate::datatypes::cframe::ops::to_euler_xyz(&LuaCFrame(frame)),
+                _ => LuaCFrame(frame).to_euler_angles_yxz(),
+            };
+            // To the thousandth, as Studio reads them: 9.391 for 9.3912868.
+            // `+ 0.0` drops the sign of a zero: it reads `0, 0, 0` for an
+            // upright part, not `-0, 0, 0`.
+            let rounded = |angle| (f64::from(to_deg(angle)) * 1000.0).round() as f32 / 1000.0 + 0.0;
+            LuaVector3::new(rounded(rx), rounded(ry), rounded(rz))
                 .into_lua(lua)
                 .map(Some)
         }
@@ -478,7 +496,7 @@ fn brick_color_target(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<(St
 fn brick_color_expected(name: &str, value: &Value) -> mlua::Error {
     mlua::Error::runtime(format!(
         "Unable to assign property {name}. BrickColor expected, got {}",
-        value.type_name()
+        crate::datatypes::typeof_name(value)
     ))
 }
 
@@ -614,13 +632,13 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
                 return Ok(false);
             };
             let degrees = vector3_arg(name, value)?;
-            frame.rotation = LuaCFrame::from_euler_angles_yxz(
-                to_rad(degrees.x),
-                to_rad(degrees.y),
-                to_rad(degrees.z),
-            )
-            .0
-            .rotation;
+            let [x, y, z] = [degrees.x, degrees.y, degrees.z].map(to_rad);
+            // `Rotation` turns Z, then Y, then X, `Orientation` Z, X, Y.
+            let turned = match name {
+                "Rotation" => LuaCFrame::angles(x, y, z),
+                _ => LuaCFrame::from_euler_angles_yxz(x, y, z),
+            };
+            frame.rotation = turned.0.rotation;
             write_cframe(ctx, referent, frame)?;
             Ok(true)
         }
@@ -639,9 +657,9 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             // `Color3uint8`, or a `Color3` a hand-written file kept.
             let written = match color {
                 Variant::Color3(_) => Variant::Color3(Color3Data {
-                    r: f32::from(r) / 255.0,
-                    g: f32::from(g) / 255.0,
-                    b: f32::from(b) / 255.0,
+                    r: brick_channel(r),
+                    g: brick_channel(g),
+                    b: brick_channel(b),
                 }),
                 _ => Variant::Color3uint8 { r, g, b },
             };

@@ -250,6 +250,13 @@ impl ReflectionDatabase {
             .any(|tag| tag == "NotBrowsable")
     }
 
+    /// Every enum's name, sorted.
+    pub fn enum_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.enums.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
+    }
+
     /// Every value of an enum, in the order the dump lists them.
     pub fn enum_items(&self, enum_name: &str) -> Option<&[(String, u32)]> {
         self.enums.get(enum_name).map(|e| e.items.as_slice())

@@ -71,6 +71,10 @@ pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
     table.set(
         "new",
         lua.create_function(|_, args: Variadic<Value>| match args.as_slice() {
+            [] => Ok(spanning(
+                Vector2Data { x: 0.0, y: 0.0 },
+                Vector2Data { x: 0.0, y: 0.0 },
+            )),
             [a, b] => {
                 let min = vector2_arg(a).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;
                 let max = vector2_arg(b).ok_or_else(|| mlua::Error::runtime(RECT_USAGE))?;

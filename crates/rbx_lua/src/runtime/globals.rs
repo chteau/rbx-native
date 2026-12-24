@@ -2,6 +2,7 @@
 
 use mlua::{Lua, Value, Variadic};
 
+use super::wording;
 use crate::ctx::Ctx;
 use crate::game::LuaGame;
 use crate::instance::LuaInstance;
@@ -35,6 +36,8 @@ pub(crate) fn install_globals(lua: &Lua, ctx: &Ctx) -> Result<(), LuaError> {
     globals.set("Instance", instance::constructors(lua, ctx.clone())?)?;
     globals.set("Enum", LuaEnums::new(ctx.clone()))?;
     globals.set("game", LuaGame::shared(lua, ctx)?)?;
+    // The deprecated spelling, which Roblox still answers to.
+    globals.set("Game", LuaGame::shared(lua, ctx)?)?;
 
     let workspace = {
         let dom = ctx.dom();
@@ -49,6 +52,7 @@ pub(crate) fn install_globals(lua: &Lua, ctx: &Ctx) -> Result<(), LuaError> {
     }
 
     install_graphemes(lua)?;
+    install_normalize(lua)?;
     crate::profiler::install(lua)?;
     install_error_strings(lua)
 }
@@ -109,15 +113,49 @@ fn install_graphemes(lua: &Lua) -> Result<(), LuaError> {
         .set("graphemes", graphemes)
 }
 
+/// `utf8.nfcnormalize` and `utf8.nfdnormalize`: a string's composed and
+/// decomposed Unicode forms.
+fn install_normalize(lua: &Lua) -> Result<(), LuaError> {
+    use icu_normalizer::{ComposingNormalizer, DecomposingNormalizer};
+    let utf8 = lua.globals().get::<mlua::Table>("utf8")?;
+    utf8.set(
+        "nfcnormalize",
+        lua.create_function(|_, text: String| {
+            Ok(ComposingNormalizer::new_nfc().normalize(&text).into_owned())
+        })?,
+    )?;
+    utf8.set(
+        "nfdnormalize",
+        lua.create_function(|_, text: String| {
+            Ok(DecomposingNormalizer::new_nfd()
+                .normalize(&text)
+                .into_owned())
+        })?,
+    )
+}
+
 /// What a script sees of an error a binding raised: Roblox hands scripts
 /// the bare message ("Part is not a valid member of Workspace"), never an
 /// error object, and code such as Roact formats it with `%s`.
 pub(crate) fn error_text(error: &LuaError) -> String {
+    text_from(error, "")
+}
+
+fn text_from(error: &LuaError, line: &str) -> String {
     match error {
-        LuaError::CallbackError { cause, .. } => error_text(cause),
+        LuaError::CallbackError { traceback, cause } => {
+            text_from(cause, &wording::calling_line(traceback))
+        }
         LuaError::RuntimeError(message) => message.clone(),
         LuaError::SyntaxError { message, .. } => message.clone(),
-        LuaError::WithContext { cause, .. } => error_text(cause),
+        LuaError::WithContext { cause, .. } => text_from(cause, line),
+        LuaError::BadArgument {
+            to,
+            pos,
+            name,
+            cause,
+        } => wording::bad_argument(to.as_deref(), *pos, name.as_deref(), cause, line)
+            .unwrap_or_else(|| text_from(cause, line)),
         other => other.to_string(),
     }
 }
@@ -130,37 +168,16 @@ fn install_error_strings(lua: &Lua) -> Result<(), LuaError> {
         Value::Error(error) => Ok(Value::String(lua.create_string(error_text(&error))?)),
         other => Ok(other),
     })?;
-    lua.load(
-        r#"
-        local text, rawpcall, rawxpcall, resume = ...
-        local function caught(ok, ...)
-            if ok then
-                return true, ...
-            end
-            return false, text((...))
-        end
-        pcall = function(f, ...)
-            return caught(rawpcall(f, ...))
-        end
-        xpcall = function(f, handler, ...)
-            return rawxpcall(f, function(e)
-                return handler(text(e))
-            end, ...)
-        end
-        coroutine.resume = function(co, ...)
-            return caught(resume(co, ...))
-        end
-        "#,
-    )
-    .set_name("=errors")
-    .call::<()>((
-        text,
-        lua.globals().get::<Value>("pcall")?,
-        lua.globals().get::<Value>("xpcall")?,
-        lua.globals()
-            .get::<mlua::Table>("coroutine")?
-            .get::<Value>("resume")?,
-    ))
+    lua.load(include_str!("errors.luau"))
+        .set_name("=errors")
+        .call::<()>((
+            text,
+            lua.globals().get::<Value>("pcall")?,
+            lua.globals().get::<Value>("xpcall")?,
+            lua.globals()
+                .get::<mlua::Table>("coroutine")?
+                .get::<Value>("resume")?,
+        ))
 }
 
 /// `print` or `warn`: each argument through `printed::part`, so tables keep

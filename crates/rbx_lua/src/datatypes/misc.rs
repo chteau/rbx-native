@@ -4,7 +4,7 @@ use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMet
 use rbx_dom::{BrickColor, Color3Data, NumberRange, Vector2Data, DEFAULT_BRICK_COLOR};
 
 use super::color3::LuaColor3;
-use super::{from_userdata, g6, g9, number_arg};
+use super::{from_userdata, g6, g9, located, member_name, number_arg, read_only, typeof_name};
 
 /// `Instance.Capabilities`: a capability set. Only the empty one a fresh
 /// instance carries prints as Studio does (`""`); named capabilities aren't
@@ -43,18 +43,41 @@ fn vec2_of(value: &Value) -> Option<LuaVector2> {
     }
 }
 
-fn combine2(lhs: &LuaVector2, rhs: &Value, op: fn(f32, f32) -> f32) -> Result<LuaVector2> {
-    if let Value::UserData(data) = rhs {
-        if let Ok(other) = data.borrow::<LuaVector2>() {
-            return Ok(LuaVector2::new(
-                op(lhs.0.x, other.0.x),
-                op(lhs.0.y, other.0.y),
-            ));
-        }
+/// `lhs op rhs` for the products, which take a number too.
+fn combine2(
+    lua: &Lua,
+    lhs: &LuaVector2,
+    rhs: &Value,
+    op: fn(f32, f32) -> f32,
+) -> Result<LuaVector2> {
+    match number_arg(rhs) {
+        Some(scalar) => Ok(LuaVector2::new(op(lhs.0.x, scalar), op(lhs.0.y, scalar))),
+        None => combine2_vectors(lua, lhs, rhs, op),
     }
-    let scalar = number_arg(rhs)
-        .ok_or_else(|| mlua::Error::runtime("Vector2 expected a Vector2 or a number"))?;
-    Ok(LuaVector2::new(op(lhs.0.x, scalar), op(lhs.0.y, scalar)))
+}
+
+/// `lhs op rhs` for the sums, which don't: `Vector2.new(1, 2) + 1` raises.
+fn combine2_vectors(
+    lua: &Lua,
+    lhs: &LuaVector2,
+    rhs: &Value,
+    op: fn(f32, f32) -> f32,
+) -> Result<LuaVector2> {
+    let other = vec2_of(rhs).ok_or_else(|| wrong_operand(lua, 2, rhs))?;
+    Ok(LuaVector2::new(
+        op(lhs.0.x, other.0.x),
+        op(lhs.0.y, other.0.y),
+    ))
+}
+
+fn wrong_operand(lua: &Lua, n: usize, value: &Value) -> mlua::Error {
+    located(
+        lua,
+        &format!(
+            "invalid argument #{n} (Vector2 expected, got {})",
+            typeof_name(value)
+        ),
+    )
 }
 
 impl UserData for LuaVector2 {
@@ -82,28 +105,30 @@ impl UserData for LuaVector2 {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // `c:lerp(…)`, `cf:inverse()`: the deprecated lowercase methods.
-        methods.add_meta_function(MetaMethod::Index, |lua, (this, key): (Value, String)| {
+        methods.add_meta_function(MetaMethod::Index, |lua, (_, key): (Value, Value)| {
+            let key = member_name(lua, &key)?;
             match crate::compat::datatype_method(lua, &key)? {
                 Some(method) => Ok(method),
                 None => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of {}",
-                    this.type_name()
+                    "{key} is not a valid member of Vector2"
                 ))),
             }
         });
-        methods.add_meta_method(MetaMethod::Add, |_, this, rhs: Value| {
-            combine2(this, &rhs, |a, b| a + b)
-        });
-        methods.add_meta_method(MetaMethod::Sub, |_, this, rhs: Value| {
-            combine2(this, &rhs, |a, b| a - b)
-        });
-        methods.add_meta_function(MetaMethod::Mul, |_, (a, b): (Value, Value)| {
+        read_only(methods);
+        for (op, f) in [
+            (MetaMethod::Add, (|a, b| a + b) as fn(f32, f32) -> f32),
+            (MetaMethod::Sub, |a, b| a - b),
+        ] {
+            methods.add_meta_function(op, move |lua, (a, b): (Value, Value)| match vec2_of(&a) {
+                Some(lhs) => combine2_vectors(lua, &lhs, &b, f),
+                None => Err(wrong_operand(lua, 1, &a)),
+            });
+        }
+        methods.add_meta_function(MetaMethod::Mul, |lua, (a, b): (Value, Value)| {
             match (vec2_of(&a), vec2_of(&b)) {
-                (Some(lhs), _) => combine2(&lhs, &b, |x, y| x * y),
-                (None, Some(rhs)) => combine2(&rhs, &a, |x, y| x * y),
-                _ => Err(mlua::Error::runtime(
-                    "Vector2 expected a Vector2 or a number",
-                )),
+                (Some(lhs), _) => combine2(lua, &lhs, &b, |x, y| x * y),
+                (None, Some(rhs)) => combine2(lua, &rhs, &a, |x, y| x * y),
+                _ => Err(wrong_operand(lua, 1, &a)),
             }
         });
         methods.add_meta_method(MetaMethod::Unm, |_, this, ()| {
@@ -164,9 +189,15 @@ impl UserData for LuaVector2 {
                 })
             },
         );
-        methods.add_meta_method(MetaMethod::Div, |_, this, rhs: Value| {
-            combine2(this, &rhs, |a, b| a / b)
-        });
+        for (op, f) in [
+            (MetaMethod::Div, (|a, b| a / b) as fn(f32, f32) -> f32),
+            (MetaMethod::IDiv, |a, b| (a / b).floor()),
+        ] {
+            methods.add_meta_function(op, move |lua, (a, b): (Value, Value)| match vec2_of(&a) {
+                Some(lhs) => combine2(lua, &lhs, &b, f),
+                None => Err(wrong_operand(lua, 1, &a)),
+            });
+        }
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaVector2| {
             Ok(*this == other)
         });
@@ -231,15 +262,25 @@ impl LuaBrickColor {
     }
 }
 
+/// A channel of a `BrickColor` as the engine has it: 196 reads 0.7686275,
+/// one float above what `Color3.fromRGB(196, ...)` makes of it.
+pub(crate) fn brick_channel(channel: u8) -> f32 {
+    f32::from(channel) * (1.0 / 255.0)
+}
+
 impl UserData for LuaBrickColor {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         fields.add_meta_field(MetaMethod::Type, "BrickColor");
         fields.add_field_method_get("Number", |_, this| Ok(this.0.number));
         fields.add_field_method_get("Name", |_, this| Ok(this.0.name));
         fields.add_field_method_get("Color", |_, this| {
-            let [r, g, b] = this.0.rgb.map(|channel| f32::from(channel) / 255.0);
+            let [r, g, b] = this.0.rgb.map(brick_channel);
             Ok(LuaColor3(Color3Data { r, g, b }))
         });
+        for (channel, name) in ["r", "g", "b"].into_iter().enumerate() {
+            fields
+                .add_field_method_get(name, move |_, this| Ok(brick_channel(this.0.rgb[channel])));
+        }
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -278,7 +319,10 @@ pub(crate) fn number_range(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     table.set(
         "new",
-        lua.create_function(|_, (min, max): (f32, Option<f32>)| {
+        lua.create_function(|lua, (min, max): (Option<f32>, Option<f32>)| {
+            let min = min.ok_or_else(|| {
+                super::located(lua, "missing argument #1 to 'new' (number expected)")
+            })?;
             if max.is_some_and(|max| max < min) {
                 return Err(mlua::Error::runtime("NumberRange: invalid range"));
             }
@@ -318,6 +362,9 @@ pub(crate) fn brick_color(lua: &Lua) -> Result<Table> {
         lua.create_function(|_, args: mlua::MultiValue| {
             let args: Vec<Value> = args.into_iter().collect();
             match args.as_slice() {
+                [] => Ok(BrickColor::from_name("Really black")
+                    .map(LuaBrickColor)
+                    .unwrap_or_else(|| LuaBrickColor::from_number(DEFAULT_BRICK_COLOR))),
                 // Three 0-1 channels: the closest colour to them.
                 [r, g, b] => Ok(LuaBrickColor(BrickColor::nearest([
                     channel_arg(r)?,
@@ -361,10 +408,14 @@ pub(crate) fn brick_color(lua: &Lua) -> Result<Table> {
     table.set("Random", random)?;
     table.set(
         "palette",
-        lua.create_function(|_, index: u8| {
-            BrickColor::from_palette(index)
+        lua.create_function(|_, index: i64| {
+            u8::try_from(index)
+                .ok()
+                .and_then(BrickColor::from_palette)
                 .map(LuaBrickColor)
-                .ok_or_else(|| mlua::Error::runtime("BrickColor.palette: index out of range"))
+                .ok_or_else(|| {
+                    mlua::Error::runtime(format!("palette index out of bounds ({index})"))
+                })
         })?,
     )?;
     Ok(table)

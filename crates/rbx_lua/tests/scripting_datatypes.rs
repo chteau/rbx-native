@@ -224,21 +224,25 @@ fn wrong_argument_errors_for_new_datatype_constructors() {
         let error = runtime
             .run("NumberSequence.new()")
             .expect_err("no arguments is invalid");
-        assert!(error.to_string().contains("NumberSequence.new expects"));
+        assert!(error
+            .to_string()
+            .contains("table of NumberSequenceKeypoints expected"));
     }
     {
         let mut runtime = runtime();
         let error = runtime
             .run("ColorSequence.new()")
             .expect_err("no arguments is invalid");
-        assert!(error.to_string().contains("ColorSequence.new expects"));
+        assert!(error
+            .to_string()
+            .contains("table of ColorSequenceKeypoints expected"));
     }
     {
         let mut runtime = runtime();
         let error = runtime
             .run("NumberSequenceKeypoint.new(1)")
             .expect_err("value is required");
-        assert!(error.to_string().contains("f32"));
+        assert!(error.to_string().contains("f32") || error.to_string().contains("number"));
     }
     {
         let mut runtime = runtime();

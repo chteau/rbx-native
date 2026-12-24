@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A thousand small script answers checked one by one against Roblox Studio.** Values, types, defaults and error texts, in the command bar and in Local Run: a quarter of them were off, and they're all fixed but seven that are written down with their reason. The list is a test now, so they stay right (@chteau)
+- **`TweenService`, `Debris`, `PhysicsService`, `PathfindingService` and friends work in Edit.** From the command bar they did nothing and said so once in the Output; for plugins a tween jumped straight to its end. They're the same ones Local Run uses now, and so are `Model:MoveTo`, `SetPrimaryPartCFrame`, `GetConnectedParts`, a `Humanoid`'s states, curves, keyframes, style rules, `Camera:WorldToViewportPoint` and about 250 methods in all (@chteau)
+- **Raycasts and overlap queries in Edit hit the real shape.** `workspace:Raycast` and the others took every part for a box from the command bar, balls, wedges and meshes too (@chteau)
+- **Setting `Font` from a script changes the font.** The label kept its old `FontFace`, which is what gets drawn. Writing either sets both now, and `Sound.Pitch` is `PlaybackSpeed` again (@chteau)
+- **`game.RunService` works in Local Run in any place.** A service nothing had asked for yet wasn't there under its name, only through `GetService` (@chteau)
+- **`Instance:QueryDescendants` works**, with classes, tags, names, properties and attributes (@chteau)
+- **`EncodingService:Base64Encode` and `Base64Decode` work**, in Edit and in Local Run (@chteau)
+- **Script errors read like Roblox's.** "Argument 1 missing or nil", "Unable to cast string to Vector3", the script line where Studio puts one and not where it doesn't, instead of our internals' wording (@chteau)
 - **`workspace.Parent == game` is true.** Reading a service's `Parent` made a new `game` each time, equal to no other, so comparing it, using it as a table key or finding it with `table.find` all failed. There's one `game` now (@chteau)
 - **`IsDescendantOf(game)` says whether an instance is really in the place.** It was true for anything with a parent, even a part in a model that was never put in the place or was taken out of it, and false for services like `workspace`. `FindFirstAncestorOfClass("DataModel")`, `FindFirstAncestorWhichIsA` and `FindFirstAncestor` find `game` too (@chteau)
 - **`version()` gives the RbxNative release.** It gave the number of an internal crate, always 0.1.0, and so did the `version` that plugins and kits read, so none of them could tell what they were running in (@chteau)

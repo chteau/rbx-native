@@ -76,6 +76,8 @@ pub(super) fn method(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<
                 })
             })?
         }
+        // Always the same moon.
+        "GetMoonPhase" => lua.create_function(|_, _: AnyUserData| Ok(0.75))?,
         "SetMinutesAfterMidnight" => {
             lua.create_function(|_, (this, minutes): (AnyUserData, f64)| {
                 let seconds = (minutes * 60.0).rem_euclid(DAY as f64).floor() as i64;

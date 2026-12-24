@@ -40,9 +40,9 @@ pub(super) fn settle(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> 
             Variant::Float32(time.max(0.01))
         }
         // One that isn't a number leaves the volume where it was.
-        ("Volume", Variant::Float32(volume)) if is("AudioPlayer") => {
+        ("Volume", Variant::Float32(volume)) if is("AudioPlayer") || is("Sound") => {
             Variant::Float32(if volume.is_nan() {
-                stored(ctx, referent, "Volume", 1.0)
+                stored(ctx, referent, "Volume", if is("Sound") { 0.5 } else { 1.0 })
             } else {
                 volume.clamp(0.0, 10.0)
             })
@@ -54,8 +54,36 @@ pub(super) fn settle(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> 
                 .min(stored(ctx, referent, "MaxHealth", 100.0))
                 .max(0.0),
         ),
+        ("WalkSpeed", Variant::Float32(speed)) if is("Humanoid") => {
+            Variant::Float32(speed.max(0.0))
+        }
+        ("Value" | "ConstrainedValue", Variant::Int64(value)) if is("IntConstrainedValue") => {
+            let [min, max] = bounds(ctx, referent, [0.0, 10.0]);
+            Variant::Int64(value.min(max as i64).max(min as i64))
+        }
+        ("Value" | "ConstrainedValue", Variant::Float64(value)) if is("DoubleConstrainedValue") => {
+            let [min, max] = bounds(ctx, referent, [0.0, 1.0]);
+            Variant::Float64(value.min(max).max(min))
+        }
         (_, variant) => variant,
     }
+}
+
+/// A constrained value's `MinValue` and `MaxValue`, or `unset`.
+fn bounds(ctx: &Ctx, referent: Ref, unset: [f64; 2]) -> [f64; 2] {
+    let dom = ctx.dom();
+    let read = |name: &str| {
+        let instance = dom.get_or_destroyed(referent)?;
+        match ctx.database().stored_or_default(instance, name)?.1 {
+            Variant::Float64(value) => Some(*value),
+            Variant::Int64(value) => Some(*value as f64),
+            _ => None,
+        }
+    };
+    [
+        read("MinValue").unwrap_or(unset[0]),
+        read("MaxValue").unwrap_or(unset[1]),
+    ]
 }
 
 /// The number in `referent`'s property `name`, or `unset`.
