@@ -17,6 +17,7 @@ impl Document {
             Document::Scripts => "scripts",
             Document::UiEditor => "ui_editor",
             Document::Animation => "animation",
+            Document::Vfx => "vfx",
         }
     }
 
@@ -24,6 +25,12 @@ impl Document {
     /// closing it means closing the place, which File already does.
     pub(super) fn closable(self) -> bool {
         self != Document::Viewport
+    }
+
+    /// Whether there is any trace of it: a beta's document has none, no
+    /// tab, no "+" row and no command, until the beta is on.
+    pub(super) fn offered(self) -> bool {
+        self != Document::Vfx || crate::beta::enabled(super::vfx::BETA_ID)
     }
 }
 
@@ -80,7 +87,7 @@ impl OpenDocuments {
     pub(super) fn tabs(&self) -> Vec<Document> {
         Document::ALL
             .into_iter()
-            .filter(|document| self.is_open(*document))
+            .filter(|document| document.offered() && self.is_open(*document))
             .collect()
     }
 
@@ -88,7 +95,7 @@ impl OpenDocuments {
     pub(super) fn closed(&self) -> Vec<Document> {
         Document::ALL
             .into_iter()
-            .filter(|document| !self.is_open(*document))
+            .filter(|document| document.offered() && !self.is_open(*document))
             .collect()
     }
 }

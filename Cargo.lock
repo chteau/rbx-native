@@ -7408,6 +7408,7 @@ dependencies = [
  "rbx_tc",
  "rbx_terrain",
  "rbx_ugc",
+ "rbx_vfx",
  "rbx_viewer",
  "rbx_wasm",
  "rbx_xml",
@@ -7463,6 +7464,16 @@ dependencies = [
 [[package]]
 name = "rbx_ugc"
 version = "0.1.0"
+
+[[package]]
+name = "rbx_vfx"
+version = "0.1.0"
+dependencies = [
+ "rbx_dom",
+ "rbx_reflection",
+ "rbx_sim",
+ "serde_json",
+]
 
 [[package]]
 name = "rbx_viewer"

@@ -18,6 +18,8 @@ use crate::mcp::{image_content, text_content, EffectShot, JobOutcome};
 use super::capture::encode;
 use super::sheet;
 
+pub(in crate::shell) mod clip;
+
 pub(super) type Step = Receiver<JobOutcome>;
 
 const STEP: f32 = 1.0 / 60.0;
@@ -114,7 +116,8 @@ fn floor(dom: &mut WeakDom, workspace: Ref) {
     for (name, value) in [
         ("Anchored", Variant::Bool(true)),
         ("CFrame", Variant::CFrame(at)),
-        ("Size", Variant::Vector3(size)),
+        // As a place file spells it: the viewer doesn't draw a `Size`.
+        ("size", Variant::Vector3(size)),
     ] {
         let _ = dom.set_property(floor, name, value);
     }
@@ -162,10 +165,15 @@ impl Rig {
 
     /// One 1/60 s of the game, and of every effect with it.
     fn step(&mut self) -> Result<(), String> {
+        self.step_at(PASSING).map(|_| ())
+    }
+
+    /// [`Rig::step`], and the picture of it that size.
+    fn step_at(&mut self, (width, height): (u32, u32)) -> Result<Vec<u8>, String> {
         self.session.step();
         self.show()?;
         rbx_viewer::hold_effects(Some(STEP));
-        self.viewer.capture(PASSING.0, PASSING.1, None)?;
+        let frame = self.viewer.capture(width, height, None)?;
         for (_, output) in self.session.take_output() {
             for (line, kind) in output.lines().iter().zip(output.kinds()) {
                 let tag = match kind {
@@ -176,7 +184,7 @@ impl Rig {
                 self.lines.push(format!("{tag}{line}"));
             }
         }
-        Ok(())
+        Ok(frame.pixels)
     }
 
     fn show(&mut self) -> Result<(), String> {
@@ -199,12 +207,12 @@ impl Rig {
 
     /// The camera asked for, or the player's own, which a script may be
     /// driving.
-    fn aim(&mut self, shot: &EffectShot) {
+    fn aim(&mut self, camera: Option<([f32; 3], [f32; 3])>) {
         let own = self
             .session
             .sim(Peer::Client(0))
             .and_then(|sim| sim.camera());
-        if let Some((eye, target)) = shot.camera {
+        if let Some((eye, target)) = camera {
             let fov = own.map_or(70.0, |(_, fov)| fov);
             self.viewer.open_at(eye, target, fov);
         } else if let Some((at, fov)) = own {
@@ -214,16 +222,22 @@ impl Rig {
         }
     }
 
-    fn picture(&mut self, shot: &EffectShot, waited: &mut Duration) -> Result<RgbaImage, String> {
-        self.aim(shot);
+    /// Holds the moment until the textures on their way are in, up to `most`
+    /// over every wait `waited` has added up.
+    fn wait_for_assets(&mut self, waited: &mut Duration, most: Duration) {
         rbx_viewer::hold_effects(Some(0.0));
         let started = Instant::now();
         while (self.viewer.swap_assets() || self.viewer.assets_in_flight() > 0)
-            && *waited + started.elapsed() < ASSET_WAIT
+            && *waited + started.elapsed() < most
         {
             std::thread::sleep(Duration::from_millis(20));
         }
         *waited += started.elapsed();
+    }
+
+    fn picture(&mut self, shot: &EffectShot, waited: &mut Duration) -> Result<RgbaImage, String> {
+        self.aim(shot.camera);
+        self.wait_for_assets(waited, ASSET_WAIT);
         let (width, height) = sheet::CELL;
         let frame = self.viewer.capture(width, height, None)?;
         RgbaImage::from_raw(width, height, frame.pixels)

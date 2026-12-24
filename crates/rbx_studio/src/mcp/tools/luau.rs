@@ -32,7 +32,7 @@ const CAMERA_POSITION: &str = "camera_position";
 const LOOK_AT_POSITION: &str = "look_at_position";
 
 /// The shell answers every job; what a tool returns here is never sent.
-fn leave(session: &mut Session, job: Job) -> Outcome {
+pub(super) fn leave(session: &mut Session, job: Job) -> Outcome {
     session.job = Some(job);
     Ok(Value::Null)
 }
@@ -81,6 +81,17 @@ pub(super) fn ui_check(arguments: &Value, session: &mut Session) -> Outcome {
 
 pub(super) fn render_effect(arguments: &Value, session: &mut Session) -> Outcome {
     let code = required_text(arguments, "code")?.to_owned();
+    let shot = EffectShot {
+        code,
+        times: times(arguments)?,
+        camera: camera(arguments)?,
+        empty: super::flag_argument(arguments, "empty_stage").unwrap_or(false),
+    };
+    leave(session, Job::RenderEffect(shot))
+}
+
+/// `times`, checked and put in order.
+pub(super) fn times(arguments: &Value) -> Result<Vec<f32>, String> {
     let times = arguments
         .get("times")
         .and_then(Value::as_array)
@@ -92,13 +103,7 @@ pub(super) fn render_effect(arguments: &Value, session: &mut Session) -> Outcome
     }
     let mut times: Vec<f32> = times.into_iter().map(|t| t as f32).collect();
     times.sort_by(f32::total_cmp);
-    let shot = EffectShot {
-        code,
-        times,
-        camera: camera(arguments)?,
-        empty: super::flag_argument(arguments, "empty_stage").unwrap_or(false),
-    };
-    leave(session, Job::RenderEffect(shot))
+    Ok(times)
 }
 
 pub(super) fn render_sheet(arguments: &Value, session: &mut Session) -> Outcome {
@@ -114,7 +119,7 @@ pub(super) fn capture(arguments: &Value, session: &mut Session) -> Outcome {
 type Aim = Option<([f32; 3], [f32; 3])>;
 
 /// The eye and the point it looks at, given together or not at all.
-fn camera(arguments: &Value) -> Result<Aim, String> {
+pub(super) fn camera(arguments: &Value) -> Result<Aim, String> {
     let eye = arguments.get(CAMERA_POSITION).filter(|v| !v.is_null());
     let target = arguments.get(LOOK_AT_POSITION).filter(|v| !v.is_null());
     match (eye, target) {

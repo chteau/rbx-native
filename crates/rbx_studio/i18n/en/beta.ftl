@@ -32,3 +32,5 @@ beta-sample-describe = Gates nothing. Listed only when RBX_STUDIO_BETA_SAMPLE is
 
 # Errors
 beta-error-no-config-dir = no config directory for beta.json
+beta-vfx-name = VFX Editor
+beta-vfx-describe = A tab for making effects out of layers on a timeline: particles, parts, beams, trails, lights, sounds, camera shots and lighting, with a preview of the script your game will run. Save writes ordinary instances and one ModuleScript into ReplicatedStorage.

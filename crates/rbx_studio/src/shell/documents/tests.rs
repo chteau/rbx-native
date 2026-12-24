@@ -1,9 +1,23 @@
 use super::*;
 
+fn offered() -> Vec<Document> {
+    let all = Document::ALL.into_iter();
+    all.filter(|document| document.offered()).collect()
+}
+
+#[test]
+fn a_beta_document_is_nowhere_until_its_beta_is_on() {
+    // No beta is on in a test.
+    let mut documents = OpenDocuments::default();
+    assert!(!documents.tabs().contains(&Document::Vfx));
+    documents.close(Document::Vfx);
+    assert!(!documents.closed().contains(&Document::Vfx));
+}
+
 #[test]
 fn every_tab_is_open_by_default() {
     let documents = OpenDocuments::default();
-    assert_eq!(documents.tabs(), Document::ALL.to_vec());
+    assert_eq!(documents.tabs(), offered());
     assert!(documents.closed().is_empty());
     assert!(documents.saved().is_empty());
 }
@@ -39,7 +53,7 @@ fn opening_reports_whether_the_tab_came_back() {
     documents.close(Document::Animation);
     assert!(documents.open(Document::Animation));
     assert!(documents.is_open(Document::Animation));
-    assert_eq!(documents.tabs(), Document::ALL.to_vec());
+    assert_eq!(documents.tabs(), offered());
 }
 
 #[test]

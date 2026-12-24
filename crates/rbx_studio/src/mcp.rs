@@ -192,6 +192,23 @@ pub(crate) enum Job {
     RenderEffect(EffectShot),
     /// `render_sheet`, ours: the instance at this path from every side.
     RenderSheet { path: String },
+    /// `edit_effect`, ours.
+    EditEffect(Box<EffectEdit>),
+}
+
+/// An `edit_effect` call: where the effect comes from (a recipe, a starter,
+/// or the one `effect` names), what is changed, and what is done with it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct EffectEdit {
+    pub effect: Option<String>,
+    pub recipe: Option<serde_json::Value>,
+    pub starter: Option<String>,
+    pub changes: Option<serde_json::Value>,
+    pub save: bool,
+    pub show_recipe: bool,
+    /// Empty: moments picked over the effect's length.
+    pub times: Vec<f32>,
+    pub camera: Option<([f32; 3], [f32; 3])>,
 }
 
 /// What `render_effect` films: `code` run on the client of a scratch copy

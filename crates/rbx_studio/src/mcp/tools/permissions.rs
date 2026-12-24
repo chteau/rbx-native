@@ -5,7 +5,7 @@
 use rbx_permissions::Capability;
 use serde_json::Value;
 
-use super::{input, luau, snapshots, text_argument, Session};
+use super::{effect, input, luau, snapshots, text_argument, Session};
 
 /// What `name` called with `arguments` needs. Tools that only describe
 /// the editor, read Roblox's own documentation or catalogue, or refuse
@@ -28,9 +28,13 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | snapshots::DELETE => vec![ReadPlace],
         "multi_edit" => vec![EditScripts],
         snapshots::RESTORE => vec![EditPlace],
+        effect::NAME if super::flag_argument(arguments, "save") == Some(true) => {
+            vec![RunCode, EditPlace]
+        }
         // In a scratch copy, but still the client's own code.
         luau::EXECUTE_LUAU
         | luau::RENDER_EFFECT
+        | effect::NAME
         | luau::START_STOP_PLAY
         | input::NAVIGATION
         | input::KEYBOARD
@@ -125,6 +129,11 @@ mod tests {
             vec![Capability::Files]
         );
         assert_eq!(needs("save_place", &json!({})), vec![Capability::EditPlace]);
+        assert_eq!(needs("edit_effect", &json!({})), vec![Capability::RunCode]);
+        assert_eq!(
+            needs("edit_effect", &json!({ "save": true })),
+            vec![Capability::RunCode, Capability::EditPlace]
+        );
     }
 
     #[test]

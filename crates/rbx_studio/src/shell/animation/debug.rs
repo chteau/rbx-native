@@ -25,7 +25,9 @@
 //! Rotate-tool drag writes it, then run one editor frame, which reads it back
 //! as a key; an auto-rigged T-pose arm lies along X, so it bends about Z),
 //! `select=<part>` (select that part of the bound rig, as a click on it
-//! would), `document=viewport|animation|ui` (switch the central document),
+//! would), `document=viewport|animation|ui|vfx` (switch the central document),
+//! `vfx=<starter>` (that effect in the VFX tab), `vfx-shot=<path>` (its
+//! preview as a JPEG, waited for), `vfx-save` (Save to place),
 //! `done` (the auto-rigger's Done), `delete-rig` (delete the auto-rigged or
 //! bound rig's `Model`, as the Delete key does on its Explorer row),
 //! `write=<path>` (File › Save As to that path), `menu=import|export` (open
@@ -360,10 +362,18 @@ impl Shell {
                         None => self.anim.fail(format!("No rig part named {arg}")),
                     }
                 }
+                "vfx" => self.debug_vfx_starter(arg, cx),
+                "vfx-save" => self.debug_vfx_save(cx),
+                "vfx-shot" => {
+                    self.debug_vfx_shot(arg);
+                    self.anim.debug_rest = Some(steps[i + 1..].to_vec());
+                    return;
+                }
                 "document" => {
                     let document = match arg {
                         "animation" => Document::Animation,
                         "ui" => Document::UiEditor,
+                        "vfx" => Document::Vfx,
                         _ => Document::Viewport,
                     };
                     self.set_document(document, cx);

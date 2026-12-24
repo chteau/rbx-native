@@ -72,6 +72,8 @@ rbx_import = { path = "../rbx_import" }
 # The avatar item checks behind Check Avatar Item, Upload Avatar Item and the
 # importer's avatar mode.
 rbx_ugc = { path = "../rbx_ugc" }
+# Effects as recipes: the VFX tab and the `edit_effect` tool.
+rbx_vfx = { path = "../rbx_vfx" }
 # The UI Editor's "Import from Figma…": sign-in, the API and the class
 # guesses. Its own dependencies are all already in the tree.
 rbx_figma = { path = "../rbx_figma" }

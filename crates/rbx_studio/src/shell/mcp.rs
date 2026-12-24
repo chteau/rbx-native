@@ -21,8 +21,9 @@ use super::play::Phase;
 use super::{clipboard, Shell};
 
 mod capture;
+mod edit_effect;
 mod jobs;
-mod render_effect;
+pub(super) mod render_effect;
 mod render_sheet;
 mod sheet;
 mod snapshots;
