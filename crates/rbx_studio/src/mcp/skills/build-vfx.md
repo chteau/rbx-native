@@ -231,8 +231,13 @@ With rbx-native's MCP tool `edit_effect` you write the layers as a recipe and ge
 ```
 
 - `start` and `length` are seconds. A setting that moves is a list of keys `[when, value, ease]`, `when` from 0 to 1 over the layer, `ease` one of linear, in, out, inout, step.
-- Kinds: `particles` (`burst`, `rate`, `area`), `part` (`shape` or `mesh`, `count`, `stagger`), `beam` (`from`, `to`, `width`), `trail`, `light`, `sound`, `camera` (`from` and `look_at`, or only `shake`), `lighting` (`lighting`, `grade`, `bloom`; a key of `null` is what the place had).
-- `path` moves the copies of a layer: `orbit`, `spiral`, `pull` or `burst`, with `radius`, `turns`, `tilt`. `props` takes any other property by its Roblox name, sequences as `[[time, value]]` and colours as `"#rrggbb"`.
+- Kinds: `particles` (`burst`, `rate`, `area`), `part` (`shape` or `mesh`, `count`, `stagger`), `beam` (`from`, `to`, `width`), `trail`, `light`, `sound`, `camera` (`from` and `look_at`, or only `shake`), `lighting` (`lighting`, `grade`, `bloom`; a key of `null` is what the place had), `figure` (a blocky body: `pose` holds a track per limb over one cycle, `cycles`, `smear`, `outline`).
+- `path` moves the copies of a layer: `orbit` (`arc` degrees of it), `spiral` (`arms`), `pull`, `burst`, `sphere` (spread over a ball, a starry sky) or `scatter` (over a disc, up to `height`). `radius` and `tilt` take keys, `tilt` also `[x, y, z]`. `props` takes any other property by its Roblox name, sequences as `[[time, value]]` and colours as `"#rrggbb"`.
+- Rings, runes and cuts are copies of a block with `"along": true` on an `orbit`: a ring is `count` blocks each `2 * pi * radius / count` long in z, a triangle is 3 long ones, a crescent is an `arc` with `"taper": 1` and a little `stagger`. A shockwave is a ring whose `radius` runs outwards while its blocks get thin.
+- Lightning is a `beam` with `jag` (how far it strays), `count` bolts and `spread`. `flicker` makes a light or a beam burn unevenly.
+- Rubble takes `tumble`, a galaxy or a crowd of sparks a `palette`. `mirror` is the height of a glossy floor: put a dark SmoothPlastic disc with `transparency` 0.3 there and every copy gets its reflection.
+- The effect's origin is chest height, so the ground is at y -5. The starters are there to read: call with a `starter` and `show_recipe`. `supernova` and `eclipse` are whole cutscenes: dark, build, hold, collapse to a point, white flash, clouds, light back.
+- Dim the world with the `lighting` group (`Brightness`, `Ambient`, `ClockTime`), not with a dark `grade`: what glows then stays bright.
 - Change one thing at a time with `layer_changes`: `[{"name": "Mist", "burst": 8}]`. A wrong setting is refused with the list of what that layer takes.
 
 ## 10. Look at it

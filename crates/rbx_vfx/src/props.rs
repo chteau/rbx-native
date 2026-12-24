@@ -33,6 +33,8 @@ fn kind_of<'a>(class: &str, name: &str) -> Result<&'a str, String> {
         Some(property) if !property.is_read_only() && !OURS.contains(&name) => {
             Ok(&property.value_type)
         }
+        // Worked out from another that is saved, but a script can set it.
+        Some(property) if name == "ClockTime" => Ok(&property.value_type),
         Some(_) => Err(format!("`{name}` can't be set here")),
         None => Err(format!("a {class} has no property `{name}`")),
     }

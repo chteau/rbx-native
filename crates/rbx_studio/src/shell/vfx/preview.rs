@@ -144,6 +144,13 @@ impl Preview {
         self.pick(time).map(|(_, picture)| picture)
     }
 
+    /// Whether the picture for `time` is in, or none is coming any more.
+    pub(super) fn has(&self, time: f32) -> bool {
+        let at = (time * FPS + 0.01) as usize;
+        let in_hand = at < self.frames.len().max(self.old.len());
+        in_hand || !(self.busy() || self.frames.is_empty())
+    }
+
     fn pick(&self, time: f32) -> Option<((usize, usize), &[u8])> {
         let at = (time * FPS + 0.01) as usize;
         if let Some(picture) = self.frames.get(at) {
@@ -170,12 +177,7 @@ impl Preview {
                 return (Some(image.clone()), None);
             }
         }
-        let image = image::load_from_memory(jpeg).ok().and_then(|picture| {
-            let picture = picture.into_rgba8();
-            let (width, height) = picture.dimensions();
-            crate::render_image::to_render_image(picture.into_raw(), width, height)
-        });
-        let Some(image) = image else {
+        let Some(image) = decode(jpeg) else {
             return (None, None);
         };
         let gone = self.shown.replace((key, image.clone()));
@@ -185,6 +187,12 @@ impl Preview {
     pub(super) fn take_shown(&mut self) -> Option<Arc<RenderImage>> {
         self.shown.take().map(|(_, image)| image)
     }
+}
+
+pub(super) fn decode(jpeg: &[u8]) -> Option<Arc<RenderImage>> {
+    let picture = image::load_from_memory(jpeg).ok()?.into_rgba8();
+    let (width, height) = picture.dimensions();
+    crate::render_image::to_render_image(picture.into_raw(), width, height)
 }
 
 impl Drop for Preview {
@@ -213,6 +221,16 @@ mod tests {
         // Past both: the newest there is.
         assert_eq!(preview.jpeg(5.0), Some(&[1u8][..]));
         assert_eq!(with(0, 0).jpeg(0.0), None);
+    }
+
+    #[test]
+    fn playing_waits_for_a_picture_that_is_still_coming() {
+        let mut preview = with(5, 0);
+        // The clip is whole: past its end is its last picture.
+        assert!(preview.has(0.1) && preview.has(3.0));
+        preview.touch();
+        assert!(preview.has(0.1) && !preview.has(3.0));
+        assert!(!with(0, 0).has(0.0));
     }
 
     #[test]

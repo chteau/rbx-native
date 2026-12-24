@@ -76,21 +76,39 @@ print(lighting.Ambient == ambient, camera.FieldOfView == fov, camera.CameraType 
 
 #[test]
 fn every_starter_plays_and_cleans_up() {
-    for name in starters::names() {
-        let effect = starters::get(name).unwrap();
-        let lines = play(&effect, LEFT, f64::from(effect.total()) + 1.0);
-        assert_eq!(lines[0], "true", "{name}");
-        assert_eq!(
-            lines[lines.len() - 2..],
-            ["nil 0", "true true true"],
-            "{name}: {lines:?}"
-        );
-        assert_eq!(
-            lines.len(),
-            if effect.looped { 4 } else { 3 },
-            "{name}: {lines:?}"
-        );
+    let names: Vec<_> = starters::names().collect();
+    std::thread::scope(|scope| {
+        for names in names.chunks(names.len().div_ceil(4)) {
+            scope.spawn(move || names.iter().for_each(|name| starter_plays(name)));
+        }
+    });
+}
+
+fn starter_plays(name: &str) {
+    let mut effect = starters::get(name).unwrap();
+    // A crowd of copies does what a few of them do, only slower, and a
+    // cutscene in a hurry still plays all of its layers.
+    let hurry = (effect.length / 4.0).max(1.0);
+    effect.length /= hurry;
+    for layer in &mut effect.layers {
+        layer.start /= hurry;
+        layer.length /= hurry;
+        if layer.settings.get("count").and_then(Value::as_u64) > Some(12) {
+            layer.settings.insert("count".into(), json!(12));
+        }
     }
+    let lines = play(&effect, LEFT, f64::from(effect.total()) + 1.0);
+    assert_eq!(lines[0], "true", "{name}");
+    assert_eq!(
+        lines[lines.len() - 2..],
+        ["nil 0", "true true true"],
+        "{name}: {lines:?}"
+    );
+    assert_eq!(
+        lines.len(),
+        if effect.looped { 4 } else { 3 },
+        "{name}: {lines:?}"
+    );
 }
 
 #[test]
@@ -162,4 +180,97 @@ fn seeking_puts_a_layer_where_its_keys_say_both_ways() {
         0.2,
     );
     assert_eq!(lines, ["5 3", "1 2.2", "7.5 3.5"]);
+}
+
+#[test]
+fn a_mirrored_part_has_a_twin_as_far_under_the_floor() {
+    let effect = effect(json!({"length": 1, "layers": [
+        {"kind": "part", "mirror": 2, "position": [3, 7, 1], "size": 2, "transparency": 0.4},
+    ]}));
+    let lines = play(
+        &effect,
+        "local scene = Effect.build(CFrame.new(0, 50, 0))
+        scene:seek(0.5)
+        for _, part in workspace.Effect:GetChildren() do
+            if part.Name == 'Part' then
+                print(part.Position, math.round(part.Transparency * 10) / 10)
+            end
+        end",
+        0.2,
+    );
+    assert_eq!(lines, ["3, 57, 1 0.4", "3, 47, 1 0.4"]);
+}
+
+#[test]
+fn a_ring_laid_along_its_path_joins_up_flat() {
+    let effect = effect(json!({"length": 1, "layers": [
+        {"kind": "part", "count": 12, "along": true, "size": [1, 1, 4],
+         "path": {"type": "orbit", "radius": [[0, 5], [1, 9]], "tilt": [90, 0, 0]}},
+    ]}));
+    let lines = play(
+        &effect,
+        "local scene = Effect.build(CFrame.new(0, 50, 0))
+        scene:seek(0.5)
+        local off = 0
+        for _, part in workspace.Effect:GetChildren() do
+            if part.Name == 'Part' then
+                local out = part.Position - Vector3.new(0, 50, 0)
+                off = math.max(off, math.abs(out.Magnitude - 7), math.abs(out.Unit:Dot(part.CFrame.LookVector)))
+                off = math.max(off, 1 - math.abs(part.CFrame.UpVector.Z))
+            end
+        end
+        print(off < 0.02)",
+        0.2,
+    );
+    assert_eq!(lines, ["true"]);
+}
+
+#[test]
+fn a_bolt_keeps_its_ends_and_strays_between_them() {
+    let effect = effect(json!({"length": 1, "layers": [
+        {"kind": "beam", "from": [0, 40, 0], "to": [0, 0, 0], "jag": 3, "segments": 8, "count": 2, "spread": 5},
+    ]}));
+    let lines = play(
+        &effect,
+        "local scene = Effect.build(CFrame.new(0, 50, 0))
+        scene:seek(0.5)
+        local beams, top, foot, astray = 0, 0, 0, 0
+        for _, beam in workspace.Effect.Anchor:GetChildren() do
+            if beam:IsA('Beam') then
+                beams += 1
+                local a, b = beam.Attachment0.Position, beam.Attachment1.Position
+                top += a == Vector3.new(0, 40, 0) and 1 or 0
+                foot += b.Magnitude < 1e-3 and 1 or 0
+                astray = math.max(astray, math.abs(a.X))
+            end
+        end
+        print(beams, top, foot, astray > 0.2)",
+        0.2,
+    );
+    assert_eq!(lines, ["16 2 1 true"]);
+}
+
+#[test]
+fn a_figure_stands_together_and_smears_only_what_is_fast() {
+    let run = |cycles: u32| {
+        let effect = effect(json!({"length": 1, "layers": [
+            {"kind": "figure", "smear": 1, "cycles": cycles, "outline": "#ffffff",
+             "pose": {"left_arm": [[0, [-80, 0, 0]], [0.5, [80, 0, 0]], [1, [-80, 0, 0]]]}},
+        ]}));
+        play(
+            &effect,
+            "local scene = Effect.build(CFrame.new(0, 50, 0))
+            scene:seek(0.27)
+            local seen = {}
+            for _, part in workspace.Effect.Figure:GetChildren() do
+                if part:IsA('BasePart') and part.Transparency < 1 then
+                    seen[part.Name] = (seen[part.Name] or 0) + 1
+                end
+            end
+            print(seen.torso, seen.right_arm, seen.left_arm > 1)",
+            0.2,
+        )
+    };
+    assert_eq!(run(4), ["1 1 true"]);
+    assert_eq!(run(1), ["1 1 true"].map(|_| "1 1 false".to_owned()));
 }

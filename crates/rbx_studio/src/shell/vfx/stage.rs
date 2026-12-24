@@ -57,10 +57,15 @@ pub(in crate::shell) fn put(dom: &mut WeakDom, effect: &Effect) {
     compile::write(&effect, dom, Some(storage));
 }
 
-/// Plays it at `at`. The player's character stands to the left, for scale.
+/// Plays it at `at`, over a dark floor: light and glow drown on a pale one.
+/// The player's character stands to the left, for scale.
 pub(in crate::shell) fn code([x, y, z]: [f32; 3], aside: f32) -> String {
     format!(
-        "local character = game.Players.LocalPlayer.Character\n\
+        "local floor = workspace:FindFirstChild(\"Baseplate\")\n\
+         if floor then\n\
+         \tfloor.Color, floor.Material = Color3.fromRGB(58, 60, 68), Enum.Material.Concrete\n\
+         end\n\
+         local character = game.Players.LocalPlayer.Character\n\
          if character then\n\
          \tlocal root = character:FindFirstChild(\"HumanoidRootPart\")\n\
          \tif root then root.Anchored = true end\n\
@@ -71,9 +76,13 @@ pub(in crate::shell) fn code([x, y, z]: [f32; 3], aside: f32) -> String {
     )
 }
 
-/// How far from the effect the character stands: beside it, not in it.
+/// How far from the effect the character stands: beside it, not in it, and
+/// out of the way of one that brings its own shots.
 pub(in crate::shell) fn aside(effect: &Effect) -> f32 {
-    (effect.reach() * 0.8).clamp(4.0, 30.0)
+    match effect.has_camera() {
+        true => 400.0,
+        false => (effect.reach() * 0.8).clamp(4.0, 30.0),
+    }
 }
 
 /// An eye that takes the whole effect in, turned `yaw` and `pitch` radians
@@ -85,7 +94,7 @@ pub(in crate::shell) fn eye(
     pitch: f32,
     zoom: f32,
 ) -> ([f32; 3], [f32; 3]) {
-    let distance = effect.reach() * 1.35 * zoom + 2.0;
+    let distance = effect.reach() * 1.2 * zoom + 2.0;
     let target = glam::Vec3::from(at);
     let way = glam::Vec3::new(
         yaw.sin() * pitch.cos(),

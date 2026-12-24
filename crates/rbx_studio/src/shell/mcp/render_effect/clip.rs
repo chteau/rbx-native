@@ -14,12 +14,12 @@ use rbx_sim::Peer;
 
 use super::{stage, Rig};
 
-pub(in crate::shell) const SIZE: (u32, u32) = (480, 270);
-/// One picture every three steps of 1/60 s.
-const EVERY: u32 = 3;
+pub(in crate::shell) const SIZE: (u32, u32) = (640, 360);
+/// One picture every other step of 1/60 s.
+const EVERY: u32 = 2;
 pub(in crate::shell) const FPS: f32 = 60.0 / EVERY as f32;
 /// All the pictures of one clip together: past it the clip stops there.
-const MOST_BYTES: usize = 48 << 20;
+const MOST_BYTES: usize = 96 << 20;
 /// A texture that takes longer is drawn once it's there, the clip goes on.
 const ASSET_WAIT: Duration = Duration::from_secs(6);
 

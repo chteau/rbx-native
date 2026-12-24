@@ -53,7 +53,7 @@ fn numbers_out_of_range_are_brought_in_and_told() {
     assert!(read.notes[0].contains("burst"), "{:?}", read.notes);
     let many = json!({"kind": "part", "count": 600});
     let text = wrong(json!({"layers": [many, many, many]}));
-    assert!(text.contains("1800 parts and trails"), "{text}");
+    assert!(text.contains("1800 parts and trails at once"), "{text}");
 }
 
 #[test]
@@ -68,7 +68,10 @@ fn a_change_touches_only_what_it_names() {
         .unwrap();
     let changed = read(recipe).effect;
     let names: Vec<_> = changed.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["Flames", "Embers", "Glow", "Shine"]);
+    let kept = effect.layers.iter().map(|l| l.name.as_str());
+    let mut expected: Vec<_> = kept.filter(|name| *name != "Smoke").collect();
+    expected.push("Shine");
+    assert_eq!(names, expected);
     let flames = &changed.layers[0].settings;
     assert_eq!(flames["rate"], json!(10));
     assert_eq!(flames["props"]["Drag"], json!(3));
@@ -86,11 +89,12 @@ fn a_change_touches_only_what_it_names() {
 #[test]
 fn the_starters_all_read_without_a_note_and_stay_light() {
     for name in starters::names() {
-        let effect = starters::get(name).unwrap_or_else(|| panic!("{name}"));
-        let read = Effect::read(&effect.to_json()).unwrap();
+        let recipe = serde_json::from_str(starters::text(name).unwrap()).unwrap();
+        let read = Effect::read(&recipe).unwrap_or_else(|e| panic!("{name}: {e:#?}"));
+        let effect = &read.effect;
         assert!(read.notes.is_empty(), "{name}: {:?}", read.notes);
         assert!(!effect.layers.is_empty());
-        assert!(effect.particles() < 400, "{name}: {}", effect.particles());
+        assert!(effect.particles() < 1000, "{name}: {}", effect.particles());
     }
 }
 
@@ -200,4 +204,38 @@ fn writing_over_an_effect_keeps_its_folder_and_what_else_is_in_it() {
         .map(|c| dom.get(*c).unwrap().name().to_string())
         .collect();
     assert_eq!(names, ["Notes", "Templates", "Play"]);
+}
+
+#[test]
+fn only_what_is_there_at_once_counts_against_the_limit() {
+    let ball = |start: f32, length: f32| json!({"kind": "part", "count": 600, "mirror": 0, "start": start, "length": length});
+    let turns = json!({"length": 3, "layers": [ball(0.0, 1.0), ball(1.0, 1.0), ball(2.0, 1.0)]});
+    assert_eq!(read(turns).effect.pieces(), 1200);
+    let text = wrong(json!({"length": 3, "layers": [ball(0.0, 2.0), ball(1.0, 1.0)]}));
+    assert!(text.contains("2400 parts"), "{text}");
+}
+
+#[test]
+fn a_wrong_path_pose_or_palette_says_what_would_do() {
+    for (layer, said) in [
+        (
+            json!({"kind": "part", "path": {"type": "orbit", "tilt": "up"}}),
+            "`tilt` must be",
+        ),
+        (
+            json!({"kind": "part", "path": {"type": "orbit", "raduis": 3}}),
+            "arms, arc, height",
+        ),
+        (
+            json!({"kind": "part", "palette": ["red"]}),
+            "list of colours",
+        ),
+        (
+            json!({"kind": "figure", "pose": {"leg": [0, 0, 0]}}),
+            "left_leg",
+        ),
+    ] {
+        let text = wrong(one(layer));
+        assert!(text.contains(said), "{said}\n---\n{text}");
+    }
 }

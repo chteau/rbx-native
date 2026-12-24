@@ -2,14 +2,12 @@
 //! picture with the layer's settings beside it, the timeline, the transport.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_vfx::Effect;
 
-use super::{starter_name, Gesture, Shell};
-use crate::shell::chrome::{self, Trigger};
-use crate::shell::menu::{self, MenuId};
+use super::{Gesture, Shell};
+use crate::shell::chrome;
 use crate::tokens;
 
 /// How far a drag of one pixel turns the camera, in radians.
@@ -23,9 +21,23 @@ impl Shell {
     ) -> AnyElement {
         self.vfx_frame(cx);
         let strip = self.vfx_strip(cx);
+        if self.vfx.gallery {
+            let gallery = self.vfx_gallery(cx);
+            let toast = self.toast_overlay(|shell| &mut shell.vfx.toast, "vfx-toast", cx);
+            return v_flex()
+                .id("vfx-editor")
+                .relative()
+                .size_full()
+                .bg(tokens::dock())
+                .child(strip)
+                .child(div().flex_1().min_h_0().child(gallery))
+                .children(toast)
+                .into_any_element();
+        }
         let picture = self.vfx_picture(window, cx);
         let panel = self.vfx_panel(window, cx);
-        let timeline = self.vfx_timeline(cx);
+        let palette = self.vfx_palette(cx);
+        let timeline = self.vfx_timeline(window, cx);
         let transport = self.vfx_transport(cx);
         let toast = self.toast_overlay(|shell| &mut shell.vfx.toast, "vfx-toast", cx);
         v_flex()
@@ -49,21 +61,30 @@ impl Shell {
             .child(
                 h_flex()
                     .flex_1()
-                    .min_h(px(80.))
+                    .min_h_0()
+                    .items_start()
                     .overflow_hidden()
                     .child(
-                        div()
-                            .relative()
+                        v_flex()
                             .flex_1()
+                            .min_w_0()
                             .h_full()
-                            .overflow_hidden()
-                            .child(picture)
-                            .children(toast),
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h(px(80.))
+                                    .w_full()
+                                    .overflow_hidden()
+                                    .child(picture)
+                                    .children(toast),
+                            )
+                            .child(palette)
+                            .child(timeline)
+                            .child(transport),
                     )
                     .child(panel),
             )
-            .child(timeline)
-            .child(transport)
             .into_any_element()
     }
 
@@ -75,31 +96,12 @@ impl Shell {
             if editor.dirty { " •" } else { "" }
         );
         let (can_undo, can_redo) = (editor.can_undo(), editor.can_redo());
-        let mut starters = vec![menu::item(t!("vfx-new-empty")).on_click(|shell, cx| {
-            shell.vfx.open(Effect::new("Effect"), None);
-            cx.notify();
-        })];
-        starters.push(menu::separator());
-        starters.extend(rbx_vfx::starters::names().map(|name| {
-            menu::item(starter_name(name)).on_click(move |shell, cx| {
-                if let Some(effect) = rbx_vfx::starters::get(name) {
-                    shell.vfx.open(effect, None);
-                }
+        let new = chrome::button("vfx-new", t!("vfx-new"), self.vfx.gallery)
+            .tooltip(|window, cx| crate::shell::tooltip::text(t!("vfx-new-tooltip"), window, cx))
+            .on_click(cx.listener(|shell, _, _, cx| {
+                shell.vfx.gallery = !shell.vfx.gallery;
                 cx.notify();
-            })
-        }));
-        let new = menu::dropdown(
-            self,
-            MenuId::VfxStarter,
-            Trigger::new(
-                chrome::button("vfx-new", t!("vfx-new"), false)
-                    .gap(px(4.))
-                    .child(Icon::new(IconName::ChevronDown).size(px(10.))),
-            )
-            .tooltip(t!("vfx-new-tooltip")),
-            starters,
-            cx,
-        );
+            }));
         let tools = h_flex()
             .gap(px(4.))
             .items_center()

@@ -546,7 +546,7 @@
   {
     "name": "edit_effect",
     "title": "Edit Effect",
-    "description": "rbx-native's own tool, not one of Studio's. Makes or changes a visual effect from a JSON recipe of layers on a timeline, and answers a sheet of pictures of it at the moments in `times`. The kinds of layer are particles, part, beam, trail, light, sound, camera and lighting. With save true it goes in the place as ReplicatedStorage.Effects.<name>: ordinary instances to clone and one ModuleScript, Play, that plays them with play(cframe), so the game needs nothing else. Start from a starter or a recipe of your own, look at the pictures, then send only what changes in `layer_changes`. A wrong recipe changes nothing and every mistake is listed with the settings that layer takes. The build-vfx skill explains the recipe and what makes an effect look good. Works with the VFX Editor beta on or off; when its tab is open it shows the result.",
+    "description": "rbx-native's own tool, not one of Studio's. Makes or changes a visual effect from a JSON recipe of layers on a timeline, and answers a sheet of pictures of it at the moments in `times`. The kinds of layer are particles, part, beam, trail, light, sound, camera, lighting and figure (a blocky body that poses and runs). With save true it goes in the place as ReplicatedStorage.Effects.<name>: ordinary instances to clone and one ModuleScript, Play, that plays them with play(cframe), so the game needs nothing else. Start from a starter or a recipe of your own, look at the pictures, then send only what changes in `layer_changes`. A wrong recipe changes nothing and every mistake is listed with the settings that layer takes. The build-vfx skill explains the recipe and what makes an effect look good. Works with the VFX Editor beta on or off; when its tab is open it shows the result.",
     "inputSchema": {
       "properties": {
         "effect": {
@@ -558,14 +558,25 @@
           "type": "object"
         },
         "starter": {
-          "description": "Start from a ready effect instead of a recipe.",
+          "description": "Start from a ready effect instead of a recipe. supernova, eclipse and smear-run are whole cutscenes with their own camera.",
           "enum": [
+            "supernova",
+            "eclipse",
+            "black-hole",
+            "meteor",
             "explosion",
-            "muzzle-flash",
-            "fire",
+            "dragon-breath",
+            "lightning",
+            "slash-combo",
             "impact",
+            "muzzle-flash",
+            "magic-circle",
+            "healing-aura",
+            "teleport",
             "charge-up",
-            "portal"
+            "portal",
+            "fire",
+            "smear-run"
           ],
           "type": "string"
         },
