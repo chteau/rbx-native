@@ -4,7 +4,8 @@
 //! text of the errors. Ours has to say the same in Edit and in a Local Run.
 //!
 //! `data/studio_answers.txt` holds them: a `? ` line, then its `= ` answer.
-//! `?edit ` marks one that only means something in Edit, `?known ` one we
+//! `?edit ` marks one that only means something in Edit, or that a running
+//! game is answered differently (the goldens have those), `?known ` one we
 //! answer differently and say why above it. Numbers may differ in their
 //! last digits. `RBXN_ANSWERS=1` prints every wrong one, not the first few.
 

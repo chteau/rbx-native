@@ -60,6 +60,12 @@ pub(crate) trait Hooks {
         false
     }
 
+    /// Whether the scripts are a running game's, which Roblox words some
+    /// refusals differently for than the command bar's and a plugin's.
+    fn runs_game(&self) -> bool {
+        false
+    }
+
     /// Asked for a method nothing else answered, before it counts as one
     /// that isn't implemented.
     fn fallback(

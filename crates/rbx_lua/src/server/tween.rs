@@ -17,6 +17,12 @@ const KEY: &str = "rbxn.server.tween";
 fn host(lua: &Lua) -> Result<Table> {
     let host = lua.create_table()?;
     host.set(
+        "runsGame",
+        lua.create_function(|lua, ()| {
+            Ok(crate::hooks::hooks(lua).is_some_and(|hooks| hooks.runs_game()))
+        })?,
+    )?;
+    host.set(
         "playing",
         lua.create_function(|lua, any: bool| {
             engine(lua).tweening.set(any);

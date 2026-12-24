@@ -924,6 +924,10 @@ pub(crate) fn wait_for_child(lua: &Lua) -> Result<Function> {
 }
 
 impl Hooks for ServerHooks {
+    fn runs_game(&self) -> bool {
+        true
+    }
+
     fn simulates_touches(&self) -> bool {
         true
     }

@@ -240,15 +240,14 @@ pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
             crate::leaks::set_memory_category(lua, Some(&name));
             let previous = profiler.memory_category.replace(name);
             drop(profiler);
-            // Before any is set, the category is the running script's
-            // name (ProfilerApi: the root `Script`, not a module it
-            // required).
-            Ok(previous.unwrap_or_else(|| {
-                crate::engine::scheduler::script_frames(lua)
-                    .last()
-                    .and_then(|(script, _, _)| script.rsplit('.').next().map(str::to_owned))
-                    .unwrap_or_default()
-            }))
+            Ok(previous.unwrap_or_else(|| script_category(lua)))
+        })?,
+    )?;
+    debug.set(
+        "getmemorycategory",
+        lua.create_function(|lua, _: Variadic<Value>| {
+            let set = of(lua).borrow().memory_category.clone();
+            Ok(set.unwrap_or_else(|| script_category(lua)))
         })?,
     )?;
     debug.set(
@@ -260,6 +259,15 @@ pub(crate) fn install(lua: &Lua) -> mlua::Result<()> {
         })?,
     )?;
     Ok(())
+}
+
+/// The category before any is set: the running script's name (ProfilerApi:
+/// the root `Script`, not a module it required).
+fn script_category(lua: &Lua) -> String {
+    crate::engine::scheduler::script_frames(lua)
+        .last()
+        .and_then(|(script, _, _)| script.rsplit('.').next().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn string_arg(args: &[Value], function: &str) -> mlua::Result<String> {

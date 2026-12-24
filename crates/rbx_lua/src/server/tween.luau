@@ -295,8 +295,12 @@ local function create(_, instance, info, goals)
 	end
 	argument(2, info, "TweenInfo")
 	argument(3, goals, "table", "Dictionary")
-	-- Studio makes a tween of nothing too: it plays, and moves nothing.
+	-- In Edit, Studio makes a tween of nothing too: it plays, and moves
+	-- nothing. A running game is refused.
 	if instance == nil then
+		if host.runsGame() then
+			error("TweenService:Create failed because Instance is null", 3)
+		end
 		goals = {}
 	end
 	local list = {}

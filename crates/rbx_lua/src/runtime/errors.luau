@@ -24,19 +24,6 @@ stats = function()
 	return game:GetService("Stats")
 end
 Stats, Version = stats, version
--- Labels for the memory profiler, which has nothing to show here.
-local category = "=Script"
-debug.getmemorycategory = function()
-	return category
-end
-debug.setmemorycategory = function(name)
-	local before = category
-	category = name
-	return before
-end
-debug.resetmemorycategory = function()
-	category = "=Script"
-end
 xpcall = function(f, handler, ...)
 	return rawxpcall(f, function(e)
 		return handler(text(e))

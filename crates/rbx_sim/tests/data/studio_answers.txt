@@ -448,7 +448,7 @@
 = ERROR Nope is not a valid member of RBXScriptSignal
 ? part.Changed:Once(function() end).Connected
 = boolean:true
-? part.Changed:ConnectParallel(function() end)
+?edit part.Changed:ConnectParallel(function() end)
 = ERROR Function Event.ConnectParallel can only be used inside scripts
 ? part.Touched = 1
 = ERROR Touched is not a valid member of Part "Workspace.DUMB.P"
@@ -1954,7 +1954,7 @@
 = ERROR TweenService:Create property named 'Transparency' cannot be tweened due to type mismatch (property is a 'float', but given type is 'string')
 ? game.TweenService:Create(part, TweenInfo.new(1))
 = ERROR Argument 3 missing or nil
-? game.TweenService:Create(nil, TweenInfo.new(1), {})
+?edit game.TweenService:Create(nil, TweenInfo.new(1), {})
 = Instance:Tween
 ? game.TweenService:Create(part, 1, {})
 = ERROR Unable to cast double to TweenInfo

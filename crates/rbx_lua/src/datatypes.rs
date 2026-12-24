@@ -184,9 +184,14 @@ pub(crate) fn located(lua: &Lua, message: &str) -> mlua::Error {
         })
         .flatten()
     };
-    // mlua reads a userdata's fields through a small chunk of its own.
+    // mlua reads a userdata's fields through a small chunk of its own, and
+    // what yields goes through one of ours.
+    let internal = |line: &str| {
+        let chunk = line.split(':').next().unwrap_or_default();
+        crate::engine::scheduler::internal_chunk(chunk)
+    };
     let where_ = match at(1) {
-        Some(line) if line.starts_with("__mlua") => at(2),
+        Some(line) if internal(&line) => at(2),
         line => line,
     }
     .unwrap_or_default();

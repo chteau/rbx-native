@@ -99,7 +99,7 @@ fn in_parallel(lua: &Lua) -> bool {
 /// handler then run in the parallel phase.
 pub(crate) fn connect_handler(lua: &Lua, handler: Function) -> Result<Function> {
     let module = module(lua)?;
-    if super::scheduler::running_script(lua).is_none() {
+    if !crate::hooks::hooks(lua).is_some_and(|hooks| hooks.runs_game()) {
         return Err(mlua::Error::runtime(
             "Function Event.ConnectParallel can only be used inside scripts",
         ));
