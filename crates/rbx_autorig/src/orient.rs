@@ -305,7 +305,7 @@ pub(crate) fn detect(mesh: &Mesh, warnings: &mut Vec<String>) -> Orientation {
             .iter()
             .filter(|p| (min + a * tall..=min + b * tall).contains(&height(p)))
             .fold((0., 0usize), |(s, n), p| (s + p[d], n + 1));
-        (n > 0).then(|| sum / n as f32)
+        (n > 0).then_some(sum / n as f32)
     };
     let toes = mean(0., 0.04).zip(mean(0.10, 0.16)).map(|(f, s)| f - s);
     let front = match toes {

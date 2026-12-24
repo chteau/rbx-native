@@ -332,7 +332,7 @@ impl Viewer<'_> {
 /// say. X11 through winit answers in millihertz, and 0 when it cannot answer.
 fn refresh_hz(window: &Window) -> Option<f32> {
     let millihertz = window.current_monitor()?.refresh_rate_millihertz()?;
-    (millihertz > 0).then(|| millihertz as f32 / 1e3)
+    (millihertz > 0).then_some(millihertz as f32 / 1e3)
 }
 
 impl Active {

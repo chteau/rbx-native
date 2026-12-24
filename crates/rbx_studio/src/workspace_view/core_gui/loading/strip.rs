@@ -24,7 +24,7 @@ pub(super) fn glint(t: f32) -> Option<f32> {
         return None;
     }
     let run = t % GLINT_PERIOD / GLINT_RUN;
-    (run < 1.).then(|| -GLINT_HALF + run * (1. + 2. * GLINT_HALF))
+    (run < 1.).then_some(-GLINT_HALF + run * (1. + 2. * GLINT_HALF))
 }
 
 /// The strip along the bottom of a `width` screen, with the glint at

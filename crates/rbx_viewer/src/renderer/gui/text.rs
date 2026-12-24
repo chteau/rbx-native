@@ -583,7 +583,7 @@ impl Typesetter {
                 *self.advances.entry(key).or_insert((advance, units))
             }
         };
-        (units > 0.0).then(|| advance * glyph.font_size / units)
+        (units > 0.0).then_some(advance * glyph.font_size / units)
     }
 
     /// The kerning in pixels between `glyph` and `next` when one of them is
