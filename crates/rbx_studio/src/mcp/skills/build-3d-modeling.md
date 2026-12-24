@@ -12,11 +12,12 @@ Goal: meshes an experienced 3D artist would sign off on, not a script that ran. 
 | The thing | Way | Guide |
 |---|---|---|
 | Walls, rooms, furniture, anything blocky | Parts | `build-modeling`, `build-modular-kits` |
-| One clean shape: a vase, a pipe, a bevelled crate, a blade, an arch | A mesh built by script in the editor | `build-mesh-in-place` |
+| Props, weapons, furniture, rocks, vehicles, building pieces: anything with a solid shape | `edit_model`, rbx-native's step-by-step modeling tool: pictures after every call, saved in the place with no upload | `build-model-in-steps` |
+| A shape a script changes while the game runs, or an open sheet (a slash, a flag) | A mesh built by script in the editor | `build-mesh-in-place` |
 | Creatures, characters, sculpted or skinned things, baked textures | Blender, if the user has it | this one |
 | It exists already as a file | Import | `build-importing-assets` (`import_model`) |
 
-No Blender and no yes to installing one? Say what an in-editor mesh can and can't do for this request, then do the best version of that. Don't stop at "I can't".
+No Blender and no yes to installing one? Say what `edit_model` can and can't do for this request, then do the best version of that. Don't stop at "I can't".
 
 ## Before you start
 

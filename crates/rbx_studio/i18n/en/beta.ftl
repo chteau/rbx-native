@@ -32,3 +32,5 @@ beta-sample-describe = Gates nothing. Listed only when RBX_STUDIO_BETA_SAMPLE is
 
 # Errors
 beta-error-no-config-dir = no config directory for beta.json
+beta-modeling-name = 3D Modeling
+beta-modeling-describe = A tab for making 3D models out of shapes and steps: click a face and drag to push it, round edges, carve, mirror and repeat, and change any step later. The model is an ordinary union in your place, with nothing uploaded.

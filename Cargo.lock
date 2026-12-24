@@ -7408,6 +7408,7 @@ dependencies = [
  "rbx_lua",
  "rbx_materials",
  "rbx_mesh",
+ "rbx_modeler",
  "rbx_net",
  "rbx_permissions",
  "rbx_pixels",

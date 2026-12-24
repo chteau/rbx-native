@@ -29,6 +29,7 @@ mod sheet;
 mod skeleton;
 mod split;
 mod stage;
+pub(super) use stage::grid as stage_grid;
 pub(super) mod toast;
 mod view;
 mod widgets;

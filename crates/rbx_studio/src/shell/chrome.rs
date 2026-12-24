@@ -75,14 +75,17 @@ pub(crate) enum Document {
     UiEditor,
     /// The dope sheet and the Animation Graph, see `shell::animation`.
     Animation,
+    /// Models made of steps, a beta, see `shell::modeling`.
+    Modeling,
 }
 
 impl Document {
-    pub(super) const ALL: [Document; 4] = [
+    pub(super) const ALL: [Document; 5] = [
         Document::Viewport,
         Document::Scripts,
         Document::UiEditor,
         Document::Animation,
+        Document::Modeling,
     ];
 
     /// The tab's title: the place's own name on its tab, since that tab
@@ -102,6 +105,7 @@ impl Document {
             Document::Scripts => t!("misc4-document-scripts"),
             Document::UiEditor => t!("misc4-document-ui-editor"),
             Document::Animation => t!("misc4-document-animation"),
+            Document::Modeling => t!("modeling-document"),
         }
     }
 
@@ -111,6 +115,7 @@ impl Document {
             Document::Scripts => IconName::Code,
             Document::UiEditor => IconName::LayoutDashboard,
             Document::Animation => IconName::Film,
+            Document::Modeling => IconName::Cuboid,
         }
     }
 }

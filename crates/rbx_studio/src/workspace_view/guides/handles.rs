@@ -69,6 +69,7 @@ impl WorkspaceView {
             | Drag::Ball { .. }
             | Drag::Sun
             | Drag::Terrain
+            | Drag::Model
             | Drag::Joint { .. } => return,
         };
         self.guides.snaps = sweep::soft_snaps(
@@ -126,6 +127,7 @@ impl WorkspaceView {
             | Drag::Ball { .. }
             | Drag::Sun
             | Drag::Terrain
+            | Drag::Model
             | Drag::Joint { .. } => return,
         };
         let grid = self.transform.translate.grid(shift);

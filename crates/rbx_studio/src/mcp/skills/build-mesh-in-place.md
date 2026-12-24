@@ -7,7 +7,9 @@ description: Modeling custom meshes inside the editor with EditableMesh, no Blen
 
 Goal: clean shapes that parts can't make, built by script and looked at from every side.
 
-First ask whether you need a mesh. Straight walls, crates and most furniture are better as parts (`build-modeling`): they collide exactly, take materials and stay editable. Use a mesh for turned shapes (vases, columns, wheels), swept shapes (pipes, rails, horns), soft edges, flat cut-outs, and effect shapes (rings, crescents, domes).
+If you have `edit_model` (rbx-native's MCP tool), use it for every solid model instead: it does all of section 2 for you and what it makes stays in the place (`build-model-in-steps`). Build a mesh by script when a script has to change it while the game runs, or when it is an open sheet.
+
+Otherwise, ask whether you need a mesh. Straight walls, crates and most furniture are better as parts (`build-modeling`): they collide exactly, take materials and stay editable. Use a mesh for turned shapes (vases, columns, wheels), swept shapes (pipes, rails, horns), soft edges, flat cut-outs, and effect shapes (rings, crescents, domes).
 
 ## 1. Plan in tables
 
@@ -140,10 +142,11 @@ part.Parent = workspace
 
 ## 7. Keeping it
 
-An `EditableMesh` lives in memory. **Saving the place does not keep it.** Choose with the user, before they lose work:
+An `EditableMesh` lives in memory. **Saving the place does not keep it,** and neither does a `MeshPart` made from it. Choose with the user, before they lose work:
 
 1. **Build at run time:** keep the script and its tables in the game and make the mesh when it starts. No upload, but it counts against a tight memory budget on players' devices. Convert it with `CreateDataModelContentAsync` and `Destroy` the editable copy when it no longer changes.
-2. **Upload it as an asset:** permanent and cheap to load. It goes on the user's account, so ask first, naming the mesh.
+2. **Make it with `edit_model`** if it is solid: a union keeps its shape in the place itself.
+3. **Upload it as an asset:** permanent and cheap to load. It goes on the user's account, so ask first, naming the mesh.
 
 Say plainly which one you did. "It's in the place" is not true for a mesh that disappears on reload.
 

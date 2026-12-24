@@ -25,7 +25,10 @@
 //! Rotate-tool drag writes it, then run one editor frame, which reads it back
 //! as a key; an auto-rigged T-pose arm lies along X, so it bends about Z),
 //! `select=<part>` (select that part of the bound rig, as a click on it
-//! would), `document=viewport|animation|ui` (switch the central document),
+//! would), `document=viewport|animation|ui|modeling` (switch the central document),
+//! `window-shot=<path>` (the whole window as a PNG, with the `window-shot`
+//! cargo feature), `modeling=<recipe file>` (that model in the 3D Modeling tab),
+//! `modeling-faces=<n>/<n>` (those faces picked there),
 //! `done` (the auto-rigger's Done), `delete-rig` (delete the auto-rigged or
 //! bound rig's `Model`, as the Delete key does on its Explorer row),
 //! `write=<path>` (File › Save As to that path), `menu=import|export` (open
@@ -70,6 +73,30 @@ fn find_animation(dom: &rbx_dom::WeakDom, name: &str) -> Option<rbx_dom::Ref> {
 }
 
 impl Shell {
+    /// The first window's last frame as a PNG, once it had time to settle.
+    #[cfg(feature = "window-shot")]
+    fn debug_window_shot(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        let settle = std::time::Duration::from_secs(4);
+        cx.spawn(async move |shell, cx| {
+            cx.background_executor().timer(settle).await;
+            let taken = cx.update(|cx| {
+                let window = cx.windows().first().copied()?;
+                let shot = window.update(cx, |_, window, _| window.render_to_image());
+                Some(shot.and_then(|image| image))
+            });
+            match taken {
+                Some(Ok(image)) => {
+                    let saved = image.save(&path);
+                    eprintln!("window-shot: {} {saved:?}", path.display());
+                }
+                Some(Err(err)) => eprintln!("window-shot: {err}"),
+                None => eprintln!("window-shot: no window"),
+            }
+            let _ = shell.update(cx, |shell, cx| shell.resume_debug_steps(cx));
+        })
+        .detach();
+    }
+
     /// Picks the scripted run back up once the auto-rigger's rig is placed.
     pub(in crate::shell) fn resume_debug_steps(&mut self, cx: &mut Context<Self>) {
         if let Some(rest) = self.anim.debug_rest.take() {
@@ -360,9 +387,18 @@ impl Shell {
                         None => self.anim.fail(format!("No rig part named {arg}")),
                     }
                 }
+                "modeling" => self.debug_modeling(arg, cx),
+                "modeling-faces" => self.debug_modeling_faces(arg, cx),
+                #[cfg(feature = "window-shot")]
+                "window-shot" => {
+                    self.debug_window_shot(arg.into(), cx);
+                    self.anim.debug_rest = Some(steps[i + 1..].to_vec());
+                    return;
+                }
                 "document" => {
                     let document = match arg {
                         "animation" => Document::Animation,
+                        "modeling" => Document::Modeling,
                         "ui" => Document::UiEditor,
                         _ => Document::Viewport,
                     };

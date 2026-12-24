@@ -7,6 +7,7 @@ mod docs;
 mod edit;
 mod input;
 mod luau;
+mod model;
 mod permissions;
 mod publish;
 mod scripts;
@@ -136,6 +137,7 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
         luau::UI_CHECK => luau::ui_check(arguments, session),
         luau::RENDER_EFFECT => luau::render_effect(arguments, session),
         luau::RENDER_SHEET => luau::render_sheet(arguments, session),
+        model::NAME => model::edit(arguments, session),
         publish::NAME => publish::run(arguments, session),
         snapshots::SNAPSHOT | snapshots::RESTORE | snapshots::LIST | snapshots::DELETE => {
             snapshots::run(name, arguments, session)

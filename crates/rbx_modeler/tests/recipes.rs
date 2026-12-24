@@ -324,3 +324,30 @@ fn a_saved_model_keeps_its_shape_colours_and_shading() {
     assert!(back.colors.iter().all(|c| *c == [10, 20, 30]));
     assert_eq!(back.normals.concat(), corners.normals);
 }
+
+#[test]
+fn a_step_is_changed_by_its_place() {
+    let recipe = Recipe::parse(
+        r#"[{"do":"box","size":[2,2,2],"color":[1,2,3]},
+            {"do":"push","faces":{"facing":[0,1,0]},"by":1},
+            {"do":"smooth"}]"#,
+    )
+    .unwrap();
+    let change = |text: &str| {
+        let changes: Vec<serde_json::Value> = serde_json::from_str(text).unwrap();
+        recipe.changed(&changes)
+    };
+    let new = change(
+        r#"[{"step":1,"color":null},{"step":3,"remove":true},{"step":2,"do":"inset","by":0.2}]"#,
+    )
+    .unwrap();
+    assert_eq!(new.steps.len(), 2);
+    assert_eq!(new.steps[1].word(), "inset");
+    assert!(!new.to_json().contains("color"));
+    assert!(change(r#"[{"step":4,"by":1}]"#)
+        .unwrap_err()
+        .contains("no step 4"));
+    assert!(change(r#"[{"step":2,"bye":1}]"#)
+        .unwrap_err()
+        .contains("bye"));
+}

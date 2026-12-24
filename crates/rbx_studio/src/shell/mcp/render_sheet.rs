@@ -35,6 +35,10 @@ const VIEWS: [(&str, Vec3); 6] = [
 
 pub(super) fn begin(dom: &WeakDom, path: &str) -> Result<Step, String> {
     let target = find(dom, path).ok_or_else(|| format!("there is nothing at {path}"))?;
+    begin_at(dom, target, path)
+}
+
+pub(super) fn begin_at(dom: &WeakDom, target: Ref, path: &str) -> Result<Step, String> {
     let (dom, centre, size) =
         alone(dom, target).ok_or_else(|| format!("{path} holds no parts to draw"))?;
     let title = path.to_owned();
@@ -56,7 +60,7 @@ pub(super) fn progress(step: &Step) -> Option<JobOutcome> {
     }
 }
 
-fn find(dom: &WeakDom, path: &str) -> Option<Ref> {
+pub(super) fn find(dom: &WeakDom, path: &str) -> Option<Ref> {
     let names: Vec<String> = path
         .trim()
         .trim_start_matches("game.")

@@ -153,6 +153,10 @@ Things the measuring catches that the eye misses: display fonts sit high in thei
 
 Before building in Roblox, put the DNA on one page and get a yes: personality and pillars, signature language, colour swatches with jobs, the type scale set in the real fonts, the primary button in four states (default, hover, pressed, unavailable), the motion list, do and don't, and the shop next to the HUD. This page is the reference for every later screen. When a new screen feels off, compare it with the board; change the board on purpose rather than letting a new style drift in.
 
+## Before you show it
+
+Take the picture small (a quarter of its size) and answer from that alone: what is this screen for, what do I press, whose game is it? Then take one thing away. A first version nearly always has one frame, one glow or one label too many, and removing it does more than any addition.
+
 ## Lessons
 
 - Three mocks that passed every measured rule were still judged bland: a pet shop in a rounded gradient panel, a neon store on purple, a clean tile menu. None had a device from its world. Rebuilt around one each (cloud edge, pit markings, the village's own objects) they were accepted at once. Proportion rules prevent ugly; only identity prevents generic.

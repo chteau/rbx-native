@@ -23,6 +23,7 @@ pub(crate) mod input;
 pub(crate) mod joints;
 mod label;
 mod measure;
+mod modeling;
 mod notes;
 mod orientation;
 pub(crate) use orientation::snapped_forward;
@@ -64,6 +65,7 @@ use frame::{blurred, device_pixels, Viewport};
 use gizmo::Drag;
 use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
+pub(crate) use modeling::{ModelInput, ModelPhase};
 pub(crate) use notes::NoteMark;
 pub(crate) use play_input::PlayInput;
 pub(crate) use play_input::Sink as PlaySink;
@@ -235,6 +237,9 @@ pub(crate) enum ViewportAction {
         to: glam::Vec3,
         phase: JointPhase,
     },
+    /// A press, drag step or release while a model is being shaped (see
+    /// `modeling`).
+    Model(ModelInput),
     /// A press, drag step, release or hover on a plugin's handle (see
     /// `plugin_handles`), for `Shell` to hand to the plugins.
     PluginHandle(rbx_lua::plugin::HandleEvent),
@@ -489,6 +494,8 @@ pub(crate) struct WorkspaceView {
     /// The auto-rigger's joint markers and the one being edited (see
     /// `joints`): empty while no mesh is being rigged.
     joint_markers: (Vec<glam::Vec3>, Option<usize>),
+    /// The 3D Modeling tab has the view (see `modeling`).
+    modeling: bool,
     /// Studio's editable measurement box, up after a Move-arrow drag (see
     /// `measure`).
     measure: Option<measure::Measure>,
@@ -701,6 +708,7 @@ impl WorkspaceView {
             click_on_release: None,
             ref_picking: false,
             joint_markers: (Vec::new(), None),
+            modeling: false,
             measure: None,
             held: Targets::default(),
             dragged: false,

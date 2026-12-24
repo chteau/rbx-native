@@ -32,7 +32,7 @@ const CAMERA_POSITION: &str = "camera_position";
 const LOOK_AT_POSITION: &str = "look_at_position";
 
 /// The shell answers every job; what a tool returns here is never sent.
-fn leave(session: &mut Session, job: Job) -> Outcome {
+pub(super) fn leave(session: &mut Session, job: Job) -> Outcome {
     session.job = Some(job);
     Ok(Value::Null)
 }
@@ -126,7 +126,7 @@ fn camera(arguments: &Value) -> Result<Aim, String> {
     }
 }
 
-fn vector(value: &Value) -> Result<[f32; 3], String> {
+pub(super) fn vector(value: &Value) -> Result<[f32; 3], String> {
     let items = value
         .as_array()
         .filter(|items| items.len() == 3)

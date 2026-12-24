@@ -9,6 +9,11 @@ license.workspace = true
 name = "rbxstudio"
 path = "src/main.rs"
 
+[features]
+# `window-shot=<path>` in a scripted run: the whole window drawn to a PNG,
+# for looking at a panel on a machine with its screen off. Never shipped.
+window-shot = ["gpui-kit/test-support"]
+
 [dependencies]
 # The vector/matrix types `rbx_viewer`'s picking and gizmo geometry are
 # expressed in (`Ray`, `Handles`, `Pose::position`): the viewport hit-tests the
@@ -72,6 +77,8 @@ rbx_import = { path = "../rbx_import" }
 # The avatar item checks behind Check Avatar Item, Upload Avatar Item and the
 # importer's avatar mode.
 rbx_ugc = { path = "../rbx_ugc" }
+# Models as recipes: the 3D Modeling tab and the `edit_model` tool.
+rbx_modeler = { path = "../rbx_modeler" }
 # The UI Editor's "Import from Figma…": sign-in, the API and the class
 # guesses. Its own dependencies are all already in the tree.
 rbx_figma = { path = "../rbx_figma" }

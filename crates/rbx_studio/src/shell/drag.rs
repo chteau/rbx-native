@@ -20,6 +20,7 @@ use crate::settle::{self, Settle};
 use crate::transform;
 use crate::workspace_view::ViewportAction;
 
+use super::chrome::Document;
 use super::{ribbon, selection, Shell};
 
 /// `RBX_STUDIO_DRAG` / `RBX_STUDIO_RESIZE`: one drag step, applied at startup
@@ -57,6 +58,9 @@ impl Shell {
             {
                 self.constraint_hover(*ray, cx)
             }
+            ViewportAction::Hover { ray, .. } if self.document == Document::Modeling => {
+                self.model_hover(*ray, cx)
+            }
             ViewportAction::Hover { ray, alt } => self.hover_in_viewport(*ray, *alt, cx),
             ViewportAction::MoveEnded => self.join_surfaces(cx),
             ViewportAction::ConstraintKey(key) => self.constraint_key(*key, cx),
@@ -80,6 +84,7 @@ impl Shell {
             ViewportAction::Joint { index, to, phase } => {
                 self.autorig_drag_joint(*index, *to, *phase, cx)
             }
+            ViewportAction::Model(input) => self.model_input(*input, cx),
             ViewportAction::PluginHandle(event) => self.plugin_handle_event(event.clone(), cx),
             ViewportAction::PluginMouse(input, at) => self.plugin_mouse(*input, *at, cx),
             ViewportAction::KeyboardLayout(layout) => self.set_keyboard_layout(*layout, cx),

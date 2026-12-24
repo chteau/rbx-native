@@ -61,6 +61,7 @@ mod luau_lsp;
 mod mcp;
 mod menu;
 mod menu_commands;
+mod modeling;
 mod native_tc;
 mod open_place;
 mod output;
@@ -106,6 +107,7 @@ pub(crate) use layout::{
     edge_from_key, edge_key, BarPlace, Bars, Edge, Panel, SavedEdge, SavedGroup, SavedLayout,
     Toolbar, FLOAT_START,
 };
+pub(crate) use modeling::BETA_ID as MODELING_BETA_ID;
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
 pub(crate) use play::PlayClient;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
@@ -497,6 +499,8 @@ pub(crate) struct Shell {
     ui: ui_editor::UiEditor,
     /// The Animation Editor document's own state; see `shell::animation`.
     anim: animation::Animation,
+    /// The 3D Modeling tab, see `shell::modeling`.
+    modeling: modeling::Modeling,
     /// Why the last Union, Intersect, Negate or Separate failed, over the 3D
     /// view; see `shell::solid_modeling`.
     solid_toast: Option<animation::toast::Toast>,
@@ -1198,6 +1202,7 @@ impl Shell {
             style_scroll: ScrollHandle::new(),
             ui,
             anim: animation::Animation::new(cx).with_seams(anim_sheet_height, anim_names_width),
+            modeling: modeling::Modeling::new(cx),
             solid_toast: None,
             quality: selector,
             dom,

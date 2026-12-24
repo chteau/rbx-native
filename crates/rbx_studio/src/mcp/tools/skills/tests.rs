@@ -123,7 +123,7 @@ fn building_snippets_run_in_the_edit_runtime() {
     use rbx_reflection::ReflectionDatabase;
 
     for skill in skills()
-        .filter(|skill| skill.name.starts_with("build-") || skill.name == "animate-from-reference")
+        .filter(|skill| skill.name.starts_with("build-") || skill.name.starts_with("animate-"))
     {
         let blocks = skill.body.split("```lua").skip(1);
         for block in blocks.map(|rest| rest.split("```").next().unwrap_or_default()) {
@@ -134,5 +134,19 @@ fn building_snippets_run_in_the_edit_runtime() {
                 panic!("{}: a Luau block fails: {err}\n{block}", skill.name);
             }
         }
+    }
+}
+
+/// The recipes a guide shows are ones `edit_model` takes as they are.
+#[test]
+fn a_guides_model_recipes_build_without_a_note() {
+    let (_, body) = text(call(&json!({ "name": "build-model-in-steps" })));
+    let blocks: Vec<_> = body.split("```json").skip(1).collect();
+    assert_eq!(blocks.len(), 3);
+    for block in blocks {
+        let block = block.split("```").next().unwrap_or_default();
+        let recipe = rbx_modeler::Recipe::parse(block).unwrap();
+        let model = crate::modeling::Model::make(recipe).unwrap();
+        assert!(model.notes.is_empty(), "{:?}", model.notes);
     }
 }

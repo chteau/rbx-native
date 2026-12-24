@@ -428,6 +428,20 @@ fn bake(
     }
 }
 
+/// How far `operation` was stretched from the size its mesh was made at.
+pub fn stretch(db: &ReflectionDatabase, operation: &Instance) -> DVec3 {
+    // Its own value, never the class's: a union just created has no mesh to
+    // have been stretched from.
+    match operation.properties().get("InitialSize") {
+        Some(Variant::Vector3(made)) => {
+            let made = vec3(*made);
+            let now = size_of(db, operation);
+            DVec3::select(made.cmpgt(DVec3::splat(1e-6)), now / made, DVec3::ONE)
+        }
+        _ => DVec3::ONE,
+    }
+}
+
 /// Gives the operation `referent` a mesh made by hand, in its own space with
 /// its box about the middle. This is how a model made in the editor is kept:
 /// Studio forgets an `EditableMesh` when it saves, and loads what a union
@@ -452,9 +466,14 @@ pub fn put_mesh(
         clear_stale_geometry(instance);
         instance.properties_mut().remove("ChildData2");
     }
-    let size = Variant::Vector3(vector3(hi - lo));
-    set(dom, db, referent, "Size", size.clone());
-    set(dom, db, referent, "InitialSize", size);
+    // One somebody stretched in the place stays stretched.
+    let by = dom
+        .get(referent)
+        .map_or(DVec3::ONE, |instance| stretch(db, instance));
+    let made = Variant::Vector3(vector3(hi - lo));
+    let size = Variant::Vector3(vector3((hi - lo) * by));
+    set(dom, db, referent, "Size", size);
+    set(dom, db, referent, "InitialSize", made);
     let pieces = if settled {
         Fidelity::Default
     } else {

@@ -27,7 +27,7 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    pub(crate) fn ring_points(&self, ring: &[u32]) -> Vec<DVec3> {
+    pub fn ring_points(&self, ring: &[u32]) -> Vec<DVec3> {
         ring.iter().map(|&p| self.points[p as usize]).collect()
     }
 

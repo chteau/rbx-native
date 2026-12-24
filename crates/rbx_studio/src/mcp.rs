@@ -192,6 +192,22 @@ pub(crate) enum Job {
     RenderEffect(EffectShot),
     /// `render_sheet`, ours: the instance at this path from every side.
     RenderSheet { path: String },
+    /// `edit_model`, ours.
+    EditModel(Box<ModelEdit>),
+}
+
+/// What `edit_model` was asked. With nothing to change it is a look.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ModelEdit {
+    /// A union made this way, by its path or its name in `Workspace`; the
+    /// one the tab shows without. The name of a new one with a recipe.
+    pub model: Option<String>,
+    pub recipe: Option<serde_json::Value>,
+    pub add_steps: Vec<serde_json::Value>,
+    pub step_changes: Vec<serde_json::Value>,
+    pub position: Option<[f32; 3]>,
+    pub save: bool,
+    pub show_recipe: bool,
 }
 
 /// What `render_effect` films: `code` run on the client of a scratch copy

@@ -168,6 +168,7 @@ mod login_flow;
 mod luau_lsp;
 mod mcp;
 mod menu_bar;
+mod modeling;
 mod notes;
 mod offline;
 mod pacing;

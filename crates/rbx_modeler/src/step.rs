@@ -63,6 +63,55 @@ impl Recipe {
         Ok(Recipe { steps, smooth })
     }
 
+    /// The recipe with some of its steps changed: each of `changes` says
+    /// which by its place (`"step"`, from 1) and gives fields to lay over
+    /// it, `null` to take one away, or `"remove": true`. A new `do` starts
+    /// that step over. Places are those before any change.
+    pub fn changed(&self, changes: &[serde_json::Value]) -> Result<Recipe, String> {
+        let mut steps: Vec<Option<serde_json::Value>> = self
+            .steps
+            .iter()
+            .map(|s| serde_json::to_value(s).ok())
+            .collect();
+        for change in changes {
+            let mut change = change
+                .as_object()
+                .cloned()
+                .ok_or("a step change is an object")?;
+            let at = change
+                .remove("step")
+                .and_then(|n| n.as_u64())
+                .ok_or("a step change says which `step`, from 1")? as usize;
+            let count = steps.len();
+            let slot = at
+                .checked_sub(1)
+                .and_then(|i| steps.get_mut(i))
+                .ok_or_else(|| format!("there is no step {at}, there are {count}"))?;
+            if change.remove("remove") == Some(serde_json::Value::Bool(true)) {
+                *slot = None;
+                continue;
+            }
+            if change.contains_key("do") {
+                *slot = Some(serde_json::Value::Object(change));
+                continue;
+            }
+            let Some(step) = slot.as_mut().and_then(|s| s.as_object_mut()) else {
+                return Err(format!("step {at} was removed by another change"));
+            };
+            for (field, value) in change {
+                if value.is_null() {
+                    step.remove(&field);
+                } else {
+                    step.insert(field, value);
+                }
+            }
+        }
+        let steps = steps.into_iter().flatten().collect();
+        let mut recipe = Recipe::from_value(serde_json::Value::Array(steps))?;
+        recipe.smooth = self.smooth;
+        Ok(recipe)
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
@@ -395,6 +444,36 @@ impl Step {
         }
         let word = word.to_owned();
         serde_json::from_value(value).map_err(|e| format!("{word}: {e}"))
+    }
+
+    /// Every word a step can start with.
+    pub fn words() -> impl Iterator<Item = &'static str> {
+        Step::KINDS.iter().map(|(word, ..)| *word)
+    }
+
+    /// What this step can be given, `name` and `at` and so on last.
+    pub fn fields(&self) -> Vec<&'static str> {
+        let word = self.word();
+        let kind = Step::KINDS.iter().find(|(name, ..)| *name == word);
+        let mut fields = kind.map_or(Vec::new(), |(_, fields, _)| fields.to_vec());
+        if kind.is_some_and(|(.., look)| *look) {
+            fields.extend(LOOK);
+        }
+        fields
+    }
+
+    /// The step with one field given another value, or none (`null`), which
+    /// brings the usual one back.
+    pub fn with(&self, field: &str, value: serde_json::Value) -> Result<Step, String> {
+        let mut json = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        if let Some(map) = json.as_object_mut() {
+            if value.is_null() {
+                map.remove(field);
+            } else {
+                map.insert(field.to_owned(), value);
+            }
+        }
+        Step::read(json)
     }
 
     /// The word this step is written with.

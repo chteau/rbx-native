@@ -162,8 +162,14 @@ fit()
 - `UICorner.CornerRadius` is a UDim. `UDim.new(0.25, 0)` scales with size (good for square buttons), `UDim.new(0, 12)` is fixed. Per-corner radii exist (`TopLeftRadius`, etc.).
 - Any label whose text has tags (`<font color>`, `<b>`, `<s>`, `<stroke>`) needs `RichText = true`, or players see the raw tags. Check every one.
 - The legacy `TextStrokeTransparency` renders the outline four times and looks thin and blurry. Use a `UIStroke` child on text instead. Rich text also takes `<stroke color="#1A1A1A" thickness="3">`.
-- There is no blur-behind-UI. `BlurEffect` in `Lighting` blurs the 3D world only; use it when a menu opens for the sleek "frosted" look.
+- Frosted panels: `BlurEffect` in `Lighting` blurs the 3D world, and suits a full-screen menu. The API also has `UIBlur` (a child, with `Strength` `Light`, `Medium` or `Heavy`), which blurs only what is behind its parent, but Studio hides it from its class lists. Create it inside a `pcall`, and give the panel a fill that reads without it.
+- `UIShadow` is a real soft shadow: `BlurRadius` (UDim), `Offset` and `Spread` (UDim2), `Color`, `Transparency`, and `Inset` for a pressed or carved look. `Mode = Text` follows the letters. One shadow per level of height, all falling the same way. It replaces stacked see-through frames and 9-slice shadow images.
+- `UIGradient.Type` is `Linear`, `Radial`, `Conical` or `Elliptical`. Radial makes a glow behind an icon; conical makes a cooldown ring or a metal rim.
+- `UIStroke.BorderStrokePosition = Inner` keeps a thick outline inside the box, so it can't be clipped and rows still line up.
+- `Path2D` draws curves with a constant thickness: graphs, skill tree links, aim arcs. Give it `Path2DControlPoint`s through `SetControlPoints`.
 - `CanvasGroup` flattens a subtree so `GroupTransparency` fades it as one, and it always clips. Good for fades and for clipping rotated shine strips. Costs texture memory, so do not wrap the whole HUD in one.
+
+For drag and drop, haptics, themes with style sheets and HUD readability, see `ux-patterns` section 10.
 
 ### Measured proportions
 
@@ -336,7 +342,8 @@ Repeat at a phone-sized viewport (Studio's device emulator) and fix every line i
 3. Pick the icon set, draw the item art as SVG, rasterize, check each PNG at 32 px (`ui-style-icons`).
 4. Build the HUD, then each menu. Hide menus by default (`Visible = false`) and open them from HUD buttons.
 5. Write the motion LocalScript (`ui-style-motion`).
-6. Run `ui_check` (rbx-native's MCP tool) with each menu shown in turn: it draws every ScreenGui at a phone, a tablet, a desktop and a TV and lists what breaks there (off-screen pieces, tap targets under 44 px, buttons under the notch, text too small or too tight for a translation, overlapping buttons). Fix everything it lists, look at every cell of its contact sheet, then run the audit script (section 6), the overlap check (section 7) and the checklist below, and play the entrance once.
+6. Look at it over the game itself, day and night, not over an empty baseplate: a screen that is clear on grey can vanish on a white wall.
+7. Run `ui_check` (rbx-native's MCP tool) with each menu shown in turn: it draws every ScreenGui at a phone, a tablet, a desktop and a TV and lists what breaks there (off-screen pieces, tap targets under 44 px, buttons under the notch, text too small or too tight for a translation, overlapping buttons). Fix everything it lists, look at every cell of its contact sheet, then run the audit script (section 6), the overlap check (section 7) and the checklist below, and play the entrance once.
 
 ## Lessons
 

@@ -14,7 +14,7 @@ fn place() -> (WeakDom, Ref) {
         y: 2.0,
         z: 6.0,
     };
-    dom.set_property(part, "Size", Variant::Vector3(size))
+    dom.set_property(part, "size", Variant::Vector3(size))
         .unwrap();
     let at = CFrameData {
         position: Vector3Data {

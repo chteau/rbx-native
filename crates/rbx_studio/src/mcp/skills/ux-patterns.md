@@ -151,7 +151,21 @@ Roblox's onboarding docs exist (https://create.roblox.com/docs/production/game-d
 - Remember panel state per session (selected tab, scroll position), reset on purpose.
 - Persistent HUD buttons that open panels should toggle: second press closes.
 
-## 10. Quick pre-flight
+## 10. Built-in interactions, themes and HUDs
+
+- `UIDragDetector` makes an object draggable on every input with no script: inventory slots, map panning, sliders (`DragStyle = TranslateLine` with `MinDragTranslation` and `MaxDragTranslation`), rotary dials (`Rotate`). Set `BoundingUI` so nothing gets lost off screen, and use `DragEnd` to snap.
+- `HapticEffect` with `Type` `UIHover` or `UIClick` gives a small tick on gamepads and phones. Only on things that change something.
+- Themes: a `StyleSheet` of tokens (attributes such as `Accent`, `Corner`) and `StyleRule`s whose selectors are a class (`TextButton`), a tag (`.Primary`), a state (`:Hover`, `:Press`) or a child (`::UICorner`), linked by a `StyleLink` in the ScreenGui. Worth it from about three screens up: one token changes them all, and hover states need no script. A property set on an object itself wins over a rule, so leave those at their default.
+
+### A HUD people can read while moving
+
+- One glance, one answer. Health, danger and the objective stay; everything else appears when it changes and fades after 3 seconds.
+- Show state on the thing itself when there is one: the bar over the enemy, the mark on the car, a ring round the interactable. Keep the corners for what belongs to the player.
+- Numbers that matter get a shape too: a bar that empties, an icon that fills. Colour never works alone.
+- Feedback goes where the eyes are: hit marker and damage direction at the crosshair, money next to the money.
+- Prompts name the action and the target ("Open the trunk"), in the words of the player's own input device.
+
+## 11. Quick pre-flight
 
 - [ ] Works with mouse, touch and gamepad; focus lands in the right place on open, is cleared on close.
 - [ ] Nothing important sits in the phone thumb zones; extra buttons relative to the jump button.

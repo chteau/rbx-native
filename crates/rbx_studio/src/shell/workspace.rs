@@ -151,6 +151,7 @@ impl Shell {
             Document::Scripts => self.script_editor(window, cx).into_any_element(),
             Document::UiEditor => self.ui_editor(window, cx),
             Document::Animation => self.animation_editor(window, cx),
+            Document::Modeling => self.modeling_editor(window, cx),
         }
     }
 

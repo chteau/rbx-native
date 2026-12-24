@@ -1,0 +1,62 @@
+# The 3D Modeling tab
+modeling-document = 3D Modeling
+modeling-discord = Modeling { $name }
+modeling-new = New
+modeling-new-tooltip = Start another model; this one stays in the place
+modeling-open = Open selected
+modeling-open-tooltip = Open the model selected in the Explorer
+modeling-open-none = Select a model made here first
+modeling-frame = Show all
+modeling-running = Stop the game first: what is shown now is the running copy
+modeling-empty = Add a shape to start. It goes into Workspace as a union.
+modeling-last-step = A model needs at least one step. Delete it in the Explorer instead.
+modeling-need-shape = Add a shape first
+modeling-need-face = Click a face first (Shift adds more)
+modeling-need-tool = Click a face of the shape to cut with first
+modeling-use-faces = Use the picked faces
+modeling-step-remove = Take this step out
+modeling-size = { $size } studs, { $count } of { $most } triangles
+modeling-hint = Click a face, drag it to push, Shift to pick more
+
+# Steps
+modeling-box = Box
+modeling-cylinder = Cylinder
+modeling-ball = Ball
+modeling-lathe = Lathe
+modeling-outline = Outline
+modeling-tube = Tube
+modeling-push = Push
+modeling-inset = Inset
+modeling-move = Move
+modeling-turn = Turn
+modeling-scale = Scale
+modeling-bevel = Bevel
+modeling-slice = Slice
+modeling-smooth = Smooth
+modeling-mirror = Mirror
+modeling-repeat = Repeat
+modeling-carve = Carve
+modeling-join = Join
+modeling-bend = Bend
+modeling-twist = Twist
+modeling-taper = Taper
+modeling-rough = Rough
+modeling-paint = Paint
+modeling-remove = Remove
+
+# Tools
+modeling-tip-box = Box
+modeling-tip-cylinder = Cylinder
+modeling-tip-ball = Ball
+modeling-tip-cone = Cone
+modeling-tip-ring = Ring
+modeling-tip-push = Push the picked faces out
+modeling-tip-inset = Inset: a smaller face inside each picked one
+modeling-tip-bevel = Bevel the edges of the picked faces, or all of them
+modeling-tip-slice = Slice: add a line of edges across
+modeling-tip-paint = Paint the picked faces, or the whole model
+modeling-tip-smooth = Smooth: round the shape over
+modeling-tip-mirror = Mirror to the other side
+modeling-tip-repeat = Repeat in a row or a circle
+modeling-tip-carve = Carve with the picked shape
+modeling-tip-join = Join everything into one skin
