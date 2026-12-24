@@ -265,8 +265,13 @@ impl Placements for HashMap<Ref, Placement> {
     }
 }
 
-/// [`Scene::placement_of`], over the two fields it reads, so it can be
-/// lent while the rest of the scene is borrowed mutably.
+/// Where the parts a `BillboardGui`, a `SurfaceGui` or an adornment hangs
+/// off stand, over the two fields that takes, so it can be lent while the
+/// rest of the scene is borrowed mutably.
+///
+/// Unlike [`Scene::placement_of`], a suppressed box counts: a `MeshPart`
+/// whose mesh landed no longer draws its box, but its `Size` and `CFrame`
+/// are still what a name tag hangs off.
 pub(crate) struct Standings<'a> {
     parts: &'a [Part],
     standing: &'a HashMap<Ref, Standing>,
@@ -276,8 +281,7 @@ impl Placements for Standings<'_> {
     fn placement(&self, part: Ref) -> Option<Placement> {
         let standing = self.standing.get(&part)?;
         let drawn = self.parts.get(standing.whole?)?;
-        (!drawn.isolated_out && (!drawn.suppressed || standing.pieces > 0))
-            .then(|| drawn.placement())
+        (!drawn.isolated_out).then(|| drawn.placement())
     }
 }
 
