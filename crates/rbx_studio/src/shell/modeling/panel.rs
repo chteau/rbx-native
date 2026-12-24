@@ -65,6 +65,16 @@ pub(super) fn shown(value: Option<&Value>) -> String {
     }
 }
 
+/// Whether a field holds a list of points or rings: the view shapes those,
+/// so they come after what is worth typing.
+fn listing(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Array(of)) => !of.iter().all(Value::is_number),
+        Some(Value::Object(_)) => true,
+        _ => false,
+    }
+}
+
 fn shown_number(value: &Value) -> String {
     let n = value.as_f64().unwrap_or_default();
     format!("{}", (n * 10_000.0).round() / 10_000.0)
@@ -216,8 +226,9 @@ impl Shell {
         let json = serde_json::to_value(&step).ok()?;
         if self.modeling.fields_of != Some(at) {
             self.modeling.fields_of = Some(at);
-            self.modeling.fields = step
-                .fields()
+            let mut names = step.fields().to_vec();
+            names.sort_by_key(|name| *name != "faces" && listing(json.get(*name)));
+            self.modeling.fields = names
                 .into_iter()
                 .map(|name| {
                     let text = match name {
@@ -347,7 +358,7 @@ pub(super) fn small(text: String, color: Rgba) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{shown_faces, typed_faces};
+    use super::{listing, shown_faces, typed_faces};
     use serde_json::json;
 
     #[test]
@@ -362,5 +373,14 @@ mod tests {
             assert_eq!(typed_faces(text), value);
         }
         assert!(typed_faces(" ").is_null());
+    }
+
+    #[test]
+    fn only_lists_of_points_go_below_the_plain_fields() {
+        assert!(listing(Some(&json!([[0, 1, 2], [3, 4, 5]]))));
+        for plain in [json!([1, 2, 3]), json!(8), json!("body")] {
+            assert!(!listing(Some(&plain)));
+        }
+        assert!(!listing(None));
     }
 }

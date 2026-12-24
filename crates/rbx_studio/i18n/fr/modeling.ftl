@@ -14,6 +14,7 @@ modeling-need-face = Cliquez maintenant sur une face (Maj pour plusieurs), puis 
 modeling-need-tool = Il faut deux formes : cliquez d'abord sur celle à utiliser
 modeling-use-faces = Utiliser les faces choisies
 modeling-size = { $size } studs, { $count } triangles sur { $most }
+modeling-hint-empty = Choisissez un modèle à changer, ou une forme à gauche pour commencer.
 modeling-hint-shapes = Cliquez sur une forme et glissez-la, ou tirez ses poignées. Clic droit pour regarder autour.
 modeling-hint-faces = Glissez une face pour la faire sortir ou rentrer. Maj en choisit plusieurs.
 modeling-hint-points = Cliquez sur une forme, puis glissez ses points pour la remodeler.

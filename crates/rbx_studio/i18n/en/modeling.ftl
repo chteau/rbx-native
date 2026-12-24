@@ -14,6 +14,7 @@ modeling-need-face = Now click a face (Shift picks more), then press it again
 modeling-need-tool = It takes two shapes: click the one to use first
 modeling-use-faces = Use the picked faces
 modeling-size = { $size } studs, { $count } of { $most } triangles
+modeling-hint-empty = Pick a model to change, or a shape on the left to start with.
 modeling-hint-shapes = Click a shape and drag it, or pull its handles. Right mouse looks around.
 modeling-hint-faces = Drag a face to push it out or in. Shift picks more.
 modeling-hint-points = Click a shape, then drag its dots to reshape it.

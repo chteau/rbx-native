@@ -258,7 +258,10 @@ impl Shell {
     fn modeling_status(&self) -> AnyElement {
         let model = &self.modeling.model;
         let [x, y, z] = model.corners.size;
+        // Nothing made yet: no size to tell, and no shape to click.
+        let empty = model.corners.triangles.is_empty();
         let hint = match self.modeling.pick {
+            _ if empty => t!("modeling-hint-empty"),
             Pick::Shapes => t!("modeling-hint-shapes"),
             Pick::Faces => t!("modeling-hint-faces"),
             Pick::Points => t!("modeling-hint-points"),
@@ -279,7 +282,7 @@ impl Shell {
             .border_color(tokens::border())
             .text_size(tokens::text_sm())
             .text_color(tokens::text_label())
-            .child(size)
+            .children((!empty).then_some(size))
             .child(div().text_color(tokens::text_muted()).child(hint))
             .into_any_element()
     }
