@@ -85,7 +85,7 @@ fn cframe(dom: &WeakDom, r: Ref) -> Option<CFrameData> {
     }
 }
 
-fn matrix(at: CFrameData) -> DMat4 {
+pub(crate) fn matrix(at: CFrameData) -> DMat4 {
     let r = at.rotation.map(f64::from);
     let p = at.position;
     DMat4::from_cols_array(&[

@@ -66,9 +66,13 @@ pub(super) fn bevel(
             _ => tangent(round - 1) - tangent(round),
         };
         let done = chamfer(mesh, &sharp, width * share);
-        if done < width * share * 0.999 && note.is_none() {
+        if done < width * share * 0.999 {
             width = done / share;
-            note = Some(format!("the bevel only had room for {width:.3}"));
+            // A later round cuts what the first one made, and how much fits
+            // there goes with the width asked for: no other would do better.
+            if round == 1 {
+                note = Some(format!("the bevel only had room for {width:.3}"));
+            }
         }
         if round < rounds {
             let made = (0..mesh.faces.len())

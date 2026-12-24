@@ -43,6 +43,11 @@ impl Shell {
             ("turn", _) => self.modeling.grip = Grip::Turn,
             ("size", _) => self.modeling.grip = Grip::Size,
             ("symmetry", _) => self.modeling.symmetry = true,
+            ("parts", _) => {
+                let r = first_named(&self.dom, rest);
+                self.reselect(r.into_iter().collect(), cx);
+                self.model_from_parts(cx);
+            }
             ("around", _) => {
                 self.modeling.around = true;
                 self.modeling.staged = None;
@@ -120,4 +125,17 @@ impl Shell {
             }
         }
     }
+}
+
+/// The first instance of that name, wherever it is.
+fn first_named(dom: &rbx_dom::WeakDom, name: &str) -> Option<rbx_dom::Ref> {
+    let mut next = dom.root_refs().to_vec();
+    while let Some(r) = next.pop() {
+        let instance = dom.get(r)?;
+        if instance.name() == name {
+            return Some(r);
+        }
+        next.extend(instance.children());
+    }
+    None
 }

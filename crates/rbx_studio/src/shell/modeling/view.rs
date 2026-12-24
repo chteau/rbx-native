@@ -5,7 +5,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use super::handles::Grip;
-use super::{Pick, Shell, ToastKind};
+use super::{Pick, Shell};
 use crate::shell::chrome;
 use crate::tokens;
 
@@ -163,9 +163,7 @@ impl Shell {
                 .on_click(cx.listener(|shell, _, _, cx| {
                     match shell.selected_model() {
                         Some(r) => shell.open_model(r),
-                        None => shell
-                            .modeling
-                            .say(ToastKind::Warning, t!("modeling-open-none")),
+                        None => shell.model_from_parts(cx),
                     }
                     cx.notify();
                 })),

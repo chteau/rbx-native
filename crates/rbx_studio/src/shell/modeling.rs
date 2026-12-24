@@ -29,6 +29,7 @@ mod handles;
 mod held;
 mod palette;
 mod panel;
+mod parts;
 mod settle;
 mod stage;
 mod steps;
@@ -210,6 +211,20 @@ impl Shell {
         }
     }
 
+    /// A new model of the parts selected, beside them. The parts stay.
+    fn model_from_parts(&mut self, cx: &mut Context<Self>) {
+        let roots = self.selected_all().to_vec();
+        let Some((recipe, at)) = parts::recipe_of(&self.dom, &self.database, &roots) else {
+            self.modeling
+                .say(ToastKind::Warning, t!("modeling-open-none"));
+            return;
+        };
+        let name = roots.first().and_then(|r| self.dom.get(*r));
+        let name = name.map_or("Model".to_owned(), |i| i.name().to_owned());
+        self.modeling.clear();
+        self.remodel_at(&name, recipe, Some(at), None, cx);
+    }
+
     /// Catches up with the place: the model may be gone, or have been
     /// changed by Ctrl+Z or an assistant since the last frame.
     fn sync_model(&mut self) {
@@ -301,9 +316,21 @@ impl Shell {
         step: Option<usize>,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.remodel_at(name, recipe, None, step, cx)
+    }
+
+    /// [`Shell::remodel_as`], a new model standing `at`.
+    fn remodel_at(
+        &mut self,
+        name: &str,
+        recipe: Recipe,
+        at: Option<[f32; 3]>,
+        step: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         cx.notify();
         let made = Model::make(recipe).and_then(|model| {
-            let r = self.save_model(self.modeling.target, name, &model, None, true, cx)?;
+            let r = self.save_model(self.modeling.target, name, &model, at, true, cx)?;
             Ok((r, model))
         });
         match made {
