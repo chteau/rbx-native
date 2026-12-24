@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_has_a_picture_every_twentieth_of_a_second() {
+    fn a_clip_has_thirty_pictures_a_second() {
         let code = "print('hello') error('oh no')";
         let news = film(place(), shot(code), Arc::default()).unwrap();
         let mut frames = 0;
@@ -146,7 +146,7 @@ mod tests {
                 News::Failed(err) => panic!("{err}"),
             }
         };
-        assert_eq!(frames, 11);
+        assert_eq!(frames, (0.5 * FPS) as u32 + 1);
         assert_eq!(lines[0], "hello");
         assert!(lines[1].starts_with("error: ") && lines[1].contains("oh no"));
     }

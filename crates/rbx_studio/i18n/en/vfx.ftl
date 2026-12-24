@@ -50,7 +50,6 @@ vfx-hold = Keep one value the whole time
 vfx-key-add = Add a step after this one
 vfx-key-remove = Remove this step
 vfx-key-ease = How it gets here from the step before. Click for the next way
-vfx-layers-none = No layer picked
 vfx-kind-particles = Particles
 vfx-kind-part = Shape
 vfx-kind-beam = Beam
