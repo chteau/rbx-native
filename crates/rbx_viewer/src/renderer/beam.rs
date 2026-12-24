@@ -139,7 +139,9 @@ impl Beams {
         self.last_tick = None;
         self.elapsed = 0.0;
         self.enabled = quality.beams;
-        if !self.enabled || beams.is_empty() {
+        // Not for want of a beam: one a script makes later is patched in
+        // without a rebuild, and draws through the white slot made here.
+        if !self.enabled {
             return;
         }
 

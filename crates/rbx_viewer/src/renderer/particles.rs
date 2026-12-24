@@ -191,8 +191,8 @@ impl Particles {
         particles
     }
 
-    /// Starts every emitter of `emitters` afresh, pre-warmed, as at load,
-    /// keeping the pipeline and every texture this pass ever uploaded: only a
+    /// Starts every emitter of `emitters` that isn't running yet, pre-warmed,
+    /// as at load, keeping the pipeline and every texture this pass ever uploaded: only a
     /// texture no emitter named before is uploaded, and one that was tried
     /// and failed keeps dropping its emitter rather than being asked for again
     /// (see [`Particles::slots`]). A texture the loader has not answered for
@@ -208,7 +208,12 @@ impl Particles {
         images: &Answered,
         quality: &QualityProfile,
     ) {
-        self.live.clear();
+        // One already running carries on: a scene is rebuilt for a mesh that
+        // landed, too, and a burst in the air can't be asked for again.
+        let mut running: HashMap<_, _> = std::mem::take(&mut self.live)
+            .into_iter()
+            .map(|live| (live.emitter.id(), live.simulation))
+            .collect();
         self.layer_sets.clear();
         self.max_size = quality.texture_max_size;
         self.last_tick = None;
@@ -222,8 +227,11 @@ impl Particles {
             .iter()
             .filter_map(|emitter| {
                 let texture = self.texture_of(&emitter.texture)?;
-                let mut simulation = Simulation::new(emitter.seed);
-                simulation.prewarm(emitter);
+                let simulation = running.remove(&emitter.id()).unwrap_or_else(|| {
+                    let mut simulation = Simulation::new(emitter.seed);
+                    simulation.prewarm(emitter);
+                    simulation
+                });
                 Some(Live {
                     emitter: emitter.clone(),
                     simulation,

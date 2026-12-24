@@ -153,7 +153,9 @@ impl Trails {
         self.last_tick = None;
         self.elapsed = 0.0;
         self.enabled = quality.trails;
-        if !self.enabled || trails.is_empty() {
+        // Not for want of a trail: one a script makes later is patched in
+        // without a rebuild, and draws through the white slot made here.
+        if !self.enabled {
             return;
         }
 
