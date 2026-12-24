@@ -72,7 +72,7 @@ A sword: an outline given a ridge on both sides, a guard bent by moving its ends
   {"do": "slice", "faces": {"part": "guard"}, "axis": "x", "at": [-0.6, -0.25, 0.25, 0.6]},
   {"do": "move", "faces": {"part": "guard", "facing": [1, 0, 0]}, "by": [0.05, 0.25, 0]},
   {"do": "move", "faces": {"part": "guard", "facing": [-1, 0, 0]}, "by": [-0.05, 0.25, 0]},
-  {"do": "bevel", "faces": {"part": "guard"}, "width": 0.045, "rounds": 2},
+  {"do": "bevel", "faces": {"part": "guard"}, "width": 0.03, "rounds": 2},
   {"do": "lathe", "name": "grip", "sides": 12, "color": [58, 34, 26], "profile": [[0.15, -1.6], [0.19, -1.3], [0.15, -1.0], [0.19, -0.7], [0.15, -0.2]]},
   {"do": "ball", "name": "pommel", "size": [0.55, 0.55, 0.55], "at": [0, -1.8, 0], "color": [214, 164, 58]}
 ]}

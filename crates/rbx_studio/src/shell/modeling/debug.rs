@@ -30,7 +30,8 @@ impl Shell {
 
     /// `modeling-do=<word>:<numbers>`: a mode or a handle by name,
     /// `step:<n>`, `pick:<face>/<face>`, `drag:<from>/<to>` between two
-    /// points of the recipe, `pull:<axis>/<reaches>` a handle.
+    /// points of the recipe, `pull:<axis>/<reaches>` a handle,
+    /// `picture:<file>` in the corner and `trace:<file>` over the view.
     pub(in crate::shell) fn debug_modeling_do(&mut self, what: &str, cx: &mut Context<Self>) {
         let (word, rest) = what.split_once(':').unwrap_or((what, ""));
         let n = numbers(rest);
@@ -42,6 +43,15 @@ impl Shell {
             ("turn", _) => self.modeling.grip = Grip::Turn,
             ("size", _) => self.modeling.grip = Grip::Size,
             ("symmetry", _) => self.modeling.symmetry = true,
+            ("around", _) => {
+                self.modeling.around = true;
+                self.modeling.staged = None;
+            }
+            ("picture", _) => self.show_trace(rest.into(), cx),
+            ("trace", _) => {
+                self.show_trace(rest.into(), cx);
+                self.modeling.trace = self.modeling.trace.take().map(super::trace::Trace::over);
+            }
             ("step", [step]) => {
                 self.modeling.step = Some(*step as usize);
                 self.modeling.light_shape();

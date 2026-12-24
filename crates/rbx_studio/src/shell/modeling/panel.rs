@@ -81,6 +81,26 @@ pub(super) fn typed(text: &str) -> Value {
         .unwrap_or_else(|_| Value::String(text.to_owned()))
 }
 
+/// Which faces a step works on, in as few words as say it: `1, 3` for
+/// picked ones, `lid` for a named part's. Anything finer stays the recipe's.
+fn shown_faces(value: Option<&Value>) -> String {
+    let only = value.and_then(Value::as_object).filter(|of| of.len() == 1);
+    match only.and_then(|of| of.iter().next()) {
+        Some((key, of)) if key == "ids" || key == "part" => shown(Some(of)),
+        _ => shown(value),
+    }
+}
+
+/// [`shown_faces`] backwards.
+fn typed_faces(text: &str) -> Value {
+    match typed(text) {
+        Value::String(part) => serde_json::json!({ "part": part }),
+        id @ Value::Number(_) => serde_json::json!({ "ids": [id] }),
+        ids @ Value::Array(_) => serde_json::json!({ "ids": ids }),
+        value => value,
+    }
+}
+
 /// What a field is called on screen; the recipe's own word is its tooltip.
 pub(super) fn field_name(name: &'static str) -> &'static str {
     match name {
@@ -199,7 +219,13 @@ impl Shell {
             self.modeling.fields = step
                 .fields()
                 .into_iter()
-                .map(|name| self.modeling_field(at, name, shown(json.get(name)), window, cx))
+                .map(|name| {
+                    let text = match name {
+                        "faces" => shown_faces(json.get(name)),
+                        _ => shown(json.get(name)),
+                    };
+                    self.modeling_field(at, name, text, window, cx)
+                })
                 .collect();
         }
         let takes_faces = json.get("faces").is_some() || step.fields().contains(&"faces");
@@ -273,7 +299,11 @@ impl Shell {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
         let commit = cx.subscribe(&input, move |shell, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let value = typed(&input.read(cx).value());
+                let text = input.read(cx).value();
+                let value = match name {
+                    "faces" => typed_faces(&text),
+                    _ => typed(&text),
+                };
                 shell.modeling_set(at, name, value, cx);
             }
         });
@@ -313,4 +343,24 @@ pub(super) fn small(text: String, color: Rgba) -> Div {
         .text_size(tokens::text_sm())
         .text_color(color)
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shown_faces, typed_faces};
+    use serde_json::json;
+
+    #[test]
+    fn faces_read_as_plain_words_and_back() {
+        for (value, text) in [
+            (json!({ "ids": [1, 3] }), "1, 3"),
+            (json!({ "ids": [4] }), "4"),
+            (json!({ "part": "lid" }), "lid"),
+            (json!({ "last": true }), r#"{"last":true}"#),
+        ] {
+            assert_eq!(shown_faces(Some(&value)), text);
+            assert_eq!(typed_faces(text), value);
+        }
+        assert!(typed_faces(" ").is_null());
+    }
 }

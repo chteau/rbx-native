@@ -6,8 +6,11 @@
 //!
 //! ```sh
 //! cargo run --release -p rbx_sim --example bench_loading -- place.rbxl \
-//!     [--seconds N] [--slow MS] [--no-view]
+//!     [--seconds N] [--slow MS] [--no-view] [--scripts FILE]
 //! ```
+//!
+//! `--scripts` writes the server's ScriptProfiler session, from the third
+//! second on, as the JSON `ScriptProfilerService` gives.
 //!
 //! Every frame with a phase past 25 ms gets a line, then each phase's
 //! median, 99th percentile and worst. In the editor the step runs on the
@@ -46,8 +49,13 @@ fn main() -> Result<(), String> {
         return Err("run with --release: a debug build's numbers mean nothing".into());
     }
     let (mut place, mut seconds, mut slow, mut view) = (None, 30.0, 0, true);
+    let mut scripts = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--scripts" {
+            scripts = args.next().map(PathBuf::from);
+            continue;
+        }
         let mut number = || {
             args.next()
                 .and_then(|s| s.parse::<f64>().ok())
@@ -60,8 +68,9 @@ fn main() -> Result<(), String> {
             _ => place = Some(PathBuf::from(arg)),
         }
     }
-    let place =
-        place.ok_or("usage: bench_loading <place> [--seconds N] [--slow MS] [--no-view]")?;
+    let place = place.ok_or(
+        "usage: bench_loading <place> [--seconds N] [--slow MS] [--no-view] [--scripts FILE]",
+    )?;
     let dom = rbx_sim::load::read_place(&place)?;
     let warming = Instant::now();
     rbx_sim::physics::warm(&dom, &Default::default());
@@ -83,7 +92,14 @@ fn main() -> Result<(), String> {
     let frame_time = Duration::from_secs_f64(1.0 / FRAME_HZ);
     for frame in 0..(seconds * FRAME_HZ) as u32 {
         let began = Instant::now();
+        // Once everyone is in: the join is not what a script costs.
+        if let (Some(_), 120) = (&scripts, frame) {
+            let server = session.sim(Peer::Server).expect("a running server");
+            server.profiler().borrow_mut().start(1000);
+        }
+        rbx_sim::laps::start();
         session.step();
+        let laps = rbx_sim::laps::take();
         let mut spent = [
             began.elapsed(),
             Duration::ZERO,
@@ -124,16 +140,29 @@ fn main() -> Result<(), String> {
             let parts: Vec<String> = (PHASES.iter().zip(spent))
                 .map(|(name, d)| format!("{name} {:.1}", ms(d)))
                 .collect();
+            let laps: Vec<String> = laps
+                .iter()
+                .filter(|(.., took)| ms(*took) > 1.0)
+                .map(|(client, name, took)| {
+                    let whose = if *client { "client" } else { "server" };
+                    format!("{whose} {name} {:.0}", ms(*took))
+                })
+                .collect();
             println!(
-                "frame {frame}: {} ms, {} assets on their way",
+                "frame {frame}: {} ms, {} assets on their way ({})",
                 parts.join(", "),
-                headless.as_ref().map_or(0, Headless::assets_in_flight)
+                headless.as_ref().map_or(0, Headless::assets_in_flight),
+                laps.join(", ")
             );
         }
         for (samples, d) in phases.iter_mut().zip(spent) {
             samples.push(ms(d));
         }
         std::thread::sleep(frame_time.saturating_sub(began.elapsed()));
+    }
+    if let (Some(file), Some(server)) = (&scripts, session.sim(Peer::Server)) {
+        let data = server.profiler().borrow().data();
+        std::fs::write(file, data).map_err(|err| err.to_string())?;
     }
     println!("\n| phase | median ms | p99 ms | worst ms | frames past {SLOW_FRAME_MS} ms |");
     println!("| :--- | ---: | ---: | ---: | ---: |");

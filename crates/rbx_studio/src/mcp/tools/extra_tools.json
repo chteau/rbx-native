@@ -501,6 +501,14 @@
           },
           "type": "array"
         },
+        "smooth": {
+          "description": "Degrees under which an edge is shaded round, for the whole model: 0 leaves every edge sharp, about 40 suits low poly.",
+          "type": "number"
+        },
+        "shade": {
+          "description": "Soft shadows baked into the colors, 0 to 1: about 0.5 makes a model read from afar.",
+          "type": "number"
+        },
         "position": {
           "description": "Where the recipe's 0, 0, 0 goes for a new model, in studs. Leave out to rest it on height 0 at the middle of the place. A model there is stays where it is.",
           "items": {

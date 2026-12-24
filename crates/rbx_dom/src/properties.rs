@@ -96,16 +96,23 @@ impl Properties {
         self.find(name).is_some()
     }
 
+    /// Room for `more` properties to come, exactly.
+    pub fn reserve(&mut self, more: usize) {
+        self.tags.reserve_exact(more);
+        self.entries.reserve_exact(more);
+    }
+
     /// The value it replaces, if there was one.
     pub fn insert(&mut self, name: PropName, value: Variant) -> Option<Variant> {
-        if let Some(at) = self.find(&name) {
-            return Some(std::mem::replace(&mut self.entries[at].1, value));
-        }
-        // A file and a copy both write them in order.
+        // A file and a copy both write them in order: one past the last isn't
+        // here yet, and need not be looked for.
         let last = self.entries.last().is_none_or(|(last, _)| *last < name);
         let at = match last {
             true => self.entries.len(),
-            false => self.entries.partition_point(|(held, _)| *held < name),
+            false => match self.find(&name) {
+                Some(at) => return Some(std::mem::replace(&mut self.entries[at].1, value)),
+                None => self.entries.partition_point(|(held, _)| *held < name),
+            },
         };
         self.tags.insert(at, tag(&name));
         self.entries.insert(at, (name, value));

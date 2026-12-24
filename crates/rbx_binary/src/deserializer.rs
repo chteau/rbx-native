@@ -16,10 +16,21 @@ use crate::header::parse_header;
 // property map, so it is redirected instead of stored twice.
 const NAME_PROPERTY: &str = "Name";
 
-// Referents of one class, in the order INST declared them: PROP value arrays are
-// indexed positionally against this list. `None` marks a referent we refused
-// (negative id), which keeps the positions of the following ones correct.
-type ClassReferents = HashMap<i32, Vec<Option<Ref>>>;
+/// The instances an INST chunk declares, in its order: PROP value arrays are
+/// indexed positionally against this list. `None` marks a referent we refused
+/// (negative id), which keeps the positions of the following ones correct.
+struct Class {
+    name: String,
+    instances: Vec<Option<Instance>>,
+}
+
+/// Every INST chunk's class in the file's order, and which one of them each
+/// class id stands for.
+#[derive(Default)]
+struct Classes {
+    all: Vec<Class>,
+    of_id: HashMap<i32, usize>,
+}
 
 /// Deserializes a Roblox binary file (.rbxm or .rbxl) into a DOM tree.
 ///
@@ -43,10 +54,13 @@ pub fn deserialize_with_names(
     let chunks: Vec<Chunk> = read_chunks(body).collect::<Result<_, _>>()?;
 
     let mut dom = WeakDom::new();
-    let (classes, class_names) = insert_instances(&mut dom, &chunks)?;
+    let mut classes = instances(&chunks)?;
     let shared = shared_strings(&chunks)?;
 
-    let mut names = apply_properties(&mut dom, &chunks, &classes, &class_names, &shared);
+    let mut names = apply_properties(&chunks, &mut classes, &shared);
+    for instance in classes.all.into_iter().flat_map(|c| c.instances).flatten() {
+        dom.insert(instance);
+    }
     apply_parents(&mut dom, &chunks)?;
     names.extend(rbx_reflection::ReflectionDatabase::shared().fill_content_ids(&mut dom));
 
@@ -58,36 +72,28 @@ fn chunks_named<'a>(chunks: &'a [Chunk], name: &str) -> impl Iterator<Item = &'a
     chunks.iter().filter(move |chunk| chunk.name_str() == name)
 }
 
-fn insert_instances(
-    dom: &mut WeakDom,
-    chunks: &[Chunk],
-) -> Result<(ClassReferents, HashMap<i32, String>), BinaryError> {
-    let mut classes = ClassReferents::new();
-    let mut names = HashMap::new();
-
+// The instances of each class, still out of the tree: a property's values come
+// in their order, so filling them in here saves a place's millions of lookups
+// by referent.
+fn instances(chunks: &[Chunk]) -> Result<Classes, BinaryError> {
+    let mut classes = Classes::default();
     for chunk in chunks_named(chunks, "INST") {
         let parsed = inst::parse(&chunk.data)?;
-        let referents: Vec<Option<Ref>> = parsed
-            .referents
-            .iter()
-            .map(|&referent| u32::try_from(referent).ok().map(Ref::new))
-            .collect();
-
-        for referent in referents.iter().flatten() {
-            // Instances start out named after their class; the Name property
-            // overwrites it below when the file carries one.
-            dom.insert(Instance::new(
-                *referent,
-                parsed.class_name.as_str(),
-                parsed.class_name.as_str(),
-            ));
-        }
-
-        classes.insert(parsed.class_id, referents);
-        names.insert(parsed.class_id, parsed.class_name);
+        let class = parsed.class_name.as_str();
+        // Instances start out named after their class; the Name property
+        // overwrites it below when the file carries one.
+        let instances = parsed.referents.iter().map(|&referent| {
+            let referent = Ref::new(u32::try_from(referent).ok()?);
+            Some(Instance::new(referent, class, class))
+        });
+        let instances = instances.collect();
+        classes.of_id.insert(parsed.class_id, classes.all.len());
+        classes.all.push(Class {
+            name: parsed.class_name,
+            instances,
+        });
     }
-
-    Ok((classes, names))
+    Ok(classes)
 }
 
 fn shared_strings(chunks: &[Chunk]) -> Result<Vec<Vec<u8>>, BinaryError> {
@@ -101,32 +107,36 @@ fn shared_strings(chunks: &[Chunk]) -> Result<Vec<Vec<u8>>, BinaryError> {
 // or whose payload we cannot walk is skipped or stored as `Variant::Unknown`,
 // never turned into a hard failure of the whole file.
 fn apply_properties(
-    dom: &mut WeakDom,
     chunks: &[Chunk],
-    classes: &ClassReferents,
-    class_names: &HashMap<i32, String>,
+    classes: &mut Classes,
     shared: &[Vec<u8>],
 ) -> Vec<(String, String)> {
     let mut names = Vec::new();
+    let mut held: HashMap<i32, usize> = HashMap::new();
+    for header in chunks_named(chunks, "PROP").flat_map(|c| prop::parse_header(&c.data)) {
+        *held.entry(header.class_id).or_default() += 1;
+    }
+    for (id, count) in held {
+        let instances = (classes.of_id.get(&id)).map(|&at| &mut classes.all[at].instances);
+        for instance in instances.into_iter().flatten().flatten() {
+            instance.properties_mut().reserve(count);
+        }
+    }
     for chunk in chunks_named(chunks, "PROP") {
         let Ok(header) = prop::parse_header(&chunk.data) else {
             continue;
         };
-        let Some(referents) = classes.get(&header.class_id) else {
+        let Some(&at) = classes.of_id.get(&header.class_id) else {
             continue;
         };
-        if let Some(class) = class_names.get(&header.class_id) {
-            names.push((class.clone(), header.name.clone()));
-        }
+        let Class { name, instances } = &mut classes.all[at];
+        names.push((name.clone(), header.name.clone()));
 
-        let values = prop::decode(&header, referents.len(), shared);
+        let values = prop::decode(&header, instances.len(), shared);
         let key = rbx_dom::PropName::from(header.name.as_str());
 
-        for (referent, value) in referents.iter().zip(values) {
-            let (Some(referent), Some(value)) = (referent, value) else {
-                continue;
-            };
-            let Some(instance) = dom.get_mut(*referent) else {
+        for (instance, value) in instances.iter_mut().zip(values) {
+            let (Some(instance), Some(value)) = (instance, value) else {
                 continue;
             };
 

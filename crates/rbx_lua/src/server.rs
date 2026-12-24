@@ -34,7 +34,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{Function, IntoLua, Lua, MultiValue, Table, VmState};
+use mlua::{Function, IntoLua, Lua, MultiValue, Table};
 use rbx_dom::{CFrameData, Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -1277,15 +1277,7 @@ impl ServerVm {
         from: usize,
         f: impl FnOnce(&Lua) -> mlua::Result<()>,
     ) -> Vec<Change> {
-        let deadline = crate::engine::scheduler::Deadline::arm(&self.lua, self.budget);
-        let spent = crate::engine::scheduler::Deadline::spent(deadline);
-        self.lua.set_interrupt(move |_| {
-            if spent() {
-                Err(mlua::Error::runtime(TIMEOUT))
-            } else {
-                Ok(VmState::Continue)
-            }
-        });
+        crate::engine::scheduler::Deadline::watch(&self.lua, self.budget, TIMEOUT);
         crate::profiler::arm(&self.lua);
         let profiler = crate::profiler::of(&self.lua);
         let started = Instant::now();

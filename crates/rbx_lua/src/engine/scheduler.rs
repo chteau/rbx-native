@@ -14,13 +14,16 @@ use std::time::{Duration, Instant};
 use std::ffi::c_int;
 
 use mlua::thread::ThreadStatus;
-use mlua::{ffi, Function, Lua, MultiValue, Result, Thread, Value};
+use mlua::{ffi, Function, Lua, MultiValue, Result, Thread, Value, VmState};
 
 use super::engine;
 use crate::output::LineKind;
 
 mod scripts;
+mod turns;
 pub(crate) use scripts::{as_script, disconnect_script, running_script, stop_script};
+
+use turns::LEFT;
 
 pub(crate) type AwaitId = u32;
 
@@ -405,9 +408,6 @@ pub(crate) fn reset_rounds(lua: &Lua) {
     engine(lua).scheduler.borrow_mut().causes = Default::default();
 }
 
-/// Interrupts between two looks at the clock.
-const TURNS: u32 = 64;
-
 /// The script timeout's deadline, which the VM's interrupt reads: as in
 /// Roblox, each resumption of a script thread gets the whole budget, and a
 /// thread that runs past it dies alone, the threads after it still run.
@@ -417,32 +417,23 @@ pub(crate) struct Deadline {
 }
 
 impl Deadline {
-    /// Arms `budget` from now; the interrupt reads the returned cell.
-    pub(crate) fn arm(lua: &Lua, budget: Duration) -> Rc<Cell<Instant>> {
+    /// Gives what runs in `lua` from now on `budget`, past which it errors
+    /// with `message`, until `Lua::remove_interrupt`.
+    pub(crate) fn watch(lua: &Lua, budget: Duration, message: &'static str) {
         let at = Rc::new(Cell::new(Instant::now() + budget));
         lua.set_app_data(Deadline {
             at: at.clone(),
             budget,
         });
-        at
-    }
-
-    /// What the VM's interrupt asks: whether the time armed in `at` is up.
-    /// Luau interrupts on every loop turn and call, so the clock is read
-    /// once in [`TURNS`]: reading it each time took a busy script a tenth
-    /// of its time. Once it is up it stays so, whatever catches the error.
-    pub(crate) fn spent(at: Rc<Cell<Instant>>) -> impl Fn() -> bool {
-        let turns = Cell::new(0);
-        move || {
-            let turn = turns.get();
-            if turn > 0 {
-                turns.set(turn - 1);
-                return false;
+        lua.set_interrupt(move |_| {
+            if Instant::now() < at.get() {
+                return Ok(VmState::Continue);
             }
-            let spent = Instant::now() >= at.get();
-            turns.set(if spent { 0 } else { TURNS });
-            spent
-        }
+            // Once it is up it stays so, whatever catches the error.
+            LEFT.set(0);
+            Err(mlua::Error::runtime(message))
+        });
+        turns::thin_out(lua);
     }
 
     /// Runs `f`, a thread's resumption, with the whole budget, and gives

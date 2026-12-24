@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use mlua::{Function, MultiValue, Table, Value, VmState};
+use mlua::{Function, MultiValue, Table, Value};
 use rbx_dom::WeakDom;
 
 use super::{RunState, Runtime, Step};
@@ -100,15 +100,7 @@ impl Runtime {
     /// The DOM's change log is read, never drained, so the host still sees
     /// every change a run made.
     pub fn resume(&mut self) -> Step {
-        let deadline = Deadline::arm(&self.lua, self.budget);
-        let spent = Deadline::spent(deadline);
-        self.lua.set_interrupt(move |_| {
-            if spent() {
-                Err(mlua::Error::runtime(TIMEOUT))
-            } else {
-                Ok(VmState::Continue)
-            }
-        });
+        Deadline::watch(&self.lua, self.budget, TIMEOUT);
         let mut seen = self.dom.borrow().changes().len();
         let now = self.host.now();
         let mut ran = scheduler::tick(&self.lua, now).and_then(|()| self.frame(now));

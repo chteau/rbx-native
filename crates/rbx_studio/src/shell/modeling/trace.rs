@@ -19,6 +19,12 @@ pub(super) struct Trace {
     strength: f32,
 }
 
+impl Trace {
+    pub(super) fn over(self) -> Trace {
+        Trace { over: true, ..self }
+    }
+}
+
 impl Shell {
     pub(super) fn pick_trace(&mut self, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
