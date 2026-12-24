@@ -59,6 +59,9 @@ function Humanoid.Move(_, direction)
 	vector(direction, 1)
 end
 
+-- Without a simulation there is no state to change.
+function Humanoid.ChangeState() end
+
 function Humanoid.MoveTo(self, point, part)
 	vector(point, 1)
 	-- With a part, the point is kept relative to it.
@@ -296,7 +299,64 @@ local register = given(function(_, sequence)
 	return id
 end)
 
+-- What Studio's edit mode takes and does nothing with: there is no player,
+-- no running game and no loading screen for it to act on.
+local function nothing() end
+
+local MotorOwn = {}
+
+function MotorOwn.SetDesiredAngle(self, angle)
+	need(angle, 1)
+	self.DesiredAngle = angle
+end
+
+local function scriptOf(value)
+	if not instance(value, 1):IsA("LuaSourceContainer") then
+		fail("Unable to cast value to Object")
+	end
+	return value
+end
+
+-- RbxNative's editor writes a script as it is typed, so its text is the
+-- script's own `Source`.
+local ScriptEditorService = {
+	GetEditorSource = function(_, script)
+		return scriptOf(script).Source
+	end,
+	UpdateSourceAsync = function(_, script, change)
+		scriptOf(script)
+		if type(need(change, 2)) ~= "function" then
+			fail(`Unable to cast {kindOf(change)} to Function`)
+		end
+		local source = change(script.Source)
+		-- nil leaves the script alone.
+		if source ~= nil then
+			script.Source = source
+		end
+	end,
+}
+
 local MEMBERS = {
+	Motor = MotorOwn,
+	ScriptEditorService = ScriptEditorService,
+	Animator = { ApplyJointVelocities = nothing, StepAnimations = nothing },
+	AudioAnalyzer = {
+		GetSpectrum = function()
+			return {}
+		end,
+	},
+	GamepadService = { EnableGamepadCursor = nothing, DisableGamepadCursor = nothing },
+	JointsService = { ShowPermissibleJoints = nothing },
+	ProximityPrompt = { InputHoldBegin = nothing, InputHoldEnd = nothing },
+	ReplicatedFirst = { RemoveDefaultLoadingScreen = nothing },
+	RunService = { SetPredictionMode = nothing },
+	TeleportService = {
+		GetArrivingTeleportGui = always(nil),
+		GetLocalPlayerTeleportData = always(nil),
+		SetTeleportGui = nothing,
+	},
+	TextBox = { CaptureFocus = nothing, ReleaseFocus = nothing },
+	Tool = { Activate = nothing, Deactivate = nothing },
 	Humanoid = Humanoid,
 	Sound = Sound,
 	SoundService = SoundService,
@@ -309,7 +369,7 @@ local MEMBERS = {
 	MessagingService = { PublishAsync = onlyServer, SubscribeAsync = onlyServer },
 	LogService = LOG,
 	-- Where Studio puts a mouse that isn't over the view.
-	UserInputService = { GetMouseLocation = always(Vector2.new(-1, -1)) },
+	UserInputService = { GetMouseLocation = always(Vector2.new(-1, -1)), GetFocusedTextBox = always(nil) },
 	HapticService = { GetMotor = always(0) },
 	FaceControls = {
 		GetStaticFacialPose = function()

@@ -109,6 +109,47 @@ fn the_places_own_data_is_read_and_written() {
     assert_eq!(emotes, "1");
 }
 
+/// Calls Studio's edit mode takes and does nothing with: ours has to do
+/// nothing as quietly, not warn that they are missing.
+#[test]
+fn what_does_nothing_in_studio_says_nothing_here() {
+    let said = printed(
+        "local new = Instance.new local get = function(name) return game:GetService(name) end \
+         new('Tool'):Activate() new('Tool'):Deactivate() \
+         new('TextBox'):CaptureFocus() new('TextBox'):ReleaseFocus() \
+         new('Humanoid'):ChangeState(Enum.HumanoidStateType.Jumping) \
+         new('Animator'):StepAnimations(0.1) new('Animator'):ApplyJointVelocities({}) \
+         new('ProximityPrompt'):InputHoldBegin() new('ProximityPrompt'):InputHoldEnd() \
+         new('AudioAnalyzer'):GetSpectrum() get('ReplicatedFirst'):RemoveDefaultLoadingScreen() \
+         get('GamepadService'):EnableGamepadCursor() get('GamepadService'):DisableGamepadCursor() \
+         get('JointsService'):ShowPermissibleJoints() \
+         get('RunService'):SetPredictionMode(new('Part'), Enum.PredictionMode.Off) \
+         get('TeleportService'):SetTeleportGui(new('ScreenGui')) \
+         print(get('TeleportService'):GetArrivingTeleportGui(), \
+         get('TeleportService'):GetLocalPlayerTeleportData(), \
+         get('UserInputService'):GetFocusedTextBox())",
+    );
+    assert_eq!(said, "nil nil nil");
+}
+
+#[test]
+fn a_script_is_read_and_edited_through_the_editor_service() {
+    let said = printed(
+        "local E, s = game:GetService('ScriptEditorService'), Instance.new('Script') \
+         s.Source = 'a' E:UpdateSourceAsync(s, function(old) return old .. 'b' end) \
+         E:UpdateSourceAsync(s, function() return nil end) \
+         print(E:GetEditorSource(s), s.Source, (pcall(E.GetEditorSource, E, workspace)))",
+    );
+    assert_eq!(said, "ab ab false");
+}
+
+#[test]
+fn a_motor_keeps_the_angle_it_is_asked_for() {
+    let said =
+        printed("local m = Instance.new('Motor') m:SetDesiredAngle(1.5) print(m.DesiredAngle)");
+    assert_eq!(said, "1.5");
+}
+
 /// The methods of the API that still do nothing in Edit, one warning each:
 /// `cargo test -p rbx_sim --test edit_world -- --ignored --nocapture`.
 #[test]
