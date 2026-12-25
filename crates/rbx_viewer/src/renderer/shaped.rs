@@ -8,7 +8,7 @@
 
 use glam::Vec3;
 
-use super::cull::MainCull;
+use super::cull::{bridged, MainCull};
 use super::geometry::Meshes;
 use super::instance::InstanceRaw;
 use super::slots::keyed::Keyed;
@@ -64,17 +64,18 @@ impl Shaped {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            let runs = batch
-                .slots
-                .visible_runs(|center, radius| cull.visible(center, radius));
+            let slots = &batch.slots;
+            let runs = slots.visible_runs(|center, radius| cull.visible(center, radius));
+            let runs = bridged(runs, mesh.index_count(), |index| {
+                let (center, radius) = slots.side(index);
+                cull.near_enough(center, radius)
+            });
             if runs.is_empty() {
                 continue;
             }
 
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-            for run in runs {
-                mesh.draw_range(pass, run);
-            }
+            mesh.draw_runs(pass, runs);
         }
     }
 

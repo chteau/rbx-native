@@ -106,15 +106,42 @@ impl<'a> MainCull<'a> {
 
     /// Whether a bounding sphere is worth drawing this frame: within the
     /// frustum, and not entirely past the render distance, the way Roblox
-    /// drops whole parts there. An infinite `max_distance` (the top quality
-    /// band) skips the distance half of the test.
+    /// drops whole parts there.
     pub(super) fn visible(&self, center: Vec3, radius: f32) -> bool {
-        if self.max_distance.is_finite() && self.eye.distance(center) - radius >= self.max_distance
-        {
-            return false;
-        }
-        self.frustum.visible(center, radius)
+        self.near_enough(center, radius) && self.frustum.visible(center, radius)
     }
+
+    /// The distance half of [`MainCull::visible`], which an infinite
+    /// `max_distance` (the top quality band) skips.
+    pub(super) fn near_enough(&self, center: Vec3, radius: f32) -> bool {
+        !self.max_distance.is_finite() || self.eye.distance(center) - radius < self.max_distance
+    }
+}
+
+/// How many triangles off the view are worth drawing to save a draw call.
+/// The GPU clips a hundred in no time at all, while the call is checked,
+/// tracked and encoded on the CPU, for every map as well as for the view.
+const SPARE_TRIANGLES: u32 = 128;
+
+/// `runs` with those a few instances apart joined over the gap, for a mesh
+/// of `indices` indices. `clipped` says whether an instance that was culled
+/// may be drawn all the same: one off the view lands on no pixel, one past
+/// the render distance would.
+pub(super) fn bridged(
+    mut runs: Vec<Range<u32>>,
+    indices: u32,
+    clipped: impl Fn(u32) -> bool,
+) -> Vec<Range<u32>> {
+    let spare = SPARE_TRIANGLES / (indices / 3).max(1);
+    runs.dedup_by(|run, last| {
+        let gap = last.end..run.start;
+        let join = gap.len() as u32 <= spare && gap.clone().all(&clipped);
+        if join {
+            last.end = run.end;
+        }
+        join
+    });
+    runs
 }
 
 /// The maximal runs of `visible` over `0..len`, in the order they already sit
@@ -144,6 +171,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::scene::tests_support::bounds_from;
 
     #[test]
     fn nothing_visible_is_no_runs_at_all() {
@@ -163,6 +191,34 @@ mod tests {
     #[test]
     fn a_visible_stretch_in_the_middle_is_one_run() {
         assert_eq!(visible_runs(5, |i| (1..4).contains(&i)), vec![1..4]);
+    }
+
+    #[test]
+    fn runs_are_joined_over_a_gap_too_small_to_matter() {
+        let runs = || vec![0..2, 5..6, 7..9, 40..41];
+        // Twelve triangles each: ten of them may be drawn for nothing.
+        assert_eq!(bridged(runs(), 36, |_| true), vec![0..9, 40..41]);
+        assert_eq!(bridged(runs(), 36, |at| at != 3), vec![0..2, 5..9, 40..41]);
+        assert_eq!(bridged(runs(), 6000, |_| true), runs());
+        assert_eq!(bridged(Vec::new(), 36, |_| true), Vec::new());
+    }
+
+    #[test]
+    fn a_part_past_the_render_distance_is_no_gap_to_draw_over() {
+        let camera = crate::camera::Camera::framing(&bounds_from(Vec3::ZERO, Vec3::ONE));
+        let pose = crate::camera::Pose {
+            position: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            fov_degrees: 70.0,
+            ortho_scale: 20.0,
+        };
+        let frustum = Frustum::new(&camera, crate::camera::Viewpoint::Free(pose), 1.0);
+        let cull = MainCull::new(&frustum, Vec3::ZERO, 100.0);
+        let far = Vec3::new(0.0, 0.0, -200.0);
+        assert!(!cull.visible(far, 1.0) && !cull.near_enough(far, 1.0));
+        let behind = Vec3::new(0.0, 0.0, 50.0);
+        assert!(!cull.visible(behind, 1.0) && cull.near_enough(behind, 1.0));
     }
 
     fn resolved(mesh: Vec<[f32; 3]>, model: glam::Mat4) -> (Resolved, ResolvedInstance) {

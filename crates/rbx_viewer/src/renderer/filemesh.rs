@@ -29,7 +29,7 @@ use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
-use super::cull::{Extents, MainCull, Sphere};
+use super::cull::{bridged, Extents, MainCull, Sphere};
 use super::instance::InstanceRaw;
 use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
@@ -372,9 +372,14 @@ impl FileMeshes {
             geometry: &group.extra,
             instances: group.slots.buffer(),
             runs: match cull {
-                Some(cull) => group
-                    .slots
-                    .visible_runs(|center, radius| cull.visible(center, radius)),
+                Some(cull) => {
+                    let slots = &group.slots;
+                    let runs = slots.visible_runs(|center, radius| cull.visible(center, radius));
+                    bridged(runs, group.extra.index_count, |index| {
+                        let (center, radius) = slots.side(index);
+                        cull.near_enough(center, radius)
+                    })
+                }
                 None => std::iter::once(0..group.slots.count()).collect(),
             },
         });

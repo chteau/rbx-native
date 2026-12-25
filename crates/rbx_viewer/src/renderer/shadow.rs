@@ -30,7 +30,7 @@ use crate::camera::Frustum;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use super::cull::Extents;
+use super::cull::{bridged, Extents};
 use super::geometry::Meshes;
 use super::mesh::Vertex;
 use super::skinning;
@@ -574,9 +574,8 @@ impl Shadows {
                 continue;
             }
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-            for run in runs {
-                mesh.draw_range(pass, run);
-            }
+            // A caster off a map is clipped, never past it.
+            mesh.draw_runs(pass, bridged(runs, mesh.index_count(), |_| true));
         }
 
         pass.set_pipeline(&self.meshes);
@@ -595,7 +594,7 @@ impl Shadows {
             pass.set_vertex_buffer(0, geometry.vertices.slice(..));
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
             pass.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for run in runs {
+            for run in bridged(runs, geometry.index_count, |_| true) {
                 super::submitted::count(geometry.index_count, run.clone());
                 pass.draw_indexed(0..geometry.index_count, 0, run);
             }
