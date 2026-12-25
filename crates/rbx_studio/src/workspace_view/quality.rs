@@ -30,6 +30,9 @@ pub(super) struct Quality {
     /// Frames left to ignore after a switch, so the manager never measures the
     /// switch itself.
     settling: u8,
+    /// Whether the viewer has prepared the switch to the other sample count,
+    /// see [`Headless::warm_levels`].
+    warmed: bool,
 }
 
 impl Quality {
@@ -40,26 +43,27 @@ impl Quality {
             manager: None,
             target_hz: target_hz(budget),
             settling: 0,
+            warmed: false,
         };
         quality.set(mode, viewer);
         quality
     }
 
     /// Switches mode, applying the level it implies at once. `Automatic` starts
-    /// the manager over, from the level it last settled on: the top one, the
-    /// only honest probe, on a machine nothing is yet known about.
+    /// the manager over, from the level it last settled on, or the one the
+    /// GPU suggests on a machine nothing is yet known about.
     pub(super) fn set(&mut self, mode: QualityLevel, viewer: &mut Headless) {
         self.settling = SETTLE_FRAMES;
         match mode {
             QualityLevel::Automatic => {
-                let manager = FrameRateManager::starting(self.target_hz, crate::auto_level::get());
+                let opening = opening(crate::auto_level::get(), viewer.opening_level());
+                let manager = FrameRateManager::starting(self.target_hz, opening);
                 viewer.set_quality(QualityLevel::Level(manager.level()));
                 // The level it opens on, so a level that never moves is in
                 // the session log too.
                 eprintln!("{}", change_line(manager.level(), None));
                 self.manager = Some(manager);
-                // It will cross to the other sample count sooner or later.
-                viewer.warm_levels();
+                self.warmed = viewer.warm_levels();
             }
             pinned => {
                 self.manager = None;
@@ -93,6 +97,7 @@ impl Quality {
         self.settling = SETTLE_FRAMES;
         let started = Instant::now();
         viewer.set_quality(QualityLevel::Level(level));
+        self.warmed = self.warmed || viewer.warm_levels();
         // Always in the session log, once per change: the level decides how
         // Neon glows and what reflects, and a tester's report needs it. With
         // stats on, the switch's cost goes with it, the one number that says
@@ -101,6 +106,17 @@ impl Quality {
             "{}",
             change_line(level, stats::enabled().then(|| started.elapsed()))
         );
+    }
+}
+
+/// Where Automatic starts: `settled`, the level it last found, but for the top
+/// one. That is also what it says before it ever ran (see `auto_level`), and
+/// then the GPU's own `suggested` knows better.
+fn opening(settled: u8, suggested: u8) -> u8 {
+    if settled == QualityLevel::MAX {
+        suggested
+    } else {
+        settled
     }
 }
 
@@ -128,7 +144,7 @@ fn target_hz(budget: Duration) -> f32 {
 mod tests {
     use std::time::Duration;
 
-    use super::{change_line, target_hz};
+    use super::{change_line, opening, target_hz};
 
     #[test]
     fn a_level_change_reads_as_one_session_log_line() {
@@ -137,6 +153,14 @@ mod tests {
             change_line(14, Some(Duration::from_micros(1_500))),
             "rbxstudio: automatic quality now Q14 (switched in 1.50 ms)"
         );
+    }
+
+    #[test]
+    fn a_level_found_before_beats_what_the_gpu_suggests() {
+        assert_eq!(opening(21, 7), 7, "nothing found yet, or no limit");
+        assert_eq!(opening(12, 7), 12);
+        assert_eq!(opening(2, 7), 2);
+        assert_eq!(opening(21, 21), 21);
     }
 
     #[test]

@@ -706,6 +706,12 @@ impl Headless {
         }
     }
 
+    /// The level Automatic quality opens at on a machine it knows nothing
+    /// about but the GPU: the top one, but on a GPU sure to be weak.
+    pub fn opening_level(&self) -> u8 {
+        gpu::opening_level()
+    }
+
     /// The level drawn: what [`Headless::set_quality`] last set, or lower
     /// where the GPU had no memory for it.
     pub fn quality(&self) -> QualityLevel {

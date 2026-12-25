@@ -73,13 +73,13 @@ fn a_manager_starting_low_climbs_back_when_there_is_room() {
 #[test]
 fn nothing_moves_before_the_warm_up_is_over() {
     let mut manager = FrameRateManager::new(TARGET_HZ);
-    for _ in 0..WARMUP_FRAMES {
-        manager.record(frame(4.0));
+    for _ in 0..WARMUP.frames {
+        manager.record(frame(2.5));
         assert_eq!(manager.changed(), None);
     }
     assert_eq!(manager.level(), QualityLevel::MAX);
 
-    let trail = feed(&mut manager, Duration::from_secs(1), 4.0);
+    let trail = feed(&mut manager, Duration::from_secs(1), 2.5);
     assert_eq!(trail.first(), Some(&17));
 }
 
@@ -110,14 +110,44 @@ fn a_machine_over_budget_walks_down_one_level_at_a_time() {
     }
 }
 
-// A weak GPU, every frame three times its budget whatever the level: down to
-// the bottom four levels at a time, in a few seconds rather than ten or more.
+// A weak GPU: down four levels at a time, in a few seconds rather than ten
+// or more, and eight at a time where four are not going to do.
 #[test]
-fn a_machine_far_over_budget_falls_four_levels_at_a_time() {
+fn a_machine_far_over_budget_falls_four_levels_at_a_time_or_eight() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = drive(&mut manager, Duration::from_secs(10), bound(4.0));
+    assert_eq!(trail[..3], [17, 13, 9], "{trail:?}");
+
     let mut manager = FrameRateManager::new(TARGET_HZ);
     let trail = drive(&mut manager, Duration::from_secs(10), bound(6.0));
+    assert_eq!(trail[..3], [13, 9, 5], "{trail:?}");
+}
 
-    assert_eq!(trail[..4], [17, 13, 9, 5], "{trail:?}");
+// A window never holds eight frames of a machine at 5 fps, which had it walk
+// down one level at a time for half a minute.
+#[test]
+fn a_slideshow_is_over_within_four_seconds() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    let trail = drive(&mut manager, Duration::from_secs(4), |level| match level {
+        1 => 0.9,
+        2 => 3.0,
+        level => 8.0 + f32::from(level) / 5.0,
+    });
+    assert_eq!(trail, [2, 1]);
+}
+
+// The CPU keeps two thirds of the frame at any level: the third the GPU gives
+// back is still ten frames a second becoming fifteen.
+#[test]
+fn a_third_off_a_very_slow_frame_is_worth_the_detail() {
+    let mut manager = FrameRateManager::new(TARGET_HZ);
+    drive(&mut manager, Duration::from_secs(20), |level| match level {
+        14.. => 6.0,
+        9..=13 => 5.2,
+        5..=8 => 4.6,
+        _ => 4.0,
+    });
+    assert_eq!(manager.level(), 1);
 }
 
 // Nothing ever asks the renderer for a level it has no profile for.

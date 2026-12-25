@@ -11,6 +11,7 @@ mod filemesh;
 pub(crate) use filemesh::mesh_tangents;
 mod geometry;
 mod gizmo;
+pub(crate) mod gpu_times;
 mod gui;
 mod highlight;
 mod hover;
@@ -266,6 +267,8 @@ pub(crate) struct Renderer {
     /// isolated: the drawn rig and the stage floor around it, see
     /// `Scene::stage_bounds`.
     stage: Option<Bounds>,
+    /// `Some` only while the GPU's time is asked for, see `gpu_times`.
+    times: Option<gpu_times::GpuTimes>,
 }
 
 impl Renderer {
@@ -497,6 +500,24 @@ impl Renderer {
             isolated: false,
             fullbright: false,
             stage: None,
+            times: gpu_times::GpuTimes::new(device, queue),
+        }
+    }
+
+    /// Ends a stretch of the frame for `RBXVIEW_GPU_TIMES`, submitted on its
+    /// own: for what is encoded out of [`Renderer::draw_frame`]'s reach.
+    pub(crate) fn mark(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, label: &'static str) {
+        if let Some(times) = &mut self.times {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            times.mark(&mut encoder, label);
+            queue.submit(std::iter::once(encoder.finish()));
+        }
+    }
+
+    /// Every submission of the frame is in, see [`Renderer::mark`].
+    pub(crate) fn finish_marks(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some(times) = &mut self.times {
+            times.finish(device, queue);
         }
     }
 
@@ -877,6 +898,7 @@ impl Renderer {
         }
         let owed = self.draw_frame(device, queue, scaled, inner, size.1 as f32, from, false);
         blit();
+        self.mark(device, queue, "upscale");
         if owed {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rbx_viewer screen gui"),
@@ -890,6 +912,7 @@ impl Renderer {
                 &self.materials.bind_group,
             );
             queue.submit(std::iter::once(encoder.finish()));
+            self.mark(device, queue, "screen gui");
         }
     }
 
@@ -1105,6 +1128,9 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rbxview frame"),
         });
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "start");
+        }
         // Terrain is not drawn in an isolated view, so it casts nothing
         // onto the rig either.
         let terrain = drawn.terrain.then_some(&self.terrain);
@@ -1123,15 +1149,30 @@ impl Renderer {
         // still camera over a still scene.
         self.shadows
             .render_points(queue, &mut encoder, (&self.meshes, terrain), &points);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "shadows");
+        }
         self.scene_pass(&mut encoder, targets, &cull);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "opaque");
+        }
         self.post.seed_bloom(&mut encoder);
         // Between the two halves, never inside either: the copy's source is
         // a colour attachment of both. A no-op in a place with no glass,
         // which has no copy to take.
         targets.capture_refraction(&mut encoder);
         targets.capture_depth(&mut encoder);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "copies");
+        }
         self.translucent_pass(&mut encoder, targets, &cull);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "translucent");
+        }
         self.overlay_pass(&mut encoder, targets);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "overlay");
+        }
         // Everything from here to the highlights is the place's ribbons,
         // particles and in-world canvases, none of which an isolated view
         // draws (see `Renderer::set_isolated`).
@@ -1183,6 +1224,9 @@ impl Renderer {
             );
         }
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "effects");
+        }
         // After every pass that draws scene content, so the silhouette is
         // never cut into by a ribbon or a canvas drawn later, and before the
         // resolve so it tone maps with the frame, see `renderer::highlight`.
@@ -1224,6 +1268,9 @@ impl Renderer {
             self.draggers.triangles(),
         );
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "cues");
+        }
         // The scene is HDR and unclamped until here: the bloom, the grade and
         // the tone map all live in the resolve.
         let view = target.create_view(&wgpu::TextureViewDescriptor {
@@ -1231,6 +1278,9 @@ impl Renderer {
             ..Default::default()
         });
         self.post.resolve(&mut encoder, &view);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "resolve");
+        }
         // Onto the finished frame, over the depth-tested adornments and
         // under the `AlwaysOnTop` ones, which is where Studio draws its
         // selection and hover outlines.
@@ -1272,6 +1322,9 @@ impl Renderer {
             );
         }
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "on top");
+        }
         queue.submit(std::iter::once(encoder.finish()));
         overlay && !screen_gui
     }
