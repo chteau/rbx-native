@@ -195,16 +195,23 @@ fn read_attribute_values(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<BTreeMap
     read_attributes(ctx, referent)
         .into_iter()
         .map(|(name, variant)| {
-            let value = match attribute_types::to_value(lua, ctx, &variant)? {
-                Some(value) => value,
-                None => {
-                    let enum_type = enums.get(&name).map(String::as_str);
-                    arg::to_lua(lua, ctx, &variant_to_arg(ctx, &variant, enum_type))?
-                }
-            };
+            let enum_type = enums.get(&name).map(String::as_str);
+            let value = attribute_value(lua, ctx, &variant, enum_type)?;
             Ok((name, value))
         })
         .collect()
+}
+
+fn attribute_value(
+    lua: &Lua,
+    ctx: &Ctx,
+    variant: &Variant,
+    enum_type: Option<&str>,
+) -> Result<Value> {
+    match attribute_types::to_value(lua, ctx, variant)? {
+        Some(value) => Ok(value),
+        None => arg::to_lua(lua, ctx, &variant_to_arg(ctx, variant, enum_type)),
+    }
 }
 
 fn variant_to_arg(ctx: &Ctx, variant: &Variant, enum_type: Option<&str>) -> Arg {
@@ -449,9 +456,19 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
             return signal_getter(lua, referent, "AttributeChanged").map(Some)
         }
         "GetAttribute" => lua.create_function(move |lua, (_this, name): (Value, String)| {
-            Ok(read_attribute_values(lua, &ctx, referent)?
-                .remove(&name)
-                .unwrap_or(Value::Nil))
+            let found = {
+                let dom = ctx.dom();
+                let blob = dom
+                    .get_or_destroyed(referent)
+                    .and_then(|i| i.properties().get(ATTRIBUTES));
+                rbx_dom::attributes::decode_one(blob, &name)
+            };
+            match found {
+                Some((variant, enum_type)) => {
+                    attribute_value(lua, &ctx, &variant, enum_type.as_deref())
+                }
+                None => Ok(Value::Nil),
+            }
         })?,
         "SetAttribute" => {
             lua.create_function(move |lua, (_this, name, value): (Value, String, Value)| {

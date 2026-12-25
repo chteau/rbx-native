@@ -165,7 +165,14 @@ fn random_edits_and_their_undos_match_a_whole_rebuild() {
     for _ in 0..600 {
         // What was open and is still there stays open, and nothing else is.
         if let Some(row) = {
-            let rows: Vec<Ref> = edited.explorer.rows.borrow().known.keys().copied().collect();
+            let rows: Vec<Ref> = edited
+                .explorer
+                .rows
+                .borrow()
+                .known
+                .keys()
+                .copied()
+                .collect();
             (!rows.is_empty()).then(|| rows[random(rows.len())])
         } {
             let _ = edited.explorer.item(row).unwrap().expanded(true);

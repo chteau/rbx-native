@@ -51,9 +51,9 @@ pub(crate) fn toggled(mut overrides: ServiceOverrides, class: &str) -> ServiceOv
 use crate::class_icons::{self, IconPack};
 use crate::folder_colors::{FolderColors, Rgb, FOLDER_CLASS};
 
+mod follow;
 pub(crate) mod insert;
 pub(crate) mod reparent;
-mod follow;
 mod update;
 pub(crate) use update::Stale;
 

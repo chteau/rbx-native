@@ -189,3 +189,19 @@ fn log_history_is_this_vms_output() {
         assert!(lines.iter().any(|l| l == expected), "{expected}: {lines:?}");
     }
 }
+
+#[test]
+fn an_instance_is_the_same_value_however_it_is_reached() {
+    let (dom, refs) = place(&[(
+        "Script",
+        "S",
+        "local seen = { [script] = 'me', [script.Parent] = 'parent' }
+         local kids = script.Parent:GetChildren()
+         print(seen[kids[1]], seen[script.Parent.S], seen[kids[1].Parent], seen[workspace])
+         print(rawequal(workspace.Part, workspace:GetChildren()[1]), workspace.Part == script)",
+    )]);
+    let mut vm = vm(dom);
+    vm.start_script(refs[0]).unwrap();
+    vm.resume();
+    assert_eq!(vm.take_output().lines(), ["me me parent nil", "true false"]);
+}

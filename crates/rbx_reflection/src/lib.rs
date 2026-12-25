@@ -12,6 +12,7 @@ mod embedded;
 mod enums;
 mod error;
 mod member;
+mod memo;
 mod overlay;
 mod parse;
 mod stored;

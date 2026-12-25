@@ -41,7 +41,10 @@ fn maps(explorer: &Explorer) -> Maps {
         (rows.known.iter())
             .map(|(r, known)| {
                 let class = rows.kinds[known.kind as usize].0.clone();
-                (r.value(), (class, known.parent.map(|parent| parent.value())))
+                (
+                    r.value(),
+                    (class, known.parent.map(|parent| parent.value())),
+                )
             })
             .collect(),
         (rows.folder_paths.iter())

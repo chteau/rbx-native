@@ -25,8 +25,14 @@ pub(super) fn write(
         return;
     }
     for &joint in joints.under(dom, model, false).iter() {
-        let part1 = reference(dom, joint, "Part1")
-            .or_else(|| dom.parent(reference(dom, joint, "Attachment1")?));
+        let Some(instance) = dom.get(joint) else {
+            continue;
+        };
+        let end = |key: &str| match instance.properties().get(key) {
+            Some(Variant::Ref(r)) if dom.get(*r).is_some() => Some(*r),
+            _ => None,
+        };
+        let part1 = end("Part1").or_else(|| dom.parent(end("Attachment1")?));
         let posed = part1
             .and_then(|p| pose.get(dom.get(p)?.name()))
             .map(|frame| frame.to_data());

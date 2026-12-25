@@ -106,6 +106,21 @@ impl PartData {
     }
 
     pub(crate) fn read(db: &ReflectionDatabase, instance: &Instance) -> Option<PartData> {
+        Some(PartData {
+            anchored: flag(db, instance, "Anchored", false),
+            can_touch: flag(db, instance, "CanTouch", true),
+            massless: flag(db, instance, "Massless", false),
+            physics: physics(db, instance),
+            linear_velocity: vector(db, instance, &["AssemblyLinearVelocity", "Velocity"]),
+            angular_velocity: vector(db, instance, &["AssemblyAngularVelocity", "RotVelocity"]),
+            ..PartData::read_solid(db, instance)?
+        })
+    }
+
+    /// Only what a query needs: where the part is, its shape and what may
+    /// hit it. A script's first raycast reads every part of the place, and
+    /// waits for it.
+    pub(crate) fn read_solid(db: &ReflectionDatabase, instance: &Instance) -> Option<PartData> {
         let class = instance.class();
         // Terrain is a BasePart with voxels, not a shape: not simulated yet.
         if !db.is_subclass_of(class, "BasePart") || class == "Terrain" {
@@ -152,6 +167,11 @@ impl PartData {
             },
             _ => Shape::Block,
         };
+        let still = Vector3Data {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
         let cframe = match read(db, instance, "CFrame") {
             Some(Variant::CFrame(cf)) => *cf,
             _ => return None,
@@ -160,30 +180,41 @@ impl PartData {
             Some(Variant::String(name)) if !name.is_empty() => name.clone(),
             _ => "Default".to_owned(),
         };
+        // The only shapes made from an asset.
+        let meshed = matches!(shape, Shape::Mesh | Shape::Operation { .. });
         Some(PartData {
             referent: instance.referent(),
             shape,
             size: vector(db, instance, &["Size"]),
             cframe,
-            anchored: flag(db, instance, "Anchored", false),
+            anchored: false,
             can_query: flag(db, instance, "CanQuery", true),
             can_collide: flag(db, instance, "CanCollide", true),
-            can_touch: flag(db, instance, "CanTouch", true),
-            massless: flag(db, instance, "Massless", false),
+            can_touch: true,
+            massless: false,
             worn: false,
             collision_group,
-            physics: physics(db, instance),
-            mesh_id: mesh_id(db, instance),
+            physics: PLASTIC,
+            mesh_id: if meshed {
+                mesh_id(db, instance)
+            } else {
+                String::new()
+            },
             fidelity: match read(db, instance, "CollisionFidelity") {
-                Some(Variant::Enum(raw)) => db
+                Some(Variant::Enum(raw)) if meshed => db
                     .enum_name("CollisionFidelity", *raw)
                     .map(|name| name.to_string()),
                 _ => None,
             }
             .unwrap_or_else(|| "Default".to_owned()),
-            linear_velocity: vector(db, instance, &["AssemblyLinearVelocity", "Velocity"]),
-            angular_velocity: vector(db, instance, &["AssemblyAngularVelocity", "RotVelocity"]),
+            linear_velocity: still,
+            angular_velocity: still,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn asset(&self) -> (String, String) {
+        (self.mesh_id.clone(), self.fidelity.clone())
     }
 
     /// The part's volume as Roblox counts it for `Mass`: exact for blocks,

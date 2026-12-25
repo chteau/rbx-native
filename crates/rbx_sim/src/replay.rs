@@ -287,7 +287,14 @@ impl<'a> Paths<'a> {
             return Rc::from("");
         };
         let path: Rc<str> = match self.dom.parent(r).filter(|p| self.dom.get(*p).is_some()) {
-            Some(parent) => format!("{}.{}", self.of(parent), instance.name()).into(),
+            Some(parent) => {
+                let (above, name) = (self.of(parent), instance.name());
+                let mut path = String::with_capacity(above.len() + 1 + name.len());
+                path.push_str(&above);
+                path.push('.');
+                path.push_str(name);
+                path.into()
+            }
             None => instance.name().into(),
         };
         self.known.borrow_mut().insert(r, path.clone());
@@ -320,8 +327,47 @@ fn value(paths: &Paths, hash: Fnv, v: &Variant) -> Fnv {
             let p = c.position;
             f32s(floats(10, &[p.x, p.y, p.z]), &c.rotation)
         }
-        other => hash.str(&format!("{other:?}")),
+        Variant::Unknown { type_id, raw } => unknown(hash, *type_id, raw),
+        other => debug(hash, other),
     }
+}
+
+/// `hash` of what `{v:?}` prints, without writing it out first.
+fn debug(hash: Fnv, v: &Variant) -> Fnv {
+    use std::fmt::Write;
+    struct Into(Fnv);
+    impl Write for Into {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.bytes(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut into = Into(hash);
+    let _ = write!(into, "{v:?}");
+    into.0.bytes(&[0xFF])
+}
+
+/// [`debug`] of a `Variant::Unknown`, the attributes a fight's scripts write
+/// all the time: hundreds of bytes, each printed as a number by `Debug` with
+/// a call or three.
+fn unknown(hash: Fnv, type_id: u8, raw: &[u8]) -> Fnv {
+    let number = |hash: Fnv, n: u8| {
+        let digits = [b'0' + n / 100, b'0' + n / 10 % 10, b'0' + n % 10];
+        let from = match n {
+            100.. => 0,
+            10.. => 1,
+            _ => 2,
+        };
+        hash.bytes(&digits[from..])
+    };
+    let mut hash = number(hash.bytes(b"Unknown { type_id: "), type_id).bytes(b", raw: [");
+    for (i, byte) in raw.iter().enumerate() {
+        if i > 0 {
+            hash = hash.bytes(b", ");
+        }
+        hash = number(hash, *byte);
+    }
+    hash.bytes(b"] }\xFF")
 }
 
 fn f32s(hash: Fnv, fs: &[f32]) -> Fnv {
@@ -420,7 +466,10 @@ fn left_as(paths: &Paths, r: Ref, what: &str) -> u64 {
 }
 
 fn entry_hash((path, what, value): &Entry) -> u32 {
-    let h = Fnv::new().str(path).str(what).bytes(&value.to_le_bytes()).0;
+    short(Fnv::new().str(path).str(what).bytes(&value.to_le_bytes()))
+}
+
+fn short(Fnv(h): Fnv) -> u32 {
     (h ^ (h >> 32)) as u32
 }
 
@@ -449,7 +498,18 @@ fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
     let mut hashes: Vec<u32> = if capped {
         Vec::new()
     } else {
-        entries.iter().map(entry_hash).collect()
+        let mut hashes = Vec::with_capacity(entries.len());
+        // An instance's entries follow one another: its path is hashed once.
+        let mut at: Option<(&Rc<str>, Fnv)> = None;
+        for (path, what, value) in &entries {
+            let hashed = match at {
+                Some((last, hashed)) if Rc::ptr_eq(last, path) => hashed,
+                _ => Fnv::new().str(path),
+            };
+            at = Some((path, hashed));
+            hashes.push(short(hashed.str(what).bytes(&value.to_le_bytes())));
+        }
+        hashes
     };
     hashes.sort_unstable();
     PeerHash {
@@ -1331,6 +1391,43 @@ mod tests {
             h(Variant::Int32(1.0f32.to_bits() as i32))
         );
         assert_ne!(h(Variant::String("a".into())), h(Variant::Bool(true)));
+    }
+
+    /// Recordings hold the hash of the printed text.
+    #[test]
+    fn a_value_hashed_as_text_hashes_what_debug_prints() {
+        let dom = WeakDom::new();
+        let paths = Paths::new(&dom);
+        let raw = |raw: Vec<u8>| Variant::Unknown { type_id: 32, raw };
+        for v in [
+            raw(vec![]),
+            raw(vec![7]),
+            raw((0..=255).collect()),
+            Variant::BrickColor(194),
+            Variant::OptionalCFrame(None),
+            Variant::Content(rbx_dom::Content::Uri("rbxassetid://1\n\"é".into())),
+        ] {
+            let text = Fnv::new().str(&format!("{v:?}"));
+            assert_eq!(value(&paths, Fnv::new(), &v).0, text.0, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_frames_short_hashes_are_its_entries_own() {
+        let mut dom = WeakDom::new();
+        for name in ["A", "B", "A"] {
+            let part = dom.new_instance("Part", name, None);
+            for what in ["Transparency", "Reflectance"] {
+                let _ = dom.set_property(part, what, Variant::Float32(0.5));
+            }
+        }
+        let changes = dom.take_changes();
+        let sim = Simulation::new(dom).unwrap();
+        let mut plain: Vec<u32> = (entries(&Paths::new(&sim.dom()), &changes).iter())
+            .map(entry_hash)
+            .collect();
+        plain.sort_unstable();
+        assert_eq!(peer_hash(&sim, &changes).entries, plain);
     }
 
     #[test]

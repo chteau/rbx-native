@@ -54,11 +54,10 @@
 //! ([`World::refresh_constraints`]), so a script changing `TargetAngle` or
 //! `VectorVelocity` takes effect on the next step without a rebuild.
 
-use std::collections::HashSet;
-
 use rapier3d::prelude::*;
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashSet as HashSet;
 
 use super::{pose_of, vec3, World};
 
@@ -828,7 +827,7 @@ impl World {
                 }
             }
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let found: Vec<Ref> = referents
             .iter()
             .copied()

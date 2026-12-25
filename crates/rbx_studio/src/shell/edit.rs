@@ -23,9 +23,7 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::*;
 use rbx_dom::WeakDom;
 
-use crate::properties::{
-    self, slider_range, EditKind, Field, FieldGroup, FieldKind, PropertyRow,
-};
+use crate::properties::{self, slider_range, EditKind, Field, FieldGroup, FieldKind, PropertyRow};
 
 use super::Shell;
 

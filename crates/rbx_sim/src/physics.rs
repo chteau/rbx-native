@@ -34,7 +34,6 @@ pub(crate) use warm::warm_model;
 pub use warm::{warm, warm_storages, Warming};
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -44,6 +43,7 @@ use rbx_lua::server::{
     CollisionGroups, Physics, QueryFilter, QueryHit, QueryShape, TerrainOp, TerrainReply,
 };
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
@@ -1135,21 +1135,21 @@ impl World {
             soft: SoftBodySet::new(),
             ccd: CCDSolver::new(),
             surfaces: Vec::new(),
-            parts: HashMap::new(),
-            by_collider: HashMap::new(),
+            parts: HashMap::default(),
+            by_collider: HashMap::default(),
             listened: None,
             assemblies: Vec::new(),
             free: Vec::new(),
-            joints: HashSet::new(),
-            joint_ends: HashMap::new(),
-            jointed: HashSet::new(),
+            joints: HashSet::default(),
+            joint_ends: HashMap::default(),
+            jointed: HashSet::default(),
             joints_by_part: RefCell::new(None),
             shared,
             fresh: true,
             events: Events::default(),
             constraints: Vec::new(),
-            constrained: HashSet::new(),
-            moved_anchored: HashMap::new(),
+            constrained: HashSet::default(),
+            moved_anchored: HashMap::default(),
             ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
@@ -1463,29 +1463,17 @@ impl World {
             stack.extend(instance.children().iter().rev());
             all.push(instance);
         }
-        enum Read {
-            Part(Box<PartData>),
-            Joint(Joint),
-            Rigging(Ref),
-        }
-        let read = crate::spread::map(all, |instance| {
-            let at = instance.referent();
-            if let Some(part) = PartData::read_in(dom, db, at) {
-                Some(Read::Part(Box::new(part)))
-            } else if let Some(joint) = Joint::read(dom, db, instance) {
-                Some(Read::Joint(joint))
-            } else {
-                is_constraint(instance.class()).then_some(Read::Rigging(at))
-            }
-        });
         let mut parts = Vec::new();
         let mut joints = Vec::new();
         let mut rigging = Vec::new();
-        for read in read.into_iter().flatten() {
-            match read {
-                Read::Part(part) => parts.push(*part),
-                Read::Joint(joint) => joints.push(joint),
-                Read::Rigging(at) => rigging.push(at),
+        for instance in all {
+            let at = instance.referent();
+            if let Some(part) = PartData::read_in(dom, db, at) {
+                parts.push(part);
+            } else if let Some(joint) = Joint::read(dom, db, instance) {
+                joints.push(joint);
+            } else if is_constraint(instance.class()) {
+                rigging.push(at);
             }
         }
         let default = "Default".to_owned();
@@ -1535,7 +1523,7 @@ impl World {
                 sets.union(a, b);
             }
         }
-        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::default();
         for i in 0..parts.len() {
             groups_of.entry(sets.find(i)).or_default().push(i);
         }
@@ -1562,7 +1550,7 @@ impl World {
     ) {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         // In the order a whole build meets them (pre-order), so a world
         // built bit by bit steps as one built at once.
         let mut stack: Vec<Ref> = roots.iter().rev().copied().collect();
@@ -1740,7 +1728,7 @@ impl World {
             return true;
         }
         // In the order given, so a replay rebuilds the same way.
-        let mut once = HashSet::new();
+        let mut once = HashSet::default();
         let now: Vec<(Ref, Option<Joint>)> = changed
             .iter()
             .filter(|&&r| once.insert(r))
@@ -1752,7 +1740,7 @@ impl World {
                 (r, joint)
             })
             .collect();
-        let mut touched = HashSet::new();
+        let mut touched = HashSet::default();
         for (r, joint) in &now {
             if let Some(&(a, b)) = self.joint_ends.get(r) {
                 touched.extend([a, b]);
@@ -2165,7 +2153,7 @@ impl World {
         }
         let mut index = self.joints_by_part.borrow_mut();
         let index = index.get_or_insert_with(|| {
-            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::new();
+            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::default();
             for (&joint, &(a, b)) in &self.joint_ends {
                 index.entry(a).or_default().push(joint);
                 index.entry(b).or_default().push(joint);

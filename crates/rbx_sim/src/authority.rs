@@ -15,10 +15,11 @@
 //! golden's `teleport`, `impulse` and `push` phases), scripts don't see
 //! it: no `Rollback`, no `Misprediction`, no bound function run again.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use rbx_dom::Ref;
 use rbx_lua::server::Arg;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::humanoid::Character;
 use crate::sim::Placed;
@@ -113,7 +114,7 @@ pub(crate) fn compare(
     authoritative: &Snapshot,
     roots: &HashSet<Ref>,
 ) -> (usize, Vec<Ref>) {
-    let mut checked = HashSet::new();
+    let mut checked = HashSet::default();
     let mut wrong = BTreeSet::new();
     for (r, server) in &authoritative.attributes {
         if let Some(mine) = predicted.attributes.get(r) {
