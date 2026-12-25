@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.5.0" date="2026-12-25">
+      <description>
+        <p>Two new tabs, both in beta and off by default (Settings, Beta features): 3D Modeling, to build models from shapes, give them bones and animate them, and the VFX Editor, with 17 effects to open and take apart. Local Run and the 3D view are much faster on heavy places, and editing a big place no longer lags. Ragdolls, avatars, text, particles, neon and the light at dawn, dusk and night look and act much closer to Roblox Studio. The command bar answers a thousand more small things like Studio does. Assistants can model, animate and make effects through MCP, and look at the result.</p>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-12-21">
       <description>
         <p>Local Run acts more like Roblox: parts welded to an anchored part follow it, characters spawn with a ForceField, Random gives Roblox's numbers for a seed, BodyPosition and BodyGyro, speed caps, falling and seats behave like Roblox, plugin-only members are refused to game scripts, Clone respects Archivable, and a child named like a method is reachable again. Heavy places run much faster in the editor and every place uses less memory. The Output keeps a LocalScript's first prints, Local Run warns before memory runs out, and Play's loading screen no longer leaks GPU memory.</p>

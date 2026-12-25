@@ -9,7 +9,7 @@ members = ["crates/*"]
 # The app's release version: the editor, rbx_net (whose User-Agent every HTTP
 # request sends) and rbx_lua (whose `version()` tells it to scripts) all take
 # it from here.
-version = "0.4.3"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.96"
 license = "MIT"

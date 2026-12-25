@@ -7176,7 +7176,7 @@ dependencies = [
 
 [[package]]
 name = "rbx_lua"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "blake2",
  "glam 0.33.7",
@@ -7237,7 +7237,7 @@ dependencies = [
 
 [[package]]
 name = "rbx_net"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "ureq",
 ]
@@ -7375,7 +7375,7 @@ dependencies = [
 
 [[package]]
 name = "rbx_studio"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
