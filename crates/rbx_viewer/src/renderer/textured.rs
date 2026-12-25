@@ -415,6 +415,19 @@ impl Textured {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        [self.opaque.records(), self.blended.records()].concat()
+    }
+
+    /// [`Textured::sync`] for a face that only went along with its part,
+    /// which leaves it in the batch it is in. `false` where it is in none:
+    /// its image never came, or was not asked for yet.
+    pub(super) fn moved(&mut self, face: &FaceInstance) -> bool {
+        let raw = DecalRaw::new(face);
+        self.opaque.rewrite(face.id(), raw, ()) || self.blended.rewrite(face.id(), raw, ())
+    }
+
     /// Makes room for an image no face was drawn with yet, so
     /// [`Textured::sync`] finds it. Its texels wait their turn like a
     /// rebuild's.

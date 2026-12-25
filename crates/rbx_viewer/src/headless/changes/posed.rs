@@ -5,7 +5,7 @@
 
 use rbx_dom::{CFrameData, Ref, WeakDom};
 
-use super::{Headless, Patcher};
+use super::{Headless, MovedFaces, Patcher};
 use crate::changes::{Applied, Rebuild};
 use crate::scene::Drawn;
 
@@ -43,8 +43,31 @@ impl Headless {
 }
 
 impl Patcher<'_> {
+    /// Whether `referent` sits in a `ViewportFrame` (see [`framed`]), with
+    /// the canvases hanging off anything it is in noted to be hung again: a
+    /// name tag on a character follows whichever of its limbs moved.
+    ///
+    /// The limbs of one character come one after the other and are all in
+    /// the same model, so what is above the last one is remembered. Nothing
+    /// in a batch of poses moves anything in the tree.
+    fn above(&mut self, referent: Ref) -> bool {
+        let parent = self.dom.parent(referent);
+        if let Some((held, framed)) = self.above {
+            if held == parent {
+                return framed;
+            }
+        }
+        if let Some(parent) = parent {
+            let canvases = self.loaded.scene().adorning(self.dom, parent);
+            self.pending.hung.extend(canvases);
+        }
+        let framed = framed(self.dom, referent);
+        self.above = Some((parent, framed));
+        framed
+    }
+
     fn pose_part(&mut self, referent: Ref, cframe: &CFrameData) -> Result<bool, Rebuild> {
-        if framed(self.dom, referent) {
+        if self.above(referent) {
             return Ok(false);
         }
         let moved = self.loaded.scene_mut().move_to(self.dom, referent, cframe);
@@ -65,6 +88,10 @@ impl Patcher<'_> {
         let faces = match scene.placement_of(referent).map(|_| ()).or(mesh) {
             Some(()) => {
                 let mut faces = self.loaded.move_faces(referent, model);
+                let cuts = (faces.iter())
+                    .filter(|(_, face)| face.cut > 0)
+                    .cloned()
+                    .collect();
                 if mesh.is_some() && !faces.is_empty() {
                     // A skinned mesh has none.
                     let onto = self.loaded.scene().decal_mesh(referent);
@@ -73,7 +100,7 @@ impl Patcher<'_> {
                         None => faces.clear(),
                     }
                 }
-                Some(faces)
+                Some(MovedFaces { own: faces, cuts })
             }
             None => {
                 self.loaded.replan_faces(self.dom, self.database, referent);

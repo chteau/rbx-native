@@ -142,6 +142,14 @@ impl Painter<'_> {
         }
     }
 
+    /// [`Painter::paint`] for a face that only moved.
+    pub(super) fn repaint(&mut self, reference: &AssetRef, face: &FaceInstance) {
+        let moved = (self.offscreen).with_renderer(|renderer, _, _| renderer.move_face(face));
+        if !moved {
+            self.paint(reference, face);
+        }
+    }
+
     /// Paints one face, or asks for its image and leaves it bare until that
     /// lands.
     pub(super) fn paint(&mut self, reference: &AssetRef, face: &FaceInstance) {

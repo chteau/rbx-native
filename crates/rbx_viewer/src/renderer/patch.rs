@@ -139,15 +139,16 @@ impl Renderer {
             .is_some_and(|sphere| self.shadows.move_mesh_caster(instance, sphere))
     }
 
-    /// Every opaque part and caster this draws, and where.
+    /// Every opaque part, caster and decal this draws, and where.
     #[cfg(test)]
-    pub(crate) fn drawn_records(&self) -> [Vec<String>; 4] {
+    pub(crate) fn drawn_records(&self) -> [Vec<String>; 5] {
         let [meshes, shapes] = self.shadows.records();
         [
             self.filemesh.records(),
             self.shaped.records(),
             meshes,
             shapes,
+            self.textured.records(),
         ]
     }
 
@@ -243,6 +244,11 @@ impl Renderer {
         resolved: &Resolved,
     ) -> bool {
         self.textured.sync(device, reference, face, resolved)
+    }
+
+    /// See `textured::Textured::moved`.
+    pub(crate) fn move_face(&mut self, face: &FaceInstance) -> bool {
+        self.textured.moved(face)
     }
 
     /// Drops one `Decal`/`Texture`'s projection, its part stopped drawing
