@@ -7494,6 +7494,7 @@ dependencies = [
  "rbx_reflection",
  "rbx_terrain",
  "rbx_xml",
+ "rustc-hash 2.1.3",
  "serde_json",
  "swash",
  "tempfile",

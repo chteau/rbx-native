@@ -84,7 +84,7 @@ impl Decor {
         let mut groups: Vec<Group> = Vec::new();
         let mut index: HashMap<(AssetRef, bool), usize> = HashMap::new();
 
-        for planned in &plan.faces {
+        for planned in plan.faces.iter() {
             let mesh = match (drawn.contains_key(&planned.part), meshes.get(&planned.part)) {
                 (true, _) => None,
                 (false, Some(mesh)) => Some(*mesh),
@@ -292,8 +292,12 @@ mod tests {
                 })
                 .collect();
             assert_eq!(listed, expected);
-            assert_eq!(plan.held.values().sum::<usize>(), expected.len());
-            assert!(plan.held.values().all(|&count| count > 0));
+            for part in (1..=12).map(Ref::new) {
+                let own: Vec<_> = (plan.faces.iter())
+                    .filter(|planned| planned.part == part)
+                    .collect();
+                assert_eq!(plan.faces.of(part).iter().collect::<Vec<_>>(), own);
+            }
         }
     }
 

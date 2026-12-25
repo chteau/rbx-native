@@ -9,6 +9,7 @@ pub(crate) mod clothing;
 mod decor;
 mod face;
 mod part;
+mod planned;
 mod sky;
 
 pub(crate) use decor::{Celestial, Decor, Group, Panel};
@@ -17,6 +18,7 @@ pub(crate) use part::{
     asset_uri, content_property, editable_key, editable_of, editable_stale, editable_version_key,
     is_makeup,
 };
+pub(crate) use planned::Planned;
 pub(crate) use sky::stars::Star;
 pub(crate) use sky::Body;
 
@@ -28,6 +30,7 @@ use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::scene::{self, Placement, ShapeKind};
+use planned::Faces;
 
 /// Winding of the two triangles of a quad whose corners are given in image
 /// order (top-left, top-right, bottom-right, bottom-left).
@@ -107,29 +110,10 @@ impl MeshFace {
     }
 }
 
-/// One planned face: the part it is pinned to, the image it wants, and where
-/// it lands on that part's unit mesh.
-///
-/// The part is carried alongside because a plan outlives the moment it was
-/// made, see [`Decor::assemble`], which drops a face whose part has stopped
-/// drawing its box, and [`Plan::replace_faces`], which re-projects one part's
-/// faces after it moves.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Planned {
-    pub(crate) part: Ref,
-    pub(crate) reference: AssetRef,
-    pub(crate) face: FaceInstance,
-}
-
 /// What a DOM asks to be painted, before any image exists.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Plan {
-    faces: Vec<Planned>,
-    /// How many of `faces` each part holds, side by side in the list; a
-    /// part with none is left out. What lets a part that moved with no
-    /// decal on it, which is nearly every part that moves, leave the list
-    /// unread.
-    held: HashMap<Ref, usize>,
+    faces: Faces,
     sky: Option<Vec<(AssetRef, Quad)>>,
     bodies: Vec<(AssetRef, Body)>,
     /// How many stars the `Sky` asks for; the field itself is generated in
@@ -158,11 +142,8 @@ impl Plan {
 
     /// The cuts of classic clothing `part` wears on its own faces.
     pub(crate) fn cuts_on(&self, part: Ref) -> Vec<(AssetRef, FaceInstance)> {
-        if !self.held.contains_key(&part) {
-            return Vec::new();
-        }
-        (self.faces.iter())
-            .filter(|planned| planned.part == part && planned.face.cut > 0)
+        (self.faces.of(part).iter())
+            .filter(|planned| planned.face.cut > 0)
             .map(|planned| (planned.reference.clone(), planned.face))
             .collect()
     }
@@ -188,14 +169,8 @@ impl Plan {
     /// what a face projects is measured in the part's own box, so where
     /// the part stands is all that changed about them.
     pub(crate) fn move_faces(&mut self, part: Ref, model: Mat4) -> Vec<(AssetRef, FaceInstance)> {
-        let Some(&held) = self.held.get(&part) else {
-            return Vec::new();
-        };
-        let Some(at) = self.faces.iter().position(|planned| planned.part == part) else {
-            return Vec::new();
-        };
-        let end = (at + held).min(self.faces.len());
-        self.faces[at..end]
+        self.faces
+            .of_mut(part)
             .iter_mut()
             .map(|planned| {
                 planned.face.model = model;
@@ -212,32 +187,12 @@ impl Plan {
     /// end of the plan would redraw the scene's translucent decals in a
     /// different order than a build from the same DOM would.
     pub(crate) fn replace_faces(&mut self, part: Ref, faces: Vec<(AssetRef, FaceInstance)>) {
-        let held = self.held.get(&part).copied().unwrap_or(0);
-        if held == 0 && faces.is_empty() {
-            return;
-        }
-        // A part's faces are planned together and replaced together, so
-        // they stand side by side from the first of them.
-        let at = match held {
-            0 => self.faces.len(),
-            _ => self
-                .faces
-                .iter()
-                .position(|planned| planned.part == part)
-                .unwrap_or(self.faces.len()),
-        };
-        let end = (at + held).min(self.faces.len());
-        debug_assert!(self.faces[at..end].iter().all(|p| p.part == part));
-        match faces.len() {
-            0 => self.held.remove(&part),
-            count => self.held.insert(part, count),
-        };
-        let replaced = faces.into_iter().map(|(reference, face)| Planned {
+        let planned = faces.into_iter().map(|(reference, face)| Planned {
             part,
             reference,
             face,
         });
-        self.faces.splice(at..end, replaced);
+        self.faces.replace(part, planned.collect());
     }
 }
 
@@ -253,21 +208,11 @@ pub(crate) fn plan(
     database: &ReflectionDatabase,
     placements: &HashMap<Ref, Placement>,
 ) -> Plan {
-    let faces = scene::workspace_descendants(dom, database)
-        .filter_map(|referent| Some((referent, placements.get(&referent)?)))
-        .flat_map(|(referent, placement)| {
-            part::faces(dom, database, referent, placement)
-                .into_iter()
-                .map(move |(reference, face)| Planned {
-                    part: referent,
-                    reference,
-                    face,
-                })
-        })
-        .collect::<Vec<Planned>>();
-    let mut held = HashMap::new();
-    for planned in &faces {
-        *held.entry(planned.part).or_insert(0) += 1;
+    let mut plan = Plan::default();
+    for part in scene::workspace_descendants(dom, database) {
+        if let Some(placement) = placements.get(&part) {
+            plan.replace_faces(part, part::faces(dom, database, part, placement));
+        }
     }
 
     // A place with no `Sky` gets Roblox's own default skybox, sun, moon and
@@ -275,11 +220,10 @@ pub(crate) fn plan(
     let sky = scene::descendants(dom).find(|&referent| is_sky(dom, database, referent));
 
     Plan {
-        faces,
-        held,
         sky: Some(sky::default::panels_or_default(dom, sky)),
         bodies: sky::celestial_bodies(dom, sky),
         stars: sky::star_count(dom, sky),
+        ..plan
     }
 }
 
