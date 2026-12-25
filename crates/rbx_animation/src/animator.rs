@@ -10,7 +10,7 @@
 //! are linear here. Roblox does not document their curve.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::clip::{Clip, PoseKey, Priority};
 use crate::facs::FaceKey;
@@ -50,9 +50,9 @@ pub struct Prepared {
     /// time order: [`Animator::pose`] runs for every rig every frame, and
     /// walking every keyframe's pose map for every joint there was most of a
     /// Local Run frame.
-    joints: Vec<(String, Vec<(f32, PoseKey)>)>,
+    joints: Vec<(Arc<str>, Vec<(f32, PoseKey)>)>,
     /// The clip's face channel keys, grouped the same way.
-    faces: Vec<(String, Vec<(f32, FaceKey)>)>,
+    faces: Vec<(Arc<str>, Vec<(f32, FaceKey)>)>,
 }
 
 impl Prepared {
@@ -134,15 +134,6 @@ impl Track {
         self.clip = clip.into();
     }
 
-    fn keys(&self, joint: &str) -> Option<&[(f32, PoseKey)]> {
-        let at = self
-            .clip
-            .joints
-            .binary_search_by(|(name, _)| name.as_str().cmp(joint))
-            .ok()?;
-        Some(&self.clip.joints[at].1)
-    }
-
     fn fade_to(&mut self, target: f32, fade: f32) {
         self.target = target.max(0.);
         if fade > 0. {
@@ -158,6 +149,9 @@ impl Track {
 pub struct Animator {
     tracks: BTreeMap<TrackId, Track>,
     next: u32,
+    /// What [`Animator::posed`] worked out, until a track changes: a client
+    /// poses its rigs twice a frame, over what its render step wrote.
+    posed: OnceLock<Vec<(Arc<str>, Frame)>>,
 }
 
 /// The rank a priority blends at: `Core` is numerically 1000 but the lowest.
@@ -186,6 +180,7 @@ impl Animator {
     }
 
     pub fn track_mut(&mut self, id: TrackId) -> Option<&mut Track> {
+        self.posed.take();
         self.tracks.get_mut(&id)
     }
 
@@ -198,12 +193,14 @@ impl Animator {
     }
 
     pub fn unload(&mut self, id: TrackId) {
+        self.posed.take();
         self.tracks.remove(&id);
     }
 
     /// `AnimationTrack:Play(fadeTime, weight, speed)`. Playing an already
     /// playing track restarts its fade but not its time, as Roblox's does.
     pub fn play(&mut self, id: TrackId, fade: f32, weight: f32, speed: f32) {
+        self.posed.take();
         let Some(track) = self.tracks.get_mut(&id) else {
             return;
         };
@@ -220,6 +217,7 @@ impl Animator {
 
     /// `AnimationTrack:Stop(fadeTime)`.
     pub fn stop(&mut self, id: TrackId, fade: f32) {
+        self.posed.take();
         if let Some(track) = self.tracks.get_mut(&id) {
             if track.playing {
                 track.stopping = true;
@@ -229,12 +227,14 @@ impl Animator {
     }
 
     pub fn adjust_weight(&mut self, id: TrackId, weight: f32, fade: f32) {
+        self.posed.take();
         if let Some(track) = self.tracks.get_mut(&id) {
             track.fade_to(weight, fade);
         }
     }
 
     pub fn adjust_speed(&mut self, id: TrackId, speed: f32) {
+        self.posed.take();
         if let Some(track) = self.tracks.get_mut(&id) {
             track.speed = speed;
         }
@@ -242,6 +242,7 @@ impl Animator {
 
     /// Advances every playing track by `dt` seconds of wall time.
     pub fn step(&mut self, dt: f32) -> Vec<Event> {
+        self.posed.take();
         let mut events = Vec::new();
         for (&id, track) in &mut self.tracks {
             if !track.playing {
@@ -307,54 +308,95 @@ impl Animator {
 
     /// The blended `Transform` of every joint any playing track poses.
     pub fn pose(&self) -> BTreeMap<String, Frame> {
-        let mut active: Vec<(&Track, f32)> = self
-            .tracks
-            .values()
-            .filter(|t| t.playing && t.weight > 0.)
-            .map(|t| (t, local_time(t)))
-            .collect();
-        active.sort_by_key(|(t, _)| std::cmp::Reverse(rank(t.priority)));
+        let posed = self.posed().iter();
+        posed
+            .map(|(name, frame)| (name.to_string(), *frame))
+            .collect()
+    }
 
-        // Borrowed names: this runs for every rig every frame.
-        let mut joints: Vec<&str> = active
-            .iter()
-            .flat_map(|(t, _)| t.clip.joints.iter().map(|(name, _)| name.as_str()))
-            .collect();
-        joints.sort_unstable();
-        joints.dedup();
-
-        let mut out = BTreeMap::new();
-        for joint in joints {
+    /// [`Animator::pose`] as a list in the joints' name order, worked out
+    /// once until a track changes: this runs for every rig every frame.
+    pub fn posed(&self) -> &[(Arc<str>, Frame)] {
+        self.posed.get_or_init(|| {
+            let mut active = self.active(|clip| &clip.joints);
+            let mut out = Vec::with_capacity(active.first().map_or(0, |a| a.left.len()));
             let mut parts: Vec<(Frame, f32)> = Vec::new();
-            let mut total = 0.;
-            let mut i = 0;
-            while i < active.len() && total < 1. {
-                let level = rank(active[i].0.priority);
-                let mut group: Vec<(Frame, f32)> = Vec::new();
-                while i < active.len() && rank(active[i].0.priority) == level {
-                    let (track, time) = active[i];
-                    if let Some(s) = track.keys(joint).and_then(|keys| sample_keys(keys, time)) {
-                        group.push((s.transform, track.weight * s.weight));
+            while let Some(joint) = next_name(&active) {
+                parts.clear();
+                let mut total = 0.;
+                for level in active.chunk_by_mut(|a, b| a.level == b.level) {
+                    let first = parts.len();
+                    let mut sum = 0.;
+                    // Whether the levels above left anything.
+                    let room = total < 1.;
+                    for one in level {
+                        let keys = one.keys(&joint).filter(|_| room);
+                        if let Some(s) = keys.and_then(|keys| sample_keys(keys, one.time)) {
+                            let weight = one.weight * s.weight;
+                            parts.push((s.transform, weight));
+                            sum += weight;
+                        }
                     }
-                    i += 1;
+                    let scale = if sum > 1. { 1. / sum } else { 1. };
+                    for (_, weight) in &mut parts[first..] {
+                        *weight *= scale;
+                    }
+                    total += sum.min(1.);
                 }
-                let sum: f32 = group.iter().map(|(_, w)| w).sum();
-                let scale = if sum > 1. { 1. / sum } else { 1. };
-                for (frame, w) in group {
-                    parts.push((frame, w * scale));
+                if let Some(frame) = average(&parts) {
+                    out.push((joint, frame));
                 }
-                total += sum.min(1.);
             }
-            if let Some(frame) = average(&parts) {
-                out.insert(joint.to_owned(), frame);
-            }
-        }
-        out
+            out
+        })
+    }
+
+    /// The tracks that show, the highest priority first, each at the start
+    /// of what `of` lists of its clip.
+    fn active<K>(&self, of: impl Fn(&Prepared) -> &[(Arc<str>, Vec<K>)]) -> Vec<Active<'_, K>> {
+        let mut active: Vec<_> = (self.tracks.values())
+            .filter(|t| t.playing && t.weight > 0.)
+            .map(|t| Active {
+                level: rank(t.priority),
+                time: local_time(t),
+                weight: t.weight,
+                left: of(&t.clip),
+            })
+            .collect();
+        active.sort_by_key(|a| std::cmp::Reverse(a.level));
+        active
     }
 }
 
+/// A track that shows, and what is left of its clip's lists to blend: they
+/// are in name order, so the tracks are walked side by side.
+struct Active<'a, K> {
+    level: u32,
+    time: f32,
+    weight: f32,
+    left: &'a [(Arc<str>, Vec<K>)],
+}
+
+impl<'a, K> Active<'a, K> {
+    /// The keys of `name`, the first of all the tracks' next ones, if this
+    /// track has any.
+    fn keys(&mut self, name: &str) -> Option<&'a [K]> {
+        let ((next, keys), left) = self.left.split_first()?;
+        (**next == *name).then(|| {
+            self.left = left;
+            &keys[..]
+        })
+    }
+}
+
+/// The first name, in order, that some of `active` still has to blend.
+fn next_name<K>(active: &[Active<K>]) -> Option<Arc<str>> {
+    let names = active.iter().filter_map(|a| Some(&a.left.first()?.0));
+    names.min().cloned()
+}
+
 /// Every joint `clip` poses with its keys in time order, sorted by name.
-fn joint_keys(clip: &Clip) -> Vec<(String, Vec<(f32, PoseKey)>)> {
+fn joint_keys(clip: &Clip) -> Vec<(Arc<str>, Vec<(f32, PoseKey)>)> {
     let mut joints: BTreeMap<&str, Vec<(f32, PoseKey)>> = BTreeMap::new();
     for keyframe in &clip.keyframes {
         for (joint, key) in &keyframe.poses {
@@ -366,7 +408,7 @@ fn joint_keys(clip: &Clip) -> Vec<(String, Vec<(f32, PoseKey)>)> {
     }
     joints
         .into_iter()
-        .map(|(joint, keys)| (joint.to_owned(), keys))
+        .map(|(joint, keys)| (joint.into(), keys))
         .collect()
 }
 
