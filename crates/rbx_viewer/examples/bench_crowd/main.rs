@@ -5,7 +5,8 @@
 //!
 //! ```sh
 //! cargo run --release -p rbx_viewer --example bench_crowd -- target/crowd \
-//!     [--frames N] [--crowd N] [--no-draw] [--hashes FILE] [--png FILE] [--place FILE]
+//!     [--frames N] [--crowd N] [--no-draw] [--hashes FILE] [--png FILE] [--place FILE] \
+//!     [--hidden-tags]
 //! ```
 //!
 //! Half the crowd is fifteen mesh limbs, the other half six blocks in a
@@ -14,7 +15,8 @@
 //! log: a few tags rewritten, joints posed, a little debris coming and going.
 //! They stand in a small town that never moves, or in the `--place` given,
 //! `city_place`'s with a `--crowd 0` being what a still frame costs in a
-//! scene of 107 000 parts.
+//! scene of 107 000 parts. `--hidden-tags` hangs a name tag that is switched
+//! off on the others, as games do until someone comes near.
 //!
 //! With `--hashes` every frame is drawn until nothing in it moves with the
 //! clock, and one hash of each is written, to compare two builds by; its
@@ -40,14 +42,15 @@ const SIZE: (u32, u32) = (1280, 720);
 /// Frames drawn before anything is timed, while the shadow fit settles.
 const WARM: u32 = 10;
 
-struct Args {
+pub struct Args {
     out: PathBuf,
     frames: u32,
-    crowd: u32,
+    pub crowd: u32,
     draw: bool,
     hashes: Option<PathBuf>,
     png: Option<PathBuf>,
     place: Option<PathBuf>,
+    pub hidden_tags: bool,
 }
 
 fn main() -> Result<(), String> {
@@ -69,7 +72,7 @@ fn main() -> Result<(), String> {
         })
         .ok_or("the place has no Workspace")?;
     let crowd: Vec<Character> = (0..args.crowd)
-        .map(|n| crowd::character(&mut dom, workspace, n, args.crowd))
+        .map(|n| crowd::character(&mut dom, workspace, n, &args))
         .collect();
     let moving: usize = crowd.iter().map(|c| c.limbs.len()).sum();
     dom.take_changes();
@@ -271,7 +274,7 @@ fn median(mut samples: Vec<Duration>) -> f64 {
 
 fn args() -> Result<Args, String> {
     const USAGE: &str =
-        "usage: bench_crowd <out dir> [--frames N] [--crowd N] [--no-draw] [--hashes FILE] [--png FILE] [--place FILE]";
+        "usage: bench_crowd <out dir> [--frames N] [--crowd N] [--no-draw] [--hashes FILE] [--png FILE] [--place FILE] [--hidden-tags]";
     let mut raw = std::env::args().skip(1);
     let mut args = Args {
         out: PathBuf::new(),
@@ -281,6 +284,7 @@ fn args() -> Result<Args, String> {
         hashes: None,
         png: None,
         place: None,
+        hidden_tags: false,
     };
     while let Some(arg) = raw.next() {
         let mut value = || raw.next().ok_or(format!("{arg} needs a value"));
@@ -288,6 +292,7 @@ fn args() -> Result<Args, String> {
             "--frames" => args.frames = value()?.parse().map_err(|_| "bad --frames")?,
             "--crowd" => args.crowd = value()?.parse().map_err(|_| "bad --crowd")?,
             "--no-draw" => args.draw = false,
+            "--hidden-tags" => args.hidden_tags = true,
             "--place" => args.place = Some(value()?.into()),
             "--png" => args.png = Some(value()?.into()),
             "--hashes" => args.hashes = Some(value()?.into()),

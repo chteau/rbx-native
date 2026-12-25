@@ -56,10 +56,10 @@ pub fn town() -> WeakDom {
     dom
 }
 
-pub fn character(dom: &mut WeakDom, workspace: Ref, n: u32, crowd: u32) -> Character {
+pub fn character(dom: &mut WeakDom, workspace: Ref, n: u32, args: &crate::Args) -> Character {
     let model = dom.new_instance("Model", "Character", Some(workspace));
     dom.new_instance("Humanoid", "Humanoid", Some(model));
-    let side = (crowd as f32).sqrt().ceil() as u32;
+    let side = (args.crowd as f32).sqrt().ceil() as u32;
     let step = 130.0 / side as f32;
     let mut made = Character {
         at: [
@@ -122,7 +122,9 @@ pub fn character(dom: &mut WeakDom, workspace: Ref, n: u32, crowd: u32) -> Chara
         set(dom, lamp, "Range", Variant::Float32(10.0));
     }
     if n % 5 == 0 {
-        made.tag = Some(name_tag(dom, head, n));
+        made.tag = Some(name_tag(dom, head, n, true));
+    } else if args.hidden_tags {
+        name_tag(dom, head, n, false);
     }
     made
 }
@@ -202,7 +204,7 @@ fn weld(dom: &mut WeakDom, class: &str, part: Ref, to: Ref) -> Ref {
 }
 
 /// A `BillboardGui` over `head`; answers with the text a step rewrites.
-fn name_tag(dom: &mut WeakDom, head: Ref, n: u32) -> Ref {
+fn name_tag(dom: &mut WeakDom, head: Ref, n: u32, shown: bool) -> Ref {
     let pixels = |offset: i32| UDim { scale: 0.0, offset };
     let udim2 = |x: i32, y: i32| {
         Variant::UDim2(UDim2 {
@@ -212,7 +214,7 @@ fn name_tag(dom: &mut WeakDom, head: Ref, n: u32) -> Ref {
     };
     let gui = dom.new_instance("BillboardGui", "Tag", Some(head));
     set(dom, gui, "Size", udim2(120, 40));
-    set(dom, gui, "Enabled", Variant::Bool(true));
+    set(dom, gui, "Enabled", Variant::Bool(shown));
     let mut label = gui;
     for (row, text) in [format!("Fighter {n}"), "100 HP".into()]
         .into_iter()
