@@ -154,6 +154,11 @@ pub(super) struct UiEditor {
     sheet: Option<frame_sheet::FrameSheet>,
     /// The "Import from Figma…" window, while open.
     figma: Option<WindowHandle<gpui_kit::component::Root>>,
+    /// The region and zoom the canvas picture is wanted at, and a count
+    /// bumped on every change of it, so only the last change, once the pan
+    /// and zoom have settled, is sent to the render thread.
+    raster: Option<rbx_viewer::GuiRaster>,
+    raster_changes: u64,
     _subscriptions: [Subscription; 2],
 }
 
@@ -201,6 +206,8 @@ impl UiEditor {
             unhidden: Vec::new(),
             sheet: None,
             figma: None,
+            raster: None,
+            raster_changes: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -268,7 +275,24 @@ impl Shell {
             self.viewport
                 .update(cx, |view, cx| view.set_screen(None, cx));
         }
+        if document != self.document {
+            match self.document {
+                Document::Modeling => self.leave_modeling(cx),
+                Document::Vfx => self.leave_vfx(cx),
+                _ => {}
+            }
+        }
+        let entered = document != self.document;
         self.document = document;
+        if entered {
+            // A fresh visit sets the docks aside again.
+            self.ui.unhidden.clear();
+        }
+        match document {
+            Document::Modeling if entered => self.enter_modeling(cx),
+            Document::Vfx if entered => self.enter_vfx(cx),
+            _ => {}
+        }
         self.update_discord();
         self.sync_explorer_filter(cx);
         cx.notify();
@@ -338,6 +362,11 @@ impl Shell {
         if self.document == Document::Animation {
             hidden.extend([Panel::Output, Panel::Properties]);
         }
+        // What is being made here is the whole of the work, so every dock
+        // steps aside for it, whichever ones somebody keeps around.
+        if matches!(self.document, Document::Modeling | Document::Vfx) {
+            hidden.extend(self.layout.docked());
+        }
         hidden.extend(self.document_hides());
         hidden
             .into_iter()
@@ -357,16 +386,33 @@ impl Shell {
         match self.document {
             Document::Scripts => vec![Panel::Viewport],
             // The 3D view is part of this document's own layout.
-            Document::Animation => [Panel::Viewport].into_iter().chain(SCRIPT_TOOLS).collect(),
+            Document::Animation | Document::Modeling | Document::Vfx => {
+                [Panel::Viewport].into_iter().chain(SCRIPT_TOOLS).collect()
+            }
             _ => SCRIPT_TOOLS.to_vec(),
         }
     }
 
-    /// A dock asked back by name while the canvas has it set aside.
+    /// The Explorer brought up beside a document that sets it aside, for
+    /// something that has to be picked there first.
+    pub(super) fn ask_explorer(&mut self) {
+        self.ui_unhide(Panel::Explorer);
+        self.layout.open(Panel::Explorer);
+    }
+
+    /// A dock asked back by name while the document has it set aside.
     pub(super) fn ui_unhide(&mut self, panel: Panel) {
         if self.hidden_panels().contains(&panel) {
             self.ui.unhidden.push(panel);
         }
+    }
+
+    /// Puts a dock that was asked back by name aside again, instead of
+    /// shutting it for every other document too. Whether it was one.
+    pub(super) fn ui_rehide(&mut self, panel: Panel) -> bool {
+        let before = self.ui.unhidden.len();
+        self.ui.unhidden.retain(|asked| *asked != panel);
+        self.ui.unhidden.len() < before && self.hidden_panels().contains(&panel)
     }
 
     /// Swaps the Explorer's rows when the canvas has just come up or gone,
@@ -380,13 +426,8 @@ impl Shell {
         // A fresh visit sets the docks aside again.
         self.ui.unhidden.clear();
         let items = self.explorer_items();
-        let selected = self
-            .selected()
-            .and_then(|reference| self.explorer.item(reference));
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            tree.set_selected_item(selected.as_ref(), cx);
-        });
+        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.point_tree_at(self.selected(), cx);
     }
 
     /// Puts the screen the selection is in on the canvas, a

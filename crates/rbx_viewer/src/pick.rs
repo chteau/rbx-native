@@ -19,15 +19,13 @@ mod mesh;
 mod shape;
 mod surface;
 
-use std::collections::HashMap;
-
-use glam::{Mat4, Vec2, Vec3};
-use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
-use rbx_reflection::ReflectionDatabase;
-
+use crate::hash::FastMap;
 use crate::scene::{
     cframe_matrix, descendants_of, is_drawable, resolve_shape, workspace_descendants, ShapeKind,
 };
+use glam::{Mat4, Vec2, Vec3};
+use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 pub(crate) use mesh::Pack;
 #[cfg(test)]
@@ -408,7 +406,7 @@ pub fn selection(dom: &WeakDom, database: &ReflectionDatabase, referents: &[Ref]
     // first part has a different owner. Asking every pair instead is
     // quadratic, which a selection of thousands of parts pays on every drag
     // step.
-    let mut owner: HashMap<Ref, usize> = HashMap::new();
+    let mut owner: FastMap<Ref, usize> = FastMap::default();
     for (index, entry) in entries.iter().enumerate() {
         for &part in &entry.parts {
             owner

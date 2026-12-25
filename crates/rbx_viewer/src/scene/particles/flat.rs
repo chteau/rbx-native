@@ -34,42 +34,19 @@ use rbx_assets::AssetRef;
 use rbx_dom::{ColorSequence, Content, NumberSequence, Ref, Variant};
 
 use crate::scene::props::{
-    bool_or, color_sequence_or, float_or, int_or, number_range_or, number_sequence_or, vector2_or,
+    bool_or, color_sequence_or, float_or, number_range_or, number_sequence_or, vector2_or,
     Properties,
 };
 use crate::textures::asset_uri;
+
+#[cfg(test)]
+pub(crate) use super::flipbook::FlipbookMode;
+pub(crate) use super::flipbook::{Flipbook, Reel};
 
 pub(crate) use sim::{FlatParticle, FlatSim};
 
 pub(crate) const CLASS: &str = "ParticleEmitter2D";
 const DEFAULT_TEXTURE: &str = "rbxasset://textures/particles/sparkles_main.dds";
-
-/// `ParticleFlipbookMode`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FlipbookMode {
-    Loop,
-    OneShot,
-    PingPong,
-    Random,
-}
-
-/// How a particle's texture is cut into frames and played.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Flipbook {
-    pub(crate) columns: u32,
-    pub(crate) rows: u32,
-    pub(crate) mode: FlipbookMode,
-    /// Frames per second, drawn per particle from the range.
-    pub(crate) framerate: (f32, f32),
-    pub(crate) start_random: bool,
-    pub(crate) blend_frames: bool,
-}
-
-impl Flipbook {
-    pub(crate) fn frames(&self) -> u32 {
-        self.columns * self.rows
-    }
-}
 
 /// One `ParticleEmitter2D` as read from the place.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,17 +93,6 @@ pub(crate) fn read(properties: &Properties, referent: Ref) -> Arc<GuiEmitter> {
         let (x, y) = vector2_or(properties, key, default);
         [x, y]
     };
-    let layout = ordinal(properties, "FlipbookLayout", 0);
-    let (columns, rows) = match layout {
-        1 => (2, 2),
-        2 => (4, 4),
-        3 => (8, 8),
-        4 => (
-            int_or(properties, "FlipbookSizeX", 1).max(1) as u32,
-            int_or(properties, "FlipbookSizeY", 1).max(1) as u32,
-        ),
-        _ => (1, 1),
-    };
     Arc::new(GuiEmitter {
         referent,
         enabled: bool_or(properties, "Enabled", true),
@@ -151,19 +117,7 @@ pub(crate) fn read(properties: &Properties, referent: Ref) -> Arc<GuiEmitter> {
         locked: bool_or(properties, "LockedToParent", false),
         time_scale: float_or(properties, "TimeScale", 1.0).clamp(0.0, 1.0),
         texture: texture(properties),
-        flipbook: Flipbook {
-            columns,
-            rows,
-            mode: match ordinal(properties, "FlipbookMode", 0) {
-                1 => FlipbookMode::OneShot,
-                2 => FlipbookMode::PingPong,
-                3 => FlipbookMode::Random,
-                _ => FlipbookMode::Loop,
-            },
-            framerate: number_range_or(properties, "FlipbookFramerate", (1.0, 1.0)),
-            start_random: bool_or(properties, "FlipbookStartRandom", false),
-            blend_frames: bool_or(properties, "FlipbookBlendFrames", true),
-        },
+        flipbook: Flipbook::read(properties),
         layers: super::layers::Layers::read(properties),
     })
 }

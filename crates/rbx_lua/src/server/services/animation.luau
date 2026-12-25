@@ -79,7 +79,19 @@ local POSE = {
 	RemoveSubPose = remover("PoseBase"),
 }
 
--- A live server refuses the registrations and words a failed load so.
+-- What `method` finds once the asset is in: the simulation loads it on the
+-- side and answers nil until it has. A failure raises.
+local function fetched(self, method, id)
+	local found = self[method](self, id)
+	while found == nil do
+		task.wait()
+		found = self[method](self, id)
+	end
+	return found
+end
+
+-- The simulation answers the plain registrations; the "active" ones are
+-- refused in Play too. A failed load is worded as a live server does.
 local PROVIDER = {}
 
 function PROVIDER.RegisterActiveKeyframeSequence(_)
@@ -87,7 +99,7 @@ function PROVIDER.RegisterActiveKeyframeSequence(_)
 end
 
 function PROVIDER.GetKeyframeSequenceAsync(self, id)
-	local ok, found = pcall(self["GetKeyframeSequenceAsync#fetch"], self, tostring(id))
+	local ok, found = pcall(fetched, self, "GetKeyframeSequenceAsync#fetch", tostring(id))
 	if not ok or found == nil then
 		-- The `%s` is literal in Roblox's message.
 		fail("Animation failed to load, assetId: %s")
@@ -104,17 +116,13 @@ end
 
 local CLIP_PROVIDER = {}
 
-function CLIP_PROVIDER.RegisterAnimationClip(_)
-	fail("Usage error: RegisterAnimationClip can only be called in Studio.")
-end
-
 function CLIP_PROVIDER.RegisterActiveAnimationClip(_)
 	fail("Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.")
 end
 
 function CLIP_PROVIDER.GetAnimationClipAsync(self, id)
 	local text = tostring(id)
-	local ok, found = pcall(self["GetAnimationClipAsync#fetch"], self, text)
+	local ok, found = pcall(fetched, self, "GetAnimationClipAsync#fetch", text)
 	if not ok or found == nil then
 		fail(
 			string.format(

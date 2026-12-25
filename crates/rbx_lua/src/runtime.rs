@@ -10,6 +10,7 @@ mod resume;
 mod selection;
 #[cfg(test)]
 mod tests;
+mod wording;
 
 use std::cell::{Ref as CellRef, RefCell};
 use std::fmt;
@@ -18,7 +19,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mlua::chunk::Compiler;
 use mlua::Lua;
 use rbx_dom::WeakDom;
 use rbx_reflection::ReflectionDatabase;
@@ -31,7 +31,7 @@ use crate::output::{LineKind, Output};
 use crate::LuaError;
 
 pub(crate) use globals::{install_globals, install_shared, printidentity};
-pub(crate) use host::{compile_in, install_require};
+pub(crate) use host::{compile_in, install_require, STUDIO_EDIT_SERVICES};
 use host::{CommandBar, CommandBarHooks};
 pub use report::Reported;
 
@@ -55,6 +55,10 @@ pub enum RunState {
     /// A thread sleeps (`task.wait`, `task.delay`) or was deferred: resume
     /// again once `wake_in` has passed.
     Pending { wake_in: Duration },
+    /// Everything the run started is over but its connections to
+    /// `RunService`'s frame events, which hear a frame at the
+    /// [`Runtime::resume`] after `wake_in`, until they are disconnected.
+    Listening { wake_in: Duration },
     /// A run's main chunk raised this error; every other thread was
     /// cancelled with it.
     Failed(LuaError),
@@ -95,6 +99,11 @@ pub struct Runtime {
     /// How long one resume lets scripts go before the running thread
     /// errors, so a `while true do end` cannot freeze the editor for good.
     budget: Duration,
+    /// `start_reported` runs still waiting for their answer, by thread.
+    reported: Vec<(mlua::Thread, Reported)>,
+    /// When `RunService`'s frame events last fired, on the host's clock;
+    /// `None` while nothing listens.
+    last_frame: Option<f64>,
 }
 
 /// How long one resume of a run may go on: Studio's 10 seconds. It is a
@@ -124,28 +133,9 @@ impl Runtime {
         let host = Rc::new(CommandBar::new(output.clone()));
         ctx.record_log(host.history.borrow().clone());
         let lua = crate::luau::new_vm();
-        // Luau's import optimization resolves and caches `a.b.c` chains rooted at a
-        // global once per chunk, which would make `workspace.Part.Size` return a
-        // stale value after a script wrote to it. Declaring the DOM-backed globals
-        // mutable turns that caching off for them, exactly as Roblox does.
-        // `pcall`/`xpcall` too: in a safe environment a call to the imported
-        // builtin skips the global that hands scripts a binding error's
-        // message rather than its error object (`globals::install_error_strings`).
-        // The buffer vector builtins are kept out of fastcalls for the same
-        // reason (`datatypes::BUFFER_VECTOR_BUILTINS`).
-        lua.set_compiler(
-            Compiler::new()
-                .set_mutable_globals([
-                    "game",
-                    "workspace",
-                    "Workspace",
-                    "script",
-                    "pcall",
-                    "xpcall",
-                ])
-                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-        );
+        lua.set_compiler(crate::luau::script_compiler());
         lua.set_app_data(HookSlot(Rc::new(CommandBarHooks)));
+        crate::server::edit::hear(&lua, &host.history.borrow());
 
         install_globals(&lua, &ctx)?;
         lua.globals()
@@ -168,6 +158,8 @@ impl Runtime {
             output,
             host,
             budget: BUDGET,
+            reported: Vec::new(),
+            last_frame: None,
         })
     }
 
@@ -204,12 +196,15 @@ impl Runtime {
         crate::engine::engine(&self.lua)
             .ctx
             .record_log(history.clone());
+        crate::server::edit::hear(&self.lua, &history);
         *self.host.history.borrow_mut() = history;
     }
 
     /// Runs a script and every thread it starts to completion, sleeping
     /// while they wait, on the runtime's own DOM. Threads still waiting
-    /// after 30 seconds are abandoned, with a warning in the output.
+    /// after 30 seconds are abandoned, with a warning in the output. A
+    /// connection to `RunService`'s frames is no thread: one left over
+    /// doesn't keep the run going.
     pub fn run(&mut self, source: &str) -> Result<Output, RunError> {
         self.run_for(source, RUN_LIMIT)
     }
@@ -224,7 +219,7 @@ impl Runtime {
             let step = self.resume();
             output.extend(step.output);
             match step.state {
-                RunState::Finished => return Ok(output),
+                RunState::Finished | RunState::Listening { .. } => return Ok(output),
                 RunState::Failed(error) => {
                     return Err(RunError {
                         output: Box::new(output),
@@ -308,7 +303,10 @@ impl Runtime {
             output,
             host,
             budget: _,
+            reported,
+            last_frame: _,
         } = self;
+        drop(reported);
         // Closing the VM drops every userdata still holding a handle on the DOM,
         // which is what makes the unwrap below the normal path.
         drop(lua);

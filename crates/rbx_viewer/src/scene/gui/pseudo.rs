@@ -9,6 +9,8 @@
 //! placeholders (`{name}`, `{1}`) are kept whole too, since a translation
 //! has to keep them.
 
+use std::sync::Arc;
+
 use super::plan::{Align, Group, Node, Screen, TextSpan};
 
 /// How the preview rewrites text.
@@ -188,10 +190,10 @@ impl Screen {
     pub(crate) fn pseudo_localized(&self, locale: PseudoLocale) -> Screen {
         let mut screen = self.clone();
         if screen.auto_localize {
-            for node in &mut screen.roots {
+            for node in Arc::make_mut(&mut screen.roots) {
                 localize_node(node, locale);
             }
-            for group in &mut screen.groups {
+            for group in Arc::make_mut(&mut screen.groups) {
                 localize_group(group, locale);
             }
         }
@@ -241,10 +243,10 @@ impl Screen {
     pub(crate) fn translated(&self, translations: &Translations) -> Screen {
         let mut screen = self.clone();
         if screen.auto_localize {
-            for node in &mut screen.roots {
+            for node in Arc::make_mut(&mut screen.roots) {
                 translate_node(node, translations);
             }
-            for group in &mut screen.groups {
+            for group in Arc::make_mut(&mut screen.groups) {
                 translate_group(group, translations);
             }
         }

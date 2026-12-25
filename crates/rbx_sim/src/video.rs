@@ -18,7 +18,6 @@ mod picture;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
-use std::time::Duration;
 
 use rbx_animation::import::asset::content_id;
 use rbx_assets::AssetFetcher;
@@ -31,9 +30,6 @@ use crate::audio::{Clip, Voice};
 use crate::humanoid::{flag, number};
 use picture::{Movie, Picture};
 
-/// The longest `LoadAsync` holds the script while the asset downloads.
-const LOAD_WAIT: Duration = Duration::from_secs(10);
-
 pub(crate) fn watches(class: &str) -> bool {
     matches!(class, "VideoFrame" | "VideoPlayer")
 }
@@ -41,7 +37,7 @@ pub(crate) fn watches(class: &str) -> bool {
 pub(crate) fn is_method(class: &str, key: &str) -> bool {
     match class {
         "VideoFrame" => matches!(key, "Play" | "Pause"),
-        "VideoPlayer" => matches!(key, "Play" | "Pause" | "Unload" | "LoadAsync"),
+        "VideoPlayer" => matches!(key, "Play" | "Pause" | "Unload" | "LoadAsync#status"),
         _ => false,
     }
 }
@@ -118,7 +114,7 @@ fn video_uri(dom: &WeakDom, r: Ref) -> String {
     };
     ["VideoContent", "Video"]
         .iter()
-        .find_map(|k| match props.get(*k)? {
+        .find_map(|k| match props.get(k)? {
             Variant::Content(Content::Uri(s)) | Variant::String(s) if !s.is_empty() => {
                 Some(s.clone())
             }
@@ -214,22 +210,13 @@ impl Videos {
         }
     }
 
-    /// `LoadAsync`: the asset, waiting for it a while.
-    fn load_now(&mut self, dom: &WeakDom, r: Ref) -> bool {
-        let Some(id) = content_id(&video_uri(dom, r)) else {
-            return false;
-        };
-        if self.info(dom, r).is_none() {
-            if let Some(Load::Pending(receiver)) = self.loads.get(&id) {
-                let done = receiver.recv_timeout(LOAD_WAIT);
-                let load = match done {
-                    Ok(Ok(movie)) => Load::Ready(Arc::new(movie)),
-                    _ => Load::Failed,
-                };
-                self.loads.insert(id, load);
-            }
+    /// `LoadAsync`, asked every frame until it's had: whether the asset
+    /// loaded, `None` while it's on its way.
+    fn loaded(&mut self, dom: &WeakDom, r: Ref) -> Option<bool> {
+        if content_id(&video_uri(dom, r)).is_none() {
+            return Some(false);
         }
-        matches!(self.info(dom, r), Some(Ok(_)))
+        self.info(dom, r).map(|movie| movie.is_ok())
     }
 
     pub(crate) fn property(&mut self, dom: &WeakDom, r: Ref, key: &str) -> Option<Arg> {
@@ -268,11 +255,11 @@ impl Videos {
             });
         }
         let value = match method {
-            "LoadAsync" => {
-                let item = if self.load_now(dom, r) {
-                    "Success"
-                } else {
-                    "Failure"
+            "LoadAsync#status" => {
+                let item = match self.loaded(dom, r) {
+                    Some(true) => "Success",
+                    Some(false) => "Failure",
+                    None => return Ok(CallReply::value(Arg::Nil)),
                 };
                 Arg::Enum {
                     enum_name: "AssetFetchStatus".into(),

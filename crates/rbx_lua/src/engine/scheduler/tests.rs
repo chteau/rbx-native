@@ -88,3 +88,25 @@ fn resolve_error_raises_in_thread() {
         .unwrap()
         .contains("nope"));
 }
+
+/// The clock is read once in a while, but often enough, and a spent budget
+/// stays spent for whatever catches the error.
+#[test]
+fn a_spent_budget_is_noticed_and_stays_spent() {
+    use std::time::Duration;
+    let lua = mlua::Lua::new();
+    let run = |code: &str| lua.load(code).eval::<u32>();
+    let count = "local n = 0 for i = 1, 10000 do n += 1 end return n";
+    super::Deadline::watch(&lua, Duration::from_secs(3600), "too long");
+    assert_eq!(run(count).unwrap(), 10000);
+    super::Deadline::watch(&lua, Duration::ZERO, "too long");
+    let error = run(count).unwrap_err().to_string();
+    assert!(error.contains("too long"), "{error}");
+    let caught = "local n = 0
+        local function loop() while true do n += 1 end end
+        pcall(loop) local first = n
+        pcall(loop) return n - first";
+    assert!(run(caught).is_err(), "nothing goes on past it");
+    super::Deadline::watch(&lua, Duration::from_secs(3600), "too long");
+    assert_eq!(run(count).unwrap(), 10000);
+}

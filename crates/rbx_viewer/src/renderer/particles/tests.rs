@@ -22,7 +22,6 @@ pub(super) fn emitter(texture: rbx_assets::AssetRef) -> Emitter {
         lifetime: (1.0, 1.0),
         speed: (0.0, 0.0),
         spread_degrees: (0.0, 0.0),
-        direction: Vec3::Y,
         acceleration: Vec3::ZERO,
         drag: 0.0,
         size: flat.clone(),
@@ -50,6 +49,8 @@ pub(super) fn emitter(texture: rbx_assets::AssetRef) -> Emitter {
         referent: Ref::new(1),
         slot: 0,
         volume: Mat4::IDENTITY,
+        pose: Mat4::IDENTITY,
+        manner: crate::scene::Manner::plain(Vec3::Y),
         layers: None,
     }
 }
@@ -65,6 +66,7 @@ fn a_rebuild_follows_the_quality_toggle_it_is_given() {
     let target = super::super::pipeline::Target {
         format: crate::renderer::post::HDR_FORMAT,
         samples: 1,
+        look: crate::renderer::lean::Look::FULL,
     };
     let mut on = QualityLevel::Automatic.profile();
     on.particles = true;
@@ -81,6 +83,38 @@ fn a_rebuild_follows_the_quality_toggle_it_is_given() {
 
     pass.rebuild(&device, &queue, &[], &images, &off);
     assert!(!pass.enabled);
+}
+
+// The first mesh of a running game to land rebuilds the scene, right after
+// the explosion that brought it.
+#[test]
+fn a_burst_in_the_air_outlives_a_rebuild() {
+    let Some((device, queue)) = crate::gpu::for_tests() else {
+        return;
+    };
+    let target = super::super::pipeline::Target {
+        format: crate::renderer::post::HDR_FORMAT,
+        samples: 1,
+        look: crate::renderer::lean::Look::FULL,
+    };
+    let mut quality = QualityLevel::Automatic.profile();
+    quality.particles = true;
+    let images = Answered::default();
+    let idle = Emitter {
+        rate: 0.0,
+        ..emitter(rbx_assets::AssetRef::Id(1))
+    };
+    let mut pass = Particles::new(&device, &queue, target, &[], &images, &quality);
+    pass.replace(std::slice::from_ref(&idle));
+    pass.live[0].simulation.burst(&idle, 8);
+    pass.rebuild(
+        &device,
+        &queue,
+        std::slice::from_ref(&idle),
+        &images,
+        &quality,
+    );
+    assert_eq!(pass.live[0].simulation.len(), 8);
 }
 
 #[test]

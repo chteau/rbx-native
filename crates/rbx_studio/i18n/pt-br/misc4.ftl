@@ -18,7 +18,6 @@ misc4-reset = Redefinir
 
 # Editor window
 misc4-assets-offline = { $count } ativo(s) não estão em cache e não podem ser baixados offline. { $reason }.
-misc4-search = Pesquisar
 misc4-search-wally = Pesquisar no Wally
 misc4-layout-name-placeholder = Nome do novo layout
 misc4-rig-user-placeholder = UserId, ex.: 156

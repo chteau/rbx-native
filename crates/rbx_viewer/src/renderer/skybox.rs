@@ -48,13 +48,13 @@ struct Panels {
 
 impl Skybox {
     pub(super) fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         target: Target,
         frame_layout: &wgpu::BindGroupLayout,
         shared: Shared<'_>,
         panels: &[Panel],
         quality: &QualityProfile,
+        ready: Option<wgpu::RenderPipeline>,
     ) -> Self {
         let image_layout = texture::layout(device);
         let Panels {
@@ -65,7 +65,7 @@ impl Skybox {
         } = upload(device, queue, &image_layout, panels, quality);
 
         Skybox {
-            pipeline: create(device, target, &[Some(frame_layout), Some(&image_layout)]),
+            pipeline: ready.unwrap_or_else(|| Skybox::pipeline(device, target, frame_layout)),
             camera: Frame::new(device, frame_layout, shared),
             uploads,
             image_layout,
@@ -74,6 +74,16 @@ impl Skybox {
             indices,
             panels: sky_key(Some(panels)).unwrap_or_default(),
         }
+    }
+
+    /// The pipeline alone, which waits for no panel.
+    pub(super) fn pipeline(
+        device: &wgpu::Device,
+        target: Target,
+        frame_layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        let image_layout = texture::layout(device);
+        create(device, target, &[Some(frame_layout), Some(&image_layout)])
     }
 
     /// Whether the uploaded panels are exactly `panels`: see `envmap::sky_key`.

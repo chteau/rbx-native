@@ -9,20 +9,54 @@
 //! Who can own it comes from `creator-home-api` `GET /v1/groups`, which
 //! filters the user's groups by the permission a surface needs; Studio asks
 //! for `StudioPublishNewPlace`.
+//!
+//! The create and the configuration routes are in Roblox's published
+//! reference (`creator-docs`, `reference/cloud/openapi.json`;
+//! <https://create.roblox.com/docs/cloud/reference/features/universes>):
+//! `POST /universes/v1/universes/create`, `PATCH
+//! /v2/universes/{id}/configuration` and `PATCH /v2/places/{id}`.
 
 use serde::Deserialize;
 
+use crate::client::Client;
 use crate::error::CloudError;
 use crate::experiences::Experience;
 use crate::heartbeats::SessionCookie;
 use crate::universes::{Owner, Visibility};
 use crate::web::{self, Method, DEVELOP};
+use crate::PublishMode;
 
 const APIS: &str = "https://apis.roblox.com";
 /// Roblox's Baseplate template, what Studio's New › Baseplate opens.
 const TEMPLATE_PLACE_ID: u64 = 95206881;
 /// Listing pages read before giving up, 50 experiences each.
 const PAGES: usize = 20;
+
+/// The devices `playableDevices` names, in Game Settings' order.
+pub const PLAYABLE_DEVICES: [&str; 5] = ["Computer", "Phone", "Tablet", "Console", "VR"];
+
+/// What a new experience is made with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewExperience {
+    /// The owning group; `None` is the signed-in user.
+    pub group: Option<u64>,
+    pub name: String,
+    pub description: String,
+    /// Some of [`PLAYABLE_DEVICES`]; empty keeps Roblox's default.
+    pub devices: Vec<String>,
+}
+
+/// What [`publish_new_experience`] got done. Once `created` exists every
+/// later step's failure is reported here rather than as an error, so the
+/// caller can still link the file to it.
+#[derive(Debug)]
+pub struct PublishedNew {
+    pub created: CreatedExperience,
+    /// Why naming it failed; it then keeps the template's name.
+    pub naming: Option<CloudError>,
+    /// The uploaded version, or why the upload failed.
+    pub upload: Result<u64, CloudError>,
+}
 
 /// A group the user may create experiences in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,16 +94,47 @@ pub fn create_experience(
     create_at(APIS, cookie, group)
 }
 
-/// Gives a new experience and its start place `name` and `description`.
-/// Separate from the create so a refusal here can't hide that the
-/// experience exists.
+/// Gives a new experience and its start place `details`' name,
+/// description and devices. Separate from the create so a refusal here
+/// can't hide that the experience exists.
 pub fn name_experience(
     cookie: &SessionCookie,
     created: CreatedExperience,
-    name: &str,
-    description: &str,
+    details: &NewExperience,
 ) -> Result<(), CloudError> {
-    describe_at(DEVELOP, cookie, created, name, description)
+    describe_at(DEVELOP, cookie, created, details)
+}
+
+/// Studio's Publish to Roblox As › new experience in one go: creates a
+/// private experience, names it, then uploads `bytes` over its start place
+/// through `client` (see [`Client::publish_place`]).
+pub fn publish_new_experience(
+    cookie: &SessionCookie,
+    client: &Client,
+    details: &NewExperience,
+    bytes: &[u8],
+    mode: PublishMode,
+) -> Result<PublishedNew, CloudError> {
+    publish_new_at(APIS, DEVELOP, cookie, client, details, bytes, mode)
+}
+
+fn publish_new_at(
+    apis: &str,
+    develop: &str,
+    cookie: &SessionCookie,
+    client: &Client,
+    details: &NewExperience,
+    bytes: &[u8],
+    mode: PublishMode,
+) -> Result<PublishedNew, CloudError> {
+    let created = create_at(apis, cookie, details.group)?;
+    let naming = describe_at(develop, cookie, created, details).err();
+    let upload = client.publish_place(created.root_place_id, bytes, mode);
+    Ok(PublishedNew {
+        created,
+        naming,
+        upload,
+    })
 }
 
 /// Every experience the signed-in user owns, private ones included
@@ -203,35 +268,41 @@ fn create_at(
 }
 
 /// Names the experience and its start place: the universe through
-/// `PATCH /v2/universes/{id}/configuration`, the place through
-/// `PATCH /v2/places/{id}`, the two Studio's Basic Info writes.
+/// `PATCH /v2/universes/{id}/configuration` (with its devices), the place
+/// through `PATCH /v2/places/{id}`, the two Studio's Basic Info writes.
 fn describe_at(
     root: &str,
     cookie: &SessionCookie,
     created: CreatedExperience,
-    name: &str,
-    description: &str,
+    details: &NewExperience,
 ) -> Result<(), CloudError> {
-    let body = serde_json::json!({ "name": name, "description": description });
+    let NewExperience {
+        name,
+        description,
+        devices,
+        ..
+    } = details;
+    let place_body = serde_json::json!({ "name": name, "description": description });
+    let mut body = place_body.clone();
+    let mut v1_body = serde_json::json!({ "name": name });
+    if !devices.is_empty() {
+        body["playableDevices"] = serde_json::json!(devices);
+        v1_body["playableDevices"] = serde_json::json!(devices);
+    }
     let universe = format!("{root}/v2/universes/{}/configuration", created.universe_id);
     match web::send(cookie, Method::Patch(&body), &universe, &[]) {
         // v2 has refused anyone but Studio before; v1 takes the name, and
         // the start place's description below is the experience's.
         Err(CloudError::Refused { status: 403, .. }) => {
             let v1 = format!("{root}/v1/universes/{}/configuration", created.universe_id);
-            web::send(
-                cookie,
-                Method::Patch(&serde_json::json!({ "name": name })),
-                &v1,
-                &[],
-            )?;
+            web::send(cookie, Method::Patch(&v1_body), &v1, &[])?;
         }
         reply => {
             reply?;
         }
     }
     let place = format!("{root}/v2/places/{}", created.root_place_id);
-    web::send(cookie, Method::Patch(&body), &place, &[]).map(|_| ())
+    web::send(cookie, Method::Patch(&place_body), &place, &[]).map(|_| ())
 }
 
 #[cfg(test)]
@@ -241,6 +312,14 @@ mod tests {
 
     fn cookie() -> SessionCookie {
         SessionCookie::mock()
+    }
+
+    fn details() -> NewExperience {
+        NewExperience {
+            name: "My game".into(),
+            description: "Hi".into(),
+            ..NewExperience::default()
+        }
     }
 
     fn json(request: &str) -> serde_json::Value {
@@ -340,7 +419,7 @@ mod tests {
             universe_id: 11,
             root_place_id: 22,
         };
-        describe_at(&root, &cookie(), created, "My game", "Hi").unwrap();
+        describe_at(&root, &cookie(), created, &details()).unwrap();
         let requests = served.join().unwrap();
         assert!(requests[0].starts_with("PATCH /v2/universes/11/configuration "));
         assert!(requests[1].starts_with("PATCH /v2/places/22 "));
@@ -356,7 +435,7 @@ mod tests {
             universe_id: 11,
             root_place_id: 22,
         };
-        describe_at(&root, &cookie(), created, "My game", "Hi").unwrap();
+        describe_at(&root, &cookie(), created, &details()).unwrap();
         let requests = served.join().unwrap();
         assert!(requests[1].starts_with("PATCH /v1/universes/11/configuration "));
         assert_eq!(json(&requests[1]), serde_json::json!({ "name": "My game" }));
@@ -373,5 +452,119 @@ mod tests {
         let err = create_at(&root, &cookie(), None).unwrap_err();
         served.join().unwrap();
         assert!(err.to_string().contains("reached the limit"), "{err}");
+    }
+
+    fn client(root: &str) -> Client {
+        Client::with_session(SessionCookie::mock()).with_apis_root(root)
+    }
+
+    #[test]
+    fn publishing_new_creates_names_then_uploads_after_a_csrf_retry() {
+        let (root, served) = serve(vec![
+            (403, "x-csrf-token: t\r\n", "{}"),
+            (200, "", r#"{"universeId":11,"rootPlaceId":22}"#),
+            (200, "", "{}"),
+            (200, "", "{}"),
+            // The upload asks for its token with an empty request first.
+            (403, "x-csrf-token: u\r\n", "{}"),
+            (
+                200,
+                "",
+                r#"{"path":"operations/o","done":true,"response":{"revisionId":"3","isPublished":true}}"#,
+            ),
+        ]);
+        let details = NewExperience {
+            group: Some(5),
+            devices: vec!["Computer".into(), "Phone".into()],
+            ..details()
+        };
+        let cookie = cookie();
+        let done = publish_new_at(
+            &root,
+            &root,
+            &cookie,
+            &client(&root),
+            &details,
+            b"<roblox!bin",
+            PublishMode::Published,
+        )
+        .unwrap();
+        let requests = served.join().unwrap();
+        assert!(requests[0].starts_with("POST /universes/v1/universes/create?groupId=5 "));
+        assert!(requests[1].starts_with("POST /universes/v1/universes/create?groupId=5 "));
+        assert!(requests[1].contains("x-csrf-token: t"), "{}", requests[1]);
+        assert!(requests[2].starts_with("PATCH /v2/universes/11/configuration "));
+        assert_eq!(
+            json(&requests[2])["playableDevices"],
+            serde_json::json!(["Computer", "Phone"])
+        );
+        assert!(requests[3].starts_with("PATCH /v2/places/22 "));
+        assert!(requests[4].contains("content-length: 0"));
+        assert!(requests[5].starts_with("PATCH /assets/user-auth/v1/assets/22 "));
+        assert!(requests[5].contains("<roblox!bin"));
+        assert_eq!(
+            done.created,
+            CreatedExperience {
+                universe_id: 11,
+                root_place_id: 22
+            }
+        );
+        assert!(done.naming.is_none());
+        assert_eq!(done.upload.unwrap(), 3);
+    }
+
+    #[test]
+    fn a_refused_create_makes_and_uploads_nothing() {
+        let (root, served) = serve(vec![(
+            429,
+            "",
+            r#"{"errors":[{"code":0,"message":"Too many requests"}]}"#,
+        )]);
+        let err = publish_new_at(
+            &root,
+            &root,
+            &cookie(),
+            &client(&root),
+            &details(),
+            b"<roblox!bin",
+            PublishMode::Saved,
+        )
+        .unwrap_err();
+        assert_eq!(served.join().unwrap().len(), 1);
+        assert!(
+            matches!(err, CloudError::Refused { status: 429, .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn later_failures_still_hand_back_the_experience() {
+        let (root, served) = serve(vec![
+            (200, "", r#"{"universeId":11,"rootPlaceId":22}"#),
+            (
+                400,
+                "",
+                r#"{"errors":[{"code":1,"message":"Name moderated"}]}"#,
+            ),
+            (
+                403,
+                "",
+                r#"{"errors":[{"code":0,"message":"You do not have permission"}]}"#,
+            ),
+        ]);
+        let done = publish_new_at(
+            &root,
+            &root,
+            &cookie(),
+            &client(&root),
+            &details(),
+            b"<roblox!bin",
+            PublishMode::Saved,
+        )
+        .unwrap();
+        served.join().unwrap();
+        assert_eq!(done.created.root_place_id, 22);
+        assert!(done.naming.unwrap().to_string().contains("moderated"));
+        assert!(done.upload.is_err());
     }
 }

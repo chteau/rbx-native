@@ -4,7 +4,6 @@ use std::time::Instant;
 
 use std::rc::Rc;
 
-use mlua::chunk::Compiler;
 use mlua::{Lua, MultiValue, Result, Table, Value, Variadic, VmState};
 use rbx_dom::{Ref, Variant};
 
@@ -27,24 +26,13 @@ const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";
 /// `engine::install`, `plugin_object::install`,
 /// `studio::install`, `debugger_api::install`,
 /// `native::install`; `Env` as app data and `crate::hooks::HookSlot(
-/// PluginHooks)`; compiled with `game`/`workspace`/`Workspace`/`script`
-/// and `pcall`/`xpcall` mutable (see `Runtime::build`); an interrupt that errors with "Script timeout: exhausted
+/// PluginHooks)`; compiled with `luau::script_compiler`;
+/// an interrupt that errors with "Script timeout: exhausted
 /// allowed execution time" once `Shared::deadline` has passed. Sandboxed
 /// last.
 pub(crate) fn build(env: Rc<Env>) -> Result<Lua> {
     let lua = crate::luau::new_vm();
-    lua.set_compiler(
-        Compiler::new()
-            .set_mutable_globals([
-                "game",
-                "workspace",
-                "Workspace",
-                "script",
-                "pcall",
-                "xpcall",
-            ])
-            .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-    );
+    lua.set_compiler(crate::luau::script_compiler());
     lua.set_app_data(env.clone());
     lua.set_app_data(HookSlot(Rc::new(PluginHooks)));
 
@@ -54,8 +42,6 @@ pub(crate) fn build(env: Rc<Env>) -> Result<Lua> {
     globals.set("warn", output_function(&lua, OutputKind::Warn)?)?;
     super::require::install(&lua)?;
     globals.set("require", super::require::require_for(&lua, Value::Nil)?)?;
-    // Deprecated spellings Roblox still answers to.
-    globals.set("Game", globals.get::<Value>("game")?)?;
 
     crate::engine::install(&lua, env.engine.clone())?;
     plugin_object::install(&lua)?;

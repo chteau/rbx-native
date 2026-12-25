@@ -29,9 +29,7 @@ ribbon-stats-waiting = O c'hortoz an danevell gentañ.
 # Amprouiñ › kontrolloù c'hoari
 ribbon-play = C'hoari
 ribbon-play-offline-tooltip = Ezlinenn emaoc'h, ha servijerioù Roblox a zo ezhomm evit ar c'hliant kozh Sober / Roséline. Lakait Arventennoù › Restroù & adtapout › Kliant c'hoari war Local Run en-dro evit c'hoari ezlinenn.
-ribbon-leave = Kuitaat
 ribbon-leave-tooltip = Kuitaat an dalc'h-mañ; e ostiz hepken a c'hall echuiñ anezhañ.
-ribbon-end-session = Echuiñ
 ribbon-end-session-tooltip = Serriñ ar servijer hag holl brenestroù ar c'hliantoù.
 ribbon-stop = Paouez
 ribbon-invite = Pediñ

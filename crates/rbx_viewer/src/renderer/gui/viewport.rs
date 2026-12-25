@@ -48,6 +48,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const TARGET: Target = Target {
     format: FORMAT,
     samples: 1,
+    look: crate::renderer::lean::Look::FULL,
 };
 pub(super) struct Viewports {
     opaque: wgpu::RenderPipeline,

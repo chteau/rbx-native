@@ -29,7 +29,7 @@ pub enum SourceBody {
     /// A parsed `.rbxm`/`.rbxmx`: every enabled `Script` in it runs
     /// (`LocalScript`s and `ModuleScript`s do not), and `require` resolves
     /// `ModuleScript`s inside it.
-    Model(WeakDom),
+    Model(Box<WeakDom>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

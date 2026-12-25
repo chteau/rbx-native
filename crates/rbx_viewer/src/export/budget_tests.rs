@@ -1,6 +1,6 @@
 //! The texel budget a whole export's bakes are kept to.
-
 use super::*;
+use crate::hash::FastMap;
 
 /// What every baked slope's pages cover, in texels, each page once.
 fn baked_texels(exported: &Export) -> u64 {
@@ -37,8 +37,10 @@ fn two_slopes(studs_per_tile: f32) -> (WeakDom, Ref, Meshes) {
         studs_per_tile,
         ..checker()
     });
-    let meshes = Meshes::default()
-        .with_materials(HashMap::from([(small, Arc::clone(&pack)), (large, pack)]));
+    let meshes = Meshes::default().with_materials(FastMap::from_iter([
+        (small, Arc::clone(&pack)),
+        (large, pack),
+    ]));
     (dom, model, meshes)
 }
 

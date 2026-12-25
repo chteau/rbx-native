@@ -1,11 +1,18 @@
-//! `Vector3` datatype.
+//! `Vector3` datatype: Luau's native `vector`, as in Roblox.
+//!
+//! A Vector3 is a value, not an object: equal ones are one table key, they
+//! cost no allocation, and the VM does their arithmetic itself. The members
+//! (`Magnitude`, `Dot`, `Lerp`…) live on the vector type's metatable
+//! (`vector3.luau`), which also names the type `Vector3` for `typeof` and
+//! the VM's own errors (`attempt to perform arithmetic (add) on Vector3 and
+//! number`).
 
-use mlua::{
-    Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value, Variadic,
-};
+use std::ffi::c_int;
+
+use mlua::{ffi, FromLua, Function, IntoLua, Lua, Result, Table, Value};
 use rbx_dom::Vector3Data;
 
-use super::{from_userdata, number_arg};
+use super::typeof_name;
 use crate::lua_enum::LuaEnumItem;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,234 +23,132 @@ impl LuaVector3 {
         LuaVector3(Vector3Data { x, y, z })
     }
 
-    fn magnitude(&self) -> f32 {
-        (self.0.x * self.0.x + self.0.y * self.0.y + self.0.z * self.0.z).sqrt()
-    }
-
-    // A zero vector's unit is NaN on every axis, as in Roblox (Studio
-    // 0.751): `(a - a).Unit` shows the bug it is rather than hiding it.
-    fn unit(&self) -> LuaVector3 {
-        let magnitude = self.magnitude();
-        LuaVector3::new(
-            self.0.x / magnitude,
-            self.0.y / magnitude,
-            self.0.z / magnitude,
-        )
-    }
-}
-
-// Componentwise against another Vector3, uniform against a scalar, which is how
-// Luau's own Vector3 behaves.
-fn combine(
-    lhs: &LuaVector3,
-    rhs: &Value,
-    op: fn(f32, f32) -> f32,
-    what: &str,
-) -> Result<LuaVector3> {
-    if let Value::UserData(data) = rhs {
-        if let Ok(other) = data.borrow::<LuaVector3>() {
-            return Ok(LuaVector3::new(
-                op(lhs.0.x, other.0.x),
-                op(lhs.0.y, other.0.y),
-                op(lhs.0.z, other.0.z),
-            ));
-        }
-    }
-    let scalar = number_arg(rhs).ok_or_else(|| {
-        mlua::Error::runtime(format!("Vector3 expected a Vector3 or a number to {what}"))
-    })?;
-    Ok(LuaVector3::new(
-        op(lhs.0.x, scalar),
-        op(lhs.0.y, scalar),
-        op(lhs.0.z, scalar),
-    ))
-}
-
-type Operand = std::result::Result<LuaVector3, f32>;
-
-fn operand(value: &Value) -> Option<Operand> {
-    if let Value::UserData(data) = value {
-        if let Ok(v) = data.borrow::<LuaVector3>() {
-            return Some(Ok(*v));
-        }
-    }
-    number_arg(value).map(Err)
-}
-
-// Either side may be the scalar, so `2 * v` and `2 / v` work.
-fn binary(a: &Value, b: &Value, op: fn(f32, f32) -> f32, what: &str) -> Result<LuaVector3> {
-    let bad = || mlua::Error::runtime(format!("Vector3 expected a Vector3 or a number to {what}"));
-    let (a, b) = (operand(a).ok_or_else(bad)?, operand(b).ok_or_else(bad)?);
-    let parts = |v: &Operand| match v {
-        Ok(v) => [v.0.x, v.0.y, v.0.z],
-        Err(s) => [*s; 3],
-    };
-    if let (Err(_), Err(_)) = (&a, &b) {
-        return Err(bad());
-    }
-    let (l, r) = (parts(&a), parts(&b));
-    Ok(LuaVector3::new(
-        op(l[0], r[0]),
-        op(l[1], r[1]),
-        op(l[2], r[2]),
-    ))
-}
-
-impl LuaVector3 {
-    fn map(&self, f: fn(f32) -> f32) -> LuaVector3 {
-        LuaVector3::new(f(self.0.x), f(self.0.y), f(self.0.z))
-    }
-}
-
-impl UserData for LuaVector3 {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_meta_field(MetaMethod::Type, "Vector3");
-        // Roblox still answers to the deprecated lowercase spellings.
-        for (upper, lower) in [("X", "x"), ("Y", "y"), ("Z", "z")] {
-            let axis = |v: &LuaVector3, name: &str| match name {
-                "X" => v.0.x,
-                "Y" => v.0.y,
-                _ => v.0.z,
-            };
-            fields.add_field_method_get(upper, move |_, this| Ok(axis(this, upper)));
-            fields.add_field_method_get(lower, move |_, this| Ok(axis(this, upper)));
-        }
-        for name in ["Magnitude", "magnitude"] {
-            fields.add_field_method_get(name, |_, this| Ok(this.magnitude()));
-        }
-        for name in ["Unit", "unit"] {
-            fields.add_field_method_get(name, |_, this| Ok(this.unit()));
+    /// `value` if it is a Vector3.
+    pub(crate) fn of(value: &Value) -> Option<Self> {
+        match value {
+            Value::Vector(v) => Some(LuaVector3::new(v.x(), v.y(), v.z())),
+            _ => None,
         }
     }
 
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        // `c:lerp(…)`, `cf:inverse()`: the deprecated lowercase methods.
-        methods.add_meta_function(MetaMethod::Index, |lua, (this, key): (Value, String)| {
-            match crate::compat::datatype_method(lua, &key)? {
-                Some(method) => Ok(method),
-                None => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of {}",
-                    this.type_name()
-                ))),
-            }
-        });
-        methods.add_method("Dot", |_, this, other: LuaVector3| {
-            Ok(this.0.x * other.0.x + this.0.y * other.0.y + this.0.z * other.0.z)
-        });
-        methods.add_method("Cross", |_, this, other: LuaVector3| {
-            Ok(LuaVector3::new(
-                this.0.y * other.0.z - this.0.z * other.0.y,
-                this.0.z * other.0.x - this.0.x * other.0.z,
-                this.0.x * other.0.y - this.0.y * other.0.x,
-            ))
-        });
-        methods.add_meta_method(MetaMethod::Add, |_, this, rhs: Value| {
-            combine(this, &rhs, |a, b| a + b, "add")
-        });
-        methods.add_meta_method(MetaMethod::Sub, |_, this, rhs: Value| {
-            combine(this, &rhs, |a, b| a - b, "subtract")
-        });
-        methods.add_meta_function(MetaMethod::Mul, |_, (a, b): (Value, Value)| {
-            binary(&a, &b, |x, y| x * y, "multiply")
-        });
-        methods.add_meta_function(MetaMethod::Div, |_, (a, b): (Value, Value)| {
-            binary(&a, &b, |x, y| x / y, "divide")
-        });
-        methods.add_meta_function(MetaMethod::IDiv, |_, (a, b): (Value, Value)| {
-            binary(&a, &b, |x, y| (x / y).floor(), "divide")
-        });
-        methods.add_method("Lerp", |_, this, (goal, alpha): (LuaVector3, f32)| {
-            Ok(LuaVector3::new(
-                this.0.x + (goal.0.x - this.0.x) * alpha,
-                this.0.y + (goal.0.y - this.0.y) * alpha,
-                this.0.z + (goal.0.z - this.0.z) * alpha,
-            ))
-        });
-        methods.add_method("Abs", |_, this, ()| Ok(this.map(f32::abs)));
-        methods.add_method("Floor", |_, this, ()| Ok(this.map(f32::floor)));
-        methods.add_method("Ceil", |_, this, ()| Ok(this.map(f32::ceil)));
-        methods.add_method("Sign", |_, this, ()| {
-            Ok(this.map(|v| {
-                if v > 0.0 {
-                    1.0
-                } else if v < 0.0 {
-                    -1.0
-                } else {
-                    0.0
-                }
-            }))
-        });
-        methods.add_method("Min", |_, this, others: Variadic<LuaVector3>| {
-            Ok(others.iter().fold(*this, |acc, o| {
-                LuaVector3::new(acc.0.x.min(o.0.x), acc.0.y.min(o.0.y), acc.0.z.min(o.0.z))
-            }))
-        });
-        methods.add_method("Max", |_, this, others: Variadic<LuaVector3>| {
-            Ok(others.iter().fold(*this, |acc, o| {
-                LuaVector3::new(acc.0.x.max(o.0.x), acc.0.y.max(o.0.y), acc.0.z.max(o.0.z))
-            }))
-        });
-        methods.add_method(
-            "FuzzyEq",
-            |_, this, (other, eps): (LuaVector3, Option<f32>)| {
-                let eps = eps.unwrap_or(1e-5);
-                let close = |a: f32, b: f32| (a - b).abs() <= eps * (1.0 + a.abs().max(b.abs()));
-                Ok(close(this.0.x, other.0.x)
-                    && close(this.0.y, other.0.y)
-                    && close(this.0.z, other.0.z))
-            },
-        );
-        methods.add_method(
-            "Angle",
-            |_, this, (other, axis): (LuaVector3, Option<LuaVector3>)| {
-                let cross = LuaVector3::new(
-                    this.0.y * other.0.z - this.0.z * other.0.y,
-                    this.0.z * other.0.x - this.0.x * other.0.z,
-                    this.0.x * other.0.y - this.0.y * other.0.x,
-                );
-                let dot = this.0.x * other.0.x + this.0.y * other.0.y + this.0.z * other.0.z;
-                let angle = cross.magnitude().atan2(dot);
-                match axis {
-                    Some(axis)
-                        if cross.0.x * axis.0.x + cross.0.y * axis.0.y + cross.0.z * axis.0.z
-                            < 0.0 =>
-                    {
-                        Ok(-angle)
-                    }
-                    _ => Ok(angle),
-                }
-            },
-        );
-        methods.add_meta_method(MetaMethod::Unm, |_, this, ()| {
-            Ok(LuaVector3::new(-this.0.x, -this.0.y, -this.0.z))
-        });
-        methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaVector3| {
-            Ok(*this == other)
-        });
-        // Roblox's Vector3 is Luau's native vector, which prints each
-        // component as Luau prints a number: the float32 widened to a double
-        // (`0.10000000149011612`), unlike the other datatypes.
-        methods.add_meta_method(MetaMethod::ToString, |lua, this, ()| {
-            let text = |n: f32| -> Result<String> {
-                Ok(lua
-                    .coerce_string(Value::Number(f64::from(n)))?
-                    .map(|s| s.to_string_lossy())
-                    .unwrap_or_default())
-            };
-            Ok(format!(
-                "{}, {}, {}",
-                text(this.0.x)?,
-                text(this.0.y)?,
-                text(this.0.z)?
-            ))
-        });
+    /// `value` as a Vector3 argument, or the error naming what it is.
+    pub(crate) fn arg(value: &Value) -> Result<Self> {
+        LuaVector3::of(value).ok_or_else(|| {
+            mlua::Error::runtime(format!("Vector3 expected, got {}", typeof_name(value)))
+        })
     }
 }
 
-impl mlua::FromLua for LuaVector3 {
+impl IntoLua for LuaVector3 {
+    fn into_lua(self, _: &Lua) -> Result<Value> {
+        Ok(Value::Vector(mlua::Vector::new(
+            self.0.x, self.0.y, self.0.z,
+        )))
+    }
+}
+
+impl FromLua for LuaVector3 {
     fn from_lua(value: Value, _: &Lua) -> Result<Self> {
-        from_userdata(&value, "Vector3")
+        LuaVector3::arg(&value)
     }
+}
+
+/// `v` as `tostring` writes it (`0.10000000149011612, 1, -0`): each
+/// component as Luau prints a number, the float32 widened to a double.
+/// mlua's own `Display` is `vector(…)`, which no script ever sees.
+pub(crate) fn text(v: &mlua::Vector) -> String {
+    [v.x(), v.y(), v.z()]
+        .map(|n| luau_number(n.into()))
+        .join(", ")
+}
+
+/// Luau's `tostring` of a number: the shortest digits that read back the
+/// same, in fixed point while the decimal point lands within -5..=21 of
+/// them, else `1.5e+22`.
+fn luau_number(n: f64) -> String {
+    if n.is_nan() {
+        return "nan".into();
+    }
+    let sign = if n.is_sign_negative() { "-" } else { "" };
+    if n.is_infinite() {
+        return format!("{sign}inf");
+    }
+    if n == 0.0 {
+        return format!("{sign}0");
+    }
+    let scientific = format!("{:e}", n.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let digits = mantissa.replace('.', "");
+    let dot = exponent.parse::<i32>().unwrap_or(0) + 1;
+    let len = digits.len() as i32;
+    let body = match dot {
+        ..=-6 | 22.. => {
+            let (first, rest) = digits.split_at(1);
+            let point = if rest.is_empty() { "" } else { "." };
+            let exp = dot - 1;
+            let exp_sign = if exp < 0 { '-' } else { '+' };
+            format!("{first}{point}{rest}e{exp_sign}{:02}", exp.abs())
+        }
+        ..=0 => format!("0.{}{digits}", "0".repeat((-dot) as usize)),
+        _ if dot >= len => format!("{digits}{}", "0".repeat((dot - len) as usize)),
+        _ => format!("{}.{}", &digits[..dot as usize], &digits[dot as usize..]),
+    };
+    format!("{sign}{body}")
+}
+
+/// `Vector3`'s `__index`, over the methods (its first upvalue) and what
+/// answers the rest (its second). The VM only reads the axes itself, and
+/// `Magnitude` and `Unit` are what a game's inner loops are made of: asked
+/// of a Lua function each read ran the interpreter anew, two thirds of the
+/// time a crowd looking for its neighbours took.
+unsafe extern "C-unwind" fn index(state: *mut ffi::lua_State) -> c_int {
+    let v = ffi::lua_tovector(state, 1);
+    if !v.is_null() && ffi::lua_type(state, 2) == ffi::LUA_TSTRING {
+        let [x, y, z] = [*v, *v.add(1), *v.add(2)];
+        let magnitude = || (x * x + y * y + z * z).sqrt();
+        let mut length = 0;
+        let key = ffi::lua_tolstring(state, 2, &mut length);
+        match std::slice::from_raw_parts(key.cast::<u8>(), length) {
+            b"Magnitude" | b"magnitude" => {
+                ffi::lua_pushnumber(state, f64::from(magnitude()));
+                return 1;
+            }
+            // A zero vector's unit is NaN on every axis, as in Roblox.
+            b"Unit" | b"unit" => {
+                let m = magnitude();
+                ffi::lua_pushvector(state, x / m, y / m, z / m);
+                return 1;
+            }
+            _ => {}
+        }
+        ffi::lua_pushvalue(state, 2);
+        if ffi::lua_rawget(state, ffi::lua_upvalueindex(1)) != ffi::LUA_TNIL {
+            return 1;
+        }
+    }
+    ffi::lua_settop(state, 2);
+    ffi::lua_pushvalue(state, ffi::lua_upvalueindex(2));
+    ffi::lua_insert(state, 1);
+    ffi::lua_call(state, 2, 1);
+    1
+}
+
+/// Hangs the Vector3 members on the vector type.
+pub(crate) fn install(lua: &Lua) -> Result<()> {
+    let (meta, methods, member): (Table, Table, Function) = lua
+        .load(include_str!("vector3.luau"))
+        .set_name("=Vector3")
+        .eval()?;
+    // SAFETY: the two values are on the stack for the closure to take, and
+    // `index` only reads its own arguments and upvalues, by their types.
+    let index: Function = unsafe {
+        lua.exec_raw((methods, member), |state| {
+            ffi::lua_pushcclosured(state, index, c"__index".as_ptr(), 2);
+        })?
+    };
+    meta.raw_set("__index", index)?;
+    lua.set_type_metatable::<mlua::Vector>(Some(meta));
+    Ok(())
 }
 
 pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
@@ -331,3 +236,6 @@ fn enum_value(item: &Value, expected: &str) -> Result<u32> {
         item.type_name()
     )))
 }
+
+#[cfg(test)]
+mod tests;

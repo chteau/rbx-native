@@ -39,7 +39,7 @@ pub(super) fn float_or(properties: &Properties, key: &str, default: f32) -> f32 
 /// `Fire.size`, both of which the API dump lists.
 pub(super) fn float_of_any(properties: &Properties, keys: &[&str], default: f32) -> f32 {
     keys.iter()
-        .find(|key| properties.contains_key(**key))
+        .find(|key| properties.contains_key(key))
         .map(|key| float_or(properties, key, default))
         .unwrap_or(default)
 }
@@ -74,7 +74,7 @@ pub(super) fn vector3_or(properties: &Properties, key: &str, default: Vec3) -> V
 /// two names, `Sparkles.SparkleColor` and its deprecated `Sparkles.Color`.
 pub(super) fn color3_of_any(properties: &Properties, keys: &[&str], default: [f32; 3]) -> [f32; 3] {
     for key in keys {
-        if let Some(Variant::Color3(color)) = properties.get(*key) {
+        if let Some(Variant::Color3(color)) = properties.get(key) {
             return [color.r, color.g, color.b];
         }
     }

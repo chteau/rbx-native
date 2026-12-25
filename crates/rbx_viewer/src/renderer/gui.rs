@@ -44,7 +44,7 @@ use crate::scene::{
 };
 use atlas::Atlas;
 use group::Baked;
-use paint::Painter;
+use paint::{Mapping, Painter};
 pub use particles::gui_particle_burst;
 use particles::Sims;
 use space::Space;
@@ -79,6 +79,58 @@ pub struct GuiBox {
     pub aspect: bool,
 }
 
+/// Which part of a canvas [`Gui::draw_canvas`] rasterizes, and how sharp:
+/// `region` is `x, y, width, height` in GUI pixels of the laid-out canvas,
+/// `scale` the target pixels per GUI pixel. The layout never changes with
+/// it, only the raster does, so an editor zoomed in gets text, corners and
+/// strokes drawn at the zoom rather than a 1:1 picture blown up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GuiRaster {
+    pub region: [u32; 4],
+    pub scale: f32,
+}
+
+/// The largest side a raster target is allowed, whatever the scale asks.
+const RASTER_MAX_SIDE: u32 = 8192;
+
+impl GuiRaster {
+    /// The whole `size` canvas at 1:1, what a plain canvas draw is.
+    pub fn whole((width, height): (u32, u32)) -> Self {
+        GuiRaster {
+            region: [0, 0, width, height],
+            scale: 1.0,
+        }
+    }
+
+    /// This raster kept inside a `size` canvas, its scale cut down so no
+    /// side of the target passes [`RASTER_MAX_SIDE`]; `None` when nothing of
+    /// it is left.
+    pub fn within(self, (width, height): (u32, u32)) -> Option<Self> {
+        let [x, y, w, h] = self.region;
+        let (x, y) = (x.min(width), y.min(height));
+        let (w, h) = (w.min(width - x), h.min(height - y));
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let scale = if self.scale.is_finite() && self.scale > 0.0 {
+            self.scale
+        } else {
+            1.0
+        };
+        let scale = scale.min(RASTER_MAX_SIDE as f32 / w.max(h) as f32);
+        Some(GuiRaster {
+            region: [x, y, w, h],
+            scale,
+        })
+    }
+
+    /// The target's size in pixels.
+    pub fn target(&self) -> (u32, u32) {
+        let side = |gui: u32| ((gui as f32 * self.scale).ceil() as u32).clamp(1, RASTER_MAX_SIDE);
+        (side(self.region[2]), side(self.region[3]))
+    }
+}
+
 pub(super) struct Gui {
     atlas: Atlas,
     /// The one font system, rasteriser and glyph atlas behind every text
@@ -101,9 +153,10 @@ pub(super) struct Gui {
     overlay_overflows: Vec<Ref>,
     canvas_overflows: Vec<Ref>,
     /// The viewport the overlay was laid out for, and which screen it holds
-    /// every enabled one, or the one [`Gui::draw_canvas`] asked for; a
-    /// different answer to either rebuilds it.
-    built: Option<((u32, u32), Option<Ref>)>,
+    /// every enabled one, or the one [`Gui::draw_canvas`] asked for, and
+    /// the scale its glyphs were rasterized at (bits of an `f32`); a
+    /// different answer to any rebuilds it.
+    built: Option<((u32, u32), Option<Ref>, u32)>,
     /// The screen the overlay is laid out as, when it is not the frame: a
     /// device emulated in a smaller view (see [`Gui::set_screen`]).
     screen_size: Option<(u32, u32)>,
@@ -269,7 +322,9 @@ impl Gui {
         for gui in spaces {
             gui.fonts(&mut faces);
         }
-        self.text.adopt(fonts, &faces);
+        if self.text.adopt(fonts, &faces) {
+            self.space.forget_bakes();
+        }
         text::share_faces(fonts, &faces);
 
         self.planned = screens.to_vec();
@@ -293,6 +348,11 @@ impl Gui {
             materials,
             spaces,
         );
+    }
+
+    /// See `Renderer::rehang_gui_spaces`.
+    pub(super) fn rehang(&mut self, spaces: &[SpaceGui]) -> bool {
+        !self.enabled || self.space.rehang(spaces)
     }
 
     /// Rebuilds the in-world pipelines for a new sample count, see
@@ -359,15 +419,18 @@ impl Gui {
         }
         let layout = self.screen_size.unwrap_or_else(|| self.layout_of(size));
         self.drawn = size;
-        self.lay_out(device, queue, layout, None, materials);
+        self.lay_out(device, queue, layout, None, materials, 1.0);
         self.animate(device, queue);
+        // A canvas drawn since may have left its own region in the uniform.
+        self.screen
+            .set_view(queue, &GuiRaster::whole(layout), layout);
         self.screen.draw_over(
             device,
             encoder,
             target,
             wgpu::LoadOp::Load,
             &self.bindings,
-            (layout, size),
+            Mapping::stretch(layout, size),
         );
     }
 
@@ -474,7 +537,10 @@ impl Gui {
     /// against `size` as if that were the whole screen, with nothing of the
     /// scene under it. The same layout
     /// and painter the overlay uses, so the canvas cannot draw a tree any
-    /// differently from the viewport.
+    /// differently from the viewport. Only `raster`'s region is drawn, onto
+    /// a target of `raster.target()` pixels: the layout is `size`'s whatever
+    /// the zoom, the glyphs are rasterized at `raster.scale` and every edge
+    /// is shaded at the target's pixels, so a zoomed canvas stays sharp.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_canvas(
         &mut self,
@@ -482,19 +548,20 @@ impl Gui {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::Texture,
-        (size, only): ((u32, u32), Ref),
+        (size, only, raster): ((u32, u32), Ref, GuiRaster),
         backdrop: wgpu::Color,
         materials: &wgpu::BindGroup,
     ) {
-        self.lay_out(device, queue, size, Some(only), materials);
+        self.lay_out(device, queue, size, Some(only), materials, raster.scale);
         self.animate(device, queue);
+        self.screen.set_view(queue, &raster, size);
         self.screen.draw_over(
             device,
             encoder,
             target,
             wgpu::LoadOp::Clear(backdrop),
             &self.bindings,
-            (size, size),
+            Mapping::raster(&raster),
         );
     }
 
@@ -527,7 +594,8 @@ impl Gui {
             .filter(|part| part.is_drawn())
             .collect();
         let texture = match viewport.camera {
-            Some(camera) if !parts.is_empty() => Some(
+            // As `bake_all` has it: a model of meshes alone has no boxes.
+            Some(camera) if !parts.is_empty() || !viewport.meshes.instances.is_empty() => Some(
                 self.viewports
                     .render(device, queue, materials, viewport, camera, &parts, size),
             ),
@@ -584,7 +652,8 @@ impl Gui {
     }
 
     /// Lays out the enabled screens, or `only` that one, enabled or not,
-    /// for `size` if that is not what is already built.
+    /// for `size` if that is not what is already built, the glyphs
+    /// rasterized `raster` target pixels per GUI pixel.
     fn lay_out(
         &mut self,
         device: &wgpu::Device,
@@ -592,9 +661,16 @@ impl Gui {
         size: (u32, u32),
         only: Option<Ref>,
         materials: &wgpu::BindGroup,
+        raster: f32,
     ) {
-        if self.built != Some((size, only)) {
-            self.built = Some((size, only));
+        if self.built != Some((size, only, raster.to_bits())) {
+            let rescaled = self
+                .built
+                .is_some_and(|(_, _, was)| was != raster.to_bits());
+            if rescaled {
+                self.text.forget_glyphs();
+            }
+            self.built = Some((size, only, raster.to_bits()));
             let screens = self.screens.iter().filter(|screen| match only {
                 Some(referent) => screen.referent == referent,
                 None => on_overlay(screen),
@@ -674,6 +750,9 @@ impl Gui {
                 },
                 elements,
             );
+            // Only the screen's own quads: a `CanvasGroup` above was baked
+            // into a texture at 1:1 and the in-world canvases share `text`.
+            self.text.raster = raster;
             self.screen.prepare(
                 device,
                 queue,
@@ -682,6 +761,7 @@ impl Gui {
                 size,
                 &mut self.text,
             );
+            self.text.raster = 1.0;
             self.atlas.sync_glyphs(device, queue, &mut self.text.atlas);
             self.bindings = self.baked.bindings(&self.atlas);
         }
@@ -737,6 +817,38 @@ mod tests {
     use crate::quality::QualityLevel;
     use crate::scene::{gui_plan, Catalog};
 
+    #[test]
+    fn a_raster_stays_on_its_canvas_and_under_the_target_cap() {
+        let size = (1920, 1080);
+        let whole = GuiRaster::whole(size);
+        assert_eq!(whole.within(size), Some(whole));
+        assert_eq!(whole.target(), size);
+
+        let zoomed = GuiRaster {
+            region: [1800, 1000, 400, 400],
+            scale: 3.0,
+        }
+        .within(size)
+        .unwrap();
+        assert_eq!(zoomed.region, [1800, 1000, 120, 80]);
+        assert_eq!(zoomed.target(), (360, 240));
+
+        let huge = GuiRaster {
+            region: [0, 0, 1920, 1080],
+            scale: 8.0,
+        }
+        .within(size)
+        .unwrap();
+        let (width, height) = huge.target();
+        assert!(width <= RASTER_MAX_SIDE && height <= RASTER_MAX_SIDE);
+
+        let off = GuiRaster {
+            region: [1920, 0, 10, 10],
+            scale: 1.0,
+        };
+        assert_eq!(off.within(size), None);
+    }
+
     fn udim2(ox: i32, oy: i32) -> Variant {
         Variant::UDim2(UDim2 {
             x: UDim {
@@ -782,6 +894,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -914,6 +1027,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -973,7 +1087,7 @@ mod tests {
             &queue,
             &mut encoder,
             &display,
-            (size, hidden),
+            (size, hidden, GuiRaster::whole(size)),
             wgpu::Color::BLACK,
             &materials.bind_group,
         );
@@ -1040,6 +1154,7 @@ mod tests {
             Target {
                 format: crate::renderer::post::HDR_FORMAT,
                 samples: 1,
+                look: crate::renderer::lean::Look::FULL,
             },
             (&screens(&dom), &[]),
             (&material_layout, &materials.bind_group),
@@ -1070,7 +1185,7 @@ mod tests {
             &queue,
             &mut encoder,
             &display,
-            (size, surface),
+            (size, surface, GuiRaster::whole(size)),
             wgpu::Color::BLACK,
             &materials.bind_group,
         );
@@ -1100,6 +1215,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut on = QualityLevel::Automatic.profile();
         on.gui = true;

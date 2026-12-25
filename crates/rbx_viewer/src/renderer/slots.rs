@@ -9,7 +9,13 @@
 //! wraps one in the `wgpu::Buffer` it mirrors; [`keyed::Keyed`] groups several
 //! under a batch key and keeps the referent index across them.
 
+mod blocks;
+mod gather;
 pub(super) mod keyed;
+
+use blocks::Blocks;
+pub(super) use blocks::Side;
+pub(super) use gather::Gather;
 
 use bytemuck::Pod;
 use rbx_dom::Ref;
@@ -105,12 +111,12 @@ impl<T: Copy, S: Copy, Id: Copy> Roster<T, S, Id> {
 /// Nothing here writes the buffer as it goes: an edit marks the slots it
 /// touched and [`Slots::flush`], run once before the next frame reads the
 /// buffer, uploads the span between the lowest and the highest of them in
-/// one `write_buffer`. A script moving a hundred parts is then one upload
+/// one write (sent with every other buffer's, see [`Gather`]). A script moving a hundred parts is then one upload
 /// per batch rather than a hundred staged copies of 96 bytes each, and a
 /// single-part edit still costs one. The roster is the buffer's mirror, so
 /// the untouched slots inside the span are rewritten with what they already
 /// hold.
-pub(super) struct Slots<T: Pod, S: Copy = (), Id = Ref> {
+pub(super) struct Slots<T: Pod, S: Side = (), Id = Ref> {
     roster: Roster<T, S, Id>,
     buffer: wgpu::Buffer,
     /// In instances, not bytes.
@@ -118,11 +124,12 @@ pub(super) struct Slots<T: Pod, S: Copy = (), Id = Ref> {
     label: &'static str,
     /// The slots whose GPU copy is behind the roster, as `[first, last]`.
     dirty: Option<(usize, usize)>,
+    blocks: Blocks,
 }
 
 const USAGE: wgpu::BufferUsages = wgpu::BufferUsages::VERTEX.union(wgpu::BufferUsages::COPY_DST);
 
-impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
+impl<T: Pod, S: Side, Id: Copy> Slots<T, S, Id> {
     pub(super) fn new(
         device: &wgpu::Device,
         label: &'static str,
@@ -135,6 +142,7 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
         });
         Slots {
             capacity: roster.len(),
+            blocks: Blocks::of(&roster.side),
             roster,
             buffer,
             label,
@@ -157,12 +165,23 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
     pub(super) fn set(&mut self, offset: u32, raw: T, side: S) {
         self.roster.set(offset as usize, raw, side);
         self.mark(offset as usize, offset as usize);
+        self.blocks.mark(offset as usize);
+    }
+
+    /// The runs of instances `visible` lets through, see
+    /// [`Blocks::visible_runs`].
+    pub(super) fn visible_runs(
+        &self,
+        visible: impl Fn(glam::Vec3, f32) -> bool,
+    ) -> Vec<std::ops::Range<u32>> {
+        self.blocks.visible_runs(&self.roster.side, visible)
     }
 
     /// See [`Roster::push`]; reallocates when the buffer is full, in which
     /// case the whole roster is owed to the new buffer.
     pub(super) fn push(&mut self, device: &wgpu::Device, id: Id, raw: T, side: S) -> u32 {
         let offset = self.roster.push(id, raw, side);
+        self.blocks.mark(offset);
         if self.roster.len() > self.capacity {
             self.capacity = (self.capacity * 2).max(self.roster.len());
             self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -182,6 +201,7 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
     /// slot, and the stale copy past `count()` is simply never drawn.
     pub(super) fn swap_remove(&mut self, offset: u32) -> Option<Id> {
         let moved = self.roster.swap_remove(offset as usize)?;
+        self.blocks.mark(offset as usize);
         self.mark(offset as usize, offset as usize);
         Some(moved)
     }
@@ -189,7 +209,8 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
     /// Uploads every slot an edit touched since the last flush, as one
     /// write of the span they lie in. Must run before a pass reads the
     /// buffer, `Renderer::draw` does, first thing.
-    pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
+    pub(super) fn flush(&mut self, owed: &mut Gather) {
+        self.blocks.settle(&self.roster.side);
         let Some(span) = self
             .dirty
             .take()
@@ -197,7 +218,7 @@ impl<T: Pod, S: Copy, Id: Copy> Slots<T, S, Id> {
         else {
             return;
         };
-        queue.write_buffer(
+        owed.write(
             &self.buffer,
             stride_of::<T>(span.start as u32),
             bytemuck::cast_slice(&self.roster.raw()[span]),

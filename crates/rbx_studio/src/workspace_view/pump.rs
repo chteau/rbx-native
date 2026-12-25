@@ -187,6 +187,9 @@ enum Command {
     /// The UI editor's canvas to draw, or `None` once it is off screen,
     /// see [`canvas`].
     Canvas(Option<canvas::Request>),
+    /// The part of the canvas to draw and at what zoom, see
+    /// [`canvas::Canvas::set_raster`].
+    CanvasRaster(rbx_viewer::GuiRaster),
     /// Lets go of the viewer (`true`) or rebuilds it from the mirror
     /// (`false`); see [`Pump::park`].
     Park(bool),
@@ -487,6 +490,11 @@ impl Pump {
         let _ = self.commands.send(Command::Canvas(request));
     }
 
+    /// Asks for the canvas drawn at `raster`, see [`canvas`].
+    pub(super) fn canvas_raster(&self, raster: rbx_viewer::GuiRaster) {
+        let _ = self.commands.send(Command::CanvasRaster(raster));
+    }
+
     /// Asks for one frame at the panel's last known size, see
     /// [`Command::Capture`].
     pub(super) fn capture(&self, at: Option<([f32; 3], [f32; 3])>) -> Receiver<Captured> {
@@ -627,9 +635,11 @@ fn run(
     let mut overflows_sent = Vec::new();
     // Commands that arrived while parked, applied once the viewer is back.
     let mut held = Vec::new();
+    let mut captures = Vec::new();
 
     loop {
         let flow = panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut slow = super::stats::Slow::start();
             let wait =
                 (idle && held.is_empty()).then_some(if visible { interval } else { IDLE_WAIT });
             if !drain(
@@ -652,6 +662,7 @@ fn run(
                     free: &mut free,
                     pseudo: &mut pseudo,
                     translations: &mut translations,
+                    captures: &mut captures,
                 },
                 wait,
                 std::mem::take(&mut held),
@@ -662,7 +673,9 @@ fn run(
                 // Woken from rest: this tick's beat starts now, not when the
                 // rest began.
                 due = Instant::now();
+                slow = super::stats::Slow::start();
             }
+            slow.lap("commands");
             if park {
                 return Flow::Park;
             }
@@ -680,8 +693,11 @@ fn run(
                 owed = true;
             }
 
-            // A script's `ParticleEmitter2D:Emit`/`Clear`, from the Command Bar,
-            // a plugin or a running game: queued by the VM, played by the GUI pass.
+            // A script's `Emit`/`Clear` on a particle emitter, from the Command
+            // Bar or a plugin: queued by the VM, played by the next frame.
+            for (emitter, burst) in rbx_lua::take_world_particle_bursts() {
+                rbx_viewer::particle_burst(emitter, burst);
+            }
             for (emitter, burst) in rbx_lua::take_particle_bursts() {
                 rbx_viewer::gui_particle_burst(emitter, burst);
             }
@@ -690,9 +706,22 @@ fn run(
             // its steps at this instant.
             let mut moving = false;
             if let Some(motion) = motion.as_mut() {
-                let moved = motion.advance(now, &mut mirror);
+                let mut moved = motion.advance(now, &mut mirror);
                 stats.posed(moved.steps);
-                owed |= !moved.changes.is_empty() || moved.camera.is_some();
+                owed |=
+                    !moved.changes.is_empty() || !moved.posed.is_empty() || moved.camera.is_some();
+                let mut slow = Vec::new();
+                patched(
+                    viewer.pose_parts(&mirror, &moved.posed, &mut slow),
+                    &mut rebuilt,
+                );
+                motion.slowed(&slow);
+                moved
+                    .changes
+                    .extend(slow.into_iter().map(|referent| Change::Property {
+                        referent,
+                        name: "CFrame".to_owned(),
+                    }));
                 patch(&mut viewer, &mirror, &moved.changes, &mut rebuilt);
                 if let Some((eye, target, fov)) = moved.camera {
                     // Where the view's own camera was, for when the game's
@@ -705,7 +734,19 @@ fn run(
                 }
                 moving = motion.moving();
             }
+            slow.lap("motion");
             let changed = viewer.tick(step(now.duration_since(ticked), interval));
+            slow.lap("tick");
+            if !captures.is_empty() {
+                capture(
+                    &mut viewer,
+                    &mut mirror,
+                    (motion.as_mut(), &mut free),
+                    (size, &mut rebuilt),
+                    std::mem::take(&mut captures),
+                );
+                owed = true;
+            }
             ticked = now;
 
             // Not `||`: `animating` is only worth asking once nothing else asked.
@@ -721,6 +762,7 @@ fn run(
             // and its picture.
             viewer.set_frame_deadline(due + interval - AFTER_FRAME);
             let frame = next_frame(&mut viewer, size, draw, &mut in_flight, stats);
+            slow.lap("frame");
             // Nothing to draw, and the last frame queued already collected: wait
             // for an event rather than for the clock, for no longer than a frame
             // while visible, since the camera and the asset pool are only ever
@@ -767,6 +809,7 @@ fn run(
             let image = frame.and_then(|frame| handed.image(frame.pixels, size, &mut viewer));
             if image.is_some() {
                 unseen.fetch_add(1, Ordering::Relaxed);
+                due = phase(due, interval, Instant::now(), stats.last_paint());
             }
             if (image.is_some()
                 || told
@@ -798,11 +841,15 @@ fn run(
 
             // After the frame was handed over, never before: a level change rebuilds
             // the renderer, and the upload it would otherwise wait behind is the
-            // whole reason this thread exists.
+            // whole reason this thread exists. The UI thread's upload is not
+            // fed: it moves a full-size picture whatever the level, so a slow
+            // one only ever walked the level down for nothing.
             if let Some(cost) = cost {
-                quality.record(cost + stats.last_upload(), &mut viewer);
+                quality.record(cost, &mut viewer);
             }
 
+            slow.lap("handover");
+            slow.report();
             stats.report(interval, shown);
             let now = Instant::now();
             due = deadline(due, interval, now);
@@ -856,6 +903,41 @@ enum Flow {
 /// What the rest of a tick needs once its frame is back: handing it over
 /// and the bookkeeping after, with room for a late wake.
 const AFTER_FRAME: Duration = Duration::from_millis(2);
+
+/// How far into the UI thread's paint beat a picture should be handed over,
+/// as a share of a frame: just after a paint, so the UI thread has most of
+/// a frame to collect it before the next one. Two loops each keeping their
+/// own 75 Hz beat drift through each other: where they line up, two
+/// pictures land between two paints and one is never seen, and the next
+/// paint has nothing new.
+const HANDED_PHASE: f64 = 0.1;
+/// How much of the distance to [`HANDED_PHASE`] one frame closes, and the
+/// most it moves the beat by, as shares of a frame: slow enough that a
+/// frame that ran long once does not throw the beat about.
+const PHASE_GAIN: f64 = 0.25;
+const MOST_PHASE_STEP: f64 = 0.1;
+
+/// The next frame's `due`, nudged so pictures are handed over at
+/// [`HANDED_PHASE`] of the UI thread's paint beat, which repeats every
+/// `interval` from `painted`, its last paint. `handed` is when this one was.
+fn phase(due: Instant, interval: Duration, handed: Instant, painted: Option<Instant>) -> Instant {
+    let Some(since) = painted
+        .map(|painted| handed.saturating_duration_since(painted))
+        .filter(|since| *since < interval * 8)
+    else {
+        return due;
+    };
+    let frame = interval.as_secs_f64();
+    let at = since.as_secs_f64().rem_euclid(frame) / frame;
+    let off = (HANDED_PHASE - at + 0.5).rem_euclid(1.) - 0.5;
+    let step = (off * PHASE_GAIN).clamp(-MOST_PHASE_STEP, MOST_PHASE_STEP) * frame;
+    match step >= 0. {
+        true => due + Duration::from_secs_f64(step),
+        false => due
+            .checked_sub(Duration::from_secs_f64(-step))
+            .unwrap_or(due),
+    }
+}
 
 /// When the next frame is due: one budget after the last one was, never in the
 /// past.
@@ -956,6 +1038,10 @@ fn drain_pending_frame(viewer: &mut Headless, stats: &Stats) -> Option<Frame> {
     }
 }
 
+/// A `screen_capture` waiting for the tick: where the camera stands for
+/// it, if it says, and where the shot goes.
+type Asked = (Option<([f32; 3], [f32; 3])>, Sender<Captured>);
+
 /// Everything a command may reach: the viewer, what it draws at, the size it
 /// draws at and whether the panel is currently visible.
 struct Rendering<'a> {
@@ -998,6 +1084,8 @@ struct Rendering<'a> {
     pseudo: &'a mut Option<rbx_viewer::PseudoLocale>,
     /// What [`Command::Translations`] last set, put back after a park.
     translations: &'a mut Option<Arc<rbx_viewer::Translations>>,
+    /// The `screen_capture` frames asked for, drawn later in the tick.
+    captures: &'a mut Vec<Asked>,
 }
 
 /// Applies everything the UI thread has asked for, blocking for up to `idle`
@@ -1210,17 +1298,24 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
             rendering.canvas.touch();
             let mut changes = changes;
             match rendering.motion.as_mut() {
+                // A running game poses its own parts: they arrive posed, and
+                // laying every joint of the place out again here for each
+                // batch a script wrote a `Transform` in held a heavy place's
+                // view to a few frames a second.
                 Some(motion) => {
                     let brought: Vec<Ref> = snapshots.iter().map(Snapshot::referent).collect();
                     rendering.mirror.mirror(snapshots);
                     motion.reassert(rendering.mirror, &brought, &mut changes);
                 }
-                None => rendering.mirror.mirror(snapshots),
+                None => {
+                    rendering.mirror.mirror(snapshots);
+                    // The editor's parts arrive at rest; a pose is put on
+                    // here, as Roblox's Animator puts one on from
+                    // `Motor6D.Transform`.
+                    let posed = rendering.joints.solve(rendering.mirror, &changes);
+                    changes.extend(posed);
+                }
             }
-            // The editor's parts arrive at rest; a pose is put on here, as
-            // Roblox's Animator puts one on from `Motor6D.Transform`.
-            let posed = rendering.joints.solve(rendering.mirror, &changes);
-            changes.extend(posed);
             patch(
                 rendering.viewer,
                 rendering.mirror,
@@ -1240,20 +1335,11 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
                 Err(err) => eprintln!("rbxstudio: plugin adornments failed: {err}"),
             }
         }
-        Command::Capture { at, reply } => {
-            let (width, height) = *rendering.size;
-            let outcome = if width == 0 || height == 0 {
-                Err(t!("misc12-capture-no-size").to_string())
-            } else {
-                rendering
-                    .viewer
-                    .capture(width, height, at)
-                    .map(|rendered| (width, height, rendered.pixels))
-            };
-            let _ = reply.send(outcome);
-        }
+        // Drawn once the tick has the game's latest step in, see `capture`.
+        Command::Capture { at, reply } => rendering.captures.push((at, reply)),
         Command::Visible(new) => *rendering.visible = new,
         Command::Canvas(request) => rendering.canvas.set(request),
+        Command::CanvasRaster(raster) => rendering.canvas.set_raster(raster),
         // The last word wins: shown again in the same batch is not parked.
         Command::Park(parked) => *rendering.park = parked,
         Command::Refetch => match rendering.viewer.reload(rendering.mirror) {
@@ -1266,6 +1352,37 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
     }
 
     true
+}
+
+/// Draws the frames `screen_capture` asked for, of the picture as it
+/// stands: a running game's latest step shown at once rather than the one
+/// the view is still easing towards, so a camera a script has just moved is
+/// in it, not a frame behind.
+fn capture(
+    viewer: &mut Headless,
+    mirror: &mut WeakDom,
+    (motion, free): (Option<&mut Motion>, &mut Option<Pose>),
+    ((width, height), rebuilt): ((u32, u32), &mut bool),
+    asked: Vec<Asked>,
+) {
+    if let Some(motion) = motion {
+        let moved = motion.catch_up(mirror);
+        patch(viewer, mirror, &moved.changes, rebuilt);
+        if let Some((eye, target, fov)) = moved.camera {
+            free.get_or_insert_with(|| viewer.view_pose());
+            viewer.open_at(eye, target, fov);
+        }
+    }
+    for (at, reply) in asked {
+        let outcome = if width == 0 || height == 0 {
+            Err(t!("misc12-capture-no-size").to_string())
+        } else {
+            viewer
+                .capture(width, height, at)
+                .map(|rendered| (width, height, rendered.pixels))
+        };
+        let _ = reply.send(outcome);
+    }
 }
 
 /// Puts the free camera back at `pose`, where a game's camera found it.
@@ -1284,7 +1401,11 @@ fn patch(viewer: &mut Headless, mirror: &WeakDom, changes: &[Change], rebuilt: &
     if changes.is_empty() {
         return;
     }
-    match viewer.apply_changes(mirror, changes) {
+    patched(viewer.apply_changes(mirror, changes), rebuilt);
+}
+
+fn patched(result: Result<Applied, String>, rebuilt: &mut bool) {
+    match result {
         Ok(Applied::Patched) => {}
         Ok(Applied::Rebuilt(why)) => {
             *rebuilt = true;

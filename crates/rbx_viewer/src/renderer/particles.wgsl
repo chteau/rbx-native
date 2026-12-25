@@ -1,8 +1,7 @@
 // Camera-facing billboards for `ParticleEmitter` (see `crate::scene::particles`).
 //
-// Unlit: particles read no lighting uniform at all, matching how Roblox itself
-// shades them (`LightInfluence` is a documented TODO). `LightEmission` instead
-// lerps the blend equation itself between straight alpha and additive, see
+// Unlit here: `LightInfluence` is already in the colour each particle comes
+// with, one light for the whole quad as in Studio. `LightEmission` lerps the blend equation itself between straight alpha and additive, see
 // `fs_main`: by scaling the premultiplied output alpha down to zero as it
 // approaches 1.
 
@@ -25,7 +24,7 @@ struct VertexInput {
     // Unit quad corner in [-1, 1], shared by every instance (see `renderer::particles::QUAD_CORNERS`).
     @location(0) corner: vec2<f32>,
     @location(1) position: vec3<f32>,
-    @location(2) size: f32,
+    @location(2) extent: vec2<f32>,
     @location(3) color: vec3<f32>,
     @location(4) alpha: f32,
     @location(5) rotation: f32,
@@ -34,6 +33,12 @@ struct VertexInput {
     @location(8) warp: vec4<f32>,
     @location(9) turns: vec4<f32>,
     @location(10) erosion: f32,
+    // The way it moves, and `ParticleOrientation` as a number.
+    @location(11) facing: vec4<f32>,
+    // The flipbook frame shown and the next: where each starts, how big one
+    // is, how far between the two.
+    @location(12) cells: vec4<f32>,
+    @location(13) cell: vec3<f32>,
 }
 
 struct VertexOutput {
@@ -46,6 +51,50 @@ struct VertexOutput {
     @location(5) warp: vec4<f32>,
     @location(6) turns: vec4<f32>,
     @location(7) erosion: f32,
+    @location(8) @interpolate(flat) cells: vec4<f32>,
+    @location(9) @interpolate(flat) cell: vec3<f32>,
+}
+
+// The quad's own right and up in the world, `forward` towards the camera.
+// Which side of the picture leads and which way it is mirrored were read off
+// a lopsided texture in Studio 0.750, each mode seen from several sides.
+fn quad_frame(forward: vec3<f32>, facing: vec4<f32>) -> mat2x3<f32> {
+    let up_axis = vec3<f32>(0.0, 1.0, 0.0);
+    let speed = length(facing.xyz);
+    if (facing.w >= 2.0 && speed > 1e-4) {
+        let along = facing.xyz / speed;
+        if (facing.w < 2.5) {
+            let across = cross(along, forward);
+            if (dot(across, across) > 1e-8) {
+                return mat2x3<f32>(along, normalize(across));
+            }
+        } else {
+            let level = cross(along, up_axis);
+            let right = select(vec3<f32>(-1.0, 0.0, 0.0), normalize(level), dot(level, level) > 1e-8);
+            return mat2x3<f32>(right, cross(right, along));
+        }
+    }
+    if (facing.w == 0.0) {
+        // Flat to the screen, not turned to the eye: near the edges of a wide
+        // view the two differ. The view projection's first two rows are the
+        // camera's right and up, scaled.
+        let m = camera.view_projection;
+        return mat2x3<f32>(
+            normalize(vec3<f32>(m[0][0], m[1][0], m[2][0])),
+            normalize(vec3<f32>(m[0][1], m[1][1], m[2][1])),
+        );
+    }
+    var right = cross(up_axis, forward);
+    if (dot(right, right) < 1e-6) {
+        // Looking straight down/up at the particle: world-up cannot build a
+        // basis with `forward`, so fall back to world-right instead.
+        right = cross(vec3<f32>(1.0, 0.0, 0.0), forward);
+    }
+    right = normalize(right);
+    if (facing.w == 1.0) {
+        return mat2x3<f32>(right, up_axis);
+    }
+    return mat2x3<f32>(right, cross(forward, right));
 }
 
 @vertex
@@ -55,20 +104,14 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     // Degenerate only when the eye sits exactly on the particle, which a real
     // camera never does; the fallback just avoids a NaN from dividing by zero.
     let forward = select(vec3<f32>(0.0, 0.0, 1.0), to_camera / max(distance, 1e-4), distance > 1e-4);
-    var right = cross(vec3<f32>(0.0, 1.0, 0.0), forward);
-    if (dot(right, right) < 1e-6) {
-        // Looking straight down/up at the particle: world-up cannot build a
-        // basis with `forward`, so fall back to world-right instead.
-        right = cross(vec3<f32>(1.0, 0.0, 0.0), forward);
-    }
-    right = normalize(right);
-    let up = cross(forward, right);
+    let frame = quad_frame(forward, in.facing);
 
     let c = cos(in.rotation);
     let s = sin(in.rotation);
-    let spun = vec2<f32>(in.corner.x * c - in.corner.y * s, in.corner.x * s + in.corner.y * c);
-    let half_size = in.size * 0.5;
-    let world_position = in.position + (right * spun.x + up * spun.y) * half_size;
+    // Squashed first, then turned.
+    let at = in.corner * in.extent * 0.5;
+    let spun = vec2<f32>(at.x * c - at.y * s, at.x * s + at.y * c);
+    let world_position = in.position + frame * spun;
 
     var out: VertexOutput;
     out.clip_position = camera.view_projection * vec4<f32>(world_position, 1.0);
@@ -82,6 +125,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.warp = in.warp;
     out.turns = in.turns;
     out.erosion = in.erosion;
+    out.cells = in.cells;
+    out.cell = in.cell;
     return out;
 }
 
@@ -111,7 +156,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         layer_uv(in.uv, in.detail, in.turns.x) + bend * in.turns.w,
     );
 
-    let sampled = textureSample(image, image_sampler, in.uv + bend * in.turns.z);
+    // Held inside its frame, as clamping holds a lone image inside its edge.
+    let base = clamp(in.uv + bend * in.turns.z, vec2<f32>(0.0), vec2<f32>(1.0)) * in.cell.xy;
+    let sampled = mix(
+        textureSample(image, image_sampler, in.cells.xy + base),
+        textureSample(image, image_sampler, in.cells.zw + base),
+        in.cell.z,
+    );
     // Erosion lifts the floor alpha has to clear: the faint edges go first,
     // the solid core holds until the very end.
     let eroded = clamp((sampled.a - in.erosion) / max(1.0 - in.erosion, 1e-4), 0.0, 1.0);

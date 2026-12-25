@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::prop_name::Properties;
+use crate::properties::Properties;
 use crate::reference::Ref;
 use crate::variant::Variant;
 

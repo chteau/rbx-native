@@ -1,10 +1,13 @@
-//! Asset bytes, anonymous first: `assetdelivery.roblox.com/v1` works for
-//! public assets and needs no sign-in, so it's tried before the signed-in
-//! route (`assetdelivery.roblox.com/v2/assetId`, the one Studio uses), which
-//! also serves what only the signed-in account may read.
+//! Asset bytes. Signed in, straight from the route Studio uses
+//! (`assetdelivery.roblox.com/v2/assetId`), naming the game they're for
+//! (see [`crate::asset_place`]). The anonymous `v1` route is only for
+//! nobody signed in: it answers 401 even for public assets now (measured
+//! 2026-12-21 on an image from 2010), so asking it first cost every
+//! signed-in download a request.
 
 use serde::Deserialize;
 
+use crate::asset_place;
 use crate::client::{Auth, Client, GetBuilder, RawResponse};
 use crate::error::{self, AssetRefusal, CloudError};
 
@@ -36,9 +39,7 @@ struct LocationRaw {
 }
 
 impl Client {
-    /// Anonymous first; on 401/403/409 while signed in, the signed-in
-    /// route. Any other error surfaces immediately rather than spending a
-    /// signed request on e.g. a plain 404.
+    /// Signed in when someone is, otherwise anonymous.
     pub fn asset(&self, asset_id: u64) -> Result<AssetContent, CloudError> {
         self.asset_as(asset_id, None)
     }
@@ -51,7 +52,7 @@ impl Client {
         asset_id: u64,
         format: Option<&str>,
     ) -> Result<AssetContent, CloudError> {
-        anonymous_then_signed(
+        signed_or_anonymous(
             self.is_signed_in(),
             || self.anonymous_as(asset_id, format),
             || self.signed_as(asset_id, format),
@@ -125,6 +126,7 @@ impl Client {
             &format!("{}/{asset_id}", self.signed_root()),
             Some(asset_id),
             format,
+            self.asset_place(),
         )?;
         content.signed = true;
         Ok(content)
@@ -139,8 +141,11 @@ impl Client {
         url: &str,
         asset_id: Option<u64>,
         format: Option<&str>,
+        place: Option<u64>,
     ) -> Result<AssetContent, CloudError> {
-        let response = self.get_with(url, Auth::Session, false, in_format(format))?;
+        let response = self.get_with(url, Auth::Session, false, |request| {
+            asset_place::tag(in_format(format)(request), place)
+        })?;
         if let (Some(asset_id), 401 | 403) = (asset_id, response.status) {
             return Err(signed_refusal(asset_id, response.status, &response.body));
         }
@@ -178,7 +183,7 @@ impl Client {
         place_id: u64,
         version: u64,
     ) -> Result<Vec<u8>, CloudError> {
-        place_bytes(self.signed_delivery(&versioned_url(place_id, version), None, None)?)
+        place_bytes(self.signed_delivery(&versioned_url(place_id, version), None, None, None)?)
     }
 }
 
@@ -188,9 +193,15 @@ impl Client {
 /// source is a `SpecialMesh` on a static mesh whose face never moves.
 /// Studio 0.751: `CreateHumanoidModelFromDescription` with the Silly Fun
 /// head builds the `MeshPart` form's mesh, and `JawDrop` opens its mouth
-/// but not the `SpecialMesh` form's.
-pub fn avatar_format(asset_type: u32) -> Option<&'static str> {
-    (asset_type == 79).then_some("avatar_meshpart_head")
+/// but not the `SpecialMesh` form's. A rigid accessory (8, 41 to 47) an R15
+/// character wears has a `MeshPart` for its handle there too, where an R6 one
+/// keeps the source's `Part` and `SpecialMesh`.
+pub fn avatar_format(asset_type: u32, r15: bool) -> Option<&'static str> {
+    match asset_type {
+        79 => Some("avatar_meshpart_head"),
+        8 | 41..=47 if r15 => Some("avatar_meshpart_accessory"),
+        _ => None,
+    }
 }
 
 /// Asks for `format` (see [`Client::asset_as`]) on a delivery request.
@@ -202,16 +213,17 @@ fn in_format(format: Option<&str>) -> impl Fn(GetBuilder) -> GetBuilder + '_ {
 }
 
 /// The route choice of [`Client::asset`], with both routes passed in so it can
-/// be tried without a network: the signed one runs only when the anonymous
-/// one answered 401/403/409 and someone is signed in.
-fn anonymous_then_signed(
+/// be tried without a network: one request, on the signed route whenever
+/// someone is signed in.
+fn signed_or_anonymous(
     signed_in: bool,
     anonymous: impl FnOnce() -> Result<AssetContent, CloudError>,
     signed: impl FnOnce() -> Result<AssetContent, CloudError>,
 ) -> Result<AssetContent, CloudError> {
-    match anonymous() {
-        Err(CloudError::AuthRequired { .. }) if signed_in => signed(),
-        other => other,
+    if signed_in {
+        signed()
+    } else {
+        anonymous()
     }
 }
 
@@ -429,33 +441,15 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_asset_is_fetched_through_the_key() {
-        let got = anonymous_then_signed(true, refused, || content(b"private shirt")).unwrap();
-        assert_eq!(got.bytes, b"private shirt");
+    fn signed_in_never_asks_anonymously_first() {
+        let got = signed_or_anonymous(true, || panic!("a wasted 401"), || content(b"shirt"));
+        assert_eq!(got.unwrap().bytes, b"shirt");
     }
 
     #[test]
-    fn a_refused_asset_stays_refused_without_a_key() {
-        let got = anonymous_then_signed(false, refused, || panic!("no key to try"));
+    fn a_refused_asset_stays_refused_signed_out() {
+        let got = signed_or_anonymous(false, refused, || panic!("no sign-in to try"));
         assert!(matches!(got, Err(CloudError::AuthRequired { asset_id: 7 })));
-    }
-
-    #[test]
-    fn a_public_asset_never_spends_the_key() {
-        let got = anonymous_then_signed(true, || content(b"public"), || panic!("not needed"));
-        assert_eq!(got.unwrap().bytes, b"public");
-    }
-
-    #[test]
-    fn only_a_refusal_falls_back_to_the_key() {
-        let missing = || {
-            Err(CloudError::Http {
-                status: 404,
-                url: "x".into(),
-            })
-        };
-        let got = anonymous_then_signed(true, missing, || panic!("a 404 will not change"));
-        assert!(matches!(got, Err(CloudError::Http { status: 404, .. })));
     }
 
     #[test]
@@ -466,7 +460,7 @@ mod tests {
                 url: "x".into(),
             })
         };
-        let got = anonymous_then_signed(true, refused, denied);
+        let got = signed_or_anonymous(true, || panic!("not asked"), denied);
         assert!(matches!(got, Err(CloudError::Http { status: 403, .. })));
     }
 
@@ -683,66 +677,113 @@ mod tests {
     fn a_dynamic_head_is_fetched_as_its_meshpart() {
         let root = serve_heads(|head| {
             let meshpart = head.contains("roblox-assetformat: avatar_meshpart_head");
+            let body = if meshpart { "meshpart" } else { "source" };
             match head.split_whitespace().nth(1).unwrap_or("") {
-                p if p.starts_with("/anon/") || p.starts_with("/anon?") => {
-                    if p.ends_with("id=2") {
-                        (401, None, vec![])
-                    } else {
-                        let body = if meshpart { "meshpart" } else { "source" };
-                        (200, None, body.as_bytes().to_vec())
-                    }
+                p if p.starts_with("/anon") => (200, None, body.as_bytes().to_vec()),
+                p if p.starts_with("/keyed") => {
+                    let json = format!(r#"{{"locations":[{{"location":"@/cdn/{body}"}}]}}"#);
+                    (200, None, json.into_bytes())
                 }
-                p if p.starts_with("/keyed") && meshpart => {
-                    let json = br#"{"locations":[{"location":"@/cdn/meshpart"}],"assetTypeId":79}"#;
-                    (200, None, json.to_vec())
-                }
-                p if p.starts_with("/cdn/meshpart") => (200, None, b"signed meshpart".to_vec()),
+                p if p.starts_with("/cdn/") => (200, None, format!("signed {}", &p[5..]).into()),
                 _ => (500, None, vec![]),
             }
         });
-        let client = mock_client(&root, true);
-        let head = super::avatar_format(79);
-        assert_eq!(client.asset_as(1, head).unwrap().bytes, b"meshpart");
-        assert_eq!(client.asset_as(2, head).unwrap().bytes, b"signed meshpart");
+        let head = super::avatar_format(79, true);
+        let signed_out = mock_client(&root, false);
+        assert_eq!(signed_out.asset_as(1, head).unwrap().bytes, b"meshpart");
         assert_eq!(
-            client.asset_as(1, super::avatar_format(8)).unwrap().bytes,
+            signed_out
+                .asset_as(1, super::avatar_format(8, false))
+                .unwrap()
+                .bytes,
             b"source"
+        );
+        let signed_in = mock_client(&root, true);
+        assert_eq!(
+            signed_in.asset_as(2, head).unwrap().bytes,
+            b"signed meshpart"
         );
     }
 
     #[test]
-    fn an_anonymous_download_is_not_marked_signed() {
-        let root = serve(|path, _| match path {
-            p if p.starts_with("/anon") => (200, None, b"hat".to_vec()),
+    fn a_signed_out_download_is_anonymous() {
+        let root = serve(|path, key| match path {
+            p if p.starts_with("/anon") && !key => (200, None, b"hat".to_vec()),
             _ => (500, None, vec![]),
         });
-        let got = mock_client(&root, true).asset(1).unwrap();
+        let got = mock_client(&root, false).asset(1).unwrap();
         assert_eq!(got.bytes, b"hat");
         assert!(!got.signed);
     }
 
-    #[test]
-    fn a_cdn_refusal_after_the_redirect_falls_back_to_the_session() {
-        for refusal in [401, 403, 409] {
-            let root = serve(move |path, key| {
-                if path.starts_with("/anon") {
-                    (302, Some(("location", "@/cdn/private".into())), vec![])
-                } else if path.starts_with("/cdn/private") {
-                    (refusal, None, vec![])
-                } else if path.starts_with("/keyed") && key {
-                    let json = br#"{"locations":[{"location":"@/cdn/signed"}],"assetTypeId":11}"#;
+    /// Serves asset 1 on the signed route, recording each request's place
+    /// id header (`-` when absent); anything else is a 500.
+    fn serve_places(seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+        serve_heads(move |head| {
+            let header = |name: &str| {
+                head.lines()
+                    .find_map(|line| line.strip_prefix(name))
+                    .map_or("-".to_string(), |v| v.trim().to_string())
+            };
+            match head.split_whitespace().nth(1).unwrap_or("") {
+                "/keyed/1" if head.contains("cookie: .roblosecurity=") => {
+                    seen.lock().unwrap().push(header("roblox-place-id:"));
+                    let json = br#"{"locations":[{"location":"@/cdn/1"}],"assetTypeId":1}"#;
                     (200, None, json.to_vec())
-                } else if path.starts_with("/cdn/signed") {
-                    (200, None, b"private shirt".to_vec())
-                } else {
-                    (500, None, vec![])
                 }
-            });
-            let got = mock_client(&root, true).asset(1).unwrap();
-            assert_eq!(got.bytes, b"private shirt", "after a CDN {refusal}");
-            assert!(got.signed);
-            assert_eq!(got.asset_type_id, Some(11));
-        }
+                p if p.starts_with("/cdn/1") => {
+                    let named = head.contains("roblox-place-id");
+                    (
+                        200,
+                        None,
+                        if named {
+                            b"leak".to_vec()
+                        } else {
+                            b"png".to_vec()
+                        },
+                    )
+                }
+                _ => (500, None, vec![]),
+            }
+        })
+    }
+
+    #[test]
+    fn a_linked_place_is_named_on_the_signed_route_only() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let root = serve_places(seen.clone());
+        let got = mock_client(&root, true)
+            .with_place(Some(102))
+            .asset(1)
+            .unwrap();
+        assert_eq!(got.bytes, b"png", "the CDN never hears the place");
+        assert!(got.signed);
+        mock_client(&root, true).asset(1).unwrap();
+        assert_eq!(*seen.lock().unwrap(), ["102", "-"]);
+    }
+
+    #[test]
+    fn a_client_following_sign_in_names_the_current_place() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let root = serve_places(seen.clone());
+        let follower = |root: &str| {
+            let mut client = Client::signed_in();
+            client.asset_roots = Some((format!("{root}/anon"), format!("{root}/keyed")));
+            client
+        };
+        asset_place::set_current(Some(55));
+        assert_eq!(follower(&root).asset_place(), Some(55));
+        // A fixed choice wins over the editor's, and only the signed-in
+        // follower reads it.
+        assert_eq!(follower(&root).with_place(None).asset_place(), None);
+        assert_eq!(mock_client(&root, true).asset_place(), None);
+        let got = mock_client(&root, true)
+            .with_place(follower(&root).asset_place())
+            .asset(1)
+            .unwrap();
+        asset_place::set_current(None);
+        assert_eq!(got.bytes, b"png");
+        assert_eq!(*seen.lock().unwrap(), ["55"]);
     }
 
     #[test]

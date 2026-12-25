@@ -13,6 +13,7 @@ mod api_key;
 mod archive;
 mod asset_metadata;
 mod asset_owners;
+pub mod asset_place;
 mod assets;
 mod avatar;
 mod client;
@@ -87,8 +88,8 @@ pub use localization::{
 };
 pub use monetization::{sale_items, update_sale_item, SaleItem, SaleKind, SaleUpdate};
 pub use new_experience::{
-    create_experience, creator_groups, name_experience, own_experiences, CreatedExperience,
-    CreatorGroup, OwnExperience,
+    create_experience, creator_groups, name_experience, own_experiences, publish_new_experience,
+    CreatedExperience, CreatorGroup, NewExperience, OwnExperience, PublishedNew, PLAYABLE_DEVICES,
 };
 pub use places::{
     place_id_from_link, remember_universe_of_place, ExperienceCard, PlaceSummary, UserInfo,

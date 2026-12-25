@@ -256,12 +256,19 @@ impl LayerView {
     /// The roots the viewport leaves undrawn: every instance assigned to a
     /// layer that is not [`LayerView::is_shown`], in tree order.
     pub(crate) fn hidden_roots(&self, dom: &WeakDom) -> Vec<Ref> {
-        let defined: BTreeSet<String> = layers(dom).into_iter().map(|l| l.id).collect();
+        let off: BTreeSet<String> = layers(dom)
+            .into_iter()
+            .map(|layer| layer.id)
+            .filter(|id| !self.is_shown(id))
+            .collect();
+        // Most places define no layer, and this runs after every edit that
+        // reshapes the tree: only a hidden one is worth walking it for.
+        if off.is_empty() {
+            return Vec::new();
+        }
         tree_order(dom)
             .into_iter()
-            .filter(|&r| {
-                own_layer(dom, r).is_some_and(|id| defined.contains(&id) && !self.is_shown(&id))
-            })
+            .filter(|&r| own_layer(dom, r).is_some_and(|id| off.contains(&id)))
             .collect()
     }
 

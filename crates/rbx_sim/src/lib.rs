@@ -5,6 +5,7 @@
 //!
 //! The plan, the sources and what's left: `docs/research/local-run/`.
 
+pub mod accessories;
 pub mod animation;
 pub mod audio;
 mod audio_api;
@@ -24,6 +25,7 @@ pub enum Burst {
 pub mod character;
 mod chat;
 pub mod conformance;
+pub mod edit_world;
 pub mod emotes;
 mod engine;
 mod explosion;
@@ -32,8 +34,10 @@ pub mod humanoid;
 mod images;
 pub mod input;
 pub mod integration;
+mod jobs;
 mod joints;
 mod journal;
+pub mod laps;
 pub mod link;
 pub mod live;
 pub mod load;
@@ -59,9 +63,10 @@ mod terrain;
 mod tools;
 mod touch;
 mod video;
+mod viewport_camera;
 
 pub use input::{Input, MouseBehavior, Phase, Sensor};
-pub use players::Avatars;
+pub use players::{joints_upgraded, Avatars};
 pub use rbx_lua::{LineKind, Output};
 pub use session::snapshot::{Restored, Snapshot};
 pub use session::{Peer, Session, Teleport, JOIN_AFTER};

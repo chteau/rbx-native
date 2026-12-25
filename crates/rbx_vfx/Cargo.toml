@@ -1,0 +1,17 @@
+[package]
+name = "rbx_vfx"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Effects as a list of timed layers, and the Roblox instances and ModuleScript that play them"
+
+[dependencies]
+rbx_dom = { path = "../rbx_dom" }
+rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+# The generated script is only right if a game can run it.
+rbx_assets = { path = "../rbx_assets" }
+rbx_sim = { path = "../rbx_sim" }

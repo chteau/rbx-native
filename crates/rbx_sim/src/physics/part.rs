@@ -33,6 +33,11 @@ pub enum Shape {
     },
 }
 
+/// The mesh of the head every unset avatar wears, and how much of its box
+/// it weighs: 0.69443 in Studio 0.751 at any size, renamed or out of its
+/// character, where a bought head and the block limbs weigh their whole box.
+const BLOCK_HEAD: (&str, f64) = ("123480233606534", 0.69443);
+
 pub(crate) struct PartData {
     pub(crate) referent: Ref,
     pub(super) shape: Shape,
@@ -43,6 +48,8 @@ pub(crate) struct PartData {
     pub(crate) can_collide: bool,
     pub(super) can_touch: bool,
     pub(super) massless: bool,
+    /// An accessory a character holds: weighs nothing, even alone.
+    pub(super) worn: bool,
     pub(crate) collision_group: String,
     /// Density, friction, elasticity, friction weight, elasticity weight.
     pub(super) physics: [f32; 5],
@@ -83,7 +90,37 @@ fn vector(db: &ReflectionDatabase, instance: &Instance, names: &[&str]) -> Vecto
 }
 
 impl PartData {
+    /// [`PartData::read`], and what the part is to the instances around it.
+    pub(super) fn read_in(
+        dom: &rbx_dom::WeakDom,
+        db: &ReflectionDatabase,
+        part: Ref,
+    ) -> Option<PartData> {
+        let mut data = PartData::read(db, dom.get(part)?)?;
+        data.worn = crate::accessories::is_worn(dom, db, part);
+        data.massless |= data.worn;
+        if let Some(custom) = rbx_lua::variant_physics(dom, db, part) {
+            data.physics = values(&custom).unwrap_or(data.physics);
+        }
+        Some(data)
+    }
+
     pub(crate) fn read(db: &ReflectionDatabase, instance: &Instance) -> Option<PartData> {
+        Some(PartData {
+            anchored: flag(db, instance, "Anchored", false),
+            can_touch: flag(db, instance, "CanTouch", true),
+            massless: flag(db, instance, "Massless", false),
+            physics: physics(db, instance),
+            linear_velocity: vector(db, instance, &["AssemblyLinearVelocity", "Velocity"]),
+            angular_velocity: vector(db, instance, &["AssemblyAngularVelocity", "RotVelocity"]),
+            ..PartData::read_solid(db, instance)?
+        })
+    }
+
+    /// Only what a query needs: where the part is, its shape and what may
+    /// hit it. A script's first raycast reads every part of the place, and
+    /// waits for it.
+    pub(crate) fn read_solid(db: &ReflectionDatabase, instance: &Instance) -> Option<PartData> {
         let class = instance.class();
         // Terrain is a BasePart with voxels, not a shape: not simulated yet.
         if !db.is_subclass_of(class, "BasePart") || class == "Terrain" {
@@ -130,6 +167,11 @@ impl PartData {
             },
             _ => Shape::Block,
         };
+        let still = Vector3Data {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
         let cframe = match read(db, instance, "CFrame") {
             Some(Variant::CFrame(cf)) => *cf,
             _ => return None,
@@ -138,38 +180,51 @@ impl PartData {
             Some(Variant::String(name)) if !name.is_empty() => name.clone(),
             _ => "Default".to_owned(),
         };
+        // The only shapes made from an asset.
+        let meshed = matches!(shape, Shape::Mesh | Shape::Operation { .. });
         Some(PartData {
             referent: instance.referent(),
             shape,
             size: vector(db, instance, &["Size"]),
             cframe,
-            anchored: flag(db, instance, "Anchored", false),
+            anchored: false,
             can_query: flag(db, instance, "CanQuery", true),
             can_collide: flag(db, instance, "CanCollide", true),
-            can_touch: flag(db, instance, "CanTouch", true),
-            massless: flag(db, instance, "Massless", false),
+            can_touch: true,
+            massless: false,
+            worn: false,
             collision_group,
-            physics: physics(db, instance),
-            mesh_id: mesh_id(db, instance),
+            physics: PLASTIC,
+            mesh_id: if meshed {
+                mesh_id(db, instance)
+            } else {
+                String::new()
+            },
             fidelity: match read(db, instance, "CollisionFidelity") {
-                Some(Variant::Enum(raw)) => db
+                Some(Variant::Enum(raw)) if meshed => db
                     .enum_name("CollisionFidelity", *raw)
                     .map(|name| name.to_string()),
                 _ => None,
             }
             .unwrap_or_else(|| "Default".to_owned()),
-            linear_velocity: vector(db, instance, &["AssemblyLinearVelocity", "Velocity"]),
-            angular_velocity: vector(db, instance, &["AssemblyAngularVelocity", "RotVelocity"]),
+            linear_velocity: still,
+            angular_velocity: still,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn asset(&self) -> (String, String) {
+        (self.mesh_id.clone(), self.fidelity.clone())
     }
 
     /// The part's volume as Roblox counts it for `Mass`: exact for blocks,
     /// wedges, balls; the cylinder as its solid of revolution.
-    /// A `MeshPart` counts as its `Size` box whatever its fidelity: the
-    /// mesh's own volume is not computed.
+    /// A `MeshPart` counts as its `Size` box whatever its fidelity, but for
+    /// the block body's head ([`BLOCK_HEAD`]).
     pub(super) fn volume(&self) -> f64 {
         let [x, y, z] = [self.size.x, self.size.y, self.size.z].map(f64::from);
         match self.shape {
+            Shape::Mesh if self.mesh_id.ends_with(BLOCK_HEAD.0) => x * y * z * BLOCK_HEAD.1,
             Shape::Block | Shape::Mesh | Shape::Union(..) => x * y * z,
             Shape::Operation { volume, extent, .. } => {
                 let scale = self.operation_scale(extent);
@@ -354,24 +409,32 @@ fn hull(points: &[[Real; 3]]) -> Option<ColliderBuilder> {
     ColliderBuilder::convex_hull(&points)
 }
 
-/// `CustomPhysicalProperties` when set, else the material's defaults
-/// (`rbx_materials::physics`, from the creator-docs table).
-fn physics(db: &ReflectionDatabase, instance: &Instance) -> [f32; 5] {
-    if let Some(Variant::PhysicalProperties(PhysicalProperties::Custom {
-        density,
-        friction,
-        elasticity,
-        friction_weight,
-        elasticity_weight,
-    })) = read(db, instance, "CustomPhysicalProperties")
-    {
-        return [
+fn values(custom: &PhysicalProperties) -> Option<[f32; 5]> {
+    match custom {
+        PhysicalProperties::Custom {
+            density,
+            friction,
+            elasticity,
+            friction_weight,
+            elasticity_weight,
+        } => Some([
             *density,
             *friction,
             *elasticity,
             *friction_weight,
             *elasticity_weight,
-        ];
+        ]),
+        PhysicalProperties::Default => None,
+    }
+}
+
+/// `CustomPhysicalProperties` when set, else the material's defaults
+/// (`rbx_materials::physics`, from the creator-docs table).
+fn physics(db: &ReflectionDatabase, instance: &Instance) -> [f32; 5] {
+    if let Some(Variant::PhysicalProperties(own)) = read(db, instance, "CustomPhysicalProperties") {
+        if let Some(values) = values(own) {
+            return values;
+        }
     }
     let material = match read(db, instance, "Material") {
         Some(Variant::Enum(raw)) => db.enum_name("Material", *raw),
@@ -401,7 +464,12 @@ impl Joint {
         instance: &Instance,
     ) -> Option<Joint> {
         let class = instance.class();
-        if class == "RigidConstraint" {
+        // A kinematic `AnimationConstraint` (an upgraded rig's joint) makes
+        // one assembly of its parts as a Motor6D does (Studio 0.751: a
+        // character of 15 weighs 14.255 as a whole), its `Transform` a pose
+        // `animation::lay_out` puts them in. Any other is a drive.
+        let kinematic = class == "AnimationConstraint" && flag(db, instance, "IsKinematic", false);
+        if class == "RigidConstraint" || kinematic {
             return Self::rigid(dom, db, instance);
         }
         if !(db.is_subclass_of(class, "JointInstance") || class == "WeldConstraint") {
@@ -415,7 +483,7 @@ impl Joint {
         let part = |names: &[&str]| {
             names
                 .iter()
-                .find_map(|name| match instance.properties().get(*name) {
+                .find_map(|name| match instance.properties().get(name) {
                     Some(Variant::Ref(r)) => Some(*r),
                     _ => None,
                 })
@@ -428,7 +496,8 @@ impl Joint {
     }
 
     /// A `RigidConstraint` (what `Humanoid:AddAccessory` holds a handle
-    /// with) welds its attachments' parts where they stand.
+    /// with) or a kinematic `AnimationConstraint` welds its attachments'
+    /// parts where they stand.
     fn rigid(
         dom: &rbx_dom::WeakDom,
         db: &ReflectionDatabase,

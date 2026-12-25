@@ -461,9 +461,10 @@ impl Shell {
 
     /// A probe message for the live trees; false for any other message.
     pub(in crate::shell) fn live_apply(&mut self, event: &Uplink, cx: &mut Context<Self>) -> bool {
-        let (side, structural) = match event {
-            Uplink::Tree { side, .. } | Uplink::Diff { side, .. } => (*side, true),
-            Uplink::Props { side, .. } => (*side, false),
+        let side = match event {
+            Uplink::Tree { side, .. } | Uplink::Diff { side, .. } | Uplink::Props { side, .. } => {
+                *side
+            }
             _ => return false,
         };
         let view = view_of(side);
@@ -534,8 +535,12 @@ impl Shell {
         self.live_swap(view);
         let changes = self.dom.take_changes();
         self.properties.dom_changed(&changes);
-        if structural {
+        // A tree sent from scratch is another DOM, whose log says nothing
+        // of the rows it replaces.
+        if matches!(event, Uplink::Tree { reset: true, .. }) {
             self.rebuild_explorer(cx);
+        } else {
+            self.sync_explorer(&changes, cx);
         }
         cx.notify();
         true
@@ -549,17 +554,12 @@ impl Shell {
         let side = view.side();
         let mut commands = Vec::new();
         let mut created = Vec::new();
-        let mut structural = false;
         for change in changes {
             match change {
                 Change::Property { referent, name } => {
-                    if name == "Name" {
-                        structural = true;
-                    }
                     self.live_property_commands(view, *referent, name, &mut commands);
                 }
                 Change::Parent { referent, new, .. } => {
-                    structural = true;
                     let tree = self.play.live.tree(view);
                     let Some(target) = tree.id_of(*referent) else {
                         continue;
@@ -578,13 +578,11 @@ impl Shell {
                     });
                 }
                 Change::Removed(referent) => {
-                    structural = true;
                     if let Some(target) = self.play.live.tree(view).id_of(*referent) {
                         commands.push(CommandBody::Destroy { side, target });
                     }
                 }
                 Change::Added(referent) => {
-                    structural = true;
                     let Some(instance) = self.dom.get(*referent) else {
                         continue;
                     };
@@ -603,7 +601,7 @@ impl Shell {
                         });
                     }
                 }
-                Change::Class(_) => structural = true,
+                Change::Class(_) => {}
             }
         }
         for referent in created {
@@ -616,11 +614,9 @@ impl Shell {
                 link.channel.send(command);
             }
         }
-        let changes = self.dom.take_changes();
+        let changes = [changes, &self.dom.take_changes()].concat();
         self.properties.dom_changed(&changes);
-        if structural {
-            self.rebuild_explorer(cx);
-        }
+        self.sync_explorer(&changes, cx);
         cx.notify();
     }
 

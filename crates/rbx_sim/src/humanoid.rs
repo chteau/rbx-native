@@ -4,12 +4,13 @@
 //! Humanoid goldens recorded on a real server; numbers are cited where
 //! they're used.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::physics::{Drive, DriveMode, SwimDrive, World};
 
@@ -236,6 +237,11 @@ impl State {
     }
 }
 
+/// Whether `Enum.HumanoidStateType` has an item called `name`.
+pub(crate) fn is_state(name: &str) -> bool {
+    State::from_name(name).is_some()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Rig {
     R6,
@@ -308,9 +314,14 @@ pub struct Character {
     approach: f64,
     /// The frame it died on.
     pub died_at: Option<u64>,
+    /// Its limbs collide, the state having let go of the body.
+    limp: bool,
     /// The frame it last left a seat: a seat it is still touching doesn't
     /// take it back straight away (HumanoidSeat `jump_sit`).
     left_seat: Option<u64>,
+    /// Seated here by `Seat:Sit` while another peer simulates it: that
+    /// peer's reports from before the seat reached it don't get it up.
+    pub(crate) seated_here: bool,
 }
 
 /// Every humanoid in the place, by referent, and what's waiting to fire.
@@ -332,6 +343,8 @@ pub struct Humanoids {
     /// `GetState` keeps answering (Studio 0.751: a character whose parts
     /// are all gone, `RequiresNeck` off, still reads Running or Physics).
     last_state: BTreeMap<Ref, State>,
+    /// The states a script turned off on a humanoid not in the world yet.
+    disabled: BTreeMap<Ref, u32>,
     /// Live humanoids that had a neck when they stopped being run because
     /// their root changed: run again, they keep that, though the neck may
     /// be gone by then (a fall into the void takes the parts over a few
@@ -486,7 +499,7 @@ fn relative_to_camera(dom: &WeakDom, v: [f64; 3], swimming: bool) -> [f64; 3] {
     }
     let flat = |x: f64, z: f64| {
         let length = (x * x + z * z).sqrt();
-        (length > 1e-4).then(|| [x / length, z / length])
+        (length > 1e-4).then_some([x / length, z / length])
     };
     let Some(ahead) = flat(-r[2], -r[8]).or_else(|| flat(r[1], r[7])) else {
         return v;
@@ -542,6 +555,39 @@ fn yaw_of(c: &CFrameData) -> f64 {
     (-look[0]).atan2(-look[1])
 }
 
+/// How far under the root's centre, in its own space, the hips are: the
+/// mean of the LowerTorso's `LeftHipRigAttachment` and
+/// `RightHipRigAttachment`, `None` without them.
+fn hip_depth(dom: &WeakDom, db: &ReflectionDatabase, model: Ref, root: &CFrameData) -> Option<f64> {
+    let torso = children_named(dom, model, "LowerTorso")?;
+    let torso_cf = cframe(dom, db, torso)?;
+    let to_root = inverse(root);
+    let mut depths = Vec::new();
+    for name in ["LeftHipRigAttachment", "RightHipRigAttachment"] {
+        let Some(attachment) = children_named(dom, torso, name) else {
+            continue;
+        };
+        let Some(Variant::CFrame(local)) = dom
+            .get(attachment)
+            .and_then(|i| i.properties().get("CFrame"))
+        else {
+            continue;
+        };
+        let at = mul(&to_root, &mul(&torso_cf, local));
+        depths.push(-f64::from(at.position.y));
+    }
+    (!depths.is_empty()).then(|| depths.iter().sum::<f64>() / depths.len() as f64)
+}
+
+/// Half the depth of the upper leg: the thighs rest on the seat, so that is
+/// how far over it the hips sit (Studio's default R15, 0.9727 deep there,
+/// sits 0.48635 up). `None` on a rig without one.
+fn thigh_radius(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> Option<f64> {
+    let leg = children_named(dom, model, "LeftUpperLeg")
+        .or_else(|| children_named(dom, model, "RightUpperLeg"))?;
+    Some(vector(dom, db, leg, "Size")[2] / 2.0)
+}
+
 fn children_named(dom: &WeakDom, parent: Ref, name: &str) -> Option<Ref> {
     dom.get(parent)?
         .children()
@@ -568,13 +614,24 @@ fn is_joint(db: &ReflectionDatabase, class: &str) -> bool {
     db.is_subclass_of(class, "JointInstance") || class == "WeldConstraint"
 }
 
+/// An upgraded rig's `AnimationConstraint`s go with the joints; its ball
+/// sockets stay (Studio: 15 and 14 before `Health` 0, 0 and 14 after).
+fn breaks_on_death(db: &ReflectionDatabase, class: &str) -> bool {
+    is_joint(db, class) || class == "AnimationConstraint"
+}
+
 fn has_neck(dom: &WeakDom, db: &ReflectionDatabase, model: Ref) -> bool {
     descendants(dom, model).into_iter().any(|r| {
         dom.get(r).is_some_and(|i| {
             i.name() == "Neck"
-                && is_joint(db, i.class())
-                && reference(dom, r, "Part0").is_some()
-                && reference(dom, r, "Part1").is_some()
+                && if i.class() == "AnimationConstraint" {
+                    reference(dom, r, "Attachment0").is_some()
+                        && reference(dom, r, "Attachment1").is_some()
+                } else {
+                    is_joint(db, i.class())
+                        && reference(dom, r, "Part0").is_some()
+                        && reference(dom, r, "Part1").is_some()
+                }
         })
     })
 }
@@ -602,6 +659,20 @@ fn keeps_colliding(rig: Rig, name: &str) -> bool {
             "Head" | "HumanoidRootPart" | "UpperTorso" | "LowerTorso"
         ),
         Rig::R6 => matches!(name, "Head" | "HumanoidRootPart" | "Torso"),
+    }
+}
+
+/// Whether the limbs, which pass through things while the humanoid holds the
+/// body up, collide: all but the head, torso and root.
+fn limbs_collide(dom: &mut WeakDom, db: &ReflectionDatabase, model: Ref, rig: Rig, collide: bool) {
+    let children = dom.get(model).map(|m| m.children().to_vec());
+    for part in children.unwrap_or_default() {
+        let limb = dom.get(part).is_some_and(|i| {
+            db.is_subclass_of(i.class(), "BasePart") && !keeps_colliding(rig, i.name())
+        });
+        if limb {
+            set(dom, db, part, "CanCollide", Variant::Bool(collide));
+        }
     }
 }
 
@@ -790,20 +861,7 @@ impl Humanoids {
                 stand = f64::from(root_cf.position.y) - feet + hip;
             }
         }
-        let parts: Vec<Ref> = dom
-            .get(model)
-            .map(|m| m.children().to_vec())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|c| {
-                dom.get(*c).is_some_and(|i| {
-                    db.is_subclass_of(i.class(), "BasePart") && !keeps_colliding(rig, i.name())
-                })
-            })
-            .collect();
-        for part in parts {
-            set(dom, db, part, "CanCollide", Variant::Bool(false));
-        }
+        limbs_collide(dom, db, model, rig, false);
         let had_neck = has_neck(dom, db, model) || self.necked.remove(&humanoid);
         // Taken over again on a new root (the old one fell off the map): a
         // dead one stays dead and doesn't die twice.
@@ -835,14 +893,16 @@ impl Humanoids {
                 running: 0.0,
                 speed: 0.0,
                 had_neck,
-                disabled: 0,
+                disabled: self.disabled.remove(&humanoid).unwrap_or(0),
                 stand,
                 hip,
                 half: [size[0] / 2.0, size[1] / 2.0, size[2] / 2.0],
                 launch: None,
                 approach: 0.0,
+                limp: false,
                 died_at: dead.then(|| self.deaths.get(&model).copied()).flatten(),
                 left_seat: None,
+                seated_here: false,
             },
         );
         self.health_seen
@@ -884,6 +944,7 @@ impl Humanoids {
                         self.health_written(dom, db, humanoid, "Health");
                     }
                     self.events.push(signal(humanoid, "Died", Vec::new()));
+                    self.fall_apart(dom, db, humanoid);
                 }
             }
         }
@@ -1041,12 +1102,14 @@ impl Humanoids {
                 .is_some_and(|c| world.is_remote(c.root))
             {
                 self.floor(dom, db, world, id);
+                self.limbs(dom, db, id);
                 continue;
             }
             self.arrive(dom, db, world, id);
             self.steer(dom, db, id);
             self.properties(dom, db, id);
             self.machine(dom, db, world, terrain, id, gravity);
+            self.limbs(dom, db, id);
             let Some(c) = self.characters.get_mut(&id) else {
                 continue;
             };
@@ -1063,6 +1126,26 @@ impl Humanoids {
         drives
     }
 
+    /// The limbs collide for as long as the state leaves the body to physics
+    /// (every state measured in Studio 0.751; `PlatformStanding` doesn't).
+    /// Without it a ragdoll's legs sink in the floor. Death has its own rule
+    /// ([`Self::fall_apart`]).
+    fn limbs(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref) {
+        let Some(c) = self.characters.get_mut(&id) else {
+            return;
+        };
+        let limp = matches!(
+            c.state,
+            State::Physics | State::FallingDown | State::Ragdoll
+        );
+        if c.state == State::Dead || limp == c.limp {
+            return;
+        }
+        c.limp = limp;
+        let (model, rig) = (c.model, c.rig);
+        limbs_collide(dom, db, model, rig, limp);
+    }
+
     /// [`has_neck`] for character `id`, kept until an edit to its model.
     fn neck(&mut self, dom: &WeakDom, db: &ReflectionDatabase, id: Ref) -> bool {
         let Some(c) = self.characters.get_mut(&id) else {
@@ -1075,7 +1158,7 @@ impl Humanoids {
         let Some(c) = self.characters.get(&id) else {
             return;
         };
-        let (model, state, had_neck) = (c.model, c.state, c.had_neck);
+        let (state, had_neck) = (c.state, c.had_neck);
         if state == State::Dead {
             // A dead humanoid's Health goes back to 0 (HumanoidHealth
             // `health:50@91 health:0@91`).
@@ -1108,31 +1191,36 @@ impl Humanoids {
         if let Some(c) = self.characters.get_mut(&id) {
             c.died_at = Some(frame);
         }
+        self.fall_apart(dom, db, id);
+    }
+
+    /// What a death does to the body, on every peer whichever one saw it
+    /// first: the limbs collide again and the joints go.
+    fn fall_apart(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, id: Ref) {
+        let Some(model) = self.characters.get(&id).map(|c| c.model) else {
+            return;
+        };
         // The limbs collide again once dead (`AvatarCollisionRules.
         // BodyPartsCollidableOnDeath`, true by default; HumanoidDeath: every
         // part reads CanCollide true after Died, and an unbroken body
         // stands on its feet).
         if collidable_on_death(dom, db) {
-            let rig = self.characters.get(&id).map(|c| c.rig);
-            for part in dom
-                .get(model)
-                .map(|m| m.children().to_vec())
-                .unwrap_or_default()
-            {
-                let limb = dom.get(part).is_some_and(|i| {
-                    db.is_subclass_of(i.class(), "BasePart")
-                        && rig.is_some_and(|rig| !keeps_colliding(rig, i.name()))
-                });
-                if limb {
-                    set(dom, db, part, "CanCollide", Variant::Bool(true));
-                }
+            if let Some(rig) = self.characters.get(&id).map(|c| c.rig) {
+                limbs_collide(dom, db, model, rig, true);
             }
         }
-        if flag(dom, db, id, "BreakJointsOnDeath") {
-            for r in descendants(dom, model) {
-                if dom.get(r).is_some_and(|i| is_joint(db, i.class())) {
-                    self.destroy.push(r);
-                }
+        // An upgraded rig (Studio 0.751, a frame after `Health` 0): broken,
+        // its sockets are switched off with the joints gone; kept whole, its
+        // joints are switched off and the sockets leave it a ragdoll.
+        let breaks = flag(dom, db, id, "BreakJointsOnDeath");
+        for r in descendants(dom, model) {
+            let class = dom.get(r).map(|i| i.class()).unwrap_or_default();
+            if breaks && breaks_on_death(db, class) {
+                self.destroy.push(r);
+            } else if class == "BallSocketConstraint" && breaks
+                || class == "AnimationConstraint" && !breaks
+            {
+                set(dom, db, r, "Enabled", Variant::Bool(false));
             }
         }
     }
@@ -1599,9 +1687,13 @@ impl Humanoids {
     }
 
     /// Seats `humanoid` on `seat`: a `SeatWeld` from the seat's top to the
-    /// root (HumanoidSeat `weld`: C0 0.5 up on a 1 stud seat, C1 0.5 down,
-    /// the root facing the seat's way), `Sit`, `SeatPart`, `Occupant`,
-    /// Seated. The character is moved onto the seat first.
+    /// root (HumanoidSeat `weld`: C0 0.5 up on a 1 stud seat, the root
+    /// facing the seat's way), `Sit`, `SeatPart`, `Occupant`, Seated. The
+    /// character is moved onto the seat first. C1 puts the hips (the
+    /// LowerTorso's hip rig attachments) half a stud over the seat: 1.486
+    /// down on Studio's default R15, whose hips are 0.99 under the root; a
+    /// rig without them sits its root 0.5 up (HumanoidSeat's plain-part
+    /// R15).
     pub fn sit(
         &mut self,
         dom: &mut WeakDom,
@@ -1639,7 +1731,9 @@ impl Humanoids {
             ..identity()
         };
         let c0 = translated(turned, [0.0, up, 0.0]);
-        let c1 = translated(turned, [0.0, -0.5, 0.0]);
+        let drop = hip_depth(dom, db, c.model, &root_cf)
+            .map_or(0.5, |d| d + thigh_radius(dom, db, c.model).unwrap_or(0.5));
+        let c1 = translated(turned, [0.0, -drop as f32, 0.0]);
         let target = mul(&mul(&seat_cf, &c0), &inverse(&c1));
         let delta = mul(&target, &inverse(&root_cf));
         for part in descendants(dom, c.model) {
@@ -1661,6 +1755,9 @@ impl Humanoids {
         set(dom, db, humanoid, "SeatPart", Variant::Ref(seat));
         set(dom, db, seat, "Occupant", Variant::Ref(humanoid));
         self.change(humanoid, State::Seated);
+        if let Some(c) = self.characters.get_mut(&humanoid) {
+            c.seated_here = true;
+        }
         self.events.push(signal(
             humanoid,
             "Seated",
@@ -1683,6 +1780,7 @@ impl Humanoids {
         let frame = self.frame;
         if let Some(c) = self.characters.get_mut(&humanoid) {
             c.left_seat = Some(frame);
+            c.seated_here = false;
         }
     }
 
@@ -1732,6 +1830,9 @@ impl Humanoids {
     ) -> Result<CallReply, String> {
         let state_arg = |i: usize| match args.get(i) {
             Some(Arg::Enum { item, .. }) => State::from_name(item).ok_or("bad state".to_owned()),
+            // An enum argument may be given by name.
+            Some(Arg::String(item)) => State::from_name(item)
+                .ok_or("Invalid value for enum 'HumanoidStateType'".to_owned()),
             _ => Err(format!("Argument {} missing or nil", i + 1)),
         };
         match method {
@@ -1758,21 +1859,24 @@ impl Humanoids {
                 let state = state_arg(0)?;
                 let on = matches!(args.get(1), Some(Arg::Bool(true)));
                 self.register(dom, db, humanoid);
-                if let Some(c) = self.characters.get_mut(&humanoid) {
-                    if on {
-                        c.disabled &= !(1 << state.index());
-                    } else {
-                        c.disabled |= 1 << state.index();
-                    }
+                let disabled = match self.characters.get_mut(&humanoid) {
+                    Some(c) => &mut c.disabled,
+                    None => self.disabled.entry(humanoid).or_default(),
+                };
+                if on {
+                    *disabled &= !(1 << state.index());
+                } else {
+                    *disabled |= 1 << state.index();
                 }
                 Ok(CallReply::default())
             }
             "GetStateEnabled" => {
                 let state = state_arg(0)?;
-                let on = self
-                    .characters
-                    .get(&humanoid)
-                    .is_none_or(|c| c.disabled & (1 << state.index()) == 0);
+                let disabled = match self.characters.get(&humanoid) {
+                    Some(c) => c.disabled,
+                    None => self.disabled.get(&humanoid).copied().unwrap_or(0),
+                };
+                let on = disabled & (1 << state.index()) == 0;
                 Ok(CallReply::value(Arg::Bool(on)))
             }
             "Move" => {

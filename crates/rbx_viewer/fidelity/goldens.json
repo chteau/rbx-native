@@ -1,55 +1,55 @@
 {
   "ambient_colour": {
     "about": "Coloured Ambient, OutdoorAmbient and ColorShift, Brightness 1, no environment light",
-    "delta_e": 5.153,
-    "delta_e_p90": 8.95,
-    "ssim": 0.974,
-    "tolerance_delta_e": 0.6000000238418579,
+    "delta_e": 1.11,
+    "delta_e_p90": 1.607,
+    "ssim": 0.992,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "atmosphere": {
     "about": "Atmosphere Density 0.45, Offset 0.3, Glare 0.6, Haze 1.5 toward a 17:00 sun",
-    "delta_e": 1.882,
-    "delta_e_p90": 4.403,
-    "ssim": 0.98,
-    "tolerance_delta_e": 0.28234121203422546,
+    "delta_e": 1.54,
+    "delta_e_p90": 3.666,
+    "ssim": 0.986,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "atmosphere_floor": {
     "about": "Atmosphere Density 0.4, Haze 2, Glare 0.5 over a grey floor seen at a shallow angle",
-    "delta_e": 1.528,
-    "delta_e_p90": 2.841,
-    "ssim": 0.992,
+    "delta_e": 1.38,
+    "delta_e_p90": 2.709,
+    "ssim": 0.994,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "bloom_colour_correction": {
     "about": "Bloom (threshold 0.8) on neon, ColorCorrection tint, contrast and saturation",
-    "delta_e": 3.428,
-    "delta_e_p90": 4.097,
-    "ssim": 0.954,
-    "tolerance_delta_e": 0.514258861541748,
+    "delta_e": 3.424,
+    "delta_e_p90": 4.088,
+    "ssim": 0.955,
+    "tolerance_delta_e": 0.5135564804077148,
     "tolerance_ssim": 0.019999999552965164
   },
   "blur": {
     "about": "BlurEffect Size 10",
-    "delta_e": 1.54,
-    "delta_e_p90": 2.731,
-    "ssim": 0.984,
+    "delta_e": 1.522,
+    "delta_e_p90": 2.721,
+    "ssim": 0.985,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "custom_sky": {
     "about": "The template's Sky skybox, looking up",
     "delta_e": 0.891,
-    "delta_e_p90": 2.202,
+    "delta_e_p90": 2.206,
     "ssim": 0.993,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "decals_textures": {
     "about": "A stretched Decal, a Texture tiled at 2 studs with an offset, a tinted half transparent Texture",
-    "delta_e": 1.611,
+    "delta_e": 1.604,
     "delta_e_p90": 3.101,
     "ssim": 0.989,
     "tolerance_delta_e": 0.25,
@@ -57,58 +57,58 @@
   },
   "default_lighting": {
     "about": "Lighting left at its class defaults, no Sky: Roblox's own defaults",
-    "delta_e": 0.861,
-    "delta_e_p90": 1.24,
+    "delta_e": 0.701,
+    "delta_e_p90": 1.247,
     "ssim": 0.99,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "depth_of_field": {
     "about": "DepthOfField focused at 15 studs, radius 6, far 0.8, near 0.6",
-    "delta_e": 1.741,
-    "delta_e_p90": 3.025,
-    "ssim": 0.97,
-    "tolerance_delta_e": 0.26107996702194214,
+    "delta_e": 1.717,
+    "delta_e_p90": 2.99,
+    "ssim": 0.971,
+    "tolerance_delta_e": 0.25755801796913147,
     "tolerance_ssim": 0.019999999552965164
   },
   "evening": {
     "about": "ClockTime 17.8: sunset colours",
-    "delta_e": 2.274,
-    "delta_e_p90": 3.512,
-    "ssim": 0.984,
-    "tolerance_delta_e": 0.34110936522483826,
+    "delta_e": 2.196,
+    "delta_e_p90": 3.509,
+    "ssim": 0.985,
+    "tolerance_delta_e": 0.32936280965805054,
     "tolerance_ssim": 0.019999999552965164
   },
   "exposure": {
     "about": "ExposureCompensation 1.5",
-    "delta_e": 1.735,
-    "delta_e_p90": 2.817,
-    "ssim": 0.978,
-    "tolerance_delta_e": 0.2602415084838867,
+    "delta_e": 1.746,
+    "delta_e_p90": 2.828,
+    "ssim": 0.982,
+    "tolerance_delta_e": 0.2619483470916748,
     "tolerance_ssim": 0.019999999552965164
   },
   "fog": {
     "about": "Linear fog: FogStart 10, FogEnd 140, FogColor warm",
-    "delta_e": 1.954,
-    "delta_e_p90": 3.667,
+    "delta_e": 1.927,
+    "delta_e_p90": 3.655,
     "ssim": 0.976,
-    "tolerance_delta_e": 0.2931275963783264,
+    "tolerance_delta_e": 0.2890349328517914,
     "tolerance_ssim": 0.019999999552965164
   },
   "game_day_effects": {
     "about": "A white path in the sun under a game's stack of effects: blue Atmosphere, saturated ColorCorrection, strong Bloom, DepthOfField",
-    "delta_e": 1.918,
-    "delta_e_p90": 2.91,
-    "ssim": 0.978,
-    "tolerance_delta_e": 0.2877194583415985,
+    "delta_e": 1.514,
+    "delta_e_p90": 2.188,
+    "ssim": 0.988,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "game_retro_room": {
     "about": "A lobby's look: Voxel mid-morning, Brightness 0.6, no environment light, a grey ColorCorrection and a Retro ColorGradingEffect, inside a room with a doorway",
-    "delta_e": 1.821,
-    "delta_e_p90": 3.283,
-    "ssim": 0.783,
-    "tolerance_delta_e": 0.27318358421325684,
+    "delta_e": 1.431,
+    "delta_e_p90": 2.695,
+    "ssim": 0.818,
+    "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "game_voxel_night": {
@@ -145,9 +145,9 @@
   },
   "gui_fonts": {
     "about": "SourceSans, Builder Sans, Gotham, Arial, Roboto, Fredoka One and an italic, at 32 and 16",
-    "delta_e": 0.551,
-    "delta_e_p90": 0.0,
-    "ssim": 0.972,
+    "delta_e": 0.997,
+    "delta_e_p90": 0.806,
+    "ssim": 0.988,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
@@ -201,10 +201,10 @@
   },
   "latitude": {
     "about": "GeographicLatitude 60 at noon",
-    "delta_e": 1.756,
-    "delta_e_p90": 3.097,
-    "ssim": 0.985,
-    "tolerance_delta_e": 0.2633912265300751,
+    "delta_e": 1.704,
+    "delta_e_p90": 2.995,
+    "ssim": 0.987,
+    "tolerance_delta_e": 0.2555295526981354,
     "tolerance_ssim": 0.019999999552965164
   },
   "light_point_1": {
@@ -212,7 +212,7 @@
     "delta_e": 1.788,
     "delta_e_p90": 4.292,
     "ssim": 0.74,
-    "tolerance_delta_e": 0.26817697286605835,
+    "tolerance_delta_e": 0.26817888021469116,
     "tolerance_ssim": 0.019999999552965164
   },
   "light_point_1_future": {
@@ -225,17 +225,17 @@
   },
   "light_point_4": {
     "about": "PointLight Range 16 Brightness 4 two studs over a white floor",
-    "delta_e": 1.847,
+    "delta_e": 1.804,
     "delta_e_p90": 4.233,
-    "ssim": 0.704,
-    "tolerance_delta_e": 0.27705875039100647,
+    "ssim": 0.706,
+    "tolerance_delta_e": 0.27059805393218994,
     "tolerance_ssim": 0.019999999552965164
   },
   "light_point_4_future": {
     "about": "PointLight Range 16 Brightness 4 two studs over a white floor",
-    "delta_e": 1.07,
+    "delta_e": 1.067,
     "delta_e_p90": 3.964,
-    "ssim": 0.789,
+    "ssim": 0.79,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
@@ -249,7 +249,7 @@
   },
   "light_spot_future": {
     "about": "SpotLight Range 16 Brightness 2 Angle 90 six studs up, facing down",
-    "delta_e": 0.946,
+    "delta_e": 0.943,
     "delta_e_p90": 4.075,
     "ssim": 0.787,
     "tolerance_delta_e": 0.25,
@@ -257,202 +257,202 @@
   },
   "light_surface": {
     "about": "SurfaceLight Range 16 Brightness 2 Angle 90 on a wall's Right face",
-    "delta_e": 1.892,
+    "delta_e": 1.813,
     "delta_e_p90": 4.233,
-    "ssim": 0.722,
-    "tolerance_delta_e": 0.2837408185005188,
+    "ssim": 0.725,
+    "tolerance_delta_e": 0.27190524339675903,
     "tolerance_ssim": 0.019999999552965164
   },
   "light_surface_future": {
     "about": "SurfaceLight Range 16 Brightness 2 Angle 90 on a wall's Right face",
-    "delta_e": 1.245,
-    "delta_e_p90": 4.075,
-    "ssim": 0.769,
+    "delta_e": 1.114,
+    "delta_e_p90": 4.099,
+    "ssim": 0.775,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "local_lights": {
     "about": "Point, spot and surface lights with shadows at night",
-    "delta_e": 4.624,
-    "delta_e_p90": 7.571,
-    "ssim": 0.917,
-    "tolerance_delta_e": 0.6000000238418579,
+    "delta_e": 2.974,
+    "delta_e_p90": 6.621,
+    "ssim": 0.955,
+    "tolerance_delta_e": 0.44613197445869446,
     "tolerance_ssim": 0.019999999552965164
   },
   "local_lights_future": {
     "about": "local_lights under Technology Future",
-    "delta_e": 4.261,
-    "delta_e_p90": 4.527,
-    "ssim": 0.922,
-    "tolerance_delta_e": 0.6000000238418579,
+    "delta_e": 1.927,
+    "delta_e_p90": 3.214,
+    "ssim": 0.969,
+    "tolerance_delta_e": 0.2890475392341614,
     "tolerance_ssim": 0.019999999552965164
   },
   "material_variant_anchor": {
     "about": "The grid MaterialVariant at 4 studs on 5, 7 and 3 stud faces, two equal blocks a fraction of a tile apart",
-    "delta_e": 1.978,
-    "delta_e_p90": 3.373,
-    "ssim": 0.988,
-    "tolerance_delta_e": 0.29667988419532776,
+    "delta_e": 1.966,
+    "delta_e_p90": 3.369,
+    "ssim": 0.989,
+    "tolerance_delta_e": 0.29485055804252625,
     "tolerance_ssim": 0.019999999552965164
   },
   "material_variants": {
     "about": "MaterialVariants with a colour map: StudsPerTile 4, Organic at 8, tinted, and on Metal with a metalness map",
-    "delta_e": 2.542,
-    "delta_e_p90": 5.591,
+    "delta_e": 2.538,
+    "delta_e_p90": 5.584,
     "ssim": 0.969,
-    "tolerance_delta_e": 0.3813232481479645,
+    "tolerance_delta_e": 0.3806585371494293,
     "tolerance_ssim": 0.019999999552965164
   },
   "materials_a": {
     "about": "The first 20 materials on grey slabs",
-    "delta_e": 2.63,
-    "delta_e_p90": 4.113,
+    "delta_e": 2.623,
+    "delta_e_p90": 4.095,
     "ssim": 0.947,
-    "tolerance_delta_e": 0.3944951295852661,
+    "tolerance_delta_e": 0.3934130370616913,
     "tolerance_ssim": 0.019999999552965164
   },
   "materials_b": {
     "about": "The other 19 materials on grey slabs",
-    "delta_e": 2.428,
+    "delta_e": 2.435,
     "delta_e_p90": 3.283,
-    "ssim": 0.961,
-    "tolerance_delta_e": 0.36422115564346313,
+    "ssim": 0.959,
+    "tolerance_delta_e": 0.3651879131793976,
     "tolerance_ssim": 0.019999999552965164
   },
   "morning": {
     "about": "ClockTime 7 on the equator: a low sun in the east",
-    "delta_e": 1.993,
-    "delta_e_p90": 3.665,
+    "delta_e": 1.982,
+    "delta_e_p90": 3.66,
     "ssim": 0.972,
-    "tolerance_delta_e": 0.2990131676197052,
+    "tolerance_delta_e": 0.2973477840423584,
     "tolerance_ssim": 0.019999999552965164
   },
   "night": {
     "about": "ClockTime 0: moon, stars and the night ambient",
-    "delta_e": 1.508,
-    "delta_e_p90": 2.866,
-    "ssim": 0.976,
+    "delta_e": 0.991,
+    "delta_e_p90": 1.769,
+    "ssim": 0.983,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "noob": {
     "about": "The classic noob up close: colours, round head and the default face",
-    "delta_e": 1.853,
-    "delta_e_p90": 3.143,
+    "delta_e": 1.849,
+    "delta_e_p90": 3.132,
     "ssim": 0.986,
-    "tolerance_delta_e": 0.2779427766799927,
+    "tolerance_delta_e": 0.27734923362731934,
     "tolerance_ssim": 0.019999999552965164
   },
   "realistic_style": {
     "about": "LightingStyle Realistic",
-    "delta_e": 1.537,
-    "delta_e_p90": 2.731,
-    "ssim": 0.983,
+    "delta_e": 1.518,
+    "delta_e_p90": 2.721,
+    "ssim": 0.984,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "see_through": {
     "about": "SmoothPlastic orange and blue at Transparency 0 to 0.8 over a black wall and a grey one",
-    "delta_e": 1.78,
-    "delta_e_p90": 3.229,
-    "ssim": 0.965,
-    "tolerance_delta_e": 0.2670578062534332,
+    "delta_e": 1.733,
+    "delta_e_p90": 3.218,
+    "ssim": 0.966,
+    "tolerance_delta_e": 0.2599979341030121,
     "tolerance_ssim": 0.019999999552965164
   },
   "shadows_half": {
     "about": "ShadowSoftness 0.5: poles and a floating slab",
-    "delta_e": 1.961,
-    "delta_e_p90": 2.998,
+    "delta_e": 1.946,
+    "delta_e_p90": 2.99,
     "ssim": 0.983,
-    "tolerance_delta_e": 0.2941027283668518,
+    "tolerance_delta_e": 0.2918589413166046,
     "tolerance_ssim": 0.019999999552965164
   },
   "shadows_hard": {
     "about": "ShadowSoftness 0: poles and a floating slab",
-    "delta_e": 1.966,
-    "delta_e_p90": 2.936,
-    "ssim": 0.983,
-    "tolerance_delta_e": 0.29492953419685364,
+    "delta_e": 1.95,
+    "delta_e_p90": 2.917,
+    "ssim": 0.984,
+    "tolerance_delta_e": 0.29256805777549744,
     "tolerance_ssim": 0.019999999552965164
   },
   "shadows_soft": {
     "about": "ShadowSoftness 1: poles and a floating slab",
-    "delta_e": 1.997,
-    "delta_e_p90": 3.068,
-    "ssim": 0.976,
-    "tolerance_delta_e": 0.2995936870574951,
+    "delta_e": 1.983,
+    "delta_e_p90": 3.05,
+    "ssim": 0.977,
+    "tolerance_delta_e": 0.2973809540271759,
     "tolerance_ssim": 0.019999999552965164
   },
   "special_materials": {
     "about": "Glass, Neon, ForceField, Reflectance, Metal, Foil and overlapping transparency",
-    "delta_e": 1.943,
-    "delta_e_p90": 3.169,
-    "ssim": 0.961,
-    "tolerance_delta_e": 0.2914687693119049,
+    "delta_e": 1.938,
+    "delta_e_p90": 3.154,
+    "ssim": 0.962,
+    "tolerance_delta_e": 0.29066282510757446,
     "tolerance_ssim": 0.019999999552965164
   },
   "studio_baseplate": {
     "about": "Studio's Baseplate template lighting with its Sky, Atmosphere, SunRays and Bloom",
-    "delta_e": 1.741,
-    "delta_e_p90": 3.623,
+    "delta_e": 1.716,
+    "delta_e_p90": 3.573,
     "ssim": 0.984,
-    "tolerance_delta_e": 0.2611735761165619,
+    "tolerance_delta_e": 0.2574411928653717,
     "tolerance_ssim": 0.019999999552965164
   },
   "studio_future": {
     "about": "The template's Lighting values under Technology Future",
-    "delta_e": 1.537,
-    "delta_e_p90": 2.731,
-    "ssim": 0.983,
+    "delta_e": 1.518,
+    "delta_e_p90": 2.721,
+    "ssim": 0.984,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "studio_lighting": {
     "about": "The template's Lighting values alone, default sky",
-    "delta_e": 1.537,
-    "delta_e_p90": 2.731,
-    "ssim": 0.983,
+    "delta_e": 1.518,
+    "delta_e_p90": 2.721,
+    "ssim": 0.984,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "studs": {
     "about": "Smooth, Studs, Inlet, Universal, Weld and Glue tops and fronts, and a studded plate",
-    "delta_e": 2.094,
-    "delta_e_p90": 3.481,
+    "delta_e": 2.082,
+    "delta_e_p90": 3.455,
     "ssim": 0.943,
-    "tolerance_delta_e": 0.3141144812107086,
+    "tolerance_delta_e": 0.31234729290008545,
     "tolerance_ssim": 0.019999999552965164
   },
   "sun_rays": {
     "about": "SunRaysEffect Intensity 0.3, Spread 0.8 toward a 17:00 sun past pillars",
-    "delta_e": 3.296,
-    "delta_e_p90": 5.569,
+    "delta_e": 3.251,
+    "delta_e_p90": 5.565,
     "ssim": 0.977,
-    "tolerance_delta_e": 0.49445998668670654,
+    "tolerance_delta_e": 0.4876983165740967,
     "tolerance_ssim": 0.019999999552965164
   },
   "surface_appearance": {
     "about": "A MeshPart with its TextureID, and SurfaceAppearances: Overlay tinted, Transparency, metalness and roughness maps",
-    "delta_e": 1.974,
-    "delta_e_p90": 3.202,
-    "ssim": 0.981,
-    "tolerance_delta_e": 0.29610639810562134,
+    "delta_e": 1.942,
+    "delta_e_p90": 3.183,
+    "ssim": 0.982,
+    "tolerance_delta_e": 0.2913132905960083,
     "tolerance_ssim": 0.019999999552965164
   },
   "template_spawn": {
     "about": "The Baseplate template's textured floor and SpawnLocation decal, as Play opens",
-    "delta_e": 2.21,
-    "delta_e_p90": 4.246,
+    "delta_e": 2.207,
+    "delta_e_p90": 4.238,
     "ssim": 0.986,
-    "tolerance_delta_e": 0.3314419090747833,
+    "tolerance_delta_e": 0.3309827446937561,
     "tolerance_ssim": 0.019999999552965164
   },
   "text_boxes": {
     "about": "TextBoxes and TextLabels whose text overflows: placeholder, alignment, ClipsDescendants, TextTruncate",
-    "delta_e": 2.104,
-    "delta_e_p90": 3.092,
-    "ssim": 0.944,
-    "tolerance_delta_e": 0.31558558344841003,
+    "delta_e": 2.096,
+    "delta_e_p90": 3.082,
+    "ssim": 0.945,
+    "tolerance_delta_e": 0.3143902122974396,
     "tolerance_ssim": 0.019999999552965164
   },
   "text_sizes": {
@@ -465,9 +465,9 @@
   },
   "texture_blend": {
     "about": "Blue tinted and untinted Textures at Transparency 0, 0.25, 0.5 and 0.75 over red parts",
-    "delta_e": 1.641,
+    "delta_e": 1.636,
     "delta_e_p90": 3.101,
-    "ssim": 0.983,
+    "ssim": 0.984,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
@@ -490,7 +490,7 @@
   "tone_ambient_voxel": {
     "about": "tone_ambient in a place that leaves Technology and LightingStyle at their defaults",
     "delta_e": 0.877,
-    "delta_e_p90": 1.389,
+    "delta_e_p90": 1.388,
     "ssim": 0.994,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
@@ -498,17 +498,17 @@
   "tone_ambient_voxel_retro": {
     "about": "tone_ambient_voxel under a ColorGradingEffect with TonemapperPreset Retro",
     "delta_e": 0.877,
-    "delta_e_p90": 1.389,
+    "delta_e_p90": 1.388,
     "ssim": 0.994,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_exposure": {
     "about": "The ramp under an overhead sun, Brightness 1, ExposureCompensation 2",
-    "delta_e": 2.241,
+    "delta_e": 2.216,
     "delta_e_p90": 3.736,
-    "ssim": 0.985,
-    "tolerance_delta_e": 0.3361034095287323,
+    "ssim": 0.986,
+    "tolerance_delta_e": 0.33243733644485474,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sky": {
@@ -521,24 +521,24 @@
   },
   "tone_sun_1": {
     "about": "The ramp under an overhead sun, Brightness 1",
-    "delta_e": 0.758,
-    "delta_e_p90": 1.188,
+    "delta_e": 0.774,
+    "delta_e_p90": 1.211,
     "ssim": 0.996,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_15": {
     "about": "tone_sun_2 with the sun 15 degrees up",
-    "delta_e": 0.801,
-    "delta_e_p90": 1.192,
-    "ssim": 0.989,
+    "delta_e": 0.807,
+    "delta_e_p90": 1.2,
+    "ssim": 0.988,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_2": {
     "about": "The ramp under an overhead sun, Brightness 2",
-    "delta_e": 0.751,
-    "delta_e_p90": 1.163,
+    "delta_e": 0.763,
+    "delta_e_p90": 1.182,
     "ssim": 0.996,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
@@ -546,96 +546,96 @@
   "tone_sun_2_retro": {
     "about": "tone_sun_2 under a ColorGradingEffect with TonemapperPreset Retro",
     "delta_e": 0.879,
-    "delta_e_p90": 1.427,
-    "ssim": 0.994,
+    "delta_e_p90": 1.428,
+    "ssim": 0.995,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_2_voxel": {
     "about": "tone_sun_2 in a place that leaves Technology and LightingStyle at their defaults",
     "delta_e": 0.879,
-    "delta_e_p90": 1.427,
-    "ssim": 0.994,
+    "delta_e_p90": 1.428,
+    "ssim": 0.995,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_2_voxel_retro": {
     "about": "tone_sun_2_voxel under a ColorGradingEffect with TonemapperPreset Retro",
     "delta_e": 0.879,
-    "delta_e_p90": 1.427,
-    "ssim": 0.994,
+    "delta_e_p90": 1.428,
+    "ssim": 0.995,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_30": {
     "about": "tone_sun_2 with the sun 30 degrees up",
-    "delta_e": 0.799,
-    "delta_e_p90": 1.182,
-    "ssim": 0.989,
+    "delta_e": 0.801,
+    "delta_e_p90": 1.183,
+    "ssim": 0.99,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_4": {
     "about": "The ramp under an overhead sun, Brightness 4",
-    "delta_e": 0.836,
-    "delta_e_p90": 1.212,
-    "ssim": 0.991,
+    "delta_e": 0.773,
+    "delta_e_p90": 1.188,
+    "ssim": 0.996,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_5": {
     "about": "tone_sun_2 with the sun 5 degrees up",
-    "delta_e": 3.021,
-    "delta_e_p90": 4.094,
+    "delta_e": 3.028,
+    "delta_e_p90": 4.102,
     "ssim": 0.984,
-    "tolerance_delta_e": 0.4531571567058563,
+    "tolerance_delta_e": 0.4541817009449005,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_60": {
     "about": "tone_sun_2 with the sun 60 degrees up",
-    "delta_e": 0.775,
-    "delta_e_p90": 1.18,
+    "delta_e": 0.774,
+    "delta_e_p90": 1.181,
     "ssim": 0.991,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_8": {
     "about": "The ramp under an overhead sun, Brightness 8",
-    "delta_e": 0.88,
-    "delta_e_p90": 1.255,
-    "ssim": 0.992,
+    "delta_e": 0.821,
+    "delta_e_p90": 1.216,
+    "ssim": 0.994,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "tone_sun_8_voxel_retro": {
     "about": "The ramp under an overhead sun, Brightness 8, Voxel, TonemapperPreset Retro",
-    "delta_e": 1.075,
-    "delta_e_p90": 1.557,
-    "ssim": 0.987,
+    "delta_e": 1.056,
+    "delta_e_p90": 1.539,
+    "ssim": 0.988,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_clear": {
     "about": "12 studs under water at WaterTransparency 1",
-    "delta_e": 5.597,
-    "delta_e_p90": 12.944,
-    "ssim": 0.74,
+    "delta_e": 5.591,
+    "delta_e_p90": 13.05,
+    "ssim": 0.726,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_deep": {
     "about": "Near the floor, 44 studs under water, Terrain's default water",
-    "delta_e": 6.91,
+    "delta_e": 6.873,
     "delta_e_p90": 15.759,
-    "ssim": 0.741,
+    "ssim": 0.738,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_default": {
     "about": "12 studs under water with Terrain's default WaterColor and WaterTransparency 0.3",
-    "delta_e": 4.583,
-    "delta_e_p90": 10.666,
-    "ssim": 0.767,
+    "delta_e": 4.555,
+    "delta_e_p90": 10.667,
+    "ssim": 0.755,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
@@ -649,41 +649,41 @@
   },
   "underwater_red": {
     "about": "12 studs under water, WaterColor 200 40 40, WaterTransparency 0.6",
-    "delta_e": 7.142,
-    "delta_e_p90": 16.233,
-    "ssim": 0.791,
+    "delta_e": 7.086,
+    "delta_e_p90": 16.244,
+    "ssim": 0.782,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_t10": {
     "about": "12 studs under water at WaterTransparency 0.1",
-    "delta_e": 4.277,
-    "delta_e_p90": 8.518,
-    "ssim": 0.847,
+    "delta_e": 4.257,
+    "delta_e_p90": 8.523,
+    "ssim": 0.841,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_t45": {
     "about": "12 studs under water at WaterTransparency 0.45",
-    "delta_e": 4.75,
-    "delta_e_p90": 11.257,
-    "ssim": 0.756,
+    "delta_e": 4.727,
+    "delta_e_p90": 11.247,
+    "ssim": 0.743,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "underwater_up": {
     "about": "6 studs under, looking up through the still surface at a yellow block over it",
-    "delta_e": 8.555,
-    "delta_e_p90": 15.487,
-    "ssim": 0.671,
+    "delta_e": 8.528,
+    "delta_e_p90": 16.149,
+    "ssim": 0.661,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   },
   "water_from_above": {
     "about": "The same pool from 10 studs over its still surface",
-    "delta_e": 7.875,
-    "delta_e_p90": 11.619,
-    "ssim": 0.691,
+    "delta_e": 7.928,
+    "delta_e_p90": 11.663,
+    "ssim": 0.702,
     "tolerance_delta_e": 0.6000000238418579,
     "tolerance_ssim": 0.019999999552965164
   }

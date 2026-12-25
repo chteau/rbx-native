@@ -150,6 +150,7 @@ impl Loaded {
                 break;
             }
             self.want(&nested);
+            self.nested.extend(nested.iter().cloned());
             let (more, more_warnings) = resident.bytes(&nested);
             warnings.extend(more_warnings);
             let failed = resident.failed_bytes(&nested);
@@ -176,7 +177,7 @@ impl Loaded {
             Vec::new()
         };
         self.want(&references);
-        let (images, warnings) = resident.images(&references);
+        let (images, warnings) = resident.material_maps(&references);
         self.scene.resolve_materials(images);
         warnings
     }
@@ -186,7 +187,7 @@ impl Loaded {
     /// Nothing here can fail the run: with `--no-textures`, with no network,
     /// or with an asset that refuses to decode, the viewer falls back to the
     /// plain boxes it has always drawn.
-    pub(super) fn resolve_decor(&mut self, resident: &mut Resident) -> Vec<String> {
+    pub(crate) fn resolve_decor(&mut self, resident: &mut Resident) -> Vec<String> {
         let references = self.decor_plan.references();
         if references.is_empty() {
             return Vec::new();
@@ -227,7 +228,27 @@ impl Loaded {
     /// nothing left to report. A streaming loader reports these through
     /// `Resident::poll` instead, so this return value is what a *blocking*
     /// one (the CLI viewer, and every test) would otherwise lose.
-    fn resolve_effect_images(&mut self, resident: &mut Resident) -> Vec<String> {
+    pub(crate) fn resolve_effect_images(&mut self, resident: &mut Resident) -> Vec<String> {
+        let mut references = self.effect_images();
+        let mut seen: HashSet<AssetRef> = references.iter().cloned().collect();
+        for reference in self.scene.gui_assets() {
+            if reference != AssetRef::Empty && seen.insert(reference.clone()) {
+                references.push(reference);
+            }
+        }
+
+        if references.is_empty() {
+            self.images.clear();
+            return Vec::new();
+        }
+        self.want(&references);
+        let (_, warnings) = resident.images(&references);
+        self.images = resident.answered(&references);
+        warnings
+    }
+
+    /// The images particles, beams, trails and adornments are drawn with.
+    pub(super) fn effect_images(&self) -> Vec<AssetRef> {
         let mut references: Vec<AssetRef> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut push = |reference: &AssetRef| {
@@ -250,18 +271,7 @@ impl Loaded {
         for reference in &self.scene.adornment_images() {
             push(reference);
         }
-        for reference in &self.scene.gui_assets() {
-            push(reference);
-        }
-
-        if references.is_empty() {
-            self.images.clear();
-            return Vec::new();
-        }
-        self.want(&references);
-        let (_, warnings) = resident.images(&references);
-        self.images = resident.answered(&references);
-        warnings
+        references
     }
 
     /// Asks for the images the freshly re-planned GUI trees name, and joins

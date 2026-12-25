@@ -1,6 +1,7 @@
 //! Tree walks that `WeakDom` does not expose directly.
 
 use rbx_dom::{Ref, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 /// An instance's parent, from the DOM's own reverse edges: an instance with no
 /// parent can still have children, and those are out of reach of a walk from
@@ -49,6 +50,17 @@ pub(crate) fn is_ancestor_of(dom: &WeakDom, ancestor: Ref, target: Ref) -> bool 
         at = parent_of(dom, current);
     }
     false
+}
+
+/// Whether `target` is in the place, under `game`. Services and unparented
+/// instances are both DOM roots, so it is when its topmost ancestor (or it
+/// itself) is a service.
+pub(crate) fn in_place(dom: &WeakDom, db: &ReflectionDatabase, target: Ref) -> bool {
+    let mut top = target;
+    while let Some(parent) = parent_of(dom, top) {
+        top = parent;
+    }
+    dom.get(top).is_some_and(|i| db.is_service(i.class()))
 }
 
 /// Depth-first pre-order descendants, the order Roblox's `GetDescendants` uses.
@@ -124,7 +136,7 @@ pub(crate) fn archivable(dom: &WeakDom, referent: Ref) -> bool {
     dom.get_or_destroyed(referent).is_none_or(|instance| {
         !["archivable", "Archivable"].iter().any(|key| {
             matches!(
-                instance.properties().get(*key),
+                instance.properties().get(key),
                 Some(rbx_dom::Variant::Bool(false))
             )
         })
@@ -133,7 +145,7 @@ pub(crate) fn archivable(dom: &WeakDom, referent: Ref) -> bool {
 
 /// Copies a subtree under fresh referents, the way `Instance:Clone` does: a
 /// reference to an instance inside the copied subtree (a joint's `Part0`, a
-/// model's `PrimaryPart`) points at its copy; one outside stays as it was,
+/// model's `PrimaryPart`, an `Instance` attribute) points at its copy; one outside stays as it was,
 /// and so does one to a descendant left out for not being `Archivable`.
 /// Returns the copy, and each original's copy.
 pub(crate) fn deep_clone(
@@ -147,10 +159,14 @@ pub(crate) fn deep_clone(
         let Some(instance) = dom.get_mut(*new) else {
             continue;
         };
-        for value in instance.properties_mut().values_mut() {
+        for (name, value) in instance.properties_mut().iter_mut() {
+            let moved = |target: Ref| copies.get(&target).copied().unwrap_or(target);
             if let rbx_dom::Variant::Ref(target) = value {
-                if let Some(moved) = copies.get(target) {
-                    *target = *moved;
+                *target = moved(*target);
+            } else if name == "AttributesSerialize" {
+                let blob = rbx_dom::attributes::remap_refs(value, |target| Some(moved(target)));
+                if let Some(blob) = blob {
+                    *value = blob;
                 }
             }
         }

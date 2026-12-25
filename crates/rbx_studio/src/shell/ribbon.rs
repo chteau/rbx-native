@@ -32,7 +32,7 @@ use crate::transform::Tool;
 
 use super::layout::BarPlace;
 use super::menu::{self, MenuId};
-use super::play::{session::StopReason, Phase};
+use super::play::Phase;
 use super::Shell;
 
 mod commands;
@@ -290,81 +290,9 @@ impl Shell {
     }
 }
 
-/// A primary or destructive tile's 44x44 floor (WCAG 2.5.5), whatever the
-/// UI scale or Large Click Targets say.
-pub(super) fn primary(id: &'static str, tile: Stateful<Div>) -> Stateful<Div> {
-    tile.debug_selector(|| id.into())
-        .min_w(tokens::primary_target())
-        .min_h(tokens::primary_target())
-}
-
 /// `ROADMAP.md`'s Play/Test section still lists the sandbox-place design
 /// all of these would need as open.
 impl Shell {
-    /// Studio's "Current: Client / Server" switch: which game tree the
-    /// Explorer and Properties show while a test runs.
-    fn view_tile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        use super::local_run::windows::Role;
-        use super::play::live::View;
-        // Server & Clients: the Server window can show the first player's
-        // client; a player window shows its own.
-        match self.local_run_role() {
-            Some(Role::Server { client_view }) => {
-                let (icon, label) = if client_view {
-                    (IconName::Globe, t!("ribbon-view-current-client"))
-                } else {
-                    (IconName::Server, t!("ribbon-view-current-server"))
-                };
-                return tile(&self.ribbon_nav, "ribbon-view", icon, label, cx)
-                    .tooltip(|window, cx| {
-                        super::tooltip::text(t!("ribbon-view-switch-tooltip"), window, cx)
-                    })
-                    .on_click(
-                        cx.listener(|shell, _, _, cx| shell.local_run_toggle_server_view(cx)),
-                    );
-            }
-            Some(Role::Player) => {
-                return unavailable_tile(
-                    "ribbon-view",
-                    IconName::Globe,
-                    t!("ribbon-view-client"),
-                    t!("ribbon-view-player-reason"),
-                );
-            }
-            _ => {}
-        }
-        // Play (local): the server, then each local player's client.
-        if let Some((peer, label)) = self.local_run_view() {
-            let icon = match peer {
-                rbx_sim::Peer::Server => IconName::Server,
-                rbx_sim::Peer::Client(_) => IconName::Globe,
-            };
-            let tile = base_tile("ribbon-view", icon, SharedString::from(label.clone()), true);
-            return self
-                .ribbon_nav
-                .claim(tile, cx)
-                .tooltip(move |window, cx| {
-                    super::tooltip::text(t!("ribbon-view-next-tooltip", view = label), window, cx)
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_next_view(cx)));
-        }
-        let view = self.play.live.view;
-        let (icon, label) = match view {
-            View::Client => (IconName::Globe, t!("ribbon-view-client")),
-            View::Server => (IconName::Server, t!("ribbon-view-server")),
-        };
-        if self.play.phase == Phase::Running {
-            let next = match view {
-                View::Client => View::Server,
-                View::Server => View::Client,
-            };
-            tile(&self.ribbon_nav, "ribbon-view", icon, label, cx)
-                .on_click(cx.listener(move |shell, _, _, cx| shell.live_set_view(next, cx)))
-        } else {
-            unavailable_tile("ribbon-view", icon, label, t!("ribbon-reason-no-test"))
-        }
-    }
-
     /// The running game's numbers beside the test tiles: one row per side
     /// (`play::session::stats_line`), every number in the row's tooltip.
     /// Nothing while no test runs.
@@ -419,77 +347,13 @@ impl Shell {
         )
     }
 
+    /// What the Test tab keeps once Play, Pause, Stop and the view switch
+    /// live in the bar above the ribbon (`play_bar`) and the device and
+    /// network simulators over the 3D view (`viewport_strip`).
     fn test_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
-        let local_active = self.local_run_active();
         let legacy = self.play.client == super::PlayClient::Legacy;
-        let play = if local_active {
-            unavailable_tile(
-                "ribbon-play",
-                IconName::Play,
-                t!("ribbon-play"),
-                t!("ribbon-reason-local-run-running"),
-            )
-        } else if self.play.live.local.starting {
-            unavailable_tile(
-                "ribbon-play",
-                IconName::Play,
-                t!("ribbon-play"),
-                t!("ribbon-reason-local-run-already"),
-            )
-        } else if idle && legacy && rbx_net::is_offline() {
-            let why = t!("ribbon-play-offline-tooltip");
-            base_tile("ribbon-play", IconName::Play, t!("ribbon-play"), false)
-                .tooltip(move |window, cx| super::tooltip::text(why, window, cx))
-        } else if idle {
-            let tip = if legacy {
-                t!("ribbon-play-legacy-tooltip")
-            } else {
-                t!("ribbon-play-tooltip")
-            };
-            tile(nav, "ribbon-play", IconName::Play, t!("ribbon-play"), cx)
-                .tooltip(move |window, cx| super::tooltip::text(tip, window, cx))
-                .on_click(cx.listener(|shell, _, window, cx| shell.play_start(window, cx)))
-        } else {
-            unavailable_tile(
-                "ribbon-play",
-                IconName::Play,
-                t!("ribbon-play"),
-                t!("ribbon-reason-test-running"),
-            )
-        };
-        // Playing someone else's session: only its host ends it.
-        let stop = if self.local_run_remote_viewer() {
-            tile(nav, "ribbon-stop", IconName::LogOut, t!("ribbon-leave"), cx)
-                .tooltip(|window, cx| super::tooltip::text(t!("ribbon-leave-tooltip"), window, cx))
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
-        } else if self.local_run_role().is_some() {
-            tile(
-                nav,
-                "ribbon-stop",
-                IconName::Square,
-                t!("ribbon-end-session"),
-                cx,
-            )
-            .tooltip(|window, cx| {
-                super::tooltip::text(t!("ribbon-end-session-tooltip"), window, cx)
-            })
-            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
-        } else if local_active || self.play.live.local.starting {
-            tile(nav, "ribbon-stop", IconName::Square, t!("ribbon-stop"), cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_stop(cx)))
-        } else if idle {
-            unavailable_tile(
-                "ribbon-stop",
-                IconName::Square,
-                t!("ribbon-stop"),
-                t!("ribbon-reason-nothing-running"),
-            )
-        } else {
-            tile(nav, "ribbon-stop", IconName::Square, t!("ribbon-stop"), cx)
-                .on_click(cx.listener(|shell, _, _, cx| shell.play_stop(StopReason::Stopped, cx)))
-        };
         let invite = if self.play.job_id.is_some() {
             tile(
                 nav,
@@ -507,36 +371,19 @@ impl Shell {
                 t!("ribbon-reason-no-server"),
             )
         };
-        let (mut play, mut stop, mut invite) = (Some(play), Some(stop), Some(invite));
-        let mut stacks = Some(self.local_run_stacks(cx).map(Some));
+        let mut invite = Some(invite);
         let mut tiles = Vec::new();
         for slot in test_tile_order() {
-            let mut stack_at = |i: usize| stacks.as_mut().and_then(|s| s[i].take());
             let element = match slot {
-                TestTile::Play => play
-                    .take()
-                    .map(|t| primary("ribbon-play", t).into_any_element()),
-                TestTile::PlayHere => stack_at(0),
-                TestTile::ServerClients => stack_at(1),
-                TestTile::Replay => stack_at(2),
-                // Stop is a tile of its own rather than a third stack row:
-                // three rows in an 80px ribbon are ~25px each, and Stop is
-                // the control a person reaches for in a hurry.
-                TestTile::Stop => stop
-                    .take()
-                    .map(|t| primary("ribbon-stop", t).into_any_element()),
+                TestTile::Replay => Some(self.replay_stack(cx)),
                 // The real server's join link: the legacy client only.
                 TestTile::Invite => invite
                     .take()
                     .filter(|_| legacy || !idle)
                     .map(IntoElement::into_any_element),
-                TestTile::View => Some(self.view_tile(cx).into_any_element()),
                 TestTile::Players => Some(self.players_tile(cx)),
                 TestTile::Data => Some(self.data_tile(cx)),
                 TestTile::Offline => Some(self.offline_tile(cx)),
-                TestTile::Network => Some(self.network_tile(cx)),
-                TestTile::Device => Some(self.device_tile(cx)),
-                TestTile::Controller => Some(self.controller_tile(cx).into_any_element()),
             };
             tiles.extend(element);
         }
@@ -544,108 +391,9 @@ impl Shell {
         tiles
     }
 
-    /// Local Run's three stacks: Play Here over Run, Server & Clients over
-    /// Pause, Replay over Save run.
-    fn local_run_stacks(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
+    /// Replay over Save run.
+    fn replay_stack(&self, cx: &mut Context<Self>) -> AnyElement {
         let nav = &self.ribbon_nav;
-        let idle = self.play.phase == Phase::Idle;
-        let local_active = self.local_run_active();
-        // Paused, the Run row steps the game one frame at a time.
-        let run = if local_active && self.local_run_paused() {
-            live_stack_row(
-                nav,
-                "ribbon-run",
-                IconName::SkipForward,
-                t!("ribbon-step"),
-                cx,
-            )
-            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-step-tooltip"), window, cx))
-            .on_click(cx.listener(|shell, _, _, cx| shell.local_run_step_frame(cx)))
-        } else if local_active {
-            unavailable_row(
-                "ribbon-run",
-                IconName::SquarePlay,
-                t!("ribbon-run"),
-                t!("ribbon-reason-local-run-already"),
-            )
-        } else if idle {
-            live_stack_row(
-                nav,
-                "ribbon-run",
-                IconName::SquarePlay,
-                t!("ribbon-run"),
-                cx,
-            )
-            .on_click(cx.listener(|shell, _, _, cx| shell.run_local(cx)))
-        } else {
-            unavailable_row(
-                "ribbon-run",
-                IconName::SquarePlay,
-                t!("ribbon-run"),
-                t!("ribbon-reason-test-running"),
-            )
-        };
-        let play_here = if local_active || self.play.live.local.starting {
-            unavailable_row(
-                "ribbon-play-here",
-                IconName::PersonStanding,
-                t!("ribbon-play-here"),
-                t!("ribbon-reason-local-run-already"),
-            )
-        } else if idle {
-            live_stack_row(
-                nav,
-                "ribbon-play-here",
-                IconName::PersonStanding,
-                t!("ribbon-play-here"),
-                cx,
-            )
-            .tooltip(|window, cx| super::tooltip::text(t!("ribbon-play-here-tooltip"), window, cx))
-            .on_click(cx.listener(|shell, _, _, cx| shell.play_here(cx)))
-        } else {
-            unavailable_row(
-                "ribbon-play-here",
-                IconName::PersonStanding,
-                t!("ribbon-play-here"),
-                t!("ribbon-reason-test-running"),
-            )
-        };
-        let server_clients = if idle && !local_active {
-            live_stack_row(
-                nav,
-                "ribbon-server-clients",
-                IconName::Users,
-                t!("ribbon-server-clients"),
-                cx,
-            )
-            .tooltip(|window, cx| {
-                super::tooltip::text(t!("ribbon-server-clients-tooltip"), window, cx)
-            })
-            .on_click(cx.listener(|shell, _, _, cx| shell.server_and_clients(cx)))
-        } else {
-            unavailable_row(
-                "ribbon-server-clients",
-                IconName::Users,
-                t!("ribbon-server-clients"),
-                t!("ribbon-reason-test-running"),
-            )
-        };
-        let pause = if local_active {
-            let paused = self.local_run_paused();
-            live_stack_row(nav, "ribbon-pause", IconName::Pause, t!("ribbon-pause"), cx)
-                .when(paused, |this| {
-                    this.bg(tokens::accent_soft())
-                        .text_color(tokens::check_on())
-                })
-                .on_click(cx.listener(|shell, _, _, cx| shell.local_run_pause(cx)))
-        } else {
-            unavailable_row(
-                "ribbon-pause",
-                IconName::Pause,
-                t!("ribbon-pause"),
-                t!("ribbon-reason-no-run-to-pause"),
-            )
-        };
         // Every Local Run is recorded: Replay plays it back frame for
         // frame, Save run keeps its recording.
         let recorded = self.local_run_has_recording();
@@ -689,11 +437,7 @@ impl Shell {
                 t!("ribbon-reason-run-first"),
             )
         };
-        [
-            stack(vec![play_here, run]).into_any_element(),
-            stack(vec![server_clients, pause]).into_any_element(),
-            stack(vec![replay, save_recording]).into_any_element(),
-        ]
+        stack(vec![replay, save_recording]).into_any_element()
     }
 }
 
@@ -836,72 +580,21 @@ impl Shell {
         )
         .into_any_element()
     }
-
-    /// Test › Controller: the Controller Emulator window.
-    fn controller_tile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        tile(
-            &self.ribbon_nav,
-            "ribbon-controller",
-            IconName::Gamepad2,
-            t!("ribbon-controller"),
-            cx,
-        )
-        .on_click(cx.listener(|shell, _, _, cx| shell.open_controller_emulator(cx)))
-    }
 }
 
 /// The Test tab's tiles, in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TestTile {
-    Play,
-    PlayHere,
-    ServerClients,
     Replay,
-    Stop,
     Invite,
-    View,
     Players,
     Data,
     Offline,
-    Network,
-    Device,
-    Controller,
 }
 
 pub(super) fn test_tile_order() -> Vec<TestTile> {
     use TestTile::*;
-    vec![
-        Play,
-        PlayHere,
-        ServerClients,
-        Replay,
-        Stop,
-        Invite,
-        View,
-        Players,
-        Data,
-        Offline,
-        Network,
-        Device,
-        Controller,
-    ]
-}
-
-/// The Play and Stop tiles in isolation, for the 44x44 layout check.
-#[cfg(test)]
-fn test_tiles() -> Vec<AnyElement> {
-    vec![
-        primary(
-            "ribbon-play",
-            unavailable_tile("ribbon-play", IconName::Play, "Play", "test"),
-        )
-        .into_any_element(),
-        primary(
-            "ribbon-stop",
-            unavailable_tile("ribbon-stop", IconName::Square, "Stop", "test"),
-        )
-        .into_any_element(),
-    ]
+    vec![Replay, Invite, Players, Data, Offline]
 }
 
 /// The tooltip of the Show UI tile for the overlay's current state.

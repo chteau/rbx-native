@@ -8,6 +8,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
+use crate::camera::Frustum;
 use crate::gpu::BufferInit;
 use crate::lighting::LocalLight;
 
@@ -111,9 +112,24 @@ pub(in crate::renderer) fn nearest(all: &[LocalLight], eye: Vec3, cap: usize) ->
     order.into_iter().map(|index| all[index]).collect()
 }
 
+/// How far past its `Range` a voxel-lit light shines, as `VOXEL_REACH` in
+/// lights.wgsl. A light under Future stops at its `Range`.
+const VOXEL_REACH: f32 = 1.3;
+
+/// Where in `lights` the ones that can reach anything `frustum` shows are.
+pub(in crate::renderer) fn reaching(lights: &[LocalLight], frustum: &Frustum) -> Vec<usize> {
+    let reach =
+        |light: &LocalLight| light.range * VOXEL_REACH + light.face_u.length() + light.face_v.abs();
+    (0..lights.len())
+        .filter(|&index| frustum.visible(lights[index].position, reach(&lights[index])))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::{Camera, Pose, Viewpoint};
+    use crate::scene::tests_support::bounds_from;
 
     /// What `LocalLight` in lighting.wgsl declares, and the alignment WGSL gives
     /// a struct of `vec4`s in a storage array.
@@ -177,5 +193,34 @@ mod tests {
         assert_eq!(kept, vec![all[1], all[2]]);
         assert_eq!(nearest(&all, Vec3::ZERO, 8).len(), 4);
         assert!(nearest(&all, Vec3::ZERO, 0).is_empty());
+    }
+
+    #[test]
+    fn only_the_lights_reaching_into_the_view_are_looped_over() {
+        let camera = Camera::framing(&bounds_from(Vec3::splat(-10.0), Vec3::splat(10.0)));
+        // Looking down -X, so `at`'s axis runs from ahead to behind.
+        let pose = Pose {
+            position: Vec3::ZERO,
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            fov_degrees: 70.0,
+            ortho_scale: 20.0,
+        };
+        let frustum = Frustum::new(&camera, Viewpoint::Free(pose), 1.0);
+        let (ahead, behind, just_behind) = (at(-40.0, 8.0), at(40.0, 8.0), at(10.0, 8.0));
+        let kept = reaching(&[ahead, behind, just_behind], &frustum);
+        // 10 studs back is past its Range of 8, but not past 1.3 times it.
+        assert_eq!(kept, vec![0, 2]);
+
+        // A wide face reaches further than its centre does.
+        let mut panel = behind;
+        panel.face_u = Vec3::X * 35.0;
+        assert_eq!(reaching(&[panel], &frustum), vec![0]);
+    }
+
+    #[test]
+    fn the_reach_is_the_shader_s_own() {
+        let shader = include_str!("../lights.wgsl");
+        assert!(shader.contains(&format!("const VOXEL_REACH: f32 = {VOXEL_REACH};")));
     }
 }

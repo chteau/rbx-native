@@ -8,6 +8,7 @@ mod animation;
 mod argon_diff_window;
 mod argon_sync;
 mod asset_manager;
+mod asset_place;
 mod attributes_panel;
 mod avatar_dock;
 mod bars;
@@ -58,8 +59,11 @@ mod loren_dupes;
 mod loren_panel;
 mod luau_lsp;
 mod mcp;
+#[cfg(test)]
+pub(crate) use mcp::VIEWS;
 mod menu;
 mod menu_commands;
+mod modeling;
 mod native_tc;
 mod open_place;
 mod output;
@@ -72,6 +76,7 @@ mod permissions;
 mod pivot;
 mod place_merge;
 mod play;
+mod play_bar;
 mod play_sandbox;
 mod playtests;
 mod plugins;
@@ -104,6 +109,7 @@ pub(crate) use layout::{
     edge_from_key, edge_key, BarPlace, Bars, Edge, Panel, SavedEdge, SavedGroup, SavedLayout,
     Toolbar, FLOAT_START,
 };
+pub(crate) use modeling::BETA_ID as MODELING_BETA_ID;
 pub(crate) use play::copy_name::DEFAULT as PLAY_COPY_NAME_DEFAULT;
 pub(crate) use play::PlayClient;
 pub(crate) use playtests::DEFAULT_RATE_HZ as PLAYTEST_RATE_DEFAULT;
@@ -118,6 +124,7 @@ pub(crate) use settings_window::open::{
 };
 pub(crate) use team_presence::key_arrived;
 pub(crate) use ugc::VISUAL_BETA_ID as UGC_VISUAL_BETA_ID;
+pub(crate) use vfx::BETA_ID as VFX_BETA_ID;
 pub(crate) use video_upload::{enabled as video_upload_enabled, BETA_ID as VIDEO_UPLOADS_BETA_ID};
 pub(crate) use view_snap::PresetView;
 mod toolbox;
@@ -163,9 +170,11 @@ pub(crate) mod tooltip;
 mod ugc;
 mod ui_editor;
 mod update_planning;
+mod vfx;
 mod video_upload;
 mod view_snap;
 mod viewport_dock;
+mod viewport_strip;
 mod wally_dock;
 mod wally_sync;
 mod workspace;
@@ -408,6 +417,8 @@ pub(crate) struct Shell {
     explorer_icons: explorer_icons::ExplorerIcons,
     /// What a running game has left the Explorer's rows behind by.
     explorer_lag: explorer_lag::ExplorerLag,
+    /// What a handle drag can snap onto, read when one starts.
+    snap_neighbours: drag::SnapNeighbours,
     sound_preview: sound_preview::SoundPreview,
     /// The Attributes/Tags section's own rename box and add-attribute/add-tag
     /// fields; see `shell::attributes_panel`.
@@ -494,6 +505,10 @@ pub(crate) struct Shell {
     ui: ui_editor::UiEditor,
     /// The Animation Editor document's own state; see `shell::animation`.
     anim: animation::Animation,
+    /// The 3D Modeling tab, see `shell::modeling`.
+    modeling: modeling::Modeling,
+    /// The VFX tab, see `shell::vfx`.
+    vfx: vfx::Vfx,
     /// Why the last Union, Intersect, Negate or Separate failed, over the 3D
     /// view; see `shell::solid_modeling`.
     solid_toast: Option<animation::toast::Toast>,
@@ -842,6 +857,7 @@ impl Shell {
             path,
             format,
             folder_colors,
+            repaired,
         } = place;
         let items = explorer.items(show_all_services, &service_overrides);
 
@@ -1064,6 +1080,7 @@ impl Shell {
             // windows, File › Close Place in either closes that one.
             if active && !settings_only && shell.fronts_its_window(cx) {
                 crate::menu_bar::retarget(&cx.entity(), cx);
+                shell.front_asset_place();
             }
         });
         let editor_closed = panel_window::close_with_editor(window, cx);
@@ -1157,6 +1174,7 @@ impl Shell {
             image_sizes: image_size::ImageSizes::default(),
             explorer_icons: explorer_icons::ExplorerIcons::default(),
             explorer_lag: explorer_lag::ExplorerLag::default(),
+            snap_neighbours: drag::SnapNeighbours::default(),
             sound_preview: sound_preview::SoundPreview::default(),
             attribute_edits: attributes_panel::AttributeEdits::default(),
             selection: Selection::new(selected),
@@ -1193,6 +1211,8 @@ impl Shell {
             style_scroll: ScrollHandle::new(),
             ui,
             anim: animation::Animation::new(cx).with_seams(anim_sheet_height, anim_names_width),
+            modeling: modeling::Modeling::new(cx.focus_handle()),
+            vfx: vfx::Vfx::new(cx),
             solid_toast: None,
             quality: selector,
             dom,
@@ -1200,7 +1220,13 @@ impl Shell {
             database,
             command_bar,
             command_run: command_run::CommandRun::default(),
-            output: output::OutputLog::default(),
+            output: {
+                let mut output = output::OutputLog::default();
+                if let Some(warning) = &repaired {
+                    output.push_warning(warning);
+                }
+                output
+            },
             output_filter: output::OutputFilter::default(),
             output_show_timestamps: output_timestamps,
             output_rich_text,
@@ -1213,7 +1239,8 @@ impl Shell {
             output_scroll: ScrollHandle::new(),
             viewport_scroll: ScrollHandle::new(),
             viewport_rows: Rc::default(),
-            output_search: cx.new(|cx| InputState::new(window, cx).placeholder(t!("misc4-search"))),
+            output_search: cx
+                .new(|cx| InputState::new(window, cx).placeholder(t!("output-filter-placeholder"))),
             lang: crate::i18n::generation(),
             roblox: roblox_publish::RobloxPublish::new(cx),
             close_prompt: false,
@@ -1338,7 +1365,7 @@ impl Shell {
         shell
             .viewport
             .update(cx, |viewport, _| viewport.set_targets(initial_targets));
-        shell.sync_snap_neighbours(cx);
+        shell.offer_snap_neighbours(cx);
         // Its light guides, for the same reason.
         shell.sync_light_guides(cx);
         shell.sync_layers(cx);
@@ -1767,7 +1794,7 @@ impl Shell {
         // Whatever just stopped being selected becomes one of the neighbours
         // a drag can settle against, and whatever just started stops being
         // one.
-        self.sync_snap_neighbours(cx);
+        self.forget_snap_neighbours();
         self.ui_follow_selection();
         cx.notify();
     }
@@ -1929,16 +1956,12 @@ impl Shell {
     fn push_root_rows(&mut self, cx: &mut Context<Self>) {
         self.refresh_query();
         let items = self.explorer_items();
-        // Replacing the rows drops the tree's selection; putting it back in the
-        // same update keeps the observer from ever seeing the gap. A selected
-        // root the default set hides is genuinely gone, and stays deselected.
-        let selected = self
-            .selected()
-            .and_then(|reference| self.explorer.item(reference));
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            tree.set_selected_item(selected.as_ref(), cx);
-        });
+        // Replacing the rows drops the tree's selection; putting it back
+        // before this shell's own update ends keeps the observer from ever
+        // seeing the gap. A selected root the default set hides is genuinely
+        // gone, and stays deselected.
+        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.point_tree_at(self.selected(), cx);
         cx.notify();
     }
 
@@ -2169,6 +2192,12 @@ impl Shell {
         if let layout::Panel::Plugin(dock) = panel {
             return self.close_plugin_dock(dock, cx);
         }
+        // Shut beside a document that sets it aside: it goes back to that,
+        // and is still where it was in the others.
+        if self.ui_rehide(panel) {
+            cx.notify();
+            return;
+        }
         self.layout.close(panel);
         self.save_settings();
         cx.notify();
@@ -2189,14 +2218,11 @@ impl Shell {
             };
         }
         // Asked for by name, so the canvas stops setting it aside.
-        if open {
-            self.ui_unhide(panel);
+        if !open {
+            return self.close_panel(panel, cx);
         }
-        if open {
-            self.layout.open(panel);
-        } else {
-            self.layout.close(panel);
-        }
+        self.ui_unhide(panel);
+        self.layout.open(panel);
         self.save_settings();
         cx.notify();
     }
@@ -2535,10 +2561,10 @@ impl Shell {
 }
 
 impl Render for Shell {
-    /// The shell, top to bottom: the title bar, the menu strip, document
-    /// tabs (Row A), the
-    /// ribbon's category tabs (Row B), the ribbon itself (Row C), the
-    /// three-column workspace (Row D), and the Command Bar.
+    /// The shell, top to bottom: the title bar, the menu strip, the play
+    /// bar with the ribbon's category tabs (Row B), the ribbon itself
+    /// (Row C), document tabs (Row A), the three-column workspace (Row D),
+    /// and the Command Bar.
     ///
     /// The resize drags are handled here rather than on the handles
     /// themselves: a pointer moving faster than the frame rate leaves the
@@ -2573,7 +2599,7 @@ impl Render for Shell {
         }
         if crate::i18n::changed(&mut self.lang) {
             for (input, hint) in [
-                (&self.output_search, t!("misc4-search")),
+                (&self.output_search, t!("output-filter-placeholder")),
                 (&self.wally_query, t!("misc4-search-wally")),
                 (&self.layout_name, t!("misc4-layout-name-placeholder")),
                 (&self.rig_user, t!("misc4-rig-user-placeholder")),
@@ -2710,6 +2736,7 @@ impl Render for Shell {
                 shell.drag_scrub(event.position.x, event.modifiers, window, cx);
                 shell.drag_inspector(event.position.x, event.modifiers, cx);
                 shell.anim_seam_drag(event.position, cx);
+                shell.vfx_drag(event, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -2720,6 +2747,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.vfx_release(cx);
                     shell.end_bar_drag(cx);
                 }),
             )
@@ -2736,6 +2764,7 @@ impl Render for Shell {
                     shell.end_panel_drag(event.position, window, cx);
                     shell.end_peer_drag(event.position, window, cx);
                     shell.anim_seam_release(cx);
+                    shell.vfx_release(cx);
                     shell.end_bar_drag(cx);
                 }),
             )
@@ -2782,9 +2811,9 @@ impl Render for Shell {
 }
 
 impl Shell {
-    /// The title bar, the menu strip, the places and document tabs, the
-    /// toolbars docked above the document and the replay bar: one cached
-    /// region, see `shell::part_view`.
+    /// The title bar, the menu strip, the places, the play bar, the
+    /// ribbon and toolbars docked on top, the document tabs and the replay
+    /// bar, Studio's order: one cached region, see `shell::part_view`.
     fn top_region(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let registry = self.toolbar_registry();
         let top_bars = self.bars_across(BarPlace::Top, &registry, cx);
@@ -2794,8 +2823,9 @@ impl Shell {
             .children(self.credential_notice(cx))
             .child(crate::menu_bar::bar(&self.menu_bar))
             .children(self.places_bar(cx))
-            .child(self.document_tabs(cx))
+            .child(self.play_bar(cx))
             .children(top_bars)
+            .child(self.document_tabs(cx))
             .children(self.replay_bar(window, cx))
             .into_any_element()
     }
@@ -2832,6 +2862,7 @@ impl Shell {
                     .child(self.command_bar.render(
                         self.tab_order.next(),
                         self.output_collapsed,
+                        self.command_bar_actions(cx),
                         cx,
                     ))
             }))

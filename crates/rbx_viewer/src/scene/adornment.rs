@@ -30,15 +30,13 @@ mod handles;
 mod selection;
 mod shape;
 
-use std::collections::HashMap;
-
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::props::{bool_or, cframe_or, float_or, int_or, linear_color_or, vector3_or, Properties};
-use super::Placement;
+use super::{Placement, Placements};
 
 /// `GuiBase3d`, the base every adornment shares.
 const BASE_CLASS: &str = "GuiBase3d";
@@ -211,7 +209,7 @@ impl Adornment {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
 ) -> Vec<Adornment> {
     plan_among(dom, database, placements, &candidates(dom, database))
 }
@@ -232,7 +230,7 @@ pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Re
 pub(crate) fn plan_among(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
     among: &[Ref],
 ) -> Vec<Adornment> {
     among
@@ -277,7 +275,7 @@ fn rendered(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool
 fn build(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
     referent: Ref,
 ) -> Option<Adornment> {
     let instance = dom.get(referent)?;
@@ -331,22 +329,22 @@ fn build(
 fn adornee_of(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &dyn Placements,
     properties: &Properties,
 ) -> (Option<Adornee>, Vec<Ref>) {
     let Some(Variant::Ref(adornee)) = properties.get("Adornee") else {
         return (None, Vec::new());
     };
     let adornee = *adornee;
-    if let Some(placement) = placements.get(&adornee) {
-        return (Some(Adornee::of(placement)), vec![adornee]);
+    if let Some(placement) = placements.placement(adornee) {
+        return (Some(Adornee::of(&placement)), vec![adornee]);
     }
     let covered: Vec<Ref> = super::descendants_of(dom, adornee)
-        .filter(|referent| placements.contains_key(referent))
+        .filter(|referent| placements.placement(*referent).is_some())
         .collect();
     let models = covered
         .iter()
-        .filter_map(|referent| placements.get(referent));
+        .filter_map(|referent| placements.placement(*referent));
     let Some((min, max)) = crate::gizmo::bounds_of(models.map(|placement| placement.model)) else {
         return (None, covered);
     };

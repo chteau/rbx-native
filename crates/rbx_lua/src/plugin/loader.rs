@@ -59,12 +59,16 @@ pub fn read_source(path: &Path) -> Result<PluginSource, String> {
         ),
         "rbxm" => {
             let bytes = std::fs::read(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
-            SourceBody::Model(rbx_binary::deserialize(&bytes).map_err(|e| format!("{shown}: {e}"))?)
+            SourceBody::Model(Box::new(
+                rbx_binary::deserialize(&bytes).map_err(|e| format!("{shown}: {e}"))?,
+            ))
         }
         "rbxmx" => {
             let text =
                 std::fs::read_to_string(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
-            SourceBody::Model(rbx_xml::deserialize(&text).map_err(|e| format!("{shown}: {e}"))?)
+            SourceBody::Model(Box::new(
+                rbx_xml::deserialize(&text).map_err(|e| format!("{shown}: {e}"))?,
+            ))
         }
         _ => {
             return Err(format!(
@@ -154,13 +158,8 @@ pub fn copy_tree(src: &WeakDom, root: Ref, dst: &mut WeakDom, parent: Option<Ref
             continue;
         };
         for (name, value) in inst.properties() {
-            let value = match value {
-                Variant::Ref(target) => match map.get(target) {
-                    Some(&mapped) => Variant::Ref(mapped),
-                    None => continue,
-                },
-                other => other.clone(),
-            };
+            let copied = rbx_dom::attributes::copied_value(name, value, |r| map.get(&r).copied());
+            let Some(value) = copied else { continue };
             let _ = dst.set_property(new, name, value);
         }
     }

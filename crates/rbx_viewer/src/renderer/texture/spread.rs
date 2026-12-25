@@ -20,6 +20,11 @@ use std::collections::VecDeque;
 /// seconds of frames rather than a single stalled one.
 pub(in crate::renderer) const PER_FRAME: usize = 8;
 
+/// The most texels (of the largest levels) one frame uploads, whatever the
+/// count: eight full-size images are a frame of their own to copy on a
+/// machine whose memory the GPU shares.
+const TEXELS_PER_FRAME: usize = 4 << 20;
+
 /// Upload work not yet sent to the GPU, drained a bounded amount at a time.
 ///
 /// Each item carries its own destination (a texture slot index, in
@@ -38,18 +43,36 @@ impl<T> Pending<T> {
         }
     }
 
+    pub(in crate::renderer) fn push(&mut self, item: T) {
+        self.items.push_back(item);
+    }
+
     pub(in crate::renderer) fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
-    /// Removes and returns up to `budget` items, oldest first. Pass
+    /// Removes and returns up to `budget` items, oldest first, fewer when
+    /// they are large (`texels` of each), but always one. Pass
     /// [`usize::MAX`] to drain everything at once, what a caller with no
     /// next frame to spread the rest across (the single-shot `--screenshot`
     /// path) needs instead of a half-finished load.
-    pub(in crate::renderer) fn take(&mut self, budget: usize) -> Vec<T> {
-        (0..budget.min(self.items.len()))
-            .filter_map(|_| self.items.pop_front())
-            .collect()
+    pub(in crate::renderer) fn take(
+        &mut self,
+        budget: usize,
+        texels: impl Fn(&T) -> usize,
+    ) -> Vec<T> {
+        let mut size = 0;
+        let count = self
+            .items
+            .iter()
+            .take(budget)
+            .take_while(|item| {
+                let first = size == 0;
+                size += texels(item).max(1);
+                first || budget == usize::MAX || size <= TEXELS_PER_FRAME
+            })
+            .count();
+        self.items.drain(..count).collect()
     }
 }
 
@@ -60,15 +83,15 @@ mod tests {
     #[test]
     fn take_never_returns_more_than_its_budget() {
         let mut pending = Pending::new(0..10);
-        assert_eq!(pending.take(3), vec![0, 1, 2]);
-        assert_eq!(pending.take(3), vec![3, 4, 5]);
+        assert_eq!(pending.take(3, |_| 1), vec![0, 1, 2]);
+        assert_eq!(pending.take(3, |_| 1), vec![3, 4, 5]);
     }
 
     #[test]
     fn take_returns_fewer_once_the_queue_runs_low() {
         let mut pending = Pending::new(0..2);
-        assert_eq!(pending.take(8), vec![0, 1]);
-        assert!(pending.take(8).is_empty());
+        assert_eq!(pending.take(8, |_| 1), vec![0, 1]);
+        assert!(pending.take(8, |_| 1).is_empty());
     }
 
     #[test]
@@ -76,7 +99,7 @@ mod tests {
         let mut pending = Pending::new(0..37);
         let mut seen = Vec::new();
         while !pending.is_empty() {
-            seen.extend(pending.take(4));
+            seen.extend(pending.take(4, |_| 1));
         }
         assert_eq!(seen, (0..37).collect::<Vec<_>>());
     }
@@ -86,15 +109,24 @@ mod tests {
         // Each item stands for (slot, image) in the real caller; order here
         // is what keeps a spread-out upload from landing on the wrong slot.
         let mut pending = Pending::new(["a", "b", "c", "d", "e"]);
-        assert_eq!(pending.take(2), vec!["a", "b"]);
-        assert_eq!(pending.take(2), vec!["c", "d"]);
-        assert_eq!(pending.take(2), vec!["e"]);
+        assert_eq!(pending.take(2, |_| 1), vec!["a", "b"]);
+        assert_eq!(pending.take(2, |_| 1), vec!["c", "d"]);
+        assert_eq!(pending.take(2, |_| 1), vec!["e"]);
     }
 
     #[test]
     fn usize_max_drains_everything_in_one_call() {
         let mut pending = Pending::new(0..50);
-        assert_eq!(pending.take(usize::MAX).len(), 50);
+        assert_eq!(pending.take(usize::MAX, |_| 1).len(), 50);
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn large_images_go_a_few_a_frame_but_never_none() {
+        let big = |_: &i32| TEXELS_PER_FRAME / 2;
+        let mut pending = Pending::new(0..4);
+        assert_eq!(pending.take(8, big), vec![0, 1]);
+        assert_eq!(pending.take(8, |_| TEXELS_PER_FRAME * 2), vec![2]);
+        assert_eq!(pending.take(usize::MAX, big), vec![3]);
     }
 }

@@ -1,13 +1,17 @@
 //! The tools a client can call, named and shaped after Studio's own MCP
 //! server's, and the dotted paths they name instances by.
 
+mod animation;
 mod assets;
 mod datamodel;
 mod docs;
 mod edit;
+mod effect;
 mod input;
 mod luau;
+mod model;
 mod permissions;
+mod publish;
 mod scripts;
 mod skills;
 mod snapshots;
@@ -133,6 +137,12 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
         luau::SCREEN_CAPTURE => luau::capture(arguments, session),
         luau::SAVE_PLACE => luau::save(arguments, session),
         luau::UI_CHECK => luau::ui_check(arguments, session),
+        luau::RENDER_EFFECT => luau::render_effect(arguments, session),
+        luau::RENDER_SHEET => luau::render_sheet(arguments, session),
+        model::NAME => model::edit(arguments, session),
+        effect::NAME => effect::edit(arguments, session),
+        animation::NAME => animation::edit(arguments, session),
+        publish::NAME => publish::run(arguments, session),
         snapshots::SNAPSHOT | snapshots::RESTORE | snapshots::LIST | snapshots::DELETE => {
             snapshots::run(name, arguments, session)
         }

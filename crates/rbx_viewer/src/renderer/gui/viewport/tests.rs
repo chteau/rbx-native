@@ -419,6 +419,75 @@ fn mesh_place() -> (WeakDom, rbx_mesh::SkinnedMesh) {
     (dom, mesh)
 }
 
+/// Every GUI re-plan asks every frame to join its meshes again; a frame
+/// whose assets are the very same keeps the join it has (twenty avatar
+/// frames re-joined on each batch held the render thread for seconds).
+#[test]
+fn a_frame_joins_its_meshes_again_only_when_they_change() {
+    let database = ReflectionDatabase::embedded();
+    let (dom, mesh) = mesh_place();
+    let mut scene = Scene::from_dom(&dom, &database).unwrap();
+    let landed = std::collections::HashMap::from([(AssetRef::Id(7), std::sync::Arc::new(mesh))]);
+    let none = std::collections::HashMap::new();
+    let joins = |scene: &mut Scene| {
+        let mut joins = Vec::new();
+        scene.each_viewport(&mut |viewport| joins.push(viewport.meshes.joins));
+        joins
+    };
+    scene.resolve_viewport_meshes(&landed, &none);
+    scene.resolve_viewport_meshes(&landed, &none);
+    assert_eq!(joins(&mut scene), [1]);
+    let again = std::collections::HashMap::from([(
+        AssetRef::Id(7),
+        std::sync::Arc::new((*landed[&AssetRef::Id(7)]).clone()),
+    )]);
+    scene.resolve_viewport_meshes(&again, &none);
+    assert_eq!(joins(&mut scene), [2]);
+}
+
+/// A game animating what a frame shows moves its parts every step: each
+/// is drawn where it stands now off the join the frame has, never a new one.
+#[test]
+fn a_part_moved_in_a_frame_keeps_its_join() {
+    let database = ReflectionDatabase::embedded();
+    let (mut dom, mesh) = mesh_place();
+    let mut scene = Scene::from_dom(&dom, &database).unwrap();
+    let landed = std::collections::HashMap::from([(AssetRef::Id(7), std::sync::Arc::new(mesh))]);
+    let none = std::collections::HashMap::new();
+    scene.resolve_viewport_meshes(&landed, &none);
+    let frame = (dom.root_refs().iter())
+        .flat_map(|&root| dom.get(root).unwrap().children().to_vec())
+        .find(|&child| dom.get(child).unwrap().class() == "ViewportFrame")
+        .unwrap();
+    let part = (dom.get(frame).unwrap().children().iter().copied())
+        .find(|&child| dom.get(child).unwrap().class() == "MeshPart")
+        .unwrap();
+    dom.set_property(part, "CFrame", cframe(1.0, 2.0, 3.0))
+        .unwrap();
+    assert_eq!(
+        scene.repose_viewport(&dom, &database, frame, part),
+        Some(false)
+    );
+
+    let mut fresh = Scene::from_dom(&dom, &database).unwrap();
+    fresh.resolve_viewport_meshes(&landed, &none);
+    let drawn = |scene: &mut Scene| {
+        let mut drawn = Vec::new();
+        scene.each_viewport(&mut |viewport| {
+            drawn.push((
+                viewport.meshes.joins,
+                viewport.meshes.instances[0].model,
+                viewport.parts.clone(),
+            ))
+        });
+        drawn
+    };
+    let (moved, fresh) = (drawn(&mut scene), drawn(&mut fresh));
+    assert_eq!(moved[0].0, 1, "joined once");
+    assert_eq!(moved[0].1, fresh[0].1);
+    assert_eq!(moved[0].2, fresh[0].2);
+}
+
 #[test]
 fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
     let Some((device, queue)) = crate::gpu::for_tests() else {
@@ -477,4 +546,211 @@ fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
         "the triangle is drawn red: {inside:?}"
     );
     assert_eq!(at(SIZE.0 / 2 + 1, SIZE.1 / 2 - 2)[3], 0, "the box is gone");
+}
+
+/// A camera pose as a `CFrame`, looking from `eye` at `target`.
+fn look_at(eye: Vec3, target: Vec3) -> Variant {
+    let world = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y).inverse();
+    let axes = [world.x_axis, world.y_axis, world.z_axis];
+    Variant::CFrame(CFrameData {
+        position: Vector3Data {
+            x: eye.x,
+            y: eye.y,
+            z: eye.z,
+        },
+        rotation: std::array::from_fn(|i| axes[i % 3][i / 3]),
+    })
+}
+
+/// One R15 part: its name, offset from the root, size and colour.
+type Limb = (&'static str, [f32; 3], [f32; 3], [u8; 3]);
+
+/// An R15 character's parts.
+const R15: [Limb; 15] = [
+    ("Head", [0.0, 1.5, 0.0], [1.2, 1.2, 1.2], [255, 220, 0]),
+    ("UpperTorso", [0.0, 0.2, 0.0], [2.0, 1.6, 1.0], [0, 0, 255]),
+    ("LowerTorso", [0.0, -0.8, 0.0], [2.0, 0.4, 1.0], [0, 0, 255]),
+    (
+        "LeftUpperArm",
+        [-1.5, 0.35, 0.0],
+        [1.0, 0.8, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "LeftLowerArm",
+        [-1.5, -0.25, 0.0],
+        [1.0, 0.6, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "LeftHand",
+        [-1.5, -0.8, 0.0],
+        [1.0, 0.4, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "RightUpperArm",
+        [1.5, 0.35, 0.0],
+        [1.0, 0.8, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "RightLowerArm",
+        [1.5, -0.25, 0.0],
+        [1.0, 0.6, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "RightHand",
+        [1.5, -0.8, 0.0],
+        [1.0, 0.4, 1.0],
+        [255, 220, 0],
+    ),
+    (
+        "LeftUpperLeg",
+        [-0.5, -1.5, 0.0],
+        [1.0, 0.8, 1.0],
+        [0, 160, 0],
+    ),
+    (
+        "LeftLowerLeg",
+        [-0.5, -2.2, 0.0],
+        [1.0, 0.6, 1.0],
+        [0, 160, 0],
+    ),
+    ("LeftFoot", [-0.5, -2.8, 0.0], [1.0, 0.4, 1.0], [0, 160, 0]),
+    (
+        "RightUpperLeg",
+        [0.5, -1.5, 0.0],
+        [1.0, 0.8, 1.0],
+        [0, 160, 0],
+    ),
+    (
+        "RightLowerLeg",
+        [0.5, -2.2, 0.0],
+        [1.0, 0.6, 1.0],
+        [0, 160, 0],
+    ),
+    ("RightFoot", [0.5, -2.8, 0.0], [1.0, 0.4, 1.0], [0, 160, 0]),
+];
+
+/// A shop's outfit preview: a full-screen `ViewportFrame` with a
+/// `WorldModel` holding an R15 character standing away from the origin,
+/// seen through a camera the script never parented, so the frame knows it
+/// only by the pose it carries (`CameraCFrame`/`CameraFieldOfView`, what
+/// the simulation writes for it) and `CurrentCamera` names an instance
+/// the renderer's copy of the game does not hold.
+fn avatar_place(root: Vec3, eye: Vec3) -> WeakDom {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    dom.new_instance("Part", "Part", Some(workspace));
+    let gui = dom.new_instance("ScreenGui", "ScreenGui", None);
+    dom.set_property(gui, "ScreenInsets", Variant::Enum(0))
+        .unwrap();
+    let frame = dom.new_instance("ViewportFrame", "ViewportFrame", Some(gui));
+    dom.set_property(frame, "Size", whole()).unwrap();
+    dom.set_property(frame, "BackgroundTransparency", Variant::Float32(1.0))
+        .unwrap();
+    let loose = rbx_dom::Ref::new(dom.next_ref() + 1000);
+    for (name, value) in [
+        ("CurrentCamera", Variant::Ref(loose)),
+        ("CameraCFrame", look_at(eye, root)),
+        ("CameraFieldOfView", Variant::Float32(70f32.to_radians())),
+    ] {
+        dom.set_property(frame, name, value).unwrap();
+    }
+    let world = dom.new_instance("WorldModel", "WorldModel", Some(frame));
+    let model = dom.new_instance("Model", "Character", Some(world));
+    dom.new_instance("Humanoid", "Humanoid", Some(model));
+    let hrp = dom.new_instance("Part", "HumanoidRootPart", Some(model));
+    dom.set_property(hrp, "Transparency", Variant::Float32(1.0))
+        .unwrap();
+    for (name, offset, size, [r, g, b]) in R15 {
+        let part = dom.new_instance("Part", name, Some(model));
+        let at = root + Vec3::from(offset);
+        for (property, value) in [
+            ("CFrame", cframe(at.x, at.y, at.z)),
+            (
+                "size",
+                Variant::Vector3(Vector3Data {
+                    x: size[0],
+                    y: size[1],
+                    z: size[2],
+                }),
+            ),
+            ("Color3uint8", Variant::Color3uint8 { r, g, b }),
+        ] {
+            dom.set_property(part, property, value).unwrap();
+        }
+    }
+    dom.set_property(hrp, "CFrame", cframe(root.x, root.y, root.z))
+        .unwrap();
+    dom
+}
+
+/// The avatar shows whole, head to feet, from a few studs and pulled back:
+/// each part's middle lands on a pixel of its own colour.
+#[test]
+fn an_r15_avatar_in_a_frame_shows_head_to_feet() {
+    let Some((device, queue)) = crate::gpu::for_tests() else {
+        return;
+    };
+    const AVATAR: (u32, u32) = (60, 90);
+    let database = ReflectionDatabase::embedded();
+    let root = Vec3::new(37.0, 3.0, -12.0);
+    for offset in [Vec3::new(0.0, 1.5, -6.0), Vec3::new(0.0, 4.0, -14.0)] {
+        let dom = avatar_place(root, root + offset);
+        let scene = Scene::from_dom(&dom, &database).unwrap();
+        let quality = QualityLevel::default().profile();
+        let material_layout = material::layout(&device);
+        let materials = Materials::new(
+            &device,
+            &queue,
+            &material_layout,
+            scene.materials(),
+            &quality,
+        );
+        let mut viewports = Viewports::new(&device, &queue, &material_layout, &quality);
+        let mut atlas = Atlas::new(
+            &device,
+            &queue,
+            &[],
+            &crate::load::Answered::new(),
+            &quality,
+        );
+        let mut fonts = Typesetter::new();
+        let mut elements = gui_layout_with(
+            scene.gui_screens(),
+            [AVATAR.0 as f32, AVATAR.1 as f32],
+            &mut fonts,
+        );
+        viewports.bake_all(
+            &device,
+            &queue,
+            &materials.bind_group,
+            &mut atlas,
+            "test",
+            &mut elements,
+        );
+        let viewport = elements[0].viewport.as_ref().expect("a viewport frame");
+        let camera = viewport.camera.expect("the frame looks through its pose");
+        let image = elements[0].image.as_ref().expect("the frame baked");
+        let pixels = read_back(&device, &queue, &viewports.textures[&image.asset]);
+
+        let projection = camera.view_projection(AVATAR.0 as f32 / AVATAR.1 as f32);
+        for (name, at, _, color) in R15 {
+            let clip = projection * (root + Vec3::from(at)).extend(1.0);
+            let ndc = clip.truncate() / clip.w;
+            let x = ((ndc.x + 1.0) / 2.0 * AVATAR.0 as f32) as u32;
+            let y = ((1.0 - ndc.y) / 2.0 * AVATAR.1 as f32) as u32;
+            assert!(x < AVATAR.0 && y < AVATAR.1, "{name} is off the frame");
+            let start = ((y * AVATAR.0 + x) * 4) as usize;
+            let pixel = &pixels[start..start + 4];
+            let strongest = (0..3).max_by_key(|&c| color[c]).unwrap();
+            assert!(
+                pixel[3] == 255 && pixel[strongest] > 60,
+                "{name} at {offset} is drawn: {pixel:?} at ({x}, {y})"
+            );
+        }
+    }
 }

@@ -96,7 +96,7 @@ fn scale_size(dom: &mut WeakDom, part: Ref, scale: f32) {
     let Some(props) = dom.get(part).map(|p| p.properties()) else {
         return;
     };
-    let Some((key, v)) = ["size", "Size"].iter().find_map(|k| match props.get(*k) {
+    let Some((key, v)) = ["size", "Size"].iter().find_map(|k| match props.get(k) {
         Some(Variant::Vector3(v)) => Some((*k, *v)),
         _ => None,
     }) else {

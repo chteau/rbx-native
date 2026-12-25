@@ -70,15 +70,17 @@ impl UserData for LuaRandom {
                         ))
                     }
                 };
+                // Reversed bounds are swapped, like Roblox's
+                // (`Random.new(1):NextNumber(5, 1)` is 4.79374).
+                let (min, max) = (min.min(max), min.max(max));
                 Ok(min + (max - min) * this.next_f64())
             },
         );
         methods.add_method_mut("NextInteger", |_, this, (min, max): (i64, i64)| {
-            if min > max {
-                return Err(mlua::Error::runtime(
-                    "invalid argument #2 to 'NextInteger' (interval is empty)",
-                ));
-            }
+            // Reversed bounds are swapped rather than refused, like Roblox's
+            // (`Random.new(1):NextInteger(5, 1)` is 5); only `math.random`
+            // calls that interval empty.
+            let (min, max) = (min.min(max), min.max(max));
             let span = (max as i128 - min as i128 + 1) as u128;
             Ok((min as i128 + this.below(span) as i128) as i64)
         });

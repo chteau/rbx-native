@@ -22,6 +22,7 @@ use crate::instance::{tags, LuaInstance};
 use crate::plugin::api::Arg;
 
 mod handle;
+pub(crate) use handle::query_descendants;
 mod query;
 
 /// The tags this VM has seen on instances in the DataModel.

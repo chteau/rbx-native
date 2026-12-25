@@ -19,14 +19,15 @@ impl Avatars for OneUser {
         Ok(dom)
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
         let root = description.root_refs()[0];
         let hat = matches!(
             description.get(root).and_then(|d| d.properties().get("HatAccessory")),
             Some(Variant::String(s)) if s == "123"
         );
         let mut dom = WeakDom::new();
-        let model = dom.new_instance("Model", "Fresh", None);
+        let name = if r6 { "Fresh R6" } else { "Fresh" };
+        let model = dom.new_instance("Model", name, None);
         let head = part(&mut dom, "Head", model, 10.0);
         // A bigger head than the noob's: the body takes the description's
         // shape as well as its clothes.
@@ -50,6 +51,12 @@ impl Avatars for OneUser {
         dom.new_instance("Shirt", "Shirt", Some(model));
         Ok(dom)
     }
+}
+
+/// A turn for the thread the avatars load on: steps that aren't paced can
+/// all go by before a busy machine has run it.
+fn let_avatars_load() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
 }
 
 fn part(dom: &mut WeakDom, name: &str, parent: Ref, y: f32) -> Ref {
@@ -107,7 +114,7 @@ print("done")
     );
     dom.take_changes();
     let mut sim = Simulation::new(dom).expect("the place runs");
-    sim.set_avatars(std::rc::Rc::new(OneUser));
+    sim.set_avatars(std::sync::Arc::new(OneUser));
     sim.join("Player1", 1, None);
     sim.start();
     let mut lines = Vec::new();
@@ -116,6 +123,7 @@ print("done")
     sim.set_script_timeout(std::time::Duration::from_secs(86_400));
     while sim.time() < 120.0 && !lines.iter().any(|l: &String| l == "done") {
         sim.step();
+        let_avatars_load();
         lines.extend(sim.take_output().lines().iter().cloned());
     }
     let has = |want: &str| lines.iter().any(|l| l == want);
@@ -165,14 +173,19 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
     );
     dom.take_changes();
     let mut session = rbx_sim::Session::new(dom).expect("the place runs");
-    session.set_avatars(std::rc::Rc::new(OneUser));
+    session.set_avatars(std::sync::Arc::new(OneUser));
     session.start();
     session.join("Player1", 1, None).expect("joins");
     let mut lines = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..2000 {
         session.step();
+        let_avatars_load();
         for (_, output) in session.take_output() {
             lines.extend(output.lines().iter().cloned());
+        }
+        let said = |start: &str| lines.iter().any(|l| l.starts_with(start));
+        if said("replicated") && said("dummy") {
+            break;
         }
     }
     assert!(
@@ -184,16 +197,16 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
 }
 
 /// Counts the characters it builds.
-struct Counting(std::rc::Rc<std::cell::Cell<u32>>);
+struct Counting(std::sync::Arc<std::sync::atomic::AtomicU32>);
 
 impl Avatars for Counting {
     fn description(&self, user_id: i64) -> Result<WeakDom, String> {
         OneUser.description(user_id)
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
-        self.0.set(self.0.get() + 1);
-        OneUser.character(description)
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        OneUser.character(description, r6)
     }
 }
 
@@ -228,24 +241,454 @@ local first = Players:CreateHumanoidModelFromDescription(description)
 print("yielded", ran)
 local second = Players:CreateHumanoidModelFromDescription(description:Clone())
 print("two", first ~= second, second:FindFirstChild("Hat") ~= nil)
+print("r6", first.Name, Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6).Name)
 print("done")
 "#
             .into(),
         ),
     );
     dom.take_changes();
-    let builds = std::rc::Rc::new(std::cell::Cell::new(0));
+    let builds = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let mut sim = Simulation::new(dom).expect("the place runs");
-    sim.set_avatars(std::rc::Rc::new(Counting(builds.clone())));
+    sim.set_avatars(std::sync::Arc::new(Counting(builds.clone())));
     sim.start();
     sim.set_script_timeout(std::time::Duration::from_secs(86_400));
     let mut lines = Vec::new();
     while sim.time() < 30.0 && !lines.iter().any(|l: &String| l == "done") {
         sim.step();
+        let_avatars_load();
         lines.extend(sim.take_output().lines().iter().cloned());
     }
     let has = |want: &str| lines.iter().any(|l| l == want);
     assert!(has("yielded true"), "{lines:#?}");
     assert!(has("two true true"), "{lines:#?}");
-    assert_eq!(builds.get(), 1, "{lines:#?}");
+    // The rig type is part of what is asked for: a build of its own.
+    assert!(has("r6 Fresh Fresh R6"), "{lines:#?}");
+    assert_eq!(
+        builds.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "{lines:#?}"
+    );
+}
+
+/// Dresses as `OneUser` does, the hat's handle carrying a legacy
+/// `BrickColor` as old asset files do and the head none.
+struct LegacyHat;
+
+impl Avatars for LegacyHat {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        let mut dom = OneUser.character(description, r6)?;
+        let model = dom.root_refs()[0];
+        let hat = dom.get(model).unwrap().children().to_vec();
+        for at in hat {
+            if dom.get(at).is_some_and(|i| i.class() == "Accessory") {
+                let handle = dom.get(at).unwrap().children()[0];
+                let _ = dom.set_property(handle, "BrickColor", Variant::BrickColor(21));
+            }
+        }
+        Ok(dom)
+    }
+}
+
+/// In a recorded run (every Local Run), a hat whose handle has a legacy
+/// `BrickColor` builds again and again: the recording once kept the failed
+/// save of the first build as every later build's answer. Each model is
+/// its own copy: editing one's hat leaves the next build's alone.
+#[test]
+fn a_recorded_run_builds_the_same_hat_again_after_one_is_edited() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Crowd", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local Players = game:GetService("Players")
+local description = Instance.new("HumanoidDescription")
+description.HatAccessory = "123"
+local first = Players:CreateHumanoidModelFromDescription(description)
+local hat = first.Hat
+hat.Handle.AccessoryWeld:Destroy()
+hat.Parent = nil
+first.Parent = workspace
+print("applied", pcall(first.Humanoid.ApplyDescription, first.Humanoid, description))
+local ok, second = pcall(Players.CreateHumanoidModelFromDescription, Players, description:Clone())
+print("second", ok, ok and second.Hat ~= hat, ok and second.Hat.Handle:FindFirstChild("AccessoryWeld") ~= nil)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.record(1);
+    session.set_avatars(std::sync::Arc::new(LegacyHat));
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..2000 {
+        session.step();
+        let_avatars_load();
+        for (_, output) in session.take_output() {
+            lines.extend(output.lines().iter().cloned());
+        }
+        if lines.iter().any(|l| l == "done") {
+            break;
+        }
+    }
+    let has = |want: &str| lines.iter().any(|l| l == want);
+    assert!(has("applied true"), "{lines:#?}");
+    assert!(has("second true true true"), "{lines:#?}");
+}
+
+/// `Humanoid:AddAccessory` on a character outside Workspace still holds
+/// the handle (with the RigidConstraint a live server makes), and once the
+/// character is in, the hat follows a posed head. A joint is `Active` only
+/// with both parts set, in Workspace.
+#[test]
+fn an_accessory_added_outside_workspace_follows_the_posed_head() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local model = Instance.new("Model")
+local function part(name, y, parent)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = Vector3.one
+	p.CFrame = CFrame.new(0, y, 0)
+	p.Parent = parent
+	return p
+end
+local torso = part("Torso", 10, model)
+torso.Anchored = true
+local head = part("Head", 11.5, model)
+local neck = Instance.new("Motor6D")
+neck.Part0 = torso
+neck.Part1 = head
+neck.C0 = CFrame.new(0, 1.5, 0)
+neck.Parent = torso
+Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType.R15
+local at = Instance.new("Attachment")
+at.Name = "HatAttachment"
+at.Position = Vector3.new(0, 0.5, 0)
+at.Parent = head
+local hat = Instance.new("Accessory")
+local handle = part("Handle", 0, hat)
+local held = Instance.new("Attachment")
+held.Name = "HatAttachment"
+held.Position = Vector3.new(0, -0.5, 0)
+held.Parent = handle
+model.Humanoid:AddAccessory(hat)
+print("held", handle:FindFirstChild("AccessoryRigidConstraint") ~= nil, handle.Position.Y)
+local weld = Instance.new("Weld")
+weld.Part0 = torso
+print("half", weld.Active)
+weld.Part1 = part("Arm", 10, model)
+weld.Parent = torso
+print("outside", weld.Active, neck.Active)
+model.Parent = workspace
+print("inside", weld.Active, neck.Active)
+neck.Transform = CFrame.new(3, 0, 0)
+for _ = 1, 3 do
+	task.wait()
+end
+print("followed", head.Position.X, handle.Position.X, handle.Position.Y - head.Position.Y)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.start();
+    let mut lines = Vec::new();
+    while sim.time() < 5.0 && !lines.iter().any(|l: &String| l == "done") {
+        sim.step();
+        lines.extend(sim.take_output().lines().iter().cloned());
+    }
+    let has = |want: &str| lines.iter().any(|l| l == want);
+    assert!(has("held true 12.5"), "{lines:#?}");
+    assert!(has("half false"), "{lines:#?}");
+    assert!(has("outside false false"), "{lines:#?}");
+    assert!(has("inside true true"), "{lines:#?}");
+    assert!(has("followed 3 3 1"), "{lines:#?}");
+}
+
+/// Takes its time over every look, as downloading one does.
+struct Slow(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+impl Avatars for Slow {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        OneUser.character(description, r6)
+    }
+}
+
+/// A character that takes a while to fetch holds the script that asked and
+/// nothing else, and two scripts asking for one look share it.
+#[test]
+fn a_slow_look_holds_only_the_scripts_waiting_for_it() {
+    let mut dom = conformance::bare_place();
+    let service = *dom
+        .root_refs()
+        .iter()
+        .find(|r| {
+            dom.get(**r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Waits", Some(service));
+    let source = r#"
+local Players = game:GetService("Players")
+for _, who in { "a", "b" } do
+	task.spawn(function()
+		print("built", Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription")).Name)
+	end)
+end
+"#;
+    let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    dom.take_changes();
+    let builds = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.set_avatars(std::sync::Arc::new(Slow(builds.clone())));
+    sim.set_script_timeout(std::time::Duration::from_secs(86_400));
+    sim.start();
+    let mut lines: Vec<String> = Vec::new();
+    let mut frames = 0;
+    let started = std::time::Instant::now();
+    while lines.len() < 2 && started.elapsed().as_secs() < 60 {
+        sim.step();
+        frames += 1;
+        lines.extend(sim.take_output().lines().iter().cloned());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(lines, ["built Fresh", "built Fresh"]);
+    assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // Held by the fetch, the game would have stepped a handful of times.
+    assert!(frames > 5, "{frames} frames went by");
+}
+
+/// Studio 0.751: a hat is on once it is in the character, `AddAccessory` or
+/// not, held by a `Weld` on an R6 body and by the head when no attachment
+/// matches. Worn, it collides with nothing and weighs nothing; off, it is a
+/// part like any other.
+#[test]
+fn an_accessory_parented_to_a_character_is_worn_and_weighs_nothing() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local function hat(attachment)
+	local hat = Instance.new("Accessory")
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(2, 2, 2)
+	handle.Parent = hat
+	if attachment then
+		Instance.new("Attachment", handle).Name = attachment
+	end
+	return hat, handle
+end
+for _, rig in { "R15", "R6" } do
+	local model = Instance.new("Model")
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1)
+	head.Position = Vector3.new(0, 50, 0)
+	head.Parent = model
+	local at = Instance.new("Attachment", head)
+	at.Name = "HatAttachment"
+	at.Position = Vector3.new(0, 0.5, 0)
+	Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType[rig]
+	model.Parent = workspace
+	local first, one = hat("HatAttachment")
+	local early
+	model.ChildAdded:Once(function() early = #one:GetChildren() end)
+	first.Parent = model
+	print("at once", one:FindFirstChildWhichIsA(rig == "R15" and "RigidConstraint" or "Weld") ~= nil, early)
+	local second, two = hat("HatAttachment")
+	second.Parent = model
+	local loose, three = hat()
+	model.Humanoid:AddAccessory(loose)
+	task.wait()
+	local function held(handle)
+		local rigid = handle:FindFirstChild("AccessoryRigidConstraint")
+		local weld = handle:FindFirstChild("AccessoryWeld")
+		return rigid and rigid.Attachment1 == at and "rigid" or weld and weld.Part1 == head and "weld"
+	end
+	print(rig, held(one), held(two), head.HeadWeld.Part1 == three)
+	print(one.Mass, three.Mass, one.CanCollide, three.CanCollide, math.round(head.AssemblyMass * 10))
+	first.Parent = workspace
+	print("off at once", one:FindFirstChildWhichIsA(rig == "R15" and "RigidConstraint" or "Weld") == nil)
+	loose.Parent = workspace
+	local copy = second:Clone()
+	local other = model:Clone()
+	other:FindFirstChildWhichIsA("Accessory"):Destroy()
+	other.Parent = workspace
+	copy.Parent = other
+	task.wait()
+	print(math.round(one.Mass * 10), one.CanCollide, #one:GetChildren(), head:FindFirstChild("HeadWeld"))
+	local joint = copy.Handle:FindFirstChild("AccessoryRigidConstraint")
+	print((joint and joint.Attachment1.Parent or copy.Handle.AccessoryWeld.Part1) == other.Head)
+end
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        session.step();
+        for (_, output) in session.take_output() {
+            lines.push(output.text().to_owned());
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    assert_eq!(
+        lines.join("\n"),
+        "at once true 1\nR15 rigid rigid true\n0 0 false false 7\noff at once true\n56 true 2 nil\ntrue\n\
+         at once true 1\nR6 weld weld true\n0 0 false false 7\noff at once true\n56 false 2 nil\ntrue\ndone"
+    );
+}
+
+/// Studio 0.751: an accessory takes its body part's scale over that part's
+/// `OriginalSize`, one made for other proportions theirs on top, and starts
+/// from its own first size on the next character. A joint it comes in with
+/// gives way to the engine's; one a script adds afterwards stays.
+#[test]
+fn an_accessory_is_sized_to_the_body_and_held_by_the_engine() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Hat", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local function character(scale)
+	local model = Instance.new("Model")
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1) * scale
+	head.Anchored = true
+	head.Parent = model
+	local original = Instance.new("Vector3Value", head)
+	original.Name = "OriginalSize"
+	original.Value = Vector3.new(1, 1, 1)
+	Instance.new("Attachment", head).Name = "HatAttachment"
+	Instance.new("Humanoid", model).RigType = Enum.HumanoidRigType.R15
+	model.Parent = workspace
+	return model
+end
+local function hat(kind)
+	local hat = Instance.new("Accessory")
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(2, 2, 2)
+	handle.Parent = hat
+	local at = Instance.new("Attachment", handle)
+	at.Name = "HatAttachment"
+	at.Position = Vector3.new(0, 1, 0)
+	local value = Instance.new("StringValue", handle)
+	value.Name = "AvatarPartScaleType"
+	value.Value = kind
+	return hat
+end
+local function weld(hat, head)
+	local weld = Instance.new("Weld")
+	weld.Name = "Mine"
+	weld.Part0, weld.Part1 = hat.Handle, head
+	weld.Parent = hat.Handle
+end
+local big, small = character(2), character(0.5)
+local one = hat("Classic")
+big.Humanoid:AddAccessory(one)
+print(one.Handle.Size, one.Handle.HatAttachment.Position)
+one.Parent = small
+task.wait()
+print(one.Handle.Size, one.Handle.HatAttachment.Position, one.Handle.OriginalSize.Value)
+local two = hat("ProportionsNormal")
+weld(two, big.Head)
+two.Parent = big
+task.wait()
+print(two.Handle.Size.X * 10 // 1, two.Handle:FindFirstChild("Mine"), two.Handle.AccessoryRigidConstraint.Name)
+local three = hat("Classic")
+three.Parent = big
+weld(three, big.Head)
+task.wait()
+print(three.Handle.Mine.Name)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut session = rbx_sim::Session::new(dom).expect("the place runs");
+    session.start();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        session.step();
+        for (_, output) in session.take_output() {
+            lines.push(output.text().to_owned());
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    assert_eq!(
+        lines.join("\n"),
+        "4, 4, 4 0, 2, 0\n1, 1, 1 0, 0.5, 0 2, 2, 2\n\
+         64 nil AccessoryRigidConstraint\nMine\ndone"
+    );
 }

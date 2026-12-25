@@ -6,6 +6,7 @@
 //! One test in its own binary: it points `XDG_CACHE_HOME` at a scratch
 //! cache for the whole process.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use rbx_assets::{AssetCache, FetchError};
@@ -14,8 +15,14 @@ use rbx_sim::{conformance, Session};
 
 struct Offline;
 
+/// How many times asset 333 was asked for.
+static ASKED_333: AtomicUsize = AtomicUsize::new(0);
+
 impl rbx_assets::AssetFetcher for Offline {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, FetchError> {
+        if id == 333 {
+            ASKED_333.fetch_add(1, Ordering::Relaxed);
+        }
         Err(FetchError::Other {
             id,
             message: "offline".into(),
@@ -71,6 +78,7 @@ fn an_offline_run_loads_what_the_pack_cached_and_warns_for_the_rest() {
                function(c, s) print('cb', c, s.Name) end) \
              cp:PreloadAsync({ workspace.Decal }, function(c, s) print('instance', c, s.Name) end) \
              print('status', cp:GetAssetFetchStatus('rbxassetid://333').Name, cp.RequestQueueSize) \
+             cp:PreloadAsync({ 'rbxassetid://333' }) \
              local insert = game:GetService('InsertService') \
              print('loaded', insert:LoadAsset(111):FindFirstChild('Packed', true).Name) \
              print('missing', (pcall(insert.LoadAsset, insert, 444))) \
@@ -84,14 +92,27 @@ fn an_offline_run_loads_what_the_pack_cached_and_warns_for_the_rest() {
     session.set_fetcher(Arc::new(Offline));
     session.set_services(rbx_lua::server::Services::default());
     session.start();
-    let mut lines = Vec::new();
-    for _ in 0..90 {
+    let mut lines: Vec<String> = Vec::new();
+    // The sound is asked for on a thread of its own, which on a busy machine
+    // may answer after the ninety steps are over.
+    let started = std::time::Instant::now();
+    let answered = |lines: &[String]| lines.iter().any(|l| l.starts_with("Failed to load sound"));
+    let mut steps = 0;
+    while steps < 90 || (!answered(&lines) && started.elapsed().as_secs() < 30) {
+        steps += 1;
         session.step();
         for (_, output) in session.take_output() {
             lines.extend(output.lines().iter().cloned());
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    // Warned per call as Roblox does, asked once.
+    let warned = lines
+        .iter()
+        .filter(|l| *l == "ContentProvider:PreloadAsync() failed for rbxassetid://333")
+        .count();
+    assert_eq!(warned, 2, "{lines:#?}");
+    assert_eq!(ASKED_333.load(Ordering::Relaxed), 1);
     for line in [
         "cb rbxassetid://222 Success",
         "cb rbxassetid://333 Failure",

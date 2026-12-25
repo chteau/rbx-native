@@ -157,3 +157,25 @@ fn a_model_scales_around_its_pivot_relative_to_scale_one() {
     assert_eq!(lines.next(), Some("1 4 4 2 2 2"));
     assert!(lines.next().unwrap().starts_with("false"));
 }
+
+#[test]
+fn world_pivot_reads_the_primary_part_s_pivot() {
+    let mut runtime = runtime();
+    let printed = printed(
+        &mut runtime,
+        r#"
+        local model = Instance.new("Model")
+        local part = Instance.new("Part")
+        part.CFrame = CFrame.new(4, 5, 6)
+        part.PivotOffset = CFrame.new(0, -2, 0)
+        part.Parent = model
+        model.PrimaryPart = part
+        print(model.WorldPivot == model:GetPivot(), model.WorldPivot.Position)
+        model.WorldPivot = CFrame.new(9, 9, 9)
+        print(model.WorldPivot.Position)
+        part.CFrame = CFrame.new(1, 2, 3)
+        print(model.WorldPivot.Position)
+        "#,
+    );
+    assert_eq!(printed, "true 4, 3, 6\n4, 3, 6\n1, 0, 3");
+}

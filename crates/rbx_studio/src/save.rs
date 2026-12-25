@@ -259,7 +259,7 @@ mod tests {
         for (class, key, _, default) in &infinite {
             let bare = crate::explorer::find_by_name(&reloaded, &format!("Bare{class}")).unwrap();
             assert_eq!(
-                reloaded.get(bare).unwrap().properties().get(*key),
+                reloaded.get(bare).unwrap().properties().get(key),
                 Some(default)
             );
         }

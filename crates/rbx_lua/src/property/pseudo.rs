@@ -14,7 +14,7 @@ use rbx_dom::{BrickColor, CFrameData, Color3Data, Ref, Variant, Vector3Data};
 use super::missing_instance;
 use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
-use crate::datatypes::misc::LuaBrickColor;
+use crate::datatypes::misc::{brick_channel, LuaBrickColor};
 use crate::datatypes::vector3::LuaVector3;
 use crate::instance::LuaInstance;
 
@@ -27,14 +27,12 @@ fn to_rad(deg: f32) -> f32 {
 }
 
 fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
-    if let Value::UserData(data) = value {
-        if let Ok(v) = data.borrow::<LuaVector3>() {
-            return Ok(v.0);
-        }
+    if let Some(v) = LuaVector3::of(value) {
+        return Ok(v.0);
     }
     Err(mlua::Error::runtime(format!(
         "Unable to assign property {name}. Vector3 expected, got {}",
-        value.type_name()
+        crate::datatypes::typeof_name(value)
     )))
 }
 
@@ -43,18 +41,24 @@ fn vector3_arg(name: &str, value: &Value) -> Result<Vector3Data> {
 /// A `BasePart` that has never had its `CFrame` written yet reads as the
 /// identity frame, matching a fresh Part's default (see `crate::defaults`).
 fn cframe(ctx: &Ctx, referent: Ref) -> Result<Option<CFrameData>> {
+    frame(ctx, referent, "CFrame")
+}
+
+/// The frame `key` holds (`CFrame`, `Tool.Grip`), `None` when the class has
+/// no such property.
+fn frame(ctx: &Ctx, referent: Ref, key: &str) -> Result<Option<CFrameData>> {
     let dom = ctx.dom();
     let instance = dom
         .get_or_destroyed(referent)
         .ok_or_else(missing_instance)?;
     if ctx
         .database()
-        .resolve_property(instance.class(), "CFrame")
+        .resolve_property(instance.class(), key)
         .is_none()
     {
         return Ok(None);
     }
-    Ok(Some(match instance.properties().get("CFrame") {
+    Ok(Some(match instance.properties().get(key) {
         Some(Variant::CFrame(frame)) => *frame,
         Some(Variant::OptionalCFrame(Some(frame))) => *frame,
         _ => CFrameData {
@@ -69,8 +73,12 @@ fn cframe(ctx: &Ctx, referent: Ref) -> Result<Option<CFrameData>> {
 }
 
 fn write_cframe(ctx: &Ctx, referent: Ref, frame: CFrameData) -> Result<()> {
+    write_frame(ctx, referent, "CFrame", frame)
+}
+
+fn write_frame(ctx: &Ctx, referent: Ref, key: &str, frame: CFrameData) -> Result<()> {
     ctx.dom_mut()
-        .set_property(referent, "CFrame", Variant::CFrame(frame))
+        .set_property(referent, key, Variant::CFrame(frame))
         .map_err(|error| mlua::Error::runtime(error.to_string()))?;
     Ok(())
 }
@@ -303,6 +311,44 @@ fn is_class(ctx: &Ctx, referent: Ref, class: &str) -> Result<bool> {
     Ok(ctx.database().is_subclass_of(instance.class(), class))
 }
 
+/// `JointInstance.Active`: the joint is built in the world, so it holds its
+/// parts. It is enabled, both parts are set, and it and both parts are in
+/// the Workspace (a character not parented there holds nothing yet).
+fn joint_active(ctx: &Ctx, joint: Ref) -> bool {
+    let dom = ctx.dom();
+    let database = ctx.database();
+    let Some(instance) = dom.get(joint) else {
+        return false;
+    };
+    if matches!(
+        database.stored_or_default(instance, "Enabled"),
+        Some((_, Variant::Bool(false)))
+    ) {
+        return false;
+    }
+    let in_workspace = |mut at: Ref| loop {
+        match dom.get(at) {
+            Some(i) if i.class() == "Workspace" => return true,
+            Some(_) => match dom.parent(at) {
+                Some(parent) => at = parent,
+                None => return false,
+            },
+            None => return false,
+        }
+    };
+    let part = |name: &str| match instance.properties().get(name) {
+        Some(Variant::Ref(part)) => dom
+            .get(*part)
+            .filter(|p| database.is_subclass_of(p.class(), "BasePart"))
+            .map(|_| *part),
+        _ => None,
+    };
+    match (part("Part0"), part("Part1")) {
+        (Some(p0), Some(p1)) => in_workspace(joint) && in_workspace(p0) && in_workspace(p1),
+        _ => false,
+    }
+}
+
 /// Reads a pseudo-property, returning `Ok(None)` for anything that isn't one so
 /// the caller falls back to the generic reflected-property path.
 pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<Value>> {
@@ -313,7 +359,8 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         "Axis" | "SecondaryAxis" | "WorldAxis" | "WorldSecondaryAxis" | "WorldPosition"
         | "WorldOrientation" | "WorldCFrame" => attachment_get(lua, ctx, referent, name),
         "ClockTime" => super::clock::get(ctx, referent),
-        "GetMinutesAfterMidnight" | "SetMinutesAfterMidnight" => {
+        "GetMinutesAfterMidnight" | "SetMinutesAfterMidnight" | "GetMoonPhase" | "GetSunDirection"
+        | "GetMoonDirection" => {
             super::clock::method(lua, ctx, referent, name)
         }
         // Plugins and Open Cloud only (NewApis `next_gen_solver`).
@@ -327,18 +374,46 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
                 Some(Value::Boolean(true))
             ))))
         }
+        "Active" if is_class(ctx, referent, "JointInstance")? => {
+            Ok(Some(Value::Boolean(joint_active(ctx, referent))))
+        }
         "Position" => {
             let Some(frame) = cframe(ctx, referent)? else {
                 return Ok(None);
             };
             LuaVector3(frame.position).into_lua(lua).map(Some)
         }
+        // `Tool.GripPos` is where `Grip` sits (writing it fires `Grip`).
+        "GripPos" if is_class(ctx, referent, "Tool")? => match frame(ctx, referent, "Grip")? {
+            Some(grip) => LuaVector3(grip.position).into_lua(lua).map(Some),
+            None => Ok(None),
+        },
+        "GripRight" | "GripUp" | "GripForward" if is_class(ctx, referent, "Tool")? => {
+            let Some(CFrameData { rotation: r, .. }) = frame(ctx, referent, "Grip")? else {
+                return Ok(None);
+            };
+            match name {
+                "GripRight" => LuaVector3::new(r[0], r[3], r[6]),
+                "GripUp" => LuaVector3::new(r[1], r[4], r[7]),
+                _ => LuaVector3::new(-r[2], -r[5], -r[8]),
+            }
+            .into_lua(lua)
+            .map(Some)
+        }
         "Orientation" | "Rotation" => {
             let Some(frame) = cframe(ctx, referent)? else {
                 return Ok(None);
             };
-            let (rx, ry, rz) = LuaCFrame(frame).to_euler_angles_yxz();
-            LuaVector3::new(to_deg(rx), to_deg(ry), to_deg(rz))
+            // `Rotation` is X, Y, Z about the axes in that order.
+            let (rx, ry, rz) = match name {
+                "Rotation" => crate::datatypes::cframe::ops::to_euler_xyz(&LuaCFrame(frame)),
+                _ => LuaCFrame(frame).to_euler_angles_yxz(),
+            };
+            // To the thousandth, as Studio reads them: 9.391 for 9.3912868.
+            // `+ 0.0` drops the sign of a zero: it reads `0, 0, 0` for an
+            // upright part, not `-0, 0, 0`.
+            let rounded = |angle| (f64::from(to_deg(angle)) * 1000.0).round() as f32 / 1000.0 + 0.0;
+            LuaVector3::new(rounded(rx), rounded(ry), rounded(rz))
                 .into_lua(lua)
                 .map(Some)
         }
@@ -421,7 +496,7 @@ fn brick_color_target(ctx: &Ctx, referent: Ref, name: &str) -> Result<Option<(St
 fn brick_color_expected(name: &str, value: &Value) -> mlua::Error {
     mlua::Error::runtime(format!(
         "Unable to assign property {name}. BrickColor expected, got {}",
-        value.type_name()
+        crate::datatypes::typeof_name(value)
     ))
 }
 
@@ -528,18 +603,42 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             write_cframe(ctx, referent, frame)?;
             Ok(true)
         }
+        // The legacy name sets the assembly's velocity too, read back at
+        // once (Studio: `AssemblyLinearVelocity` follows `Velocity`).
+        "Velocity" | "RotVelocity" if is_class(ctx, referent, "BasePart")? => {
+            let v = Variant::Vector3(vector3_arg(name, value)?);
+            let twin = if name == "Velocity" {
+                "AssemblyLinearVelocity"
+            } else {
+                "AssemblyAngularVelocity"
+            };
+            let mut dom = ctx.dom_mut();
+            for key in [name, twin] {
+                dom.set_property(referent, key, v.clone())
+                    .map_err(|error| mlua::Error::runtime(error.to_string()))?;
+            }
+            Ok(true)
+        }
+        "GripPos" if is_class(ctx, referent, "Tool")? => {
+            let Some(mut grip) = frame(ctx, referent, "Grip")? else {
+                return Ok(false);
+            };
+            grip.position = vector3_arg(name, value)?;
+            write_frame(ctx, referent, "Grip", grip)?;
+            Ok(true)
+        }
         "Orientation" | "Rotation" => {
             let Some(mut frame) = cframe(ctx, referent)? else {
                 return Ok(false);
             };
             let degrees = vector3_arg(name, value)?;
-            frame.rotation = LuaCFrame::from_euler_angles_yxz(
-                to_rad(degrees.x),
-                to_rad(degrees.y),
-                to_rad(degrees.z),
-            )
-            .0
-            .rotation;
+            let [x, y, z] = [degrees.x, degrees.y, degrees.z].map(to_rad);
+            // `Rotation` turns Z, then Y, then X, `Orientation` Z, X, Y.
+            let turned = match name {
+                "Rotation" => LuaCFrame::angles(x, y, z),
+                _ => LuaCFrame::from_euler_angles_yxz(x, y, z),
+            };
+            frame.rotation = turned.0.rotation;
             write_cframe(ctx, referent, frame)?;
             Ok(true)
         }
@@ -558,9 +657,9 @@ pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result
             // `Color3uint8`, or a `Color3` a hand-written file kept.
             let written = match color {
                 Variant::Color3(_) => Variant::Color3(Color3Data {
-                    r: f32::from(r) / 255.0,
-                    g: f32::from(g) / 255.0,
-                    b: f32::from(b) / 255.0,
+                    r: brick_channel(r),
+                    g: brick_channel(g),
+                    b: brick_channel(b),
                 }),
                 _ => Variant::Color3uint8 { r, g, b },
             };

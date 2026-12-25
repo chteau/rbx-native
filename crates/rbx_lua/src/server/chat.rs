@@ -16,6 +16,7 @@ use crate::engine::signal::{self, LuaSignal};
 use crate::instance::LuaInstance;
 
 const SOURCE: &str = include_str!("chat.luau");
+const BUBBLES: &str = include_str!("bubbles.luau");
 const KEY: &str = "rbxn.server.chat";
 
 /// A message a client showed: who (the prefix, `Name:`; empty for a system
@@ -186,10 +187,10 @@ fn module(lua: &Lua, chat: &Chat) -> Result<Table> {
     if let Some(module) = lua.named_registry_value::<Option<Table>>(KEY)? {
         return Ok(module);
     }
-    let module: Table = lua
-        .load(SOURCE)
-        .set_name("=TextChatService")
-        .call(host(lua, chat)?)?;
+    let host = host(lua, chat)?;
+    let bubble: Function = lua.load(BUBBLES).set_name("=TextChatService").call(())?;
+    host.set("bubble", bubble)?;
+    let module: Table = lua.load(SOURCE).set_name("=TextChatService").call(host)?;
     lua.set_named_registry_value(KEY, module.clone())?;
     Ok(module)
 }

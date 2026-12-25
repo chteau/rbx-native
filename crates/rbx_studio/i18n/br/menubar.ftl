@@ -165,3 +165,4 @@ menubar-app-quit = Kuitaat RbxNative
 menubar-select-all = Diuzañ pep tra
 menubar-play-here = C'hoari amañ
 menubar-server-clients = Servijer & Kliantoù
+menubar-publish-new = Embann evel ur c'hoari nevez…

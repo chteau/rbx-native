@@ -4,11 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use mlua::thread::ThreadStatus;
 use mlua::{Function, MultiValue, Value};
 
 use super::Runtime;
 use crate::engine::require;
-use crate::output::LineKind;
+use crate::output::{LineKind, Output};
 
 #[cfg(test)]
 mod tests;
@@ -64,7 +65,14 @@ impl Runtime {
             },
         };
         match self.reporter(chunk, serializer, &slot) {
-            Ok((wrapper, args)) => self.start_call(Ok(wrapper), args),
+            Ok((wrapper, args)) => {
+                let before = self.host.mains.borrow().len();
+                self.start_call(Ok(wrapper), args);
+                let thread = self.host.mains.borrow().get(before).cloned();
+                if let Some(thread) = thread {
+                    self.reported.push((thread, slot.clone()));
+                }
+            }
             Err(error) => *slot.borrow_mut() = Some(Err(error.to_string())),
         }
         slot
@@ -84,6 +92,33 @@ impl Runtime {
         meta.set("__index", self.lua.globals())?;
         scope.set_metatable(Some(meta))?;
         Ok(scope)
+    }
+
+    /// Answers the reported runs whose thread died before its wrapper could
+    /// (the script timeout errors again in the error handler), with the
+    /// resume's `failure` or else the last error `output` shows, so the
+    /// caller isn't left waiting.
+    pub(super) fn settle_reported(&mut self, failure: Option<String>, output: &Output) {
+        let error = failure.or_else(|| {
+            (output.kinds().iter().zip(output.lines()).rev())
+                .find(|(kind, _)| **kind == LineKind::Error)
+                .map(|(_, line)| line.clone())
+        });
+        self.reported.retain(|(thread, slot)| {
+            if slot.borrow().is_some() {
+                return false;
+            }
+            if matches!(
+                thread.status(),
+                ThreadStatus::Resumable | ThreadStatus::Running
+            ) {
+                return true;
+            }
+            *slot.borrow_mut() = Some(Err(error
+                .clone()
+                .unwrap_or_else(|| "the code stopped before it returned".to_owned())));
+            false
+        });
     }
 
     fn reporter(

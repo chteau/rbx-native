@@ -2,12 +2,14 @@
 //! rendering. Pure CPU state, no GPU handle anywhere in this file, so the
 //! renderer only ever reads [`Simulation::particles`] once a frame.
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 
 use super::emitter::Emitter;
+use super::flipbook::Reel;
 use super::layers::{Clocks, LayerState};
 use super::rng::Rng;
 use super::sequence::{eval_color, eval_number_spread};
+use super::shape::side_of;
 
 /// A fixed step used only to pre-warm an emitter to its steady state before the
 /// first real frame (see [`Simulation::prewarm`]). Small enough that spawning
@@ -25,6 +27,7 @@ struct Particle {
     /// Where in its keypoints' envelopes this particle sits, in `[-1, 1]`.
     spread: f32,
     clocks: Clocks,
+    reel: Reel,
 }
 
 /// One alive particle, resolved to whatever the renderer needs to draw it,
@@ -32,10 +35,14 @@ struct Particle {
 /// z-offset), which the renderer already has one copy of per emitter.
 pub(crate) struct RenderParticle {
     pub(crate) position: Vec3,
-    pub(crate) size: f32,
+    /// Full width and height, in studs.
+    pub(crate) extent: Vec2,
+    pub(crate) velocity: Vec3,
     pub(crate) rotation: f32,
     pub(crate) color: [f32; 3],
     pub(crate) alpha: f32,
+    /// The flipbook frame shown, the next one, and how far towards it.
+    pub(crate) frames: (u32, u32, f32),
     /// All zero when the emitter has no layers.
     pub(crate) layers: LayerState,
 }
@@ -48,6 +55,40 @@ pub(crate) struct Simulation {
     /// particles are not, so the remainder carries over instead of rounding it
     /// away every step (which would silently slow down a low-rate emitter).
     owed: f32,
+    parent: Following,
+}
+
+/// Longest a parent is taken to keep moving after it was last seen to: past
+/// it, it has stopped rather than waited for the game's next step.
+const STILL_AFTER: f32 = 0.1;
+
+/// The parent as the last step saw it: what a `LockedToPart` particle rides
+/// on, and how fast the parent goes for `VelocityInheritance`. Worked out
+/// from where it is drawn, as a tween or a script moves an anchored part
+/// that has no velocity of its own.
+#[derive(Default)]
+struct Following {
+    pose: Option<Mat4>,
+    since: f32,
+    velocity: Vec3,
+}
+
+impl Following {
+    /// The parent is at `pose` now, `dt` later. The move it made since, if
+    /// it made one.
+    fn step(&mut self, pose: Mat4, dt: f32) -> Option<Mat4> {
+        self.since += dt;
+        let was = self.pose.replace(pose)?;
+        if was == pose {
+            if self.since > STILL_AFTER {
+                self.velocity = Vec3::ZERO;
+            }
+            return None;
+        }
+        self.velocity = (pose.w_axis - was.w_axis).truncate() / self.since;
+        self.since = 0.0;
+        Some(pose * was.inverse())
+    }
 }
 
 impl Simulation {
@@ -56,6 +97,7 @@ impl Simulation {
             particles: Vec::new(),
             rng: Rng::new(seed),
             owed: 0.0,
+            parent: Following::default(),
         }
     }
 
@@ -80,13 +122,21 @@ impl Simulation {
             return;
         }
 
-        let half_life_factor = if emitter.drag > 0.0 {
-            0.5f32.powf(dt / emitter.drag)
-        } else {
-            1.0
-        };
+        let moved = self
+            .parent
+            .step(emitter.pose, dt)
+            .filter(|_| emitter.manner.locked);
+        // Measured in Studio: speed halves `Drag` times a second, so Drag 5
+        // stops a particle five times sooner than Drag 1.
+        let kept = 0.5f32.powf(dt * emitter.drag);
+        let wind = emitter.manner.wind;
         for particle in &mut self.particles {
-            particle.velocity = particle.velocity * half_life_factor + emitter.acceleration * dt;
+            if let Some(moved) = moved {
+                particle.position = moved.transform_point3(particle.position);
+                particle.velocity = moved.transform_vector3(particle.velocity);
+            }
+            particle.velocity =
+                (particle.velocity - wind) * kept + wind + emitter.acceleration * dt;
             particle.position += particle.velocity * dt;
             particle.rotation += particle.rot_speed * dt;
             if let Some(layers) = &emitter.layers {
@@ -105,7 +155,16 @@ impl Simulation {
         self.owed += emitter.rate * dt;
         while self.owed >= 1.0 && (self.particles.len() as u32) < emitter.cap {
             self.owed -= 1.0;
+            let count = self.particles.len();
             self.spawn(emitter);
+            // Born along the step, not all at its end: a slow frame would
+            // send them out in waves otherwise.
+            if let Some(particle) = self.particles.get_mut(count) {
+                let since = (self.owed / emitter.rate).min(dt);
+                particle.position += particle.velocity * since;
+                particle.rotation += particle.rot_speed * since;
+                particle.age = since.min(particle.lifetime * 0.99);
+            }
         }
     }
 
@@ -124,15 +183,14 @@ impl Simulation {
     }
 
     fn spawn(&mut self, emitter: &Emitter) {
-        let local = Vec3::new(
-            self.rng.range(-0.5, 0.5),
-            self.rng.range(-0.5, 0.5),
-            self.rng.range(-0.5, 0.5),
-        );
+        let (local, way) = emitter.manner.shape.sample(&mut self.rng);
         let position = emitter.volume.transform_point3(local);
 
         let direction = spread_direction(
-            emitter.direction,
+            emitter.pose.transform_vector3(way),
+            emitter
+                .pose
+                .transform_vector3(side_of(emitter.manner.shape.axis)),
             self.rng
                 .range(-emitter.spread_degrees.0, emitter.spread_degrees.0),
             self.rng
@@ -149,7 +207,7 @@ impl Simulation {
 
         self.particles.push(Particle {
             position,
-            velocity: direction * speed,
+            velocity: direction * speed + self.parent.velocity * emitter.manner.inheritance,
             age: 0.0,
             lifetime,
             rotation: self
@@ -167,6 +225,10 @@ impl Simulation {
                 .map_or_else(Clocks::default, |layers| {
                     Clocks::spawn(layers, &mut self.rng)
                 }),
+            reel: match emitter.manner.flipbook.frames() > 1 {
+                true => emitter.manner.flipbook.reel(&mut self.rng),
+                false => Reel::default(),
+            },
         });
     }
 
@@ -188,14 +250,21 @@ impl Simulation {
     ) -> impl Iterator<Item = RenderParticle> + 'a {
         self.particles.iter().map(move |particle| {
             let t = particle.age / particle.lifetime;
+            let size = eval_number_spread(&emitter.size, t, particle.spread).max(0.0);
+            let squash = eval_number_spread(&emitter.manner.squash, t, particle.spread);
             RenderParticle {
                 position: particle.position,
-                size: eval_number_spread(&emitter.size, t, particle.spread).max(0.0),
+                extent: Vec2::new(size * 2f32.powf(-squash), size * 2f32.powf(squash)),
+                velocity: particle.velocity,
                 rotation: particle.rotation,
                 color: eval_color(&emitter.color, t),
                 alpha: 1.0
                     - eval_number_spread(&emitter.transparency, t, -particle.spread)
                         .clamp(0.0, 1.0),
+                frames: emitter
+                    .manner
+                    .flipbook
+                    .at(&particle.reel, particle.age, particle.lifetime),
                 layers: emitter
                     .layers
                     .as_deref()
@@ -207,242 +276,22 @@ impl Simulation {
     }
 }
 
-/// Tilts `axis` by up to `degrees_a`/`degrees_b` around its two perpendiculars,
-/// an ellipse-shaped cone approximating `SpreadAngle`'s independent X/Z limits.
-/// Composing two small rotations is not exactly Roblox's own cone (which
-/// samples the ellipse's interior, not just this one diagonal), but it keeps
-/// every direction within the same angular bound, which is what the emission
-/// cone is actually for, see the module's tests.
-fn spread_direction(axis: Vec3, degrees_a: f32, degrees_b: f32) -> Vec3 {
-    if degrees_a == 0.0 && degrees_b == 0.0 {
-        return axis;
+/// `way` turned by `SpreadAngle`: X degrees about `side`, Y about the axis
+/// square to both, as measured in Studio on emitters facing up, sideways and
+/// forward.
+fn spread_direction(way: Vec3, side: Vec3, about_side: f32, about_other: f32) -> Vec3 {
+    if about_side == 0.0 && about_other == 0.0 {
+        return way;
     }
-    let (a, b) = perpendiculars(axis);
-    let tilt = Quat::from_axis_angle(b, degrees_a.to_radians())
-        * Quat::from_axis_angle(a, degrees_b.to_radians());
-    tilt * axis
-}
-
-/// Any two vectors orthonormal to `axis` and to each other. Which pair (there
-/// are infinitely many) is unobservable from `SpreadAngle` alone, since nothing
-/// else in a static viewer ties the spread ellipse to a specific part face.
-fn perpendiculars(axis: Vec3) -> (Vec3, Vec3) {
-    let aside = if axis.y.abs() < 0.99 {
-        Vec3::Y
-    } else {
-        Vec3::X
-    };
-    let a = aside.cross(axis).normalize_or_zero();
-    let b = axis.cross(a);
-    (a, b)
+    // A shape can send a particle along `side` itself.
+    let other = side.cross(way).try_normalize();
+    let tilt = Quat::from_axis_angle(side, about_side.to_radians())
+        * other.map_or(Quat::IDENTITY, |other| {
+            Quat::from_axis_angle(other, about_other.to_radians())
+        });
+    tilt * way
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use glam::Mat4;
-    use rbx_assets::AssetRef;
-    use rbx_dom::{NumberSequence, NumberSequenceKeypoint};
-
-    fn flat(value: f32) -> NumberSequence {
-        NumberSequence {
-            keypoints: vec![
-                NumberSequenceKeypoint {
-                    time: 0.0,
-                    value,
-                    envelope: 0.0,
-                },
-                NumberSequenceKeypoint {
-                    time: 1.0,
-                    value,
-                    envelope: 0.0,
-                },
-            ],
-        }
-    }
-
-    fn emitter(rate: f32, lifetime: (f32, f32)) -> Emitter {
-        Emitter {
-            rate,
-            lifetime,
-            speed: (5.0, 5.0),
-            spread_degrees: (0.0, 0.0),
-            direction: Vec3::Y,
-            acceleration: Vec3::ZERO,
-            drag: 0.0,
-            size: flat(1.0),
-            transparency: flat(0.0),
-            color: rbx_dom::ColorSequence {
-                keypoints: vec![rbx_dom::ColorSequenceKeypoint {
-                    time: 0.0,
-                    color: rbx_dom::Color3Data {
-                        r: 1.0,
-                        g: 1.0,
-                        b: 1.0,
-                    },
-                    envelope: 0.0,
-                }],
-            },
-            texture: AssetRef::Empty,
-            light_emission: 0.0,
-            rotation_degrees: (0.0, 0.0),
-            rot_speed_degrees: (0.0, 0.0),
-            z_offset: 0.0,
-            gain: 1.0,
-            time_scale: 1.0,
-            cap: super::super::emitter::PER_EMITTER_CAP,
-            seed: 1,
-            referent: rbx_dom::Ref::new(1),
-            slot: 0,
-            volume: Mat4::IDENTITY,
-            layers: None,
-        }
-    }
-
-    #[test]
-    fn a_step_spawns_rate_times_dt_particles() {
-        let e = emitter(10.0, (100.0, 100.0));
-        let mut sim = Simulation::new(1);
-        sim.step(&e, 0.5);
-        assert_eq!(sim.len(), 5);
-    }
-
-    #[test]
-    fn fractional_spawns_carry_over_instead_of_being_dropped() {
-        let e = emitter(1.0, (100.0, 100.0));
-        let mut sim = Simulation::new(1);
-        // 0.9 owed four times is 3.6: three whole particles have spawned.
-        for _ in 0..4 {
-            sim.step(&e, 0.9);
-        }
-        assert_eq!(sim.len(), 3);
-    }
-
-    #[test]
-    fn a_particle_disappears_once_its_age_reaches_its_lifetime() {
-        let mut e = emitter(1.0, (1.0, 1.0));
-        let mut sim = Simulation::new(1);
-        sim.step(&e, 1.0); // owed reaches exactly 1: spawns one, at age 0
-        assert_eq!(sim.len(), 1);
-        e.rate = 0.0; // isolate ageing from the next step's own spawn
-        sim.step(&e, 1.0); // ages it past its 1s lifetime
-        assert_eq!(sim.len(), 0);
-    }
-
-    #[test]
-    fn disabling_spawn_via_zero_rate_still_ages_existing_particles() {
-        let mut e = emitter(1.0, (10.0, 10.0));
-        let mut sim = Simulation::new(1);
-        sim.step(&e, 1.0);
-        assert_eq!(sim.len(), 1);
-        e.rate = 0.0;
-        sim.step(&e, 1.0);
-        assert_eq!(sim.len(), 1, "existing particles keep ageing");
-    }
-
-    #[test]
-    fn a_zero_cap_spawns_nothing() {
-        let mut e = emitter(100.0, (10.0, 10.0));
-        e.cap = 0;
-        let mut sim = Simulation::new(1);
-        sim.step(&e, 1.0);
-        assert_eq!(sim.len(), 0);
-    }
-
-    #[test]
-    fn prewarm_reaches_the_rate_times_mean_lifetime_steady_state() {
-        let e = emitter(20.0, (2.0, 4.0));
-        let mut sim = Simulation::new(1);
-        sim.prewarm(&e);
-        // Continuous spawning over a mean lifetime of 3s at 20/s settles near 60
-        // alive particles; generous tolerance since Lifetime is itself random.
-        let expected = e.rate * (e.lifetime.0 + e.lifetime.1) / 2.0;
-        assert!(
-            (sim.len() as f32 - expected).abs() < expected * 0.25,
-            "got {}, expected close to {expected}",
-            sim.len()
-        );
-    }
-
-    #[test]
-    fn spread_direction_stays_within_the_combined_cone_angle() {
-        let axis = Vec3::Y;
-        for degrees_a in [0.0, 10.0, 45.0] {
-            for degrees_b in [0.0, 20.0, 30.0] {
-                let direction = spread_direction(axis, degrees_a, degrees_b);
-                assert!((direction.length() - 1.0).abs() < 1e-4);
-                let bound = (degrees_a.abs() + degrees_b.abs()).to_radians().cos() - 1e-3;
-                assert!(
-                    direction.dot(axis) >= bound,
-                    "direction {direction:?} strayed past the {degrees_a}/{degrees_b} cone"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn zero_spread_never_deviates_from_the_emission_axis() {
-        assert_eq!(spread_direction(Vec3::Y, 0.0, 0.0), Vec3::Y);
-    }
-
-    #[test]
-    fn render_snapshot_reads_appearance_at_age_over_lifetime() {
-        let mut e = emitter(1.0, (2.0, 2.0));
-        e.transparency = NumberSequence {
-            keypoints: vec![
-                NumberSequenceKeypoint {
-                    time: 0.0,
-                    value: 0.0,
-                    envelope: 0.0,
-                },
-                NumberSequenceKeypoint {
-                    time: 1.0,
-                    value: 1.0,
-                    envelope: 0.0,
-                },
-            ],
-        };
-        let mut sim = Simulation::new(1);
-        sim.step(&e, 1.0); // owed reaches exactly 1: spawns one, at age 0
-        e.rate = 0.0; // isolate the snapshot from the next step's own spawn
-        sim.step(&e, 1.0); // now half-way through its 2s lifetime
-        let snapshot: Vec<_> = sim.particles(&e).collect();
-        assert_eq!(snapshot.len(), 1);
-        assert!((snapshot[0].alpha - 0.5).abs() < 0.1);
-    }
-
-    fn enveloped(value: f32, envelope: f32) -> NumberSequence {
-        let mut seq = flat(value);
-        for keypoint in &mut seq.keypoints {
-            keypoint.envelope = envelope;
-        }
-        seq
-    }
-
-    #[test]
-    fn an_envelope_spreads_each_particle_once_and_ties_size_to_opacity() {
-        let mut e = emitter(50.0, (10.0, 10.0));
-        e.size = enveloped(1.0, 0.8);
-        e.transparency = enveloped(0.5, 0.5);
-        let mut sim = Simulation::new(7);
-        sim.step(&e, 1.0);
-        e.rate = 0.0;
-        let born: Vec<_> = sim.particles(&e).map(|p| (p.size, p.alpha)).collect();
-        assert_eq!(born.len(), 50);
-        assert!(born.iter().all(|&(size, _)| (0.2..=1.8).contains(&size)));
-        let (min, max) = born
-            .iter()
-            .fold((f32::MAX, f32::MIN), |(lo, hi), &(size, _)| {
-                (lo.min(size), hi.max(size))
-            });
-        assert!(max - min > 1.0, "sizes barely spread: {min}..{max}");
-
-        let mut by_size = born.clone();
-        by_size.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert!(by_size.windows(2).all(|pair| pair[0].1 <= pair[1].1));
-
-        sim.step(&e, 5.0);
-        let aged: Vec<_> = sim.particles(&e).map(|p| (p.size, p.alpha)).collect();
-        assert_eq!(aged, born);
-    }
-}
+#[path = "sim/tests.rs"]
+mod tests;

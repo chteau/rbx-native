@@ -75,14 +75,20 @@ pub(crate) enum Document {
     UiEditor,
     /// The dope sheet and the Animation Graph, see `shell::animation`.
     Animation,
+    /// Models made of steps, a beta, see `shell::modeling`.
+    Modeling,
+    /// Effects on a timeline, a beta, see `shell::vfx`.
+    Vfx,
 }
 
 impl Document {
-    pub(super) const ALL: [Document; 4] = [
+    pub(super) const ALL: [Document; 6] = [
         Document::Viewport,
         Document::Scripts,
         Document::UiEditor,
         Document::Animation,
+        Document::Modeling,
+        Document::Vfx,
     ];
 
     /// The tab's title: the place's own name on its tab, since that tab
@@ -102,6 +108,8 @@ impl Document {
             Document::Scripts => t!("misc4-document-scripts"),
             Document::UiEditor => t!("misc4-document-ui-editor"),
             Document::Animation => t!("misc4-document-animation"),
+            Document::Modeling => t!("modeling-document"),
+            Document::Vfx => t!("vfx-document"),
         }
     }
 
@@ -111,6 +119,8 @@ impl Document {
             Document::Scripts => IconName::Code,
             Document::UiEditor => IconName::LayoutDashboard,
             Document::Animation => IconName::Film,
+            Document::Modeling => IconName::Cuboid,
+            Document::Vfx => IconName::Sparkles,
         }
     }
 }
@@ -196,22 +206,6 @@ impl Shell {
     /// the only minimize/maximize/close there are.
     pub(super) fn topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.title.clone();
-        // Collaborators' faces sit just left of the window buttons, outside
-        // the block the title is centred against, so the title stays put.
-        let presence = self.presence_strip(cx);
-        let offline = offline_indicator(cx);
-        let strip = (presence.is_some() || offline.is_some()).then(|| {
-            h_flex()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .right(WINDOW_ACTIONS_WIDTH + px(8.))
-                .gap(px(8.))
-                .items_center()
-                .children(offline)
-                .children(presence)
-        });
-
         topbar_frame(title).child(
             h_flex()
                 .relative()
@@ -219,7 +213,6 @@ impl Shell {
                 .w(WINDOW_ACTIONS_WIDTH)
                 .h_full()
                 .justify_end()
-                .children(strip)
                 .child(window_button(
                     &self.tab_order.claim(cx),
                     "window-minimize",
@@ -259,7 +252,7 @@ impl Shell {
 
 /// The editor's [`offline_pill`]: a click opens Settings › Account, where
 /// the switch is.
-fn offline_indicator(cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub(super) fn offline_indicator(cx: &mut Context<Shell>) -> Option<AnyElement> {
     let shell = cx.entity().downgrade();
     offline_pill(move |_, cx| {
         let _ = shell.update(cx, |shell, cx| shell.open_settings_on("account", cx));
@@ -916,8 +909,8 @@ pub(super) fn dock_tab(
 /// wear (see `shell::ui_editor`), which switch a view rather than shut one.
 ///
 /// `solo` is the only tab its strip has, Properties and Explorer, almost
-/// always, and reads the way the reference's plain `DockHeader` does: bold
-/// title text on the dock's own ground, no pill fill, nothing to say
+/// always, and reads the way the reference's plain `DockHeader` does: the
+/// same weight as any active tab, on the dock's own ground, no pill fill, nothing to say
 /// "selected" because there is nothing beside it to be selected over. A
 /// real choice (Output/Argon/Wally) keeps the pill so the active one is
 /// still findable at a glance.
@@ -948,7 +941,7 @@ pub(super) fn tab_pill(
         .map(|this| {
             if solo {
                 this.text_color(tokens::text_strong())
-                    .font_weight(tokens::WEIGHT_BOLD)
+                    .font_weight(tokens::WEIGHT_SEMIBOLD)
                     .hover(|this| tokens::hover_fx(this).bg(tokens::hover()))
             } else if selected {
                 this.bg(tokens::field_select())

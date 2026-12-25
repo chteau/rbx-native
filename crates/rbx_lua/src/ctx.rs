@@ -1,10 +1,10 @@
 //! State shared between every binding.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use rbx_dom::{Ref, WeakDom};
+use rbx_dom::{CFrameData, Ref, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::output::{LineKind, Output};
@@ -36,9 +36,20 @@ pub(crate) struct Ctx {
     /// Where `print`/`warn` lines are recorded for `GetLogHistory`, when
     /// the VM keeps a history (see `log_history`).
     log: Rc<RefCell<Option<crate::LogHistory>>>,
-    /// The change numbers of scripts' own property writes; see
-    /// [`Ctx::script_write`].
-    script_writes: Rc<RefCell<BTreeSet<u64>>>,
+    /// The change numbers of scripts' own property writes, with what an
+    /// attachment's `CFrame` write replaced; see [`Ctx::script_write`].
+    script_writes: Rc<RefCell<BTreeMap<u64, Option<AttachmentWrite>>>>,
+    /// The object properties that hold `game`; see [`Ctx::point_at_game`].
+    at_game: Rc<RefCell<HashSet<(Ref, String)>>>,
+}
+
+/// An attachment's frame before a script wrote it, and whether the write
+/// named one of its axes (`Axis`, `WorldSecondaryAxis`), which Studio
+/// answers with both axes' signals.
+#[derive(Clone, Copy)]
+pub(crate) struct AttachmentWrite {
+    pub(crate) before: CFrameData,
+    pub(crate) axis: bool,
 }
 
 /// Stands host handles in for instances in `Instance`-typed properties
@@ -62,6 +73,22 @@ pub(crate) type WriteGuard = Rc<dyn Fn(&WeakDom, Ref, Option<Ref>) -> Result<(),
 pub(crate) type WriteHook = Rc<dyn Fn(&WeakDom, Ref)>;
 
 impl Ctx {
+    /// Remembers whether `referent`'s object property `name` holds `game`,
+    /// which has no DOM node to refer to.
+    pub(crate) fn point_at_game(&self, referent: Ref, name: &str, on: bool) {
+        let mut at_game = self.at_game.borrow_mut();
+        if on {
+            at_game.insert((referent, name.to_owned()));
+        } else if !at_game.is_empty() {
+            at_game.remove(&(referent, name.to_owned()));
+        }
+    }
+
+    pub(crate) fn holds_game(&self, referent: Ref, name: &str) -> bool {
+        let at_game = self.at_game.borrow();
+        !at_game.is_empty() && at_game.contains(&(referent, name.to_owned()))
+    }
+
     pub(crate) fn set_handle_bridge(&self, bridge: Rc<dyn HandleBridge>) {
         *self.handles.borrow_mut() = Some(bridge);
     }
@@ -129,6 +156,7 @@ impl Ctx {
             handles: Rc::default(),
             log: Rc::default(),
             script_writes: Rc::default(),
+            at_game: Rc::default(),
         }
     }
 
@@ -136,24 +164,55 @@ impl Ctx {
     /// logs on `referent`: Roblox fires the properties such a write
     /// derives (`Position` for `CFrame`), and not for a part a model's
     /// `PivotTo` carried or the engine moved (see `changes::derived`).
-    pub(crate) fn script_write<T>(&self, referent: Ref, write: impl FnOnce() -> T) -> T {
-        let before = self.dom.borrow().mutations();
+    /// `written` is the name the script wrote (`Axis`), which may be
+    /// stored under another (`CFrame`).
+    pub(crate) fn script_write<T>(
+        &self,
+        referent: Ref,
+        written: &str,
+        write: impl FnOnce() -> T,
+    ) -> T {
+        let (before, frame) = {
+            let dom = self.dom.borrow();
+            // Which of an attachment's views fire depends on what moved.
+            let frame = dom
+                .get(referent)
+                .filter(|i| self.database.is_subclass_of(i.class(), "Attachment"))
+                .map(|i| match i.properties().get("CFrame") {
+                    Some(Variant::CFrame(frame)) => *frame,
+                    _ => CFrameData {
+                        position: Vector3Data {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        rotation: rbx_dom::rotation::IDENTITY,
+                    },
+                });
+            (dom.mutations(), frame)
+        };
         let out = write();
         let dom = self.dom.borrow();
         let logged = dom.changes().iter().rev();
         let mut marks = self.script_writes.borrow_mut();
         for (number, change) in (before + 1..=dom.mutations()).rev().zip(logged) {
-            if matches!(change, rbx_dom::Change::Property { referent: r, .. } if *r == referent) {
-                marks.insert(number);
+            if let rbx_dom::Change::Property { referent: r, name } = change {
+                if *r == referent {
+                    let axis = written.ends_with("Axis");
+                    let attachment = frame
+                        .filter(|_| name == "CFrame")
+                        .map(|before| AttachmentWrite { before, axis });
+                    marks.insert(number, attachment);
+                }
             }
         }
         out
     }
 
     /// Whether change `number` is a script's own write (see
-    /// [`Ctx::script_write`]); marks before it are dropped, as changes
-    /// fire in order.
-    pub(crate) fn take_script_write(&self, number: u64) -> bool {
+    /// [`Ctx::script_write`]), with the attachment frame it replaced;
+    /// marks before it are dropped, as changes fire in order.
+    pub(crate) fn take_script_write(&self, number: u64) -> Option<Option<AttachmentWrite>> {
         let mut marks = self.script_writes.borrow_mut();
         *marks = marks.split_off(&number);
         marks.remove(&number)
@@ -276,12 +335,27 @@ impl Ctx {
         self.dom.borrow()
     }
 
+    /// The cell the DOM lives in, for what reads it on its own (the
+    /// simulation an edited place's scripts ask).
+    pub(crate) fn dom_cell(&self) -> Rc<RefCell<WeakDom>> {
+        self.dom.clone()
+    }
+
     pub(crate) fn dom_mut(&self) -> RefMut<'_, WeakDom> {
         self.dom.borrow_mut()
     }
 
     pub(crate) fn database(&self) -> &ReflectionDatabase {
         &self.database
+    }
+
+    /// A line of `LogService:Info`: printed as any other, but of a kind of
+    /// its own to whoever reads the log.
+    pub(crate) fn info(&self, text: String) {
+        if let Some(history) = &*self.log.borrow() {
+            history.push(crate::MessageType::Info, text.clone());
+        }
+        self.output.borrow_mut().push_text(LineKind::Print, text);
     }
 
     pub(crate) fn print(&self, kind: LineKind, parts: Vec<PrintPart>) {

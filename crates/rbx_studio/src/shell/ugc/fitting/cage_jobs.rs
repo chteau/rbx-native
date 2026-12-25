@@ -29,7 +29,7 @@ fn mesh_uri(dom: &rbx_dom::WeakDom, part: rbx_dom::Ref) -> Option<String> {
     let props = dom.get(part)?.properties();
     ["MeshId", "MeshContent"]
         .iter()
-        .find_map(|k| match props.get(*k) {
+        .find_map(|k| match props.get(k) {
             Some(rbx_dom::Variant::Content(rbx_dom::Content::Uri(u))) if !u.is_empty() => {
                 Some(u.clone())
             }

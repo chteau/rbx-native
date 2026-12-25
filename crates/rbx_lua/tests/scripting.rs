@@ -121,11 +121,13 @@ fn assigning_a_wrong_type_is_an_error() {
     let mut runtime = runtime();
 
     let error = runtime
-        .run("workspace.Baseplate.Anchored = 5")
-        .expect_err("a number is not a boolean");
+        .run("workspace.Baseplate.CFrame = 5")
+        .expect_err("a number is not a CFrame");
 
     assert!(
-        error.to_string().contains("boolean expected, got number"),
+        error
+            .to_string()
+            .contains("CoordinateFrame expected, got number"),
         "unexpected message: {error}"
     );
 }

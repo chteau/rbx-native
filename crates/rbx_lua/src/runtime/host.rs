@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{FromLua, Function, IntoLua, Lua, Result, Table, Thread, Value};
+use mlua::{FromLua, Function, Lua, Result, Table, Thread, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
@@ -97,7 +97,7 @@ pub(super) struct CommandBarHooks;
 /// The services Studio's edit DataModel holds from the start (Studio 0.748,
 /// `game:GetChildren()` from its command bar), which `game.<Name>` reaches
 /// there without a `GetService` first.
-const STUDIO_EDIT_SERVICES: [&str; 112] = [
+pub(crate) const STUDIO_EDIT_SERVICES: [&str; 112] = [
     "AnalyticsService",
     "AnimationClipProvider",
     "AssetService",
@@ -230,6 +230,18 @@ impl Hooks for CommandBarHooks {
         if let Some(value) = edit::member(lua, class, key)? {
             return Ok(Some(value));
         }
+        if let Some(value) = crate::server::edit::member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
+        if let Some(value) = crate::engine::edit_physics::member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
+        // `Raycast`, `GetPartBoundsInBox` and the rest answer in Edit too.
+        if matches!(class, "Workspace" | "WorldModel") {
+            if let Some(value) = crate::plugin::world::raycast::member(lua, ctx, referent, key)? {
+                return Ok(Some(value));
+            }
+        }
         if let Some(value) = crate::serialize::member(lua, ctx, class, key, Caller::Plugin)? {
             return Ok(Some(value));
         }
@@ -249,10 +261,11 @@ impl Hooks for CommandBarHooks {
             "CollectionService" => collection::member(lua, key),
             "Selection" => super::selection::member(lua, ctx, key),
             "ChangeHistoryService" => super::change_history::member(lua, key),
-            "InsertService" => crate::plugin::world::asset_member(lua, ctx, class, key),
+            "InsertService" | "Players" => crate::plugin::world::asset_member(lua, ctx, class, key),
             "AssetService" => crate::editable::member(
                 lua,
                 &std::rc::Rc::new(crate::editable::Env::edit(lua, ctx)?),
+                None,
                 key,
             ),
             "MeshPart" => {
@@ -272,6 +285,7 @@ impl Hooks for CommandBarHooks {
         key: &str,
         value: &Value,
     ) -> Result<bool> {
+        crate::property::refuse_read_only(ctx, class, key)?;
         events::new_index(lua, ctx, referent, class, key, value)
     }
 
@@ -284,7 +298,23 @@ impl Hooks for CommandBarHooks {
         STUDIO_EDIT_SERVICES.contains(&name)
     }
 
+    fn fallback(
+        &self,
+        lua: &Lua,
+        ctx: &Ctx,
+        referent: Ref,
+        class: &str,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        crate::server::edit::fallback(lua, ctx, referent, class, key)
+    }
+
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
+        // Loaded is something a game does; Studio's edit DataModel never.
+        if key == "IsLoaded" {
+            let f = lua.create_function(|_, _: mlua::MultiValue| Ok(false))?;
+            return Ok(Some(Value::Function(f)));
+        }
         if let Some(value) = crate::studio::game_member(lua, key)? {
             return Ok(Some(value));
         }
@@ -330,14 +360,18 @@ pub(crate) fn install_require(lua: &Lua) -> Result<()> {
             }
             Value::Integer(_) | Value::Number(_) => {
                 let id = f64::from_lua(target.clone(), lua)?;
-                crate::hooks::hooks(lua)
+                let found = crate::hooks::hooks(lua)
                     .ok_or_else(|| mlua::Error::runtime("Unable to require an asset id here"))?
                     .require_asset(id)
-                    .map_err(mlua::Error::runtime)?
+                    .map_err(mlua::Error::runtime)?;
+                match found {
+                    Some(module) => module,
+                    None => return Ok(None),
+                }
             }
             other => require::module_ref(lua, other)?,
         };
-        LuaInstance::new(module, engine(lua).ctx.clone()).into_lua(lua)
+        Ok(Some(LuaInstance::new(module, engine(lua).ctx.clone())))
     })?;
     let compile = lua.create_function(|lua, module: Value| compile(lua, &module))?;
     require::install(lua, resolve, compile)?;

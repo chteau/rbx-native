@@ -1,5 +1,6 @@
 //! Joins a [`super::Plan`] to the images that actually downloaded.
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -78,13 +79,13 @@ impl Decor {
     pub(crate) fn assemble(
         plan: &Plan,
         images: &HashMap<AssetRef, Arc<Image>>,
-        drawn: &HashMap<Ref, Placement>,
-        meshes: &HashMap<Ref, MeshFace>,
+        drawn: &FastMap<Ref, Placement>,
+        meshes: &FastMap<Ref, MeshFace>,
     ) -> Self {
         let mut groups: Vec<Group> = Vec::new();
         let mut index: HashMap<(AssetRef, bool), usize> = HashMap::new();
 
-        for planned in &plan.faces {
+        for planned in plan.faces.iter() {
             let mesh = match (drawn.contains_key(&planned.part), meshes.get(&planned.part)) {
                 (true, _) => None,
                 (false, Some(mesh)) => Some(*mesh),
@@ -183,8 +184,8 @@ mod tests {
         plan
     }
 
-    fn drawn() -> HashMap<Ref, Placement> {
-        HashMap::from([(
+    fn drawn() -> FastMap<Ref, Placement> {
+        FastMap::from_iter([(
             part(),
             Placement {
                 kind: ShapeKind::CylinderY,
@@ -198,6 +199,7 @@ mod tests {
         FaceInstance {
             mesh: None,
             referent: rbx_dom::Ref::new(1),
+            cut: 0,
             kind: ShapeKind::CylinderY,
             model: Mat4::IDENTITY,
             projection: face::projection(
@@ -222,7 +224,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255)), (AssetRef::Id(2), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         assert_eq!(decor.groups.len(), 2);
         assert_eq!(decor.groups[0].opaque.len(), 2);
@@ -244,7 +246,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         let flags: Vec<(bool, usize)> = decor
             .groups
@@ -291,8 +293,12 @@ mod tests {
                 })
                 .collect();
             assert_eq!(listed, expected);
-            assert_eq!(plan.held.values().sum::<usize>(), expected.len());
-            assert!(plan.held.values().all(|&count| count > 0));
+            for part in (1..=12).map(Ref::new) {
+                let own: Vec<_> = (plan.faces.iter())
+                    .filter(|planned| planned.part == part)
+                    .collect();
+                assert_eq!(plan.faces.of(part).iter().collect::<Vec<_>>(), own);
+            }
         }
     }
 
@@ -301,7 +307,7 @@ mod tests {
         let plan = plan_of(vec![(AssetRef::Id(1), instance(1.0))]);
         let images = HashMap::from([(AssetRef::Id(1), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &HashMap::new(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &FastMap::default(), &FastMap::default());
 
         assert!(decor.groups.is_empty());
     }
@@ -319,8 +325,8 @@ mod tests {
         let decor = Decor::assemble(
             &plan,
             &images,
-            &HashMap::new(),
-            &HashMap::from([(part(), mesh)]),
+            &FastMap::default(),
+            &FastMap::from_iter([(part(), mesh)]),
         );
 
         assert_eq!(decor.groups[0].opaque[0].mesh, Some(mesh));
@@ -335,7 +341,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255)), (AssetRef::Id(2), image(128))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         assert_eq!(decor.groups[0].blended.len(), 1);
         assert_eq!(decor.groups[0].opaque.len(), 1);
@@ -349,8 +355,51 @@ mod tests {
     fn an_instance_whose_image_never_downloaded_is_left_unpainted() {
         let plan = plan_of(vec![(AssetRef::Id(1), instance(1.0))]);
 
-        let decor = Decor::assemble(&plan, &HashMap::new(), &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &HashMap::new(), &drawn(), &FastMap::default());
 
         assert!(decor.groups.is_empty());
+    }
+
+    /// Moving a part's planned faces lands them where reading them again
+    /// for the part's new place would: a projection is measured in the
+    /// part's own box, so only where it stands changes.
+    #[test]
+    fn faces_moved_with_their_part_match_faces_read_again() {
+        let mut dom = rbx_dom::WeakDom::new();
+        let workspace = dom.new_instance("Workspace", "Workspace", None);
+        let wall = dom.new_instance("Part", "Wall", Some(workspace));
+        let other = dom.new_instance("Part", "Other", Some(workspace));
+        for (class, parent) in [("Decal", wall), ("Texture", wall), ("Decal", other)] {
+            let made = dom.new_instance(class, class, Some(parent));
+            let image = rbx_dom::Variant::String("rbxassetid://9".into());
+            dom.set_property(made, "Texture", image).unwrap();
+        }
+        let database = rbx_reflection::ReflectionDatabase::embedded();
+        let size = Vec3::new(8.0, 4.0, 1.0);
+        let placed = |model: Mat4| Placement {
+            kind: ShapeKind::Box,
+            model: model * Mat4::from_scale(size),
+            size,
+        };
+        let from = placed(Mat4::IDENTITY);
+        let to = placed(Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::X * 5.0));
+        let mut plan = Plan::default();
+        for part in [wall, other] {
+            plan.replace_faces(part, crate::textures::faces(&dom, &database, part, &from));
+        }
+
+        let moved = plan.move_faces(wall, to.model);
+
+        assert_eq!(moved, crate::textures::faces(&dom, &database, wall, &to));
+        let listed: Vec<_> = (plan.faces.iter())
+            .map(|planned| (planned.reference.clone(), planned.face))
+            .collect();
+        let expected = [
+            crate::textures::faces(&dom, &database, wall, &to),
+            crate::textures::faces(&dom, &database, other, &from),
+        ]
+        .concat();
+        assert_eq!(listed, expected);
+        assert!(plan.move_faces(Ref::new(99), to.model).is_empty());
     }
 }

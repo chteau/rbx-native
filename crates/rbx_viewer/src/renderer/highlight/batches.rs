@@ -1,7 +1,7 @@
 //! Which instances each highlight's mask draws: the batches a highlight
 //! list builds, and which runs of them each highlight owns.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Range;
 
 use bytemuck::Pod;
@@ -18,7 +18,7 @@ use crate::scene::{DepthMode, Part, Resolved};
 
 pub(super) fn shape_batches(
     device: &wgpu::Device,
-    claims: &HashMap<Ref, Claim>,
+    claims: &FastMap<Ref, Claim>,
     parts: &[Part],
 ) -> ShapeBatches {
     let mut batches = Keyed::new("rbxview highlight shapes");
@@ -48,7 +48,7 @@ pub(super) fn shape_batches(
 
 pub(super) fn mesh_batches(
     device: &wgpu::Device,
-    claims: &HashMap<Ref, Claim>,
+    claims: &FastMap<Ref, Claim>,
     resolved: &Resolved,
 ) -> MeshBatches {
     let mut batches = Keyed::new("rbxview highlight meshes");

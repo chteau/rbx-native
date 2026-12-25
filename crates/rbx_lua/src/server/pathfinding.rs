@@ -396,6 +396,7 @@ fn bottom_of(
     z: f64,
 ) -> Option<f64> {
     let only = QueryFilter {
+        under: Default::default(),
         parts: [part].into_iter().collect(),
         include: true,
         ..filter.clone()
@@ -424,6 +425,7 @@ fn build<'a>(physics: &'a dyn Physics, ctx: &'a Ctx, request: &PathRequest) -> G
     let top = s[1].max(g[1]) + 48.0;
     let bottom = s[1].min(g[1]) - 64.0;
     let filter = QueryFilter {
+        under: Default::default(),
         parts: HashSet::new(),
         include: false,
         respect_can_collide: true,
@@ -791,33 +793,25 @@ fn walkable_line(grid: &Grid, request: &PathRequest, a: Node, b: Node, limit: f6
         let t = i as f64 / samples as f64;
         let x = pa[0] + (pb[0] - pa[0]) * t;
         let z = pa[2] + (pb[2] - pa[2]) * t;
-        // Every cell the line's footprint touches, so it can't graze a wall.
-        for (ox, oz) in [
-            (0.0, 0.0),
-            (0.3, 0.3),
-            (-0.3, 0.3),
-            (0.3, -0.3),
-            (-0.3, -0.3),
-        ] {
-            let cx = ((x + ox) / CELL).round() as i64;
-            let cz = ((z + oz) / CELL).round() as i64;
-            let Some(layer) = grid.level(cx, cz, y) else {
-                return false;
-            };
-            let Some(floor) = grid.floor(Node {
-                x: cx,
-                z: cz,
-                layer,
-            }) else {
-                return false;
-            };
-            if !floor.open || cost_of(request, &floor.label) > limit {
-                return false;
-            }
-            if ox == 0.0 {
-                y = floor.y;
-            }
+        // The cell under the line: the closed ring already keeps it a stud
+        // off walls, and checking a wider footprint turned each corner
+        // round a wall end into a staircase of waypoints.
+        let cx = (x / CELL).round() as i64;
+        let cz = (z / CELL).round() as i64;
+        let Some(layer) = grid.level(cx, cz, y) else {
+            return false;
+        };
+        let Some(floor) = grid.floor(Node {
+            x: cx,
+            z: cz,
+            layer,
+        }) else {
+            return false;
+        };
+        if !floor.open || cost_of(request, &floor.label) > limit {
+            return false;
         }
+        y = floor.y;
     }
     true
 }
@@ -965,6 +959,7 @@ pub fn occlusion(
     height: f64,
 ) -> i64 {
     let mut filter = QueryFilter {
+        under: Default::default(),
         parts: HashSet::new(),
         include: false,
         respect_can_collide: true,

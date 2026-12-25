@@ -100,6 +100,48 @@ const SLENDER: [(&str, V3); 9] = [
     ("Foot", [0.832, 1., 0.925]),
 ];
 
+/// The block body's part sizes at `BodyTypeScale` 1 as a fraction of their
+/// sizes at 0: at `BodyProportionScale` 0, then at 1. Measured off Studio's
+/// `CreateHumanoidModelFromDescription` at both ends; the values it gives in
+/// between lie on the straight line.
+const BLOCK: [(&str, V3, V3); 9] = [
+    ("Head", [0.942, 0.942, 0.942], [0.8963, 0.942, 0.8963]),
+    (
+        "UpperTorso",
+        [1.033, 1.309, 1.14],
+        [0.90535, 1.20425, 1.0133],
+    ),
+    ("LowerTorso", [1.033, 1.309, 1.14], [0.9857, 1.0045, 1.0133]),
+    ("UpperArm", [1.129, 1.342, 1.132], [1.0036, 1.2079, 1.0062]),
+    ("LowerArm", [1.129, 1.342, 1.132], [1.0036, 1.2079, 1.0062]),
+    ("Hand", [1.066, 1.174, 1.231], [0.9476, 1.174, 1.0942]),
+    ("UpperLeg", [1.023, 1.506, 1.023], [0.9761, 1.401, 0.9093]),
+    ("LowerLeg", [1.023, 1.506, 1.023], [0.9761, 1.3005, 0.9093]),
+    ("Foot", [1.079, 1.267, 1.129], [1.0296, 1.1333, 1.0036]),
+];
+
+/// The size of the block body's part `name`, `init` studs at scale 1.
+pub(super) fn block_size(name: &str, init: V3, scales: &Scales) -> V3 {
+    let kind = name.trim_start_matches("Left").trim_start_matches("Right");
+    let (normal, slender) = BLOCK
+        .iter()
+        .find(|(part, ..)| *part == kind)
+        .map_or(([1.; 3], [1.; 3]), |(_, normal, slender)| {
+            (*normal, *slender)
+        });
+    let ratio = lerp(
+        [1.; 3],
+        lerp(normal, slender, scales.proportion),
+        scales.body_type,
+    );
+    let stretch = match name {
+        "HumanoidRootPart" => [1.; 3],
+        "Head" => [scales.head; 3],
+        _ => [scales.width, scales.height, scales.depth],
+    };
+    [0, 1, 2].map(|i| init[i] * ratio[i] * stretch[i])
+}
+
 fn lerp(a: V3, b: V3, t: f32) -> V3 {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }

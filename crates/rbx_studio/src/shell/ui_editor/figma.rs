@@ -88,7 +88,7 @@ impl Shell {
         let root = materialize(&mut dom, &self.database, screen, tree);
         self.dom = dom;
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.select(root, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

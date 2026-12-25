@@ -22,6 +22,7 @@ use crate::script_editor::{find, outline, source};
 
 use super::Shell;
 use crate::shortcuts::Command;
+use crate::tokens;
 
 impl Shell {
     /// The Script Editor panel. Reconciles every open tab against the DOM
@@ -196,7 +197,20 @@ impl Shell {
                 // glyph flush with the tab's edge; the document tabs above
                 // (`chrome::document_tab`) lead with 16.
                 .pl(px(16.))
-                .label(SharedString::from(label))
+                // A child rather than `label`: the kit sets its own text
+                // size on the tab after any we give it, and its size is not
+                // the chrome's. This one matches the document tabs above.
+                .aria_label(SharedString::from(label.clone()))
+                .child(
+                    div()
+                        .font_family(tokens::font_ui())
+                        .text_size(tokens::text_sm())
+                        .line_height(tokens::line_sm())
+                        .when(index == selected, |this| {
+                            this.font_weight(tokens::WEIGHT_SEMIBOLD)
+                        })
+                        .child(label),
+                )
                 // `prefix`, not `icon`: a `Tab` given an icon draws *only*
                 // the icon, and a tab strip of identical file glyphs says
                 // nothing about which script is which.

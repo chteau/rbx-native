@@ -3,12 +3,14 @@
 mod adornment;
 mod beam;
 mod bounds;
+mod canvases;
 mod effects;
 mod filemesh;
 mod gui;
 mod highlight;
 mod identity;
 mod isolation;
+mod join;
 mod material;
 mod order;
 mod particles;
@@ -21,15 +23,15 @@ pub(crate) mod terrain;
 mod trail;
 mod union;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::fonts::Face;
 use glam::{Mat4, Vec3, Vec4};
 use rbx_assets::AssetRef;
 use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::fonts::Face;
 
 pub(crate) use adornment::{
     Adornment, Mesh as AdornMesh, Picture as AdornPicture, Piece as AdornPiece,
@@ -43,6 +45,8 @@ pub(crate) use effects::EffectKind;
 #[cfg(test)]
 pub(crate) use beam::Curve;
 pub(crate) use bounds::{of_box, of_part, Bounds};
+use canvases::Canvases;
+pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
 pub(crate) use filemesh::{
     fit_of as file_mesh_fit, hides_face, AlphaMode, Appearance, Resolved, ResolvedInstance,
@@ -77,6 +81,7 @@ pub(crate) use highlight::{DepthMode, Highlight, MAX_HIGHLIGHTS};
 pub(crate) use identity::PartId;
 pub use isolation::STAGE_REACH;
 pub(crate) use isolation::{within as isolation_within, Isolation};
+pub(crate) use join::Joined as SceneJoined;
 pub use material::set_variant_alpha_modes;
 #[cfg(test)]
 pub(crate) use material::VariantAlpha;
@@ -90,6 +95,8 @@ pub(crate) use particles::flat::{FlatParticle, FlatSim};
 pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
 pub(crate) use particles::sequence::{eval_color, eval_number};
 pub use particles::set_particle_layers;
+#[cfg(test)]
+pub(crate) use particles::Manner;
 pub(crate) use particles::{Emitter, Simulation};
 use resync::Standing;
 pub(crate) use resync::{Drawn, PartSync};
@@ -161,6 +168,10 @@ pub(crate) struct Part {
     /// `transform`. Kept apart from it because a `Texture`'s studs-per-tile is a
     /// physical length along the part, which a full matrix no longer spells out.
     size: Vec3,
+    /// Where the unit mesh sits in the part's own frame (a `SpecialMesh`'s
+    /// `Offset`), the rest of what `transform` folds in besides `CFrame`,
+    /// kept so a part only moved is placed again without re-reading it.
+    offset: Vec3,
     /// Which box in the picture this is: the DOM instance it stands in for,
     /// so a later-resolved file mesh can find and hide it instead of drawing
     /// both on top of each other, plus which piece of that instance it is
@@ -245,6 +256,39 @@ impl Part {
     }
 }
 
+/// Where parts are drawn, by referent: [`Scene::placements`] whole, or the
+/// scene itself asked part by part, which a re-plan of one canvas needs a
+/// handful of rather than every part of the place copied into a map.
+pub(crate) trait Placements {
+    fn placement(&self, part: Ref) -> Option<Placement>;
+}
+
+impl Placements for FastMap<Ref, Placement> {
+    fn placement(&self, part: Ref) -> Option<Placement> {
+        self.get(&part).copied()
+    }
+}
+
+/// Where the parts a `BillboardGui`, a `SurfaceGui` or an adornment hangs
+/// off stand, over the two fields that takes, so it can be lent while the
+/// rest of the scene is borrowed mutably.
+///
+/// Unlike [`Scene::placement_of`], a suppressed box counts: a `MeshPart`
+/// whose mesh landed no longer draws its box, but its `Size` and `CFrame`
+/// are still what a name tag hangs off.
+pub(crate) struct Standings<'a> {
+    parts: &'a [Part],
+    standing: &'a FastMap<Ref, Standing>,
+}
+
+impl Placements for Standings<'_> {
+    fn placement(&self, part: Ref) -> Option<Placement> {
+        let standing = self.standing.get(&part)?;
+        let drawn = self.parts.get(standing.whole?)?;
+        (!drawn.isolated_out).then(|| drawn.placement())
+    }
+}
+
 /// A scene: the boxes to draw, their bounding extent, and the file meshes
 /// (`MeshPart`/`SpecialMesh` FileMesh) waiting on network resolution.
 ///
@@ -257,7 +301,7 @@ pub(crate) struct Scene {
     /// without a scan of the place, see [`Standing`]. Kept in step by
     /// [`Scene::push_part`] and `Scene::remove_part`, the only two places
     /// `parts` changes length.
-    standing: HashMap<Ref, Standing>,
+    standing: FastMap<Ref, Standing>,
     /// The extent as it stands, grown on the spot by every part that moved
     /// past it since [`Scene::refresh_bounds`] last ran, see
     /// `Scene::note_extent`.
@@ -299,8 +343,11 @@ pub(crate) struct Scene {
     /// The roots drawing is limited to, if any, see `scene::isolation`.
     isolation: Option<Isolation>,
     /// Every placeable `BillboardGui`/`SurfaceGui`; see [`Scene::gui_spaces`].
-    gui_spaces: Vec<SpaceGui>,
+    gui_spaces: Canvases,
     union_plan: union::Plan,
+    /// Mesh parts a patch could not draw from what is resolved though their
+    /// mesh is: what they want has to be made first, see [`Scene::join`].
+    owed: FastSet<Ref>,
     /// What every [`Scene::resolve_unions`] so far contributed to the resolved
     /// set, kept apart from it because [`Scene::resolve_file_meshes`] rebuilds
     /// that set from the file mesh plan alone and would otherwise drop it.
@@ -375,18 +422,27 @@ impl Scene {
             effect_candidates: Default::default(),
             gui,
             isolation: None,
-            gui_spaces: Vec::new(),
+            gui_spaces: Canvases::default(),
             union_plan,
+            owed: FastSet::default(),
             unions_resolved: union::Merged::default(),
             database: database.clone(),
             terrain,
         };
-        // Needs `scene.placements()`, which only exists once `parts` is set,
+        // Needs the parts placed, which they only are once `parts` is set,
         // an emitter's spawn volume is its parent's own placement, and a
         // `SurfaceGui`'s canvas covers one face of the part as drawn.
-        let placements = scene.placements();
         scene.emitters = particles::plan(dom, database, &scene.emitter_placements());
-        scene.gui_spaces = gui::plan_space(dom, database, &placements, &mut scene.materials);
+        let placements = Standings {
+            parts: &scene.parts,
+            standing: &scene.standing,
+        };
+        scene.gui_spaces = Canvases::of(gui::plan_space(
+            dom,
+            database,
+            &placements,
+            &mut scene.materials,
+        ));
         // A beam resolves its own attachment chain straight off the DOM
         // instead (see `scene::beam::attachment`), so it needs no placement.
         scene.beams = beam::plan(dom, database);
@@ -479,6 +535,18 @@ impl Scene {
                 .any(|instance| reads_behind(&instance.material, instance.alpha))
     }
 
+    /// Whether anything here is cut out by its material's colour map, which
+    /// is what the surface shaders keep a `discard` for (see
+    /// `renderer::lean::Look`).
+    pub(crate) fn cuts_out(&self) -> bool {
+        self.parts.iter().any(|part| part.material.cuts_out())
+            || self
+                .resolved_file_meshes
+                .instances
+                .iter()
+                .any(|instance| instance.material.cuts_out())
+    }
+
     /// Every 3D adornment this scene draws, the `Handles`/`*Adornment`/
     /// `Selection*` family, already resolved to world-space primitives.
     /// The renderer turns those into triangles; a `Scene` has no GPU handle
@@ -532,7 +600,7 @@ impl Scene {
         for screen in &self.gui {
             screen.assets(&mut references);
         }
-        for gui in &self.gui_spaces {
+        for gui in self.gui_spaces.iter() {
             gui.assets(&mut references);
         }
         // A script's `EditableImage` the renderer uploads from memory.
@@ -552,7 +620,7 @@ impl Scene {
         for screen in &self.gui {
             screen.fonts(&mut faces);
         }
-        for gui in &self.gui_spaces {
+        for gui in self.gui_spaces.iter() {
             gui.fonts(&mut faces);
         }
         faces
@@ -591,18 +659,34 @@ impl Scene {
         for screen in &mut self.gui {
             screen.viewports(&mut reslot);
         }
-        for gui in &mut self.gui_spaces {
+        for gui in self.gui_spaces.iter_mut() {
             gui.viewports(&mut reslot);
         }
     }
 
-    fn each_viewport(&mut self, apply: &mut impl FnMut(&mut GuiViewport)) {
+    pub(crate) fn each_viewport(&mut self, apply: &mut impl FnMut(&mut GuiViewport)) {
         for screen in &mut self.gui {
             screen.viewports(apply);
         }
-        for gui in &mut self.gui_spaces {
+        for gui in self.gui_spaces.iter_mut() {
             gui.viewports(apply);
         }
+    }
+
+    /// `referent`, which a game only moved inside the `ViewportFrame`
+    /// `frame`, drawn where it is now, see `Viewport::repose`.
+    pub(crate) fn repose_viewport(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        frame: Ref,
+        referent: Ref,
+    ) -> Option<bool> {
+        let materials = &mut self.materials;
+        let viewport = (self.gui.iter_mut())
+            .find_map(|screen| screen.viewport_mut(frame))
+            .or_else(|| (self.gui_spaces.iter_mut()).find_map(|gui| gui.viewport_mut(frame)))?;
+        viewport.repose(dom, database, materials, frame, referent)
     }
 
     /// The mesh and texture assets the `ViewportFrame`s want, see
@@ -649,8 +733,8 @@ impl Scene {
     /// A part an isolation hides is left out for the same reason: its
     /// decals, emitters and canvases must not be drawn where nothing else
     /// of it is.
-    pub(crate) fn placements(&self) -> HashMap<Ref, Placement> {
-        let pieced: HashSet<Ref> = self
+    pub(crate) fn placements(&self) -> FastMap<Ref, Placement> {
+        let pieced: FastSet<Ref> = self
             .parts
             .iter()
             .filter(|part| !part.id.is_whole())
@@ -673,7 +757,7 @@ impl Scene {
     /// sparks still fly from its `Size` and `CFrame`. Planning off
     /// [`Scene::placements`] instead lost every such emitter on the first
     /// re-plan after the mesh arrived, which a pose triggers on every frame.
-    pub(crate) fn emitter_placements(&self) -> HashMap<Ref, Placement> {
+    pub(crate) fn emitter_placements(&self) -> FastMap<Ref, Placement> {
         self.parts
             .iter()
             .filter(|part| part.id.is_whole() && !part.isolated_out)
@@ -692,7 +776,7 @@ impl Scene {
     /// air. Leaving them out here left every mesh in a place unable to show a
     /// gizmo at all, and put the handles the editor hit-tests (which read the
     /// DOM, not this map) somewhere the renderer drew nothing.
-    pub(crate) fn all_placements(&self) -> HashMap<Ref, Placement> {
+    pub(crate) fn all_placements(&self) -> FastMap<Ref, Placement> {
         self.parts
             .iter()
             .map(|part| (part.referent(), part.placement()))
@@ -760,6 +844,7 @@ impl Scene {
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         images: HashMap<AssetRef, Arc<Image>>,
     ) {
+        self.owed.clear();
         self.file_mesh_plan
             .surfaces
             .clone_from(&self.hidden_surfaces);
@@ -787,9 +872,10 @@ impl Scene {
         // under a key the GPU may already hold.
         let mut changed = std::mem::take(&mut self.file_mesh_plan.rebound);
         if self.file_mesh_plan.poses.take_dirty() {
-            changed.extend(self.pose_all_skins());
+            let moved = self.file_mesh_plan.poses.take_moved();
+            changed.extend(self.pose_skins_that(|rig| rig.follows(&moved)));
         }
-        changed.sort_by_key(|key| format!("{key:?}"));
+        changed.sort_unstable();
         changed.dedup();
         changed
     }
@@ -809,11 +895,18 @@ impl Scene {
     }
 
     fn pose_all_skins(&mut self) -> Vec<AssetRef> {
+        self.pose_skins_that(|_| true)
+    }
+
+    fn pose_skins_that(
+        &mut self,
+        wanted: impl Fn(&filemesh::skinned::Rig) -> bool,
+    ) -> Vec<AssetRef> {
         let poses = &self.file_mesh_plan.poses;
         let resolved = &mut self.resolved_file_meshes;
         let mut changed = Vec::new();
         for rig in resolved.rigs.values_mut() {
-            if !rig.repose(poses) {
+            if !wanted(rig) || !rig.repose(poses) {
                 continue;
             }
             // On the GPU path only the matrices change; the renderer takes
@@ -1060,6 +1153,7 @@ pub(super) fn assemble_part(
         },
         casts_shadow: casts_shadow(properties),
         size: geometry.size,
+        offset: geometry.offset,
         id,
         suppressed: false,
         isolated_out: false,
@@ -1108,7 +1202,7 @@ fn surfaces(properties: &rbx_dom::Properties) -> u32 {
     FACES
         .iter()
         .enumerate()
-        .fold(0, |packed, (face, name)| match properties.get(*name) {
+        .fold(0, |packed, (face, name)| match properties.get(name) {
             Some(&Variant::Enum(kind @ 1..=5)) => packed | kind << (3 * face),
             _ => packed,
         })
@@ -1208,6 +1302,8 @@ pub(super) const WORKSPACE_CLASS: &str = "Workspace";
 /// locates the `Lighting` service, rather than walking the whole DOM and
 /// filtering.
 ///
+/// What a `ViewportFrame` holds is left out, see [`FRAMED_CLASS`].
+///
 /// A file missing its `Workspace` (a bare `.rbxm` model, say) yields an empty
 /// iterator: there is nothing to draw.
 pub(crate) fn workspace_descendants<'a>(
@@ -1219,8 +1315,22 @@ pub(crate) fn workspace_descendants<'a>(
             .is_some_and(|instance| database.is_subclass_of(instance.class(), WORKSPACE_CLASS))
     });
 
-    walk(dom, root.into_iter().collect())
+    let mut pending: Vec<Ref> = root.into_iter().collect();
+    std::iter::from_fn(move || {
+        let referent = pending.pop()?;
+        if let Some(instance) = dom.get(referent) {
+            if instance.class() != FRAMED_CLASS {
+                pending.extend_from_slice(instance.children());
+            }
+        }
+        Some(referent)
+    })
 }
+
+/// What sits under one is drawn inside it and nowhere else, wherever it is
+/// in the tree: a `SurfaceGui` on a wall showing a model would stand that
+/// model in the street as well.
+pub(super) const FRAMED_CLASS: &str = "ViewportFrame";
 
 #[cfg(test)]
 #[path = "scene/tests.rs"]

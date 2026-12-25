@@ -133,6 +133,7 @@ mod align;
 mod anim_editor;
 mod argon_client;
 mod audio;
+mod auto_level;
 mod avatar_settings;
 mod beta;
 mod camera;
@@ -168,6 +169,7 @@ mod login_flow;
 mod luau_lsp;
 mod mcp;
 mod menu_bar;
+mod modeling;
 mod notes;
 mod offline;
 mod pacing;
@@ -308,12 +310,23 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
-    // `InsertService:LoadAsset` and `game:GetObjects` in Edit download what
-    // the Toolbox would insert, for the Command Bar and for a plugin that
-    // runs before any command has; nothing is ever uploaded.
+    // `game:GetObjects` in Edit downloads what the Toolbox would insert, and
+    // `InsertService:LoadAsset` what a run's may load, for the Command Bar
+    // and for a plugin that runs before any command has; nothing is ever
+    // uploaded.
     rbx_lua::set_model_loader(std::sync::Arc::new(|id| {
         mcp::toolbox_fetch(id).map(|(dom, _)| dom)
     }));
+    rbx_lua::set_model_reader(std::sync::Arc::new(|bytes| {
+        mcp::read_model(bytes, "the asset".as_ref())
+    }));
+    shell::local_run::serve_edit_assets();
+    // And `Players:CreateHumanoidModelFromDescription` builds as in a run.
+    // For the command bar and plugins; a run sets it again.
+    shell::local_run::measure_text_as_drawn();
+    rbx_lua::set_avatar_builder(shell::local_run::avatars::edit_builder());
+    // `Mass` and `AssemblyMass` too, worked out as a run does.
+    rbx_sim::edit_world::serve();
     // Clears the last update's leftovers and starts the launch check, on its
     // own thread: nothing here waits for the network.
     updater::startup();
@@ -370,7 +383,13 @@ fn main() {
     crash_log::start_session();
     // Before any place is built: the first build starts at this level
     // instead of the top, which a small GPU may not even fit.
-    rbx_viewer::prefer_level(quality);
+    auto_level::load();
+    rbx_viewer::prefer_level(match quality {
+        rbx_viewer::QualityLevel::Automatic => rbx_viewer::QualityLevel::Level(
+            auto_level::get().unwrap_or(rbx_viewer::QualityLevel::MAX),
+        ),
+        pinned => pinned,
+    });
 
     // A flag wins over the variable it supersedes: a wrapper script that
     // exports one and then passes the other meant the one it spelled out on
@@ -446,6 +465,7 @@ fn main() {
         // others instead of leaving them on a dead address.
         cx.on_app_quit(|_| {
             crash_log::quit_cleanly();
+            auto_level::save();
             recovery::release_all();
             rbx_presence::client::leave_all(PRESENCE_LEAVE_LIMIT);
             home::untitled::discard_all();
@@ -1000,6 +1020,9 @@ struct Place {
     /// lazily on first use, since the Explorer's own tints are baked in by
     /// `Explorer::from_dom` from the moment the window opens.
     folder_colors: FolderColors,
+    /// The Output warning for the asset ids [`load_viewed`] brought into
+    /// line with their `Content` twins, when it had to.
+    repaired: Option<String>,
 }
 
 /// The design system's own fonts, shipped with the editor (OFL, see the
@@ -1035,8 +1058,48 @@ fn load(path: &Path, launch: &Launch, icon_pack: IconPack) -> Result<Place, Stri
     // An Argon/Rojo project opens as the place it builds.
     let imported = shell::project::place_for(path)?;
     let path = imported.as_deref().unwrap_or(path);
-    let viewer = Headless::load_or_undrawn(path)?;
-    load_viewed(path, viewer, launch, icon_pack)
+    // The viewer reads the file for itself and then builds a renderer: the
+    // editor's own copy is read next to it rather than after it, or a big
+    // place kept the window waiting for two parses in a row.
+    let (viewer, file) = std::thread::scope(|scope| {
+        let file = std::thread::Builder::new()
+            .name("place reader".to_owned())
+            // A deeply nested place takes the stack a main thread has.
+            .stack_size(8 << 20)
+            .spawn_scoped(scope, || PlaceFile::read(path));
+        let viewer = Headless::load_or_undrawn(path);
+        let file = match file {
+            Ok(reader) => reader
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => PlaceFile::read(path),
+        };
+        (viewer, file)
+    });
+    build_place(path, viewer?, file?, launch, icon_pack)
+}
+
+/// A place as its file holds it.
+struct PlaceFile {
+    size: usize,
+    format: Format,
+    dom: WeakDom,
+    /// See [`twins_repaired`].
+    repaired: Vec<(Ref, String)>,
+}
+
+impl PlaceFile {
+    fn read(path: &Path) -> Result<PlaceFile, String> {
+        let bytes = std::fs::read(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        let (dom, repaired) = rbx_viewer::read_place_repairing(path)?;
+        Ok(PlaceFile {
+            size: bytes.len(),
+            format: Format::sniff(&bytes),
+            dom,
+            repaired,
+        })
+    }
 }
 
 /// [`load`] with its viewer, the slow part (it builds a renderer), already
@@ -1047,20 +1110,32 @@ fn load_viewed(
     launch: &Launch,
     icon_pack: IconPack,
 ) -> Result<Place, String> {
-    let bytes =
-        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-    let format = Format::sniff(&bytes);
+    build_place(path, viewer, PlaceFile::read(path)?, launch, icon_pack)
+}
+
+fn build_place(
+    path: &Path,
+    viewer: Headless,
+    file: PlaceFile,
+    launch: &Launch,
+    icon_pack: IconPack,
+) -> Result<Place, String> {
+    let PlaceFile {
+        size,
+        format,
+        mut dom,
+        repaired,
+    } = file;
     launch.say(format!(
-        "read {} ({} bytes, {} place)",
+        "read {} ({size} bytes, {} place)",
         path.display(),
-        bytes.len(),
         match format {
             Format::Binary => "binary",
             Format::Xml => "XML",
         }
     ));
-    let mut dom = rbx_viewer::read_place(path)?;
     camera::ensure(&mut dom);
+    let repaired = twins_repaired(&dom, &repaired);
     let database = ReflectionDatabase::embedded();
 
     let mut folder_colors = FolderColors::load();
@@ -1082,7 +1157,22 @@ fn load_viewed(
         path: path.to_path_buf(),
         format,
         folder_colors,
+        repaired,
     })
+}
+
+/// Studio refuses a place whose ContentId and `Content` twin hold different
+/// values ("Content property conflict"), one an older build of ours could
+/// save. `rbx_viewer` brings them into line on open, so saving or publishing
+/// fixes the place; this is the one Output warning saying so, naming the
+/// first instance.
+fn twins_repaired(dom: &WeakDom, fixed: &[(Ref, String)]) -> Option<String> {
+    let (first, property) = fixed.first()?;
+    Some(t!(
+        "misc6-twins-repaired",
+        count = fixed.len(),
+        first = format!("{}.{property}", rbx_audit::full_name(dom, *first))
+    ))
 }
 
 /// `wanted` centred on the primary screen's work area and no bigger than

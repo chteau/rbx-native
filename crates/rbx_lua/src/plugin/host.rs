@@ -16,7 +16,7 @@ use super::api::{Context, Input, Outcome, PluginId, PluginInfo, PluginSource, Ui
 use super::env::{Env, Shared};
 use super::lot::Lot;
 use crate::engine::scheduler;
-use crate::engine::signal::{Owner, SignalKey};
+use crate::engine::signal::Owner;
 
 pub(crate) struct Loaded {
     pub(crate) info: PluginInfo,
@@ -37,16 +37,6 @@ pub struct PluginHost {
     /// See `Outcome::before`.
     pub(crate) undo: Rc<RefCell<super::undo::UndoPoint>>,
 }
-
-const FRAME_EVENTS: [&str; 7] = [
-    "Heartbeat",
-    "RenderStepped",
-    "Stepped",
-    "PreRender",
-    "PreAnimation",
-    "PreSimulation",
-    "PostSimulation",
-];
 
 impl PluginHost {
     /// `settings_dir`: where `plugin:SetSetting` persists (none = memory only).
@@ -128,9 +118,7 @@ impl PluginHost {
                 let signals = env.engine.signals.borrow();
                 // A `MessageOut` connection hears the editor's own lines too,
                 // which arrive with no dispatch of their own.
-                FRAME_EVENTS
-                    .iter()
-                    .any(|event| signals.has(&SignalKey::new(Owner::Service("RunService"), *event)))
+                crate::engine::frame::listened(&env.engine)
                     || signals
                         .connections
                         .iter()

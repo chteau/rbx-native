@@ -17,8 +17,9 @@
 //!   the attachments, applied as an impulse every substep (the Spring
 //!   golden).
 //! - `AnimationConstraint` holds `Attachment1` at `Attachment0 * Transform`:
-//!   a stiff spring within `MaxForce`/`MaxTorque`, or rigidly when
-//!   `IsKinematic`; its parts don't collide either.
+//!   a stiff spring within `MaxForce`/`MaxTorque`; its parts don't collide
+//!   either. An `IsKinematic` one is a rigid joint (`Joint::read`), not one
+//!   of these.
 //! - `AlignPosition`/`AlignOrientation` pull like a critically damped
 //!   spring whose natural frequency is half the `Responsiveness`, fitted to
 //!   the AlignPosition and AlignOrientation goldens (both follow the same
@@ -40,16 +41,23 @@
 //!   within its MaxForce, so it reaches its goal as Roblox's does.
 //!   `BodyVelocity`/`BodyAngularVelocity` reach their target within a
 //!   substep as far as the per-axis caps allow.
+//! - A `RocketPropulsion` does nothing until `Fire()` (the firing set
+//!   lives in [`super::Shared`], out of scripts' sight). Then it flies its
+//!   part at up to `MaxSpeed` toward `Target` (plus `TargetOffset`), the
+//!   thrust (weight held up) capped by `MaxThrust`, braking so it stops
+//!   on the goal, and turns the part's front to face it as a BodyGyro
+//!   would (`TurnP`, `TurnD`, scaled by `CartoonFactor`). Roblox doesn't
+//!   publish the curve: this matches Studio's end state (it reaches the
+//!   goal, overshoots by about the braking distance and holds there).
 //!
 //! Parameters are read again from the DOM every frame
 //! ([`World::refresh_constraints`]), so a script changing `TargetAngle` or
 //! `VectorVelocity` takes effect on the next step without a rebuild.
 
-use std::collections::HashSet;
-
 use rapier3d::prelude::*;
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashSet as HashSet;
 
 use super::{pose_of, vec3, World};
 
@@ -113,7 +121,6 @@ enum Drive {
     },
     Animation {
         transform: Pose,
-        kinematic: bool,
         max_force: Real,
         max_torque: Real,
     },
@@ -178,6 +185,18 @@ enum Drive {
     BodyAngularVelocity {
         velocity: Vector,
         max_torque: Vector,
+    },
+    Rocket {
+        /// Where it flies, while fired.
+        aim: Option<Vector>,
+        max_speed: Real,
+        max_thrust: Real,
+        /// How fast it closes on the goal near it, per second.
+        rate: Real,
+        max_torque: Vector,
+        /// How fast it turns to face the goal, per second.
+        turn_rate: Real,
+        radius: Real,
     },
 }
 
@@ -271,6 +290,19 @@ fn legacy_rate(fit: Real, p: Real, d: Real) -> Real {
     (fit * p / (d * d)).min(super::PHYSICS_HZ)
 }
 
+/// How fast a fired `RocketPropulsion` closes on its goal once near it,
+/// per second: `ThrustP / ThrustD` (the defaults make it brake hard right
+/// at the goal), at most once a substep.
+fn thrust_rate(p: Real, d: Real) -> Real {
+    if p <= 0.0 {
+        0.0
+    } else if d <= 0.0 {
+        super::PHYSICS_HZ
+    } else {
+        (p / d).min(super::PHYSICS_HZ)
+    }
+}
+
 fn clamp_axes(v: Vector, max: Vector) -> Vector {
     v.clamp(-max, max)
 }
@@ -336,6 +368,10 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
     if !flag(db, instance, "Enabled", true) {
         return None;
     }
+    // A rigid joint, not a drive: see `Joint::read`.
+    if instance.class() == "AnimationConstraint" && flag(db, instance, "IsKinematic", false) {
+        return None;
+    }
     let omega = |rigid: bool| {
         if rigid {
             RIGID_RESPONSIVENESS / 2.0
@@ -358,7 +394,6 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
                 Some(Variant::CFrame(cf)) => pose_of(cf),
                 _ => Pose::IDENTITY,
             },
-            kinematic: flag(db, instance, "IsKinematic", false),
             max_force: cap(num(db, instance, "MaxForce", 10000.0)),
             max_torque: cap(num(db, instance, "MaxTorque", 10000.0)),
         },
@@ -434,6 +469,22 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
         "BodyAngularVelocity" => Drive::BodyAngularVelocity {
             velocity: vector(db, instance, "AngularVelocity"),
             max_torque: caps(db, instance, "MaxTorque"),
+        },
+        "RocketPropulsion" => Drive::Rocket {
+            aim: None,
+            max_speed: num(db, instance, "MaxSpeed", 30.0).max(0.0),
+            max_thrust: cap(num(db, instance, "MaxThrust", 4000.0)),
+            rate: thrust_rate(
+                num(db, instance, "ThrustP", 5.0),
+                num(db, instance, "ThrustD", 0.001),
+            ),
+            max_torque: caps(db, instance, "MaxTorque"),
+            turn_rate: legacy_rate(
+                395.0,
+                num(db, instance, "TurnP", 3000.0),
+                num(db, instance, "TurnD", 500.0),
+            ) * num(db, instance, "CartoonFactor", 0.7).clamp(0.0, 1.0),
+            radius: num(db, instance, "TargetRadius", 4.0),
         },
         _ => return None,
     })
@@ -558,6 +609,7 @@ fn is_body_mover(class: &str) -> bool {
             | "BodyVelocity"
             | "BodyGyro"
             | "BodyAngularVelocity"
+            | "RocketPropulsion"
     )
 }
 
@@ -593,11 +645,23 @@ impl World {
         if !db.is_subclass_of(instance.class(), "Attachment") {
             return None;
         }
-        let placed = self.parts.get(&dom.parent(attachment)?)?;
-        let local = match prop(db, instance, "CFrame") {
+        let mut local = match prop(db, instance, "CFrame") {
             Some(Variant::CFrame(cf)) => pose_of(cf),
             _ => Pose::IDENTITY,
         };
+        // One in another attachment (an upgraded rig's `JointRotation`) is
+        // in that one's frame.
+        let mut on = dom.parent(attachment)?;
+        while let Some(outer) = dom
+            .get(on)
+            .filter(|i| db.is_subclass_of(i.class(), "Attachment"))
+        {
+            if let Some(Variant::CFrame(cf)) = prop(db, outer, "CFrame") {
+                local = pose_of(cf) * local;
+            }
+            on = dom.parent(on)?;
+        }
+        let placed = self.parts.get(&on)?;
         Some(End {
             body: self.assemblies[placed.assembly].body,
             frame: placed.offset * local,
@@ -632,9 +696,10 @@ impl World {
             let Some(instance) = dom.get(referent) else {
                 continue;
             };
-            let Some(drive) = read_drive(db, instance) else {
+            let Some(mut drive) = read_drive(db, instance) else {
                 continue;
             };
+            self.aim(dom, db, referent, &mut drive);
             let end0 = if is_body_mover(instance.class()) {
                 self.mover_end(dom, db, referent)
             } else {
@@ -762,7 +827,7 @@ impl World {
                 }
             }
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let found: Vec<Ref> = referents
             .iter()
             .copied()
@@ -918,22 +983,14 @@ impl World {
             }
             Drive::Animation {
                 transform,
-                kinematic,
                 max_force,
                 max_torque,
             } => {
-                let mask = if *kinematic {
-                    JointAxesMask::LOCKED_FIXED_AXES
-                } else {
-                    JointAxesMask::empty()
-                };
-                let mut joint = GenericJointBuilder::new(mask)
+                let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
                     .local_frame1(ends[0].frame * *transform)
                     .local_frame2(ends[1].frame)
                     .build();
-                if !kinematic {
-                    hold(&mut joint, *max_force, *max_torque);
-                }
+                hold(&mut joint, *max_force, *max_torque);
                 joint
             }
             Drive::Rope { length } => RopeJointBuilder::new(*length)
@@ -976,13 +1033,16 @@ impl World {
     /// Re-reads every constraint's parameters (scripts change them between
     /// frames), keeping the joints.
     pub(crate) fn refresh_constraints(&mut self, dom: &WeakDom, db: &ReflectionDatabase) {
-        for constraint in &mut self.constraints {
-            let Some(drive) = dom
-                .get(constraint.referent)
+        for i in 0..self.constraints.len() {
+            let referent = self.constraints[i].referent;
+            let Some(mut drive) = dom
+                .get(referent)
                 .and_then(|instance| read_drive(db, instance))
             else {
                 continue;
             };
+            self.aim(dom, db, referent, &mut drive);
+            let constraint = &mut self.constraints[i];
             if std::mem::discriminant(&drive) != std::mem::discriminant(&constraint.drive) {
                 continue;
             }
@@ -990,7 +1050,6 @@ impl World {
             if let (
                 Drive::Animation {
                     transform,
-                    kinematic,
                     max_force,
                     max_torque,
                 },
@@ -1002,9 +1061,7 @@ impl World {
                         joint
                             .data
                             .set_local_frame1(constraint.ends[0].frame * transform);
-                        if !kinematic {
-                            hold(&mut joint.data, max_force, max_torque);
-                        }
+                        hold(&mut joint.data, max_force, max_torque);
                     }
                 }
             }
@@ -1013,7 +1070,44 @@ impl World {
                     joint.data.set_limits(JointAxis::LinX, [0.0, length]);
                 }
             }
+            if let Drive::Rocket {
+                aim: Some(aim),
+                radius,
+                ..
+            } = drive
+            {
+                let end = self.constraints[i].ends[0];
+                self.thaw(end.body);
+                if (self.frame_of(&end).translation - aim).length() <= radius {
+                    let mut shared = self.shared.borrow_mut();
+                    if shared.rockets.insert(referent, true) == Some(false) {
+                        shared.reached.push(referent);
+                    }
+                }
+            }
         }
+    }
+
+    /// A fired `RocketPropulsion`'s goal: its `Target`'s position plus
+    /// `TargetOffset` (the offset alone with no target).
+    fn aim(&self, dom: &WeakDom, db: &ReflectionDatabase, referent: Ref, drive: &mut Drive) {
+        let Drive::Rocket { aim, .. } = drive else {
+            return;
+        };
+        if !self.shared.borrow().rockets.contains_key(&referent) {
+            return;
+        }
+        let Some(instance) = dom.get(referent) else {
+            return;
+        };
+        let target = match attachment(instance, "Target").and_then(|t| dom.get(t)) {
+            Some(part) => match prop(db, part, "CFrame") {
+                Some(Variant::CFrame(cf)) => pose_of(cf).translation,
+                _ => return,
+            },
+            None => Vector::ZERO,
+        };
+        *aim = Some(target + vector(db, instance, "TargetOffset"));
     }
 
     /// World frame of `end` now.
@@ -1314,8 +1408,64 @@ impl World {
                         }
                     }
                 }
-                Drive::Plane | Drive::BallSocket | Drive::Rope { .. } | Drive::Animation { .. } => {
+                Drive::Rocket {
+                    aim: Some(aim),
+                    max_speed,
+                    max_thrust,
+                    rate,
+                    max_torque,
+                    turn_rate,
+                    ..
+                } => {
+                    let end = constraint.ends[0];
+                    let frame = self.frame_of(&end);
+                    let Some(body) = self.bodies.get(end.body) else {
+                        continue;
+                    };
+                    let (mass, v, w) = (body.mass(), body.linvel(), body.angvel());
+                    if mass <= 0.0 || !body.is_dynamic() {
+                        continue;
+                    }
+                    let weight = g * body.gravity_scale();
+                    let inertia = body.mass_properties().effective_angular_inertia();
+                    let gap = aim - frame.translation;
+                    let distance = gap.length();
+                    // Brakes with what thrust is left over the weight, so it
+                    // stops on the goal instead of swinging about it.
+                    let brake = (max_thrust / mass - weight.length()).max(0.0);
+                    let speed = max_speed
+                        .min(distance * rate)
+                        .min((2.0 * brake * distance).sqrt());
+                    let goal = gap.normalize_or_zero() * speed;
+                    let dv = goal - v - weight * h;
+                    let force = (dv * (mass / h)).clamp_length_max(max_thrust);
+                    self.push(end.body, force * h, None, h);
+                    // Its front (-Z) turned toward the goal.
+                    let front = frame.rotation * -Vector::Z;
+                    let to = gap.normalize_or_zero();
+                    let axis = front.cross(to);
+                    if axis.length() < 1e-9 && front.dot(to) >= 0.0 {
+                        continue;
+                    }
+                    let angle = axis.length().atan2(front.dot(to));
+                    let axis = if axis.length() < 1e-9 {
+                        frame.rotation * Vector::Y
+                    } else {
+                        axis.normalize()
+                    };
+                    let spin = axis * (angle.min(std::f64::consts::FRAC_PI_2).sin() * turn_rate);
+                    let i =
+                        Vector::new(inertia.m11, inertia.m22, inertia.m33).max(Vector::splat(1e-9));
+                    let torque = clamp_axes((spin - w) * i / h, max_torque);
+                    if let Some(body) = self.bodies.get_mut(end.body) {
+                        body.add_torque(torque, true);
+                    }
                 }
+                Drive::Plane
+                | Drive::BallSocket
+                | Drive::Rope { .. }
+                | Drive::Animation { .. }
+                | Drive::Rocket { aim: None, .. } => {}
             }
         }
     }

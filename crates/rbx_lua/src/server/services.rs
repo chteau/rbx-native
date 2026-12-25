@@ -102,6 +102,13 @@ pub struct Creators {
 /// remembered).
 pub trait AssetOwners: Send + Sync + std::fmt::Debug {
     fn owners(&self, universe: u64) -> std::result::Result<Creators, String>;
+
+    /// Whether the signed-in user has asset `id` in their inventory, which
+    /// lets the place load a model someone else made. `None` when it can't
+    /// be known.
+    fn owns(&self, _id: u64) -> Option<bool> {
+        None
+    }
 }
 
 impl AssetOwners for Creators {
@@ -126,6 +133,20 @@ pub trait AssetSource: Send + Sync + std::fmt::Debug {
     fn fetch_thumb(&self, _spec: &str) -> std::result::Result<Vec<u8>, String> {
         Err("thumbnails aren't available here".to_owned())
     }
+
+    /// Works out ahead what a `MeshPart` made from this mesh, at `size`,
+    /// collides as, on the calling thread: the one that loaded it.
+    fn warm_mesh(
+        &self,
+        _vertices: Vec<[f32; 3]>,
+        _triangles: Vec<[u32; 3]>,
+        _size: [f32; 3],
+        _fidelity: &str,
+    ) {
+    }
+
+    /// The same for the parts of a model about to be copied into the game.
+    fn warm_model(&self, _model: &rbx_dom::WeakDom) {}
 }
 
 /// The editor's signed-in reads, done by the editor so a run never holds
@@ -357,9 +378,13 @@ pub struct Notice {
     pub text: String,
 }
 
-/// Measures GUI text: (text, size, font family name, wrap width) to
-/// (width, height) in pixels.
-pub type TextMeasure = dyn Fn(&str, f32, &str, Option<f32>) -> [f32; 2] + Send + Sync;
+/// Measures GUI text: (text, size, font, wrap width) to (width, height) in
+/// pixels.
+pub type TextMeasure = dyn Fn(&str, f32, TextFont, Option<f32>) -> [f32; 2] + Send + Sync;
+
+/// A `Font`: its family's asset reference (empty for none), weight and
+/// whether it's italic.
+pub type TextFont<'a> = (&'a str, u16, bool);
 
 static MEASURE: LazyLock<Mutex<Option<Arc<TextMeasure>>>> = LazyLock::new(Mutex::default);
 
@@ -369,7 +394,7 @@ pub fn set_text_measure(measure: Arc<TextMeasure>) {
 }
 
 /// `text` measured with what [`set_text_measure`] set, or the coarse estimate.
-pub fn measure_text(text: &str, size: f32, font: &str, width: Option<f32>) -> [f32; 2] {
+pub fn measure_text(text: &str, size: f32, font: TextFont, width: Option<f32>) -> [f32; 2] {
     let measure = MEASURE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match measure {
         Some(measure) => measure(text, size, font, width),
@@ -487,8 +512,21 @@ pub(crate) struct Runtime {
     pub(crate) user: RefCell<UserSettings>,
 }
 
-/// Downloaded model assets waiting to be made into instances.
-static DOWNLOADS: LazyLock<Mutex<HashMap<u64, Vec<u8>>>> = LazyLock::new(Mutex::default);
+/// A model asset's file as read, or why it couldn't be.
+type Downloaded = std::result::Result<rbx_dom::WeakDom, String>;
+
+/// A model file as a DOM.
+fn read_model(bytes: &[u8]) -> Downloaded {
+    if bytes.starts_with(b"<roblox!") {
+        return rbx_binary::deserialize(bytes).map_err(|e| e.to_string());
+    }
+    std::str::from_utf8(bytes)
+        .map_err(|e| e.to_string())
+        .and_then(|text| rbx_xml::deserialize(text).map_err(|e| e.to_string()))
+}
+
+/// Downloaded model assets waiting to be copied into the game.
+static DOWNLOADS: LazyLock<Mutex<HashMap<u64, Downloaded>>> = LazyLock::new(Mutex::default);
 
 static PRODUCT_INFO: LazyLock<Mutex<HashMap<String, serde_json::Value>>> =
     LazyLock::new(Mutex::default);
@@ -649,8 +687,9 @@ fn module_of(class: &str) -> Option<&'static str> {
         "MarketplaceService" => "MarketplaceService",
         "HttpService" => "HttpService",
         "PathfindingService" | "Path" => "PathfindingService",
-        "Debris" | "Players" | "Player" | "RunService" | "ContentProvider" | "ReplicatedFirst"
-        | "UserSettings" | "UserGameSettings" | "PlayerScripts" | "ScriptContext" => "Helpers",
+        "Debris" | "EncodingService" | "Players" | "Player" | "RunService" | "ContentProvider"
+        | "ReplicatedFirst" | "UserSettings" | "UserGameSettings" | "PlayerScripts"
+        | "ScriptContext" => "Helpers",
         "TeleportService" | "TeleportOptions" | "TeleportAsyncResult" => "TeleportService",
         "WebStreamClient" => "HttpService",
         "BadgeService" => "BadgeService",
@@ -664,7 +703,7 @@ fn module_of(class: &str) -> Option<&'static str> {
         "LocalizationService" | "LocalizationTable" | "Translator" => "LocalizationService",
         "GuiService" => "GuiService",
         "AudioEmitter" | "AudioListener" | "AudioDeviceInput" | "AudioRecorder" => "Audio",
-        "SoundService" | "VRService" | "HapticService" | "VideoService" => "Media",
+        "SoundService" | "VRService" | "HapticService" | "VideoService" | "VideoPlayer" => "Media",
         "UIPageLayout" => "GuiObjects",
         "DragDetector" | "UIDragDetector" | "ClickDetector" | "Camera" | "PlayerMouse" => "Drag",
         "InputAction" | "InputBinding" | "InputContext" => "InputActions",
@@ -738,12 +777,21 @@ const WORLD: &[(&str, &[&str])] = &[
             "GetScale",
             "ScaleTo",
             "TranslateBy",
+            "SetPrimaryPartCFrame",
+            "GetPrimaryPartCFrame",
             "AddPersistentPlayer",
             "RemovePersistentPlayer",
             "GetPersistentPlayers",
         ],
     ),
-    ("Camera", &["GetPartsObscuringTarget", "ZoomToExtents"]),
+    (
+        "Camera",
+        &[
+            "GetPartsObscuringTarget",
+            "ZoomToExtents",
+            "GetRenderCFrame",
+        ],
+    ),
     ("Beam", &["SetTextureOffset"]),
     (
         "Terrain",
@@ -1171,6 +1219,25 @@ fn in_background_again(
             id
         }
         None => spawn_request(lua, runtime, work),
+    }
+}
+
+/// Where the engine's own calls (see `editable::prepare`) do their work.
+#[derive(Clone)]
+pub(crate) struct Background(Rc<Runtime>);
+
+impl Background {
+    pub(super) fn of(runtime: &Rc<Runtime>) -> Background {
+        Background(runtime.clone())
+    }
+
+    /// [`in_background_again`].
+    pub(crate) fn again(
+        &self,
+        lua: &Lua,
+        work: impl FnOnce() -> std::result::Result<serde_json::Value, String> + Send + 'static,
+    ) -> AwaitId {
+        in_background_again(lua, &self.0, work)
     }
 }
 
@@ -1850,22 +1917,33 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
             move |_, ()| Ok(r.config.borrow().web_session.is_some())
         })?,
     )?;
-    // A model asset downloaded off the script thread (its bytes wait in
-    // `DOWNLOADS` under the answer's number), then made into a Model here.
+    // A model asset downloaded and read off the script thread (it waits in
+    // `DOWNLOADS` under the answer's number), then copied into the game here.
     let r = runtime.clone();
     let download = lua.create_function(move |lua, id: i64| {
-        let source = r.config.borrow().assets.clone();
+        let config = r.config.borrow();
+        let source = config.assets.clone();
+        let owners = config.asset_owners.clone();
+        let (universe, cache_dir) = (config.game_id as u64, config.cache_dir.clone());
+        drop(config);
         let tape = crate::tape::of(lua);
         Ok(in_background_again(lua, &r, move || {
             let source = source.ok_or_else(|| "HTTP 0 (offline)".to_owned())?;
             let id = id.max(0) as u64;
-            let bytes = match tape {
-                Some(tape) => tape.asset(id, || source.fetch(id))?,
-                None => source.fetch(id)?,
+            let fetch = || {
+                crate::editable::fetch_model(&*source, owners.as_deref(), universe, cache_dir, id)
             };
+            let bytes = match tape {
+                Some(tape) => tape.asset(id, fetch)?,
+                None => fetch()?,
+            };
+            let model = read_model(&crate::editable::trusted_model(bytes)?);
+            if let Ok(model) = &model {
+                source.warm_model(model);
+            }
             let mut downloads = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
             let token = downloads.keys().max().map_or(1, |k| k + 1);
-            downloads.insert(token, bytes);
+            downloads.insert(token, model);
             Ok(serde_json::json!(token))
         }))
     })?;
@@ -1907,19 +1985,12 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
     host.set(
         "model_of_download",
         lua.create_function(|lua, (token, name): (u64, String)| {
-            let bytes = DOWNLOADS
+            let model = DOWNLOADS
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&token)
-                .unwrap_or_default();
-            let model = if bytes.starts_with(b"<roblox!") {
-                rbx_binary::deserialize(&bytes[..]).map_err(|e| e.to_string())
-            } else {
-                std::str::from_utf8(&bytes)
-                    .map_err(|e| e.to_string())
-                    .and_then(|text| rbx_xml::deserialize(text).map_err(|e| e.to_string()))
-            }
-            .map_err(mlua::Error::runtime)?;
+                .unwrap_or_else(|| read_model(&[]))
+                .map_err(mlua::Error::runtime)?;
             let ctx = engine(lua).ctx.clone();
             let root = {
                 let mut dom = ctx.dom_mut();
@@ -1971,6 +2042,7 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
 /// The host calls of the services added after the stores: teleports,
 /// notices, raw properties, text measuring, the arrival and the device.
 fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
+    super::encoding::add(lua, host)?;
     let r = runtime.clone();
     host.set(
         "stream_request",
@@ -2164,8 +2236,17 @@ fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
     host.set(
         "text_size",
         lua.create_function(
-            |_, (text, size, font, width): (String, f32, String, Option<f32>)| {
-                let [w, h] = measure_text(&text, size, &font, width.filter(|w| *w > 0.0));
+            |_,
+             (text, size, width, family, weight, italic): (
+                String,
+                f32,
+                Option<f32>,
+                String,
+                u16,
+                bool,
+            )| {
+                let font = (family.as_str(), weight, italic);
+                let [w, h] = measure_text(&text, size, font, width.filter(|w| *w > 0.0));
                 Ok((w, h))
             },
         )?,

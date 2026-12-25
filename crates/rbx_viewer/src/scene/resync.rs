@@ -3,15 +3,17 @@
 
 mod pieces;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 use std::ops::Range;
 
-use rbx_dom::{Ref, WeakDom};
+use glam::Mat4;
+use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::patch::{Assets, Replanned};
 use super::{
-    bounds, build_part, is_drawable, Part, Placement, Scene, UnionEvaluations, WORKSPACE_CLASS,
+    bounds, build_part, is_drawable, Part, Placement, Scene, UnionEvaluations, FRAMED_CLASS,
+    WORKSPACE_CLASS,
 };
 use crate::changes::Rebuild;
 use crate::textures::MeshFace;
@@ -28,6 +30,8 @@ pub(crate) struct PartSync {
     /// changed under it, or one that stopped being drawn as pieces at all.
     /// Empty for everything else, which is nearly every edit.
     pub(crate) dropped: Range<u32>,
+    /// Where it stands is all that differs from what was last drawn of it.
+    pub(crate) moved: bool,
 }
 
 /// What one referent draws as now.
@@ -66,6 +70,7 @@ impl PartSync {
         PartSync {
             drawn: Drawn::Gone,
             dropped,
+            moved: false,
         }
     }
 }
@@ -212,7 +217,10 @@ impl Scene {
                             // the same "not landed yet" case as the mesh
                             // itself not resolving, so the box until it
                             // does.
+                            // The join that builds what is missing from
+                            // what has landed is owed, see `Scene::join`.
                             None => {
+                                self.owed.insert(referent);
                                 part.suppressed = false;
                                 self.resolved_file_meshes.remove(referent);
                                 Drawn::Box(part)
@@ -255,6 +263,7 @@ impl Scene {
         Ok(PartSync {
             drawn,
             dropped: kept.min(held_pieces)..held_pieces,
+            moved: false,
         })
     }
 
@@ -281,6 +290,10 @@ impl Scene {
         // Itself included in a model it just started watching; bound now.
         plan.rebinds.remove(&entry.referent());
         plan.rebound.extend(bound.key);
+        // Worn, and not fitted to the body yet.
+        if entry.is_unfitted(&self.resolved_file_meshes) {
+            self.owed.insert(entry.referent());
+        }
     }
 
     /// The mesh, union and image assets a fresh re-plan of `referent` would
@@ -308,20 +321,31 @@ impl Scene {
         wanted
     }
 
-    /// `referent`, a rig joint, was written: when that moved a rest frame
-    /// its parts' skinned meshes bind again (see `Poses::rejoint`).
-    /// Answers whether one did.
-    pub(crate) fn resync_joint(
-        &mut self,
+    /// The model whose skinned meshes the rig joint `referent` holds
+    /// together, whose rests [`Scene::resync_joints`] then reads again.
+    pub(crate) fn rig_of(
+        &self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         referent: Ref,
+    ) -> Option<Ref> {
+        self.file_mesh_plan.poses.rig_of(dom, database, referent)
+    }
+
+    /// Joints of `model` were written: when that moved a rest frame its
+    /// parts' skinned meshes bind again (see `Poses::rejoint`). Answers
+    /// whether one did.
+    pub(crate) fn resync_joints(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        model: Ref,
     ) -> bool {
-        let Some(model) = self.file_mesh_plan.poses.rejoint(dom, database, referent) else {
-            return false;
-        };
-        self.file_mesh_plan.rebind_models(&[model]);
-        true
+        let moved = self.file_mesh_plan.poses.rejoint(dom, database, model);
+        if moved {
+            self.file_mesh_plan.rebind_models(&[model]);
+        }
+        moved
     }
 
     /// Re-reads the `FaceControls` under `part`: whether the face it poses
@@ -338,6 +362,7 @@ impl Scene {
         self.resolved_file_meshes.drop_rig(referent);
         self.resolved_file_meshes.remove(referent);
         self.file_mesh_plan.rebinds.remove(&referent);
+        self.owed.remove(&referent);
         // Without this the plan keeps the part's entry, and the next resolve
         // (an asset landing, a streaming tick) builds a deleted skinned body
         // back into the view.
@@ -368,7 +393,93 @@ impl Scene {
 
     /// Where `referent`'s own box sits in `parts`, and how many recovered
     /// pieces stand under it.
-    fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
+    /// [`Scene::resync_part`] for a part only its `CFrame` was written on,
+    /// when it is a box or a mesh: rebuilt from the DOM and swapped in if all
+    /// that differs is where it stands. `None` for anything else, which a
+    /// full resync answers.
+    pub(crate) fn move_part(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        referent: Ref,
+    ) -> Option<PartSync> {
+        let (Some(index), 0) = self.standing_of(referent) else {
+            return None;
+        };
+        let old = self.parts[index];
+        let mut part = build_part(dom, database, referent, &mut self.materials)?;
+        part.isolated_out = old.isolated_out;
+        part.suppressed = old.suppressed;
+        let standing_still = Part {
+            transform: old.transform,
+            ..part
+        };
+        if standing_still != old {
+            return None;
+        }
+        let Some(Variant::CFrame(cframe)) = dom.get(referent)?.properties().get("CFrame") else {
+            return None;
+        };
+        self.stand(dom, index, part, cframe)
+    }
+
+    /// Puts `part` in the slot of the one it only differs from by where it
+    /// stands, with the mesh it is drawn as, if it is.
+    fn stand(
+        &mut self,
+        dom: &WeakDom,
+        index: usize,
+        part: Part,
+        cframe: &CFrameData,
+    ) -> Option<PartSync> {
+        let referent = part.referent();
+        let drawn = if part.suppressed {
+            let resolved = &mut self.resolved_file_meshes;
+            // Nothing drawn: see-through, or a union.
+            let index = resolved.slot_of(referent)?;
+            let frame = super::cframe_matrix(cframe);
+            let plan = &mut self.file_mesh_plan;
+            resolved.instances[index].model = plan.moved(referent, frame, &resolved.meshes)?;
+            Drawn::Mesh {
+                index,
+                placement: part.placement(),
+            }
+        } else {
+            Drawn::Box(part)
+        };
+        self.file_mesh_plan.poses.track(dom, referent);
+        let old = std::mem::replace(&mut self.parts[index], part);
+        self.note_extent(Some(&old), Some(&part));
+        Some(PartSync {
+            drawn,
+            dropped: 0..0,
+            moved: true,
+        })
+    }
+
+    /// [`Scene::move_part`] for a part whose `CFrame` is all that changed
+    /// since it was last built, as a running game's motion between two of
+    /// its steps is: placed at `cframe` without reading the DOM again.
+    pub(crate) fn move_to(
+        &mut self,
+        dom: &WeakDom,
+        referent: Ref,
+        cframe: &CFrameData,
+    ) -> Option<PartSync> {
+        let (Some(index), 0) = self.standing_of(referent) else {
+            return None;
+        };
+        let old = self.parts[index];
+        let transform = super::cframe_matrix(cframe)
+            * Mat4::from_translation(old.offset)
+            * Mat4::from_scale(old.size);
+        if !transform.is_finite() {
+            return None;
+        }
+        self.stand(dom, index, Part { transform, ..old }, cframe)
+    }
+
+    pub(super) fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
         match self.standing.get(&referent) {
             Some(standing) => (standing.whole, standing.pieces),
             None => (None, 0),
@@ -492,7 +603,7 @@ impl Scene {
     }
 
     /// [`Scene::decal_mesh`] for every part that has one.
-    pub(crate) fn decal_meshes(&self) -> HashMap<Ref, MeshFace> {
+    pub(crate) fn decal_meshes(&self) -> FastMap<Ref, MeshFace> {
         self.resolved_file_meshes
             .instances
             .iter()
@@ -578,7 +689,7 @@ impl Scene {
         dom: &WeakDom,
         database: &ReflectionDatabase,
         roots: &[Ref],
-        placed: &HashSet<Ref>,
+        placed: &FastSet<Ref>,
         links: bool,
     ) -> bool {
         let mut budget = MOST_PLACED;
@@ -606,91 +717,10 @@ impl Scene {
         true
     }
 
-    /// Re-reads every placeable `BillboardGui`/`SurfaceGui` from `dom`,
-    /// measured against the parts as this scene now draws them, the way
-    /// [`Scene::from_dom`] did. The whole list, for the same reason
-    /// [`Scene::replan_effect`] re-reads a whole effect list: paint order is
-    /// tree order, and a canvas re-placed on its own would lose its place in
-    /// it.
-    pub(crate) fn replan_gui_spaces(&mut self, dom: &WeakDom, database: &ReflectionDatabase) {
-        let placements = self.placements();
-        self.gui_spaces = super::gui::plan_space(dom, database, &placements, &mut self.materials);
-        self.sweep_effects(&|at| dom.parent(at));
-    }
-
-    /// Re-plans the canvases `roots` alone, as [`Scene::replan_gui_roots`]
-    /// does the trees: planned again in place, taken out, or put where tree
-    /// order has one that is newly placeable or in `placed`. A root that was
-    /// not listed and still is not costs nothing, a disabled name tag on a
-    /// moving part being the usual one.
-    pub(crate) fn replan_gui_space_roots(
-        &mut self,
-        dom: &WeakDom,
-        database: &ReflectionDatabase,
-        roots: &[Ref],
-        placed: &HashSet<Ref>,
-        links: bool,
-    ) -> bool {
-        let placements = self.placements();
-        let mut budget = MOST_PLACED;
-        for &root in roots {
-            let planned = super::gui::plan_space_one(
-                dom,
-                database,
-                &placements,
-                &mut self.materials,
-                root,
-                links,
-            );
-            let at = self.gui_spaces.iter().position(|gui| gui.referent == root);
-            match (at, planned) {
-                (Some(index), Some(gui)) if !placed.contains(&root) => self.gui_spaces[index] = gui,
-                (at, planned) => {
-                    if let Some(index) = at {
-                        self.gui_spaces.remove(index);
-                    }
-                    let Some(gui) = planned else {
-                        continue;
-                    };
-                    if budget == 0
-                        || !super::order::insert(dom, &mut self.gui_spaces, |g| g.referent, gui)
-                    {
-                        return false;
-                    }
-                    budget -= 1;
-                }
-            }
-        }
-        self.sweep_effects(&|at| dom.parent(at));
-        true
-    }
-
     /// Every tree and every canvas this scene lists.
     pub(crate) fn gui_roots(&self) -> impl Iterator<Item = Ref> + '_ {
         (self.gui.iter().map(|screen| screen.referent))
             .chain(self.gui_spaces.iter().map(|gui| gui.referent))
-    }
-
-    /// The `BillboardGui`/`SurfaceGui` canvases this scene placed that hang
-    /// off `referent`: through `Adornee`, which can name a part anywhere,
-    /// not only the container's parent, or a model holding it (a canvas
-    /// on a model hangs off the middle of its parts).
-    pub(crate) fn adorning(&self, dom: &WeakDom, referent: Ref) -> Vec<Ref> {
-        let mut found = Vec::new();
-        if self.gui_spaces.is_empty() {
-            return found;
-        }
-        let mut at = Some(referent);
-        while let Some(here) = at {
-            found.extend(
-                self.gui_spaces
-                    .iter()
-                    .filter(|gui| gui.adornee == here)
-                    .map(|gui| gui.referent),
-            );
-            at = dom.parent(here);
-        }
-        found
     }
 }
 
@@ -698,7 +728,7 @@ impl Scene {
 /// list is planned whole instead: each reads a dozen places off the DOM,
 /// and a place under a parent of a hundred thousand children is a scan of
 /// them.
-const MOST_PLACED: usize = 32;
+pub(super) const MOST_PLACED: usize = 32;
 
 /// The same box [`Scene::from_dom`] computes: every instance's own box as
 /// the DOM lists it, suppressed or not, but not a failed union's recovered
@@ -709,13 +739,17 @@ fn counts_towards_extent(part: &Part) -> bool {
 }
 
 /// Whether `referent` hangs under the DOM's `Workspace` service, the only
-/// subtree the scene draws from (see [`super::workspace_descendants`]).
+/// subtree the scene draws from, and not in a `ViewportFrame` there (see
+/// [`super::workspace_descendants`]).
 /// Walks up the parent chain rather than down from `Workspace`, so it costs
 /// the instance's depth instead of the size of the place.
 pub(crate) fn in_workspace(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool {
     let mut current = referent;
     while let Some(parent) = dom.parent(current) {
         current = parent;
+        if dom.get(current).is_some_and(|i| i.class() == FRAMED_CLASS) {
+            return false;
+        }
     }
     current != referent
         && dom

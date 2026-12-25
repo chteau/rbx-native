@@ -394,7 +394,7 @@ print("word", pcall(function() p.Transparency = "half" end))
         "int 3",
         "int -3",
         "bool true",
-        "word false Unable to assign property Transparency. number expected, got string",
+        "word true",
     ] {
         has(&out, line);
     }
@@ -620,4 +620,79 @@ print("studio", game:GetService("RunService"):IsStudio())
         );
     }
     has(&out, "studio true");
+}
+
+/// Round 1, finding 37: Studio prints `Workspace Workspace nil`.
+#[test]
+fn debris_with_no_lifetime_waits_a_frame() {
+    let out = play(
+        r#"
+        local p = Instance.new("Part")
+        p.Anchored = true
+        p.Parent = workspace
+        game:GetService("Debris"):AddItem(p, 0)
+        local a = p.Parent and p.Parent.Name or "nil"
+        task.wait()
+        local b = p.Parent and p.Parent.Name or "nil"
+        task.wait(0.1)
+        print(a, b, p.Parent and p.Parent.Name or "nil")
+        "#,
+        1.0,
+    );
+    assert!(
+        out.iter().any(|l| l == "Workspace Workspace nil"),
+        "{out:?}"
+    );
+}
+
+/// Finding 34: `GetService("CoreGui")` and `GetService("StudioService")`
+/// give a game script (server or local) nil, so indexing the result
+/// errors; the Command Bar keeps both.
+#[test]
+fn core_and_studio_services_are_hidden_from_game_scripts() {
+    const PROBE: &str = r#"
+print("core", game:GetService("CoreGui"), game:GetService("StudioService"),
+    pcall(function() return game:GetService("CoreGui"):GetChildren() end))
+"#;
+    let (out, mut session) = play_in(place(PROBE, PROBE), 0.5);
+    let hidden = out
+        .iter()
+        .filter(|l| {
+            l.starts_with("core nil nil false ")
+                && l.ends_with("attempt to index nil with 'GetChildren'")
+        })
+        .count();
+    assert_eq!(hidden, 2, "server and client: {out:#?}");
+    session.server.run_command(
+        r#"print("bar", game:GetService("CoreGui"), game:GetService("StudioService"))"#,
+    );
+    session.run_for(0.2);
+    has(&lines(&mut session), "bar CoreGui StudioService");
+}
+
+/// Finding 38: a destroyed instance still takes attributes (Studio reads
+/// back 1), and only its Parent is locked.
+#[test]
+fn a_destroyed_instance_keeps_its_attributes() {
+    let out = play(
+        r#"
+local m = Instance.new("Model")
+m.Parent = workspace
+m:Destroy()
+m:SetAttribute("A", 1)
+print("attr", m:GetAttribute("A"), m:GetAttributes().A)
+m:SetAttribute("A", nil)
+print("cleared", m:GetAttribute("A"))
+print("parent", pcall(function() m.Parent = workspace end))
+"#,
+        0.3,
+    );
+    has(&out, "attr 1 1");
+    has(&out, "cleared nil");
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("parent false")
+                && l.contains("Parent property of Model is locked")),
+        "{out:#?}"
+    );
 }

@@ -26,9 +26,10 @@ struct LightingUniform {
     ambient: vec4<f32>,
     // xyz: classic fog colour. w: 0 for classic fog, 1 for an Atmosphere.
     fog_color: vec4<f32>,
-    // x: fog start, y: fog end, z: atmosphere density, w: atmosphere offset.
+    // x: fog start, y: fog end, z: atmosphere density, w: 1 under water.
     fog_range: vec4<f32>,
     atmosphere_color: vec4<f32>,
+    // How fast the glare falls off round the sun, per channel, from `Decay`.
     atmosphere_decay: vec4<f32>,
     // xyz: the eye, in world space.
     camera: vec4<f32>,
@@ -58,7 +59,7 @@ struct LightingUniform {
     // y: 1 where local lights live in the voxel grid (every Technology but
     // Future, see `lights.wgsl`).
     locals: vec4<f32>,
-    // x: 1 at the low-end level, where a material samples one projection
+    // x: 1 at the lean levels, where a material samples one projection
     // and no normal map (`material.wgsl`).
     // y: 1 where the environment terms sample the probe, 0 where they fall back
     // to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
@@ -84,6 +85,15 @@ struct LightingUniform {
     // channel shades (GlobalShadows on).
     sky_grid_min: vec4<f32>,
     sky_grid_scale: vec4<f32>,
+    // What the lowest levels read instead of working it out per fragment, see
+    // `renderer::lighting::lean` for what each stands for.
+    lean_sun: vec4<f32>,
+    lean_fill: vec4<f32>,
+    lean_sky: array<vec4<f32>, 6>,
+    lean_env: vec4<f32>,
+    lean_far: vec4<f32>,
+    lean_far_sun: vec4<f32>,
+    lean_fade: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -109,14 +119,13 @@ struct LightingUniform {
 // is (see `shade` for why). Verified against the material-sample fixture
 // (scale 1, glossy) and marked.rbxl (scale 0, matte).
 const PLASTIC_SHININESS: f32 = 15.0;
-// How much of `spec_strength` the sun's own highlight takes, at
-// EnvironmentSpecularScale 0 and at 1. Fitted on the stage and material
-// fidelity scenes (M9): the real client's sun highlight is broad and about half
-// as strong as the reflection's dial, and does not vanish at scale 0, where
-// a small one is left (`default_lighting`). Refitted with the view-angle
-// Fresnel below (fidelity pass 4).
-const SUN_SPECULAR_AT_ZERO: f32 = 0.15;
-const SUN_SPECULAR_AT_FULL: f32 = 0.35;
+// How much of `spec_strength` the sun's own highlight takes. Fitted on the
+// stage and material fidelity scenes (M9): the real client's sun highlight is
+// broad and about half as strong as the reflection's dial. It does not follow
+// EnvironmentSpecularScale: in Studio the stage floor near the camera, looking
+// toward the sun, reads 145 at scale 1 and still 138 at scale 0 (`v_env0`),
+// where a highlight cut to half of this left it at 114.
+const SUN_SPECULAR: f32 = 0.35;
 // The strength itself is `lighting.calibration.y`, 0.28 unless the user has
 // recalibrated it (Studio Settings › Viewport › Advanced).
 const PLASTIC_ROUGHNESS: f32 = 0.25;
@@ -470,12 +479,10 @@ fn shade(surface: Surface) -> vec3<f32> {
         u32(max(lighting.locals.x, 0.0))
     );
 
-    // The sun's own highlight follows EnvironmentSpecularScale (`tuning.y`),
-    // the dial the environment reflection below is under, between the two
-    // fitted strengths: a place at scale 0 reads nearly matte, its flat colours
-    // unwashed, but keeps the small highlight the real client leaves there.
+    // Only the environment reflection follows EnvironmentSpecularScale
+    // (`tuning.y`); the sun's own highlight stays whole at every value.
     var color = surface.albedo * (direct + ambient + locals.diffuse)
-        + (specular * lighting.sun_color.rgb * mix(SUN_SPECULAR_AT_ZERO, SUN_SPECULAR_AT_FULL, lighting.tuning.y)
+        + (specular * lighting.sun_color.rgb * SUN_SPECULAR
             + locals.specular
             + environment * lighting.tuning.y * lighting.env_specular.x * surface.spec_strength
                 * env_fresnel(normal, to_eye))

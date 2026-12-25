@@ -6,8 +6,6 @@
 //! "how wide is the blur" is answered by how many times it was halved, and the
 //! remainder by the tent.
 
-use crate::quality::NeonGlow;
-
 /// Frame height `BloomEffect.Size` is quoted in pixels at.
 ///
 /// Roblox's bloom is a screen-space effect whose Size is in pixels, so the same
@@ -49,44 +47,34 @@ pub(super) fn blur(size: f32, height: u32) -> Blur {
     chain(radius_pixels(size, height))
 }
 
-/// `BloomEffect.Size` as a radius in pixels of the frame being rendered, for
-/// the full glow (levels 12 and up).
+/// [`blur`] for the bloom, both the full glow (levels 12 and up) and the
+/// reduced one (6 to 11).
 ///
-/// Not [`radius_pixels`]: Roblox's glow follows the frame, but less than the
-/// frame grows. Fitted in Studio 0.748 on a white Neon part's glow at 309,
-/// 397, 605, 728 and 880 pixel tall viewports, each averaged over eight
-/// one-pixel camera shifts (Studio's own glow moves by up to a tenth with
-/// where an edge falls on its pixel grid): the reach grows as the 0.75 power
-/// of the height.
-pub(super) fn glow_radius_pixels(size: f32, height: u32) -> f32 {
-    size.max(0.0) * GLOW_REACH * (height.max(1) as f32 / REFERENCE_HEIGHT).powf(GLOW_HEIGHT_POWER)
+/// Both are a share of the frame's height: in Studio 0.751 a Neon part's
+/// glow fades the same way, in hundredths of the height, at 360, 540, 720 and
+/// 1080 pixels (the device simulator), and reaches as far again as `Size`
+/// grows. 0.748 grew the full glow less than the frame and kept the reduced
+/// one at the same pixels. The tent is bent to hide the steps between one
+/// depth and the next, fitted at seven heights from 400 to 1080.
+pub(super) fn glow(size: f32, height: u32) -> Blur {
+    let Blur { levels, .. } = chain(radius_pixels(size, height) * GLOW_REACH);
+    let whole = 2.0 * (levels as f32).exp2();
+    let left = radius_pixels(size, height).max(1.0) * GLOW_REACH / whole;
+
+    Blur {
+        levels,
+        tent: (GLOW_TENT * left.powf(GLOW_TENT_POWER)).clamp(MIN_TENT, MAX_TENT),
+    }
 }
 
-const GLOW_REACH: f32 = 0.75;
-const GLOW_HEIGHT_POWER: f32 = 0.75;
-
-/// The reduced glow's radius (levels 6 to 11) in pixels per unit of `Size`,
-/// whatever the frame's height. Studio builds that glow on a coarse grid of
-/// about 8.7 pixels that does not scale with the viewport: from 587 to 816
-/// pixels tall the same edge glows the same in pixels, and a one-pixel camera
-/// shift moves the glow only when the edge crosses a grid line. Fitted to
-/// the glow averaged over a whole grid cell at five heights.
-const REDUCED_GLOW_REACH: f32 = 26.0 / 24.0;
-
-/// [`blur`] for the bloom at a level drawing `neon` glow.
-pub(super) fn glow(size: f32, neon: NeonGlow, height: u32) -> Blur {
-    chain(if neon == NeonGlow::Reduced {
-        size.max(0.0) * REDUCED_GLOW_REACH
-    } else {
-        glow_radius_pixels(size, height)
-    })
-}
+const GLOW_REACH: f32 = 1.15;
+const GLOW_TENT: f32 = 1.1;
+const GLOW_TENT_POWER: f32 = 1.6;
 
 /// The depth the bloom's strength was fitted at: every level of the chain
 /// adds the whole of what glows once more, so a deeper chain (a wider Size,
-/// a taller frame, the reduced Neon glow) would glow brighter as well as
-/// wider. Scaled back to this many, which is what most of the fitted frames
-/// (309 to 880 pixels tall at Size 24) build.
+/// a taller frame) would glow brighter as well as wider. Scaled back to this
+/// many.
 const FITTED_LEVELS: f32 = 3.0;
 
 /// What the bloom is multiplied by on a chain of `levels`.
@@ -168,20 +156,16 @@ mod tests {
         }
     }
 
-    // The full glow's reach grows as the 0.75 power of the frame height, and
-    // the reduced one stays put in pixels: Studio 0.748 at 309 to 880 pixels.
+    // A share of the frame, so a frame twice as tall is one halving deeper
+    // with the same tent, and Size and height count alike.
     #[test]
-    fn the_full_glow_follows_the_frame_and_the_reduced_one_does_not() {
-        let at = |height| glow_radius_pixels(24.0, height);
-        assert!((at(1080) - 18.0).abs() < 1e-4, "{}", at(1080));
-        assert!((at(397) / at(880) - (397.0f32 / 880.0).powf(0.75)).abs() < 1e-4);
-        for height in [309, 605, 880, 1440] {
-            assert_eq!(
-                glow(24.0, NeonGlow::Reduced, height),
-                glow(24.0, NeonGlow::Reduced, 728)
-            );
+    fn the_glow_is_a_share_of_the_frame() {
+        for height in [360, 540, 720] {
+            let (one, two) = (glow(24.0, height), glow(24.0, height * 2));
+            assert_eq!(two.levels, one.levels + 1);
+            assert!((two.tent - one.tent).abs() < 1e-4, "{one:?} {two:?}");
+            assert_eq!(glow(48.0, height), two);
         }
-        assert!(glow(24.0, NeonGlow::Full, 1440).levels >= glow(24.0, NeonGlow::Full, 397).levels);
     }
 
     // Each level adds what glows once more, so the strength comes back down

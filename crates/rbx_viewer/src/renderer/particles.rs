@@ -27,12 +27,21 @@ use crate::scene::{Emitter, Simulation};
 use bytemuck::Zeroable;
 use pipeline::{CameraRaw, ParticleRaw, QUAD_CORNERS};
 
+/// `LightInfluence` counts on this curve: 0.1 already takes a third of the
+/// way, 0.5 nearly three quarters (Studio 0.750, six values in ten lightings).
+const INFLUENCE_GAMMA: f32 = 1.0 / 2.2;
+/// How much of its own colour an unlit particle gives into the tone curve:
+/// Studio draws greys 32 to 255 as 13 to 224 where all of it gives 20 to 237.
+const UNLIT: f32 = 0.74;
+
 /// One [`Emitter`]'s live GPU state: its own simulation, and which uploaded
 /// image it draws through.
 struct Live {
     emitter: Emitter,
     simulation: Simulation,
-    texture: usize,
+    /// `None` while its image is on its way: it runs unseen until then, so a
+    /// burst asked for before the image landed is not lost.
+    texture: Option<usize>,
     layers: LayerKey,
 }
 
@@ -189,8 +198,8 @@ impl Particles {
         particles
     }
 
-    /// Starts every emitter of `emitters` afresh, pre-warmed, as at load,
-    /// keeping the pipeline and every texture this pass ever uploaded: only a
+    /// Starts every emitter of `emitters` that isn't running yet, pre-warmed,
+    /// as at load, keeping the pipeline and every texture this pass ever uploaded: only a
     /// texture no emitter named before is uploaded, and one that was tried
     /// and failed keeps dropping its emitter rather than being asked for again
     /// (see [`Particles::slots`]). A texture the loader has not answered for
@@ -206,7 +215,12 @@ impl Particles {
         images: &Answered,
         quality: &QualityProfile,
     ) {
-        self.live.clear();
+        // One already running carries on: a scene is rebuilt for a mesh that
+        // landed, too, and a burst in the air can't be asked for again.
+        let mut running: HashMap<_, _> = std::mem::take(&mut self.live)
+            .into_iter()
+            .map(|live| (live.emitter.id(), live.simulation))
+            .collect();
         self.layer_sets.clear();
         self.max_size = quality.texture_max_size;
         self.last_tick = None;
@@ -215,6 +229,47 @@ impl Particles {
             return;
         }
 
+        self.take_images(device, queue, emitters, images, quality);
+        self.live = emitters
+            .iter()
+            .filter_map(|emitter| {
+                let texture = self.texture_of(&emitter.texture)?;
+                let simulation = running.remove(&emitter.id()).unwrap_or_else(|| {
+                    let mut simulation = Simulation::new(emitter.seed);
+                    simulation.prewarm(emitter);
+                    simulation
+                });
+                Some(Live {
+                    emitter: emitter.clone(),
+                    simulation,
+                    texture,
+                    layers: layer_key(emitter, |reference| {
+                        self.slots.get(reference).copied().flatten()
+                    }),
+                })
+            })
+            .collect();
+    }
+
+    /// The slot `reference` was uploaded to, `Some(None)` while the loader
+    /// has yet to answer for it, `None` where it failed.
+    fn texture_of(&self, reference: &AssetRef) -> Option<Option<usize>> {
+        match self.slots.get(reference) {
+            Some(tried) => tried.map(Some),
+            None => Some(None),
+        }
+    }
+
+    /// Uploads every image `emitters` name that `images` has an answer for
+    /// and this pass has not tried yet.
+    fn take_images(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        emitters: &[Emitter],
+        images: &Answered,
+        quality: &QualityProfile,
+    ) {
         let references = untried(&self.slots, texture_refs(emitters));
         if !references.is_empty() {
             let sampler =
@@ -245,23 +300,6 @@ impl Particles {
                 self.slots.insert(reference, slot);
             }
         }
-
-        self.live = emitters
-            .iter()
-            .filter_map(|emitter| {
-                let texture = self.slots.get(&emitter.texture).copied().flatten()?;
-                let mut simulation = Simulation::new(emitter.seed);
-                simulation.prewarm(emitter);
-                Some(Live {
-                    emitter: emitter.clone(),
-                    simulation,
-                    texture,
-                    layers: layer_key(emitter, |reference| {
-                        self.slots.get(reference).copied().flatten()
-                    }),
-                })
-            })
-            .collect();
     }
 
     /// Gives every live emitter's [`LayerKey`] its group-2 bind group, the
@@ -325,6 +363,7 @@ impl Particles {
     /// back-to-front, and draws them in one pass over `targets`'s existing
     /// colour and depth attachments (loaded, not cleared, so this always runs
     /// after the opaque scene pass).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         queue: &wgpu::Queue,
@@ -333,12 +372,9 @@ impl Particles {
         targets: &Targets,
         eye: Vec3,
         view_projection: Mat4,
+        env_light: Vec3,
     ) {
-        let now = Instant::now();
-        let dt = self
-            .last_tick
-            .replace(now)
-            .map_or(0.0, |previous| (now - previous).as_secs_f32().min(0.25));
+        let dt = super::effect_clock::tick(&mut self.last_tick);
         let bursts = take_bursts();
         for live in &mut self.live {
             for (_, burst) in bursts.iter().filter(|(r, _)| *r == live.emitter.id().0) {
@@ -354,7 +390,7 @@ impl Particles {
         }
 
         self.layer_sets(device);
-        let items = self.collect(eye);
+        let items = self.collect(eye, env_light);
         self.upload(device, queue, &items);
         queue.write_buffer(
             &self.camera_buffer,
@@ -432,19 +468,26 @@ impl Particles {
 
     /// Snapshots every alive particle across every emitter, in back-to-front
     /// order: farthest from the eye first, so nearer particles blend on top.
-    fn collect(&self, eye: Vec3) -> Vec<Item> {
+    /// `env_light` is what the place lights a `LightInfluence` 1 one with.
+    fn collect(&self, eye: Vec3, env_light: Vec3) -> Vec<Item> {
         let mut items: Vec<Item> = self
             .live
             .iter()
-            .flat_map(|live| {
-                let texture = live.texture;
+            .filter_map(|live| Some((live, live.texture?)))
+            .flat_map(|(live, texture)| {
                 let layers = live.layers;
                 let z_offset = live.emitter.z_offset;
-                let gain = live.emitter.gain;
+                let manner = &live.emitter.manner;
+                // `Brightness` and the place's light are the two ends of
+                // `LightInfluence`: at 1 the first has no say (Studio 0.750).
+                let influence = manner.light_influence.max(0.0).powf(INFLUENCE_GAMMA);
+                let light = Vec3::splat(live.emitter.gain).lerp(env_light, influence) * UNLIT;
+                let facing = manner.facing as u32 as f32;
+                let flipbook = manner.flipbook;
                 live.simulation
                     .particles(&live.emitter)
                     .filter_map(move |particle| {
-                        if particle.alpha <= 0.0 || particle.size <= 0.0 {
+                        if particle.alpha <= 0.0 || particle.extent.min_element() <= 0.0 {
                             return None;
                         }
                         let position = if z_offset != 0.0 {
@@ -455,17 +498,20 @@ impl Particles {
                         };
                         let mut raw = ParticleRaw {
                             position: position.to_array(),
-                            size: particle.size,
-                            // The emitter's own gain, which is 1 for
-                            // everything but a `Fire`: see
-                            // `Emitter::gain`.
-                            color: particle.color.map(|channel| channel * gain),
+                            extent: particle.extent.to_array(),
+                            color: (Vec3::from(particle.color) * light).to_array(),
                             alpha: particle.alpha,
                             rotation: particle.rotation,
                             light_emission: live.emitter.light_emission,
+                            facing: particle.velocity.extend(facing).to_array(),
                             ..ParticleRaw::zeroed()
                         };
                         raw.set_layers(&particle.layers);
+                        let (frame, next, between) = particle.frames;
+                        let ([x, y], [width, height]) = flipbook.cell(frame);
+                        let ([next_x, next_y], _) = flipbook.cell(next);
+                        raw.cells = [x, y, next_x, next_y];
+                        raw.cell = [width, height, between];
                         Some(Item {
                             texture,
                             layers,

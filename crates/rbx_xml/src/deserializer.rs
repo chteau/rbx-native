@@ -37,6 +37,7 @@ pub fn deserialize(input: &str) -> Result<WeakDom, XmlError> {
     };
     let mut dom = WeakDom::new();
     insert_items(root, None, &referents, &mut next_ref, &ctx, &mut dom);
+    ReflectionDatabase::shared().fill_content_ids(&mut dom);
 
     Ok(dom)
 }

@@ -72,3 +72,5 @@ launcher-month-9 = sept.
 launcher-month-10 = oct.
 launcher-month-11 = nov.
 launcher-month-12 = déc.
+launcher-create-forbidden = Roblox n’a pas laissé ce compte la créer : { $reason }. Pour un groupe, votre rôle doit avoir le droit de créer des expériences.
+launcher-create-rate-limited = Roblox limite le rythme de création des expériences. Attendez une minute et réessayez.

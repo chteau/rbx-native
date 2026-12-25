@@ -12,6 +12,8 @@
 //! delta-coded index per triangle corner (see [`write_deltas`]): a corner
 //! takes its position, normal, uv and colour from separate pools.
 
+mod apart;
+
 use std::collections::HashMap;
 
 use glam::DVec3;
@@ -139,15 +141,6 @@ impl Welder {
         self.cells.entry(cell).or_default().push(next);
         next
     }
-
-    fn write(&self, out: &mut Vec<u8>) {
-        out.extend((self.values.len() as u64).to_le_bytes());
-        for value in &self.values {
-            for c in value {
-                out.extend(c.to_le_bytes());
-            }
-        }
-    }
 }
 
 /// `solid` (in the union's own space) as a `SolidMeshHolder` blob, every
@@ -178,16 +171,34 @@ pub fn encode(solid: &Solid) -> Vec<u8> {
             color_corners.extend([color; 3]);
         }
     }
+    blob(
+        &positions,
+        &normals,
+        &colors,
+        &[position_corners, normal_corners, color_corners],
+    )
+}
+
+fn blob(
+    positions: &Welder,
+    normals: &Pool<3>,
+    colors: &Pool<3>,
+    [position_corners, normal_corners, color_corners]: &[Vec<u32>; 3],
+) -> Vec<u8> {
     let mut body = TAG.to_vec();
     body.extend(0u32.to_le_bytes());
-    positions.write(&mut body);
+    let (points, position_corners) = apart::apart(&positions.values, position_corners);
+    body.extend((points.len() as u64).to_le_bytes());
+    for c in points.iter().flatten() {
+        body.extend(c.to_le_bytes());
+    }
     normals.write(&mut body);
     Pool::<2>::new().write(&mut body);
     colors.write(&mut body);
     write_stream(&mut body, &position_corners);
-    write_stream(&mut body, &normal_corners);
+    write_stream(&mut body, normal_corners);
     write_stream(&mut body, &[]);
-    write_stream(&mut body, &color_corners);
+    write_stream(&mut body, color_corners);
 
     let length = (body.len() as u32).to_le_bytes();
     let mut out = vec![3, 1];
@@ -198,35 +209,88 @@ pub fn encode(solid: &Solid) -> Vec<u8> {
     out
 }
 
-/// A decoded blob: positions, and per triangle its three position indices
-/// and its colour (its first corner's).
+/// A mesh that brings its own normals, for a surface shaded round.
+#[derive(Debug, Clone, Default)]
+pub struct Triangles {
+    pub positions: Vec<[f32; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    /// One for each corner, three to a triangle.
+    pub normals: Vec<[f32; 3]>,
+    pub colors: Vec<[u8; 3]>,
+    /// How lit each corner is, 255 being its colour as it is; empty for a
+    /// mesh with no shadows baked in.
+    pub shades: Vec<u8>,
+}
+
+impl Triangles {
+    pub fn solid(&self) -> Solid {
+        solid(&self.positions, &self.triangles, &self.colors, None)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let (mut positions, mut normals, mut colors) =
+            (Welder::default(), Pool::new(), Pool::new());
+        let mut corners: [Vec<u32>; 3] = Default::default();
+        let at: Vec<u32> = self.positions.iter().map(|p| positions.index(*p)).collect();
+        let (each, _) = self.normals.as_chunks::<3>();
+        let faces = self.triangles.iter().zip(each).zip(&self.colors);
+        for (t, ((triangle, normal), color)) in faces.enumerate() {
+            let [a, b, c] = triangle.map(|i| at[i as usize]);
+            if a == b || b == c || a == c {
+                continue;
+            }
+            corners[0].extend([a, b, c]);
+            corners[1].extend(normal.map(|n| normals.index(n)));
+            corners[2].extend([0, 1, 2].map(|corner| {
+                let lit = self.shades.get(t * 3 + corner).copied().unwrap_or(255);
+                colors.index(color.map(|c| f32::from(c) / 255.0 * f32::from(lit) / 255.0))
+            }));
+        }
+        blob(&positions, &normals, &colors, &corners)
+    }
+}
+
+/// A decoded blob: positions, and per triangle its three position indices,
+/// its corners' normals and colours, and one colour for the whole of it (its
+/// first corner's).
 pub struct Decoded {
     pub positions: Vec<[f32; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    pub normals: Vec<[[f32; 3]; 3]>,
     pub colors: Vec<[u8; 3]>,
+    pub corner_colors: Vec<[[u8; 3]; 3]>,
+}
+
+fn solid(
+    positions: &[[f32; 3]],
+    triangles: &[[u32; 3]],
+    colors: &[[u8; 3]],
+    model: Option<glam::DMat4>,
+) -> Solid {
+    let mirrored = model.is_some_and(|m| m.determinant() < 0.0);
+    let polygons = triangles
+        .iter()
+        .zip(colors)
+        .filter_map(|(triangle, &color)| {
+            let [a, b, c] = triangle.map(|i| {
+                let p = DVec3::from(positions[i as usize].map(f64::from));
+                model.map_or(p, |m| m.transform_point3(p))
+            });
+            let (b, c) = if mirrored { (c, b) } else { (b, c) };
+            Some(Polygon {
+                vertices: vec![a, b, c],
+                plane: Plane::from_points(a, b, c)?,
+                color,
+            })
+        })
+        .collect();
+    Solid { polygons }
 }
 
 impl Decoded {
     /// The mesh as a solid placed by `model`, each face its triangle's colour.
     pub fn solid(&self, model: glam::DMat4) -> Solid {
-        let mirrored = model.determinant() < 0.0;
-        let polygons = self
-            .triangles
-            .iter()
-            .zip(&self.colors)
-            .filter_map(|(triangle, &color)| {
-                let [a, b, c] = triangle.map(|i| {
-                    model.transform_point3(DVec3::from(self.positions[i as usize].map(f64::from)))
-                });
-                let (b, c) = if mirrored { (c, b) } else { (b, c) };
-                Some(Polygon {
-                    vertices: vec![a, b, c],
-                    plane: Plane::from_points(a, b, c)?,
-                    color,
-                })
-            })
-            .collect();
-        Solid { polygons }
+        solid(&self.positions, &self.triangles, &self.colors, Some(model))
     }
 }
 
@@ -293,17 +357,29 @@ pub fn decode(bytes: &[u8]) -> Option<Decoded> {
         return None;
     }
     let triangles: Vec<[u32; 3]> = position_corners.as_chunks::<3>().0.to_vec();
-    let colors = (0..triangles.len())
-        .map(|t| {
-            color_corners.get(t * 3).map_or(crate::DEFAULT_COLOR, |&i| {
+    let color = |corner: usize| {
+        color_corners
+            .get(corner)
+            .map_or(crate::DEFAULT_COLOR, |&i| {
                 colors[i as usize].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
             })
-        })
+    };
+    let corner_colors: Vec<[[u8; 3]; 3]> = (0..triangles.len())
+        .map(|t| [0, 1, 2].map(|corner| color(t * 3 + corner)))
+        .collect();
+    let colors = corner_colors.iter().map(|[first, ..]| *first).collect();
+    let normals = normal_corners
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|corners| corners.map(|i| normals[i as usize]))
         .collect();
     Some(Decoded {
         positions,
         triangles,
+        normals,
         colors,
+        corner_colors,
     })
 }
 

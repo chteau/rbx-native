@@ -14,7 +14,7 @@ pub(crate) mod carry;
 pub(crate) mod guides;
 
 use rbx_dom::Ref;
-use rbx_viewer::GuiBox;
+use rbx_viewer::{GuiBox, GuiRaster};
 
 /// The simulated screens the canvas offers, the conventional widths a
 /// Figma frame is stress-tested against, in Roblox's terms: a whole
@@ -30,6 +30,10 @@ pub(crate) const PRESETS: [(&str, u32, u32); 6] = [
 
 /// How far the canvas zooms either way.
 const ZOOM_RANGE: (f32, f32) = (0.05, 8.0);
+
+/// Panel pixels drawn past each edge of the panel, so a short pan shows
+/// GUI rather than bare canvas while the next picture is drawn.
+const RASTER_MARGIN: f32 = 64.0;
 
 /// Where the canvas sits in its panel: canvas pixel `p` shows at
 /// `pan + p * zoom`, in the panel's own logical pixels.
@@ -80,6 +84,28 @@ impl View {
             gap *= 0.5;
         }
         (gap, self.pan.map(|pan| pan.rem_euclid(gap)))
+    }
+
+    /// What the renderer should draw for a `screen`-sized canvas shown in a
+    /// `panel` at `device_scale` (the window's scale factor): the part of the
+    /// screen in the panel, plus [`RASTER_MARGIN`], at one picture pixel per
+    /// device pixel. Zoomed in, that is a region no bigger than the window,
+    /// never the whole screen blown up; zoomed out, the whole screen at
+    /// less than 1:1. `None` when none of the screen is in the panel.
+    pub(crate) fn raster(
+        self,
+        panel: [f32; 2],
+        screen: [f32; 2],
+        device_scale: f32,
+    ) -> Option<GuiRaster> {
+        let from = self.to_canvas([-RASTER_MARGIN; 2]);
+        let to = self.to_canvas(panel.map(|side| side + RASTER_MARGIN));
+        let [x0, y0] = [0, 1].map(|axis| from[axis].floor().clamp(0.0, screen[axis]) as u32);
+        let [x1, y1] = [0, 1].map(|axis| to[axis].ceil().clamp(0.0, screen[axis]) as u32);
+        (x1 > x0 && y1 > y0).then(|| GuiRaster {
+            region: [x0, y0, x1 - x0, y1 - y0],
+            scale: self.zoom * device_scale.max(f32::EPSILON),
+        })
     }
 
     pub(crate) fn to_view(self, p: [f32; 2]) -> [f32; 2] {

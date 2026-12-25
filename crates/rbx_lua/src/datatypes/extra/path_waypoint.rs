@@ -2,8 +2,7 @@
 //! (`Enum.PathWaypointAction`) and the label of what it stands on.
 
 use mlua::{
-    AnyUserData, Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods,
-    UserDataRef, Value,
+    Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, UserDataRef, Value,
 };
 
 use super::tween_info::enum_item;
@@ -55,14 +54,8 @@ pub(super) fn constructors(lua: &Lua) -> Result<Table> {
     table.set(
         "new",
         lua.create_function(
-            |_, (position, action, label): (Option<AnyUserData>, Option<Value>, Option<String>)| {
-                let position = match position {
-                    Some(v) => {
-                        let v = v.borrow::<LuaVector3>()?;
-                        [v.0.x, v.0.y, v.0.z]
-                    }
-                    None => [0.0; 3],
-                };
+            |_, (position, action, label): (Option<LuaVector3>, Option<Value>, Option<String>)| {
+                let position = position.map_or([0.0; 3], |v| [v.0.x, v.0.y, v.0.z]);
                 let action = match action {
                     Some(Value::UserData(item)) => {
                         item.borrow::<LuaEnumItem>()?.item_name().to_owned()

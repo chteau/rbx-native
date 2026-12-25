@@ -30,10 +30,10 @@ pub(super) struct Stats {
     upload: AtomicU64,
     /// Steps of a running game taken off its feed (`pump::feed`).
     poses: AtomicU64,
-    /// The last upload on its own, not a total: the render thread reads it to
-    /// charge the whole round trip to the frame rate manager, and a running
-    /// average over a window it never resets would lag a level change.
-    latest_upload: AtomicU64,
+    /// When the last new picture was painted, in nanoseconds since the
+    /// shared start; zero before the first. The render thread keeps its
+    /// own beat in step with it, see `pump::phase`.
+    painted: AtomicU64,
     /// Nanoseconds since the last line was printed, against a start the whole
     /// process shares so both threads can read the same clock without one.
     opened: AtomicU64,
@@ -93,12 +93,9 @@ impl Stats {
     /// One new frame painted, which is where GPUI copies its pixels into the
     /// window's atlas texture: `took` is that paint, the UI thread's share of
     /// a frame (see the viewport's own canvas in `WorkspaceView::render`).
-    ///
-    /// The last upload is kept whether or not anything is sampling: the
-    /// automatic quality level reads it (see [`Self::last_upload`]), and that
-    /// has to keep working with the Viewport dock shut.
     pub(super) fn uploaded(&self, took: Duration) {
-        self.latest_upload.store(nanos(took), Ordering::Relaxed);
+        self.painted
+            .store(nanos(started().elapsed()).max(1), Ordering::Relaxed);
         if !self.sampling() {
             return;
         }
@@ -113,13 +110,12 @@ impl Stats {
         }
     }
 
-    /// What the UI thread last spent turning a frame into an image.
-    ///
-    /// One frame behind by construction, the upload of a frame happens after
-    /// the render thread has asked for the next one, which is close enough for
-    /// a decision taken over a second of them.
-    pub(super) fn last_upload(&self) -> Duration {
-        Duration::from_nanos(self.latest_upload.load(Ordering::Relaxed))
+    /// When the UI thread last painted a new picture.
+    pub(super) fn last_paint(&self) -> Option<Instant> {
+        match self.painted.load(Ordering::Relaxed) {
+            0 => None,
+            at => Some(started() + Duration::from_nanos(at)),
+        }
     }
 
     /// Notes that the render thread had nothing to draw on this tick. A second
@@ -278,6 +274,80 @@ fn started() -> Instant {
     *STARTED.get_or_init(Instant::now)
 }
 
+/// One render tick's phases, printed with stats on when the tick ran long
+/// enough to hold a capture or a frame up: what names the work to bound.
+pub(super) struct Slow {
+    started: Instant,
+    at: Instant,
+    laps: Vec<(&'static str, Duration)>,
+}
+
+/// A tick this long is a visible hitch, worth a line.
+const SLOW_TICK: Duration = Duration::from_millis(250);
+
+/// The same where the numbers were asked for: two frames missed.
+const LATE_TICK: Duration = Duration::from_millis(33);
+
+/// A running game's step on its own thread: a line for one that held the
+/// game up, as [`Slow`] has for the viewport's.
+pub(crate) fn stepped(time: f64, took: Duration) {
+    if took >= LATE_TICK && requested() {
+        eprintln!(
+            "rbxstudio: slow game step {:.0} ms at {time:.1} s: {}",
+            took.as_secs_f64() * 1e3,
+            phases(&rbx_sim::laps::take())
+        );
+    }
+}
+
+/// The phases that took a millisecond or more, as `name ms, name ms`.
+fn phases(laps: &[(bool, &'static str, Duration)]) -> String {
+    let long: Vec<String> = laps
+        .iter()
+        .filter(|(.., took)| took.as_millis() >= 1)
+        .map(|(client, phase, took)| {
+            let whose = if *client { "client " } else { "" };
+            format!("{whose}{phase} {:.0}", took.as_secs_f64() * 1e3)
+        })
+        .collect();
+    long.join(", ")
+}
+
+impl Slow {
+    pub(super) fn start() -> Self {
+        let now = Instant::now();
+        Slow {
+            started: now,
+            at: now,
+            laps: Vec::new(),
+        }
+    }
+
+    pub(super) fn lap(&mut self, phase: &'static str) {
+        let now = Instant::now();
+        self.laps.push((phase, now - self.at));
+        self.at = now;
+    }
+
+    pub(super) fn report(&self) {
+        let took = self.started.elapsed();
+        let long = if requested() { LATE_TICK } else { SLOW_TICK };
+        if took < long || !enabled() {
+            return;
+        }
+        let laps: Vec<String> = self
+            .laps
+            .iter()
+            .map(|(phase, took)| format!("{phase} {:.0}", took.as_secs_f64() * 1e3))
+            .collect();
+        eprintln!(
+            "rbxstudio: slow render tick {:.0} ms: {}",
+            took.as_secs_f64() * 1e3,
+            laps.join(", ")
+        );
+    }
+}
+
 pub(super) fn enabled() -> bool {
     cfg!(debug_assertions) || requested()
 }
@@ -424,7 +494,7 @@ mod tests {
     }
 
     // Shut, nothing is counted, the per-frame work stops, not just the
-    // display of it, except the last upload, which automatic quality reads.
+    // display of it.
     #[test]
     fn nothing_is_counted_until_sampling_starts() {
         let stats = Stats::default();
@@ -433,7 +503,6 @@ mod tests {
 
         assert_eq!(stats.frames.load(Ordering::Relaxed), 0);
         assert_eq!(stats.uploads.load(Ordering::Relaxed), 0);
-        assert_eq!(stats.last_upload(), Duration::from_millis(3));
     }
 
     #[test]

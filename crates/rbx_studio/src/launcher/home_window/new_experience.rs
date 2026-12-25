@@ -9,6 +9,10 @@ use super::*;
 const MOCK_VARIABLE: &str = "RBX_STUDIO_NEW_EXPERIENCE_MOCK";
 
 const NAME_MAX: usize = 50;
+
+/// What a new experience is playable on until changed: Studio's default
+/// for a new one, in `rbx_cloud::PLAYABLE_DEVICES`' order.
+const DEFAULT_DEVICES: [bool; 5] = [true, true, true, false, false];
 const DESCRIPTION_MAX: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +71,9 @@ pub(in crate::launcher) struct NewExperienceForm {
     pub(super) loading_groups: bool,
     pub(super) groups_error: Option<String>,
     pub(super) errors: FieldErrors,
+    /// Which of `rbx_cloud::PLAYABLE_DEVICES` it is playable on.
+    pub(super) devices: [bool; 5],
+    pub(super) devices_error: bool,
 }
 
 impl NewExperienceForm {
@@ -93,6 +100,8 @@ impl NewExperienceForm {
             loading_groups: false,
             groups_error: None,
             errors: FieldErrors::default(),
+            devices: DEFAULT_DEVICES,
+            devices_error: false,
         }
     }
 
@@ -128,10 +137,28 @@ pub(super) fn follow_creator(
     })
 }
 
+/// The devices ticked, by the names Roblox takes.
+pub(super) fn device_names(ticked: [bool; 5]) -> Vec<String> {
+    rbx_cloud::PLAYABLE_DEVICES
+        .iter()
+        .zip(ticked)
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| (*name).to_owned())
+        .collect()
+}
+
+/// Roblox's refusal of a create or a rename in words that say what to do.
 fn create_failure(err: &rbx_cloud::CloudError) -> String {
+    use rbx_cloud::CloudError::*;
     match err {
-        rbx_cloud::CloudError::Refused { status: 401, .. } => {
-            t!("launcher-sign-in-expired").to_string()
+        NotSignedIn => t!("launcher-not-signed-in").to_string(),
+        Refused { status: 401, .. } => t!("launcher-sign-in-expired").to_string(),
+        Refused {
+            status: 403,
+            message,
+        } => t!("launcher-create-forbidden", reason = message).to_string(),
+        Refused { status: 429, .. } | RateLimited { .. } => {
+            t!("launcher-create-rate-limited").to_string()
         }
         _ => err.to_string(),
     }
@@ -149,6 +176,8 @@ impl HomeWindow {
         form.chosen = None;
         form.groups_error = None;
         form.errors = FieldErrors::default();
+        form.devices = DEFAULT_DEVICES;
+        form.devices_error = false;
         self.dialog = Some(Dialog::NewExperience {
             busy: false,
             error: None,
@@ -217,6 +246,13 @@ impl HomeWindow {
         }
     }
 
+    pub(super) fn toggle_new_device(&mut self, index: usize, cx: &mut Context<Self>) {
+        let form = &mut self.new_experience;
+        form.devices[index] = !form.devices[index];
+        form.devices_error = false;
+        cx.notify();
+    }
+
     pub(super) fn confirm_new_experience(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::NewExperience { busy, error }) = &mut self.dialog else {
             return;
@@ -224,8 +260,15 @@ impl HomeWindow {
         let form = &mut self.new_experience;
         let name = form.name.read(cx).value().to_string();
         let description = form.description.read(cx).value().to_string();
-        let (name, description) = match validate(&name, &description) {
-            Ok(fields) => fields,
+        let validated = validate(&name, &description);
+        form.devices_error = !form.devices.contains(&true);
+        let (name, description) = match validated {
+            Ok(fields) if !form.devices_error => fields,
+            Ok(_) => {
+                form.errors = FieldErrors::default();
+                cx.notify();
+                return;
+            }
             Err(errors) => {
                 form.errors = errors;
                 cx.notify();
@@ -233,6 +276,7 @@ impl HomeWindow {
             }
         };
         form.errors = FieldErrors::default();
+        let devices = device_names(form.devices);
         let group = form.chosen;
         let mock = std::env::var(MOCK_VARIABLE).ok();
         let session = self.session.clone();
@@ -257,16 +301,21 @@ impl HomeWindow {
                                 .map_err(|err| create_failure(&err))?;
                             // Named apart from the create: the experience
                             // exists either way, and is linked either way.
-                            let note =
-                                rbx_cloud::name_experience(&cookie, created, &sent, &description)
-                                    .err()
-                                    .map(|err| {
-                                        t!(
-                                            "launcher-name-refused",
-                                            id = created.universe_id,
-                                            reason = create_failure(&err)
-                                        )
-                                    });
+                            let details = rbx_cloud::NewExperience {
+                                group,
+                                name: sent,
+                                description,
+                                devices,
+                            };
+                            let note = rbx_cloud::name_experience(&cookie, created, &details)
+                                .err()
+                                .map(|err| {
+                                    t!(
+                                        "launcher-name-refused",
+                                        id = created.universe_id,
+                                        reason = create_failure(&err)
+                                    )
+                                });
                             Ok((created, note))
                         }
                         (None, None) => Err(t!("launcher-not-signed-in").to_string()),
@@ -312,7 +361,33 @@ impl HomeWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate, FieldError};
+    use super::{device_names, validate, FieldError, DEFAULT_DEVICES};
+
+    #[test]
+    fn a_new_experience_defaults_to_computer_phone_and_tablet() {
+        assert_eq!(
+            device_names(DEFAULT_DEVICES),
+            ["Computer", "Phone", "Tablet"]
+        );
+    }
+
+    #[test]
+    fn refusals_say_what_to_do() {
+        use rbx_cloud::CloudError::Refused;
+        let refused = |status| Refused {
+            status,
+            message: "nope".into(),
+        };
+        assert_eq!(
+            super::create_failure(&refused(401)),
+            t!("launcher-sign-in-expired")
+        );
+        assert!(super::create_failure(&refused(403)).contains("nope"));
+        assert_eq!(
+            super::create_failure(&refused(429)),
+            t!("launcher-create-rate-limited")
+        );
+    }
 
     #[test]
     fn an_empty_or_blank_name_is_refused() {

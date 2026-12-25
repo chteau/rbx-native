@@ -303,8 +303,11 @@ impl Shell {
         registry: &[super::palette::Command],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let ribbon = (self.layout.bars().ribbon == place)
-            .then(|| vec![self.ribbon_tabs(false, cx), self.ribbon(place, cx)]);
+        // On top, its tabs are in the play bar above it (`play_bar`).
+        let ribbon = (self.layout.bars().ribbon == place).then(|| match place {
+            BarPlace::Top => vec![self.ribbon(place, cx)],
+            _ => vec![self.ribbon_tabs(false, cx), self.ribbon(place, cx)],
+        });
         let toolbars = self.toolbar_row(place, registry, cx);
         match place {
             BarPlace::Bottom => toolbars

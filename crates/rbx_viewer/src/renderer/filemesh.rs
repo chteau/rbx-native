@@ -21,6 +21,7 @@ mod patch;
 mod pipelines;
 mod vertex;
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -28,7 +29,7 @@ use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
-use super::cull::{visible_runs, Extents, MainCull, Sphere};
+use super::cull::{bridged, Extents, MainCull, Sphere};
 use super::instance::InstanceRaw;
 use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
@@ -41,7 +42,8 @@ use crate::quality::QualityProfile;
 use crate::scene::{Resolved, ResolvedInstance};
 use blended::{blends, Blended};
 use images::{Binding, Images};
-use pipelines::{Layouts, Pipelines, Skin};
+pub(super) use pipelines::Pipelines;
+use pipelines::{Layouts, Skin};
 use vertex::{AppearanceVertex, TexturedVertex};
 // The export writes the frame the viewport decodes a mesh's normal map in.
 pub(crate) use vertex::tangents as mesh_tangents;
@@ -84,7 +86,7 @@ pub(super) struct FileMeshes {
     opaque: Opaque,
     blended: Vec<Blended>,
     /// Which `blended` batch holds each translucent instance.
-    blended_index: HashMap<Ref, usize>,
+    blended_index: FastMap<Ref, usize>,
     order: Vec<usize>,
     /// Whether the blended set reads the opaque scene's depth (group 3).
     scene_depth: bool,
@@ -92,6 +94,11 @@ pub(super) struct FileMeshes {
 }
 
 impl FileMeshes {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        self.opaque.records()
+    }
+
     pub(super) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -153,7 +160,7 @@ impl FileMeshes {
             images: Images::default(),
             opaque: Keyed::new("rbxview filemesh instances"),
             blended: Vec::new(),
-            blended_index: HashMap::new(),
+            blended_index: FastMap::default(),
             order: Vec::new(),
             scene_depth,
             extents: Extents::default(),
@@ -301,6 +308,15 @@ impl FileMeshes {
         self.blended_pipelines = pipelines::build(device, target, &layouts, true, self.scene_depth);
     }
 
+    /// The opaque set and the blended one, for [`FileMeshes::use_pipelines`].
+    pub(super) fn pipelines(&self) -> [Pipelines; 2] {
+        [&self.opaque_pipelines, &self.blended_pipelines].map(Clone::clone)
+    }
+
+    pub(super) fn use_pipelines(&mut self, pipelines: [Pipelines; 2]) {
+        [self.opaque_pipelines, self.blended_pipelines] = pipelines;
+    }
+
     /// Re-sorts what has to blend for this frame's camera, furthest first: the
     /// instances inside each batch, then the batches against each other.
     /// Only what `cull` lets through is uploaded to be drawn (`None` draws
@@ -352,7 +368,7 @@ impl FileMeshes {
     }
 
     /// Draws the opaque meshes `cull` lets through (all of them for
-    /// `None`), in the runs [`visible_runs`] splits each batch into. The
+    /// `None`), in the runs `Slots::visible_runs` splits each batch into. The
     /// caller must have the frame bind group ready at group 0; this switches
     /// pipelines itself (unlike `Shaped`, which piggybacks on the shape
     /// pass's already-bound one).
@@ -366,10 +382,14 @@ impl FileMeshes {
             geometry: &group.extra,
             instances: group.slots.buffer(),
             runs: match cull {
-                Some(cull) => visible_runs(group.slots.count(), |index| {
-                    let (center, radius) = group.slots.side(index);
-                    cull.visible(center, radius)
-                }),
+                Some(cull) => {
+                    let slots = &group.slots;
+                    let runs = slots.visible_runs(|center, radius| cull.visible(center, radius));
+                    bridged(runs, group.extra.index_count, |index| {
+                        let (center, radius) = slots.side(index);
+                        cull.near_enough(center, radius)
+                    })
+                }
                 None => std::iter::once(0..group.slots.count()).collect(),
             },
         });

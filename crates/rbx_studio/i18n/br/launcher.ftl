@@ -72,3 +72,5 @@ launcher-month-9 = Gwe
 launcher-month-10 = Here
 launcher-month-11 = Du
 launcher-month-12 = Kzu
+launcher-create-forbidden = N’eo ket bet aotreet ar gont-mañ gant Roblox e grouiñ: { $reason }. Evit ur strollad, ho roll a rank bezañ aotreet da grouiñ c'hoarioù.
+launcher-create-rate-limited = Bevennet eo gant Roblox krouidigezh ar c'hoarioù. Gortozit ur vunutenn hag esaeit en-dro.

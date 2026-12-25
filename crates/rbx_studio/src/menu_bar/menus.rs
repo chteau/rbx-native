@@ -114,6 +114,7 @@ fn file_menu(betas: Betas) -> Vec<MenuItem> {
         // unlinked file asks for its place on first use.
         MenuItem::action(t!("menubar-save-roblox"), MenuSaveToRoblox),
         MenuItem::action(t!("menubar-publish"), MenuPublishToRoblox),
+        MenuItem::action(t!("menubar-publish-new"), MenuPublishAsNew),
         MenuItem::separator(),
         // Studio's Import is the 3D importer; the image and video uploads
         // and the local insert sit with it.

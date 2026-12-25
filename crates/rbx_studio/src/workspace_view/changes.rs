@@ -36,7 +36,7 @@ impl WorkspaceView {
         // Studio's measurement box belongs to the selection it measured.
         self.close_measure();
         self.outlined = selected.to_vec();
-        self.pump.select(selected.to_vec());
+        self.show_outline();
     }
 
     /// The same selection outlined again after an edit, a selected model's
@@ -45,8 +45,8 @@ impl WorkspaceView {
     /// which belongs to the selection rather than to its box, stays open.
     pub(crate) fn reoutline(&mut self, selected: Vec<Selected>) {
         if selected != self.outlined {
-            self.outlined = selected.clone();
-            self.pump.select(selected);
+            self.outlined = selected;
+            self.show_outline();
         }
     }
 

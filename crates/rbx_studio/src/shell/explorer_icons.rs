@@ -5,7 +5,6 @@
 //! the class icon, as Studio does.
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{AppContext, Context, RenderImage};
@@ -31,12 +30,12 @@ impl ExplorerIcons {
 impl Shell {
     /// Puts every custom icon already loaded on the current Explorer and
     /// starts loading the ones it names for the first time. Called whenever
-    /// the Explorer is rebuilt.
+    /// the Explorer's rows are.
     pub(super) fn refresh_explorer_icons(&mut self, cx: &mut Context<Self>) {
-        let wanted = self.explorer.custom_icon_uris();
-        if wanted.is_empty() {
+        if !self.explorer.has_custom_icons() {
             return;
         }
+        let wanted = self.explorer.custom_icon_uris();
         for uri in &wanted {
             if self.explorer_icons.by_uri.contains_key(uri) {
                 continue;
@@ -65,7 +64,7 @@ impl Shell {
     fn apply_explorer_icons(&mut self) {
         let loaded = self.explorer_icons.loaded();
         if !loaded.is_empty() {
-            self.explorer = Rc::new(self.explorer.with_custom_icons(&loaded));
+            self.explorer.set_custom_icons(&loaded);
         }
     }
 }

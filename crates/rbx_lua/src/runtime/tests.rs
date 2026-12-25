@@ -48,6 +48,21 @@ fn a_script_that_never_ends_times_out() {
     assert!(runtime.run("print(1)").is_ok(), "the runtime stays usable");
 }
 
+/// Time spent downloading is spent yielded on Roblox: a run of many
+/// `LoadAsset` calls in a row isn't killed for the network's time.
+#[test]
+fn downloads_do_not_count_toward_the_timeout() {
+    crate::plugin::world::mock_models();
+    let mut runtime = runtime();
+    runtime.budget = Duration::from_millis(100);
+
+    let output = runtime
+        .run("for _ = 1, 6 do game:GetService('InsertService'):LoadAsset(3) end print('done')")
+        .expect("six 50 ms downloads fit a 100 ms budget");
+
+    assert_eq!(output.lines(), ["done"]);
+}
+
 #[test]
 fn a_run_yields_and_resumes_on_the_host_clock() {
     let (mut runtime, clock) = with_fake_clock();
@@ -66,6 +81,93 @@ fn a_run_yields_and_resumes_on_the_host_clock() {
     let last = runtime.resume();
     assert_eq!(last.output.lines(), ["b true"]);
     assert!(matches!(last.state, RunState::Finished));
+}
+
+/// Studio fires `RunService`'s frame events in Edit too, about 60 a second.
+#[test]
+fn frame_events_fire_every_frame_while_something_listens() {
+    let (mut runtime, clock) = with_fake_clock();
+    runtime.start(
+        "local RunService = game:GetService('RunService') \
+         for _, name in { 'RenderStepped', 'PreRender', 'Heartbeat', 'Stepped' } do \
+             local n = 0 \
+             local connection \
+             connection = RunService[name]:Connect(function(...) \
+                 n += 1 \
+                 print(name, string.format('%.3f', (select(-1, ...)))) \
+                 if n == 2 then connection:Disconnect() end \
+             end) \
+         end \
+         RunService:BindToRenderStep('step', 100, function() \
+             print('bound') RunService:UnbindFromRenderStep('step') \
+         end)",
+    );
+
+    let first = runtime.resume();
+    assert!(first.output.is_empty());
+    let RunState::Listening { wake_in } = first.state else {
+        panic!("expected a listening run, got {:?}", first.state);
+    };
+    assert!((wake_in.as_secs_f64() - 1.0 / 60.0).abs() < 1e-6);
+
+    clock.set(0.008);
+    assert!(runtime.resume().output.is_empty(), "no frame has passed");
+
+    clock.set(0.017);
+    let mut frame = runtime.resume().output.lines().to_vec();
+    frame.sort();
+    assert_eq!(
+        frame,
+        [
+            "Heartbeat 0.017",
+            "PreRender 0.017",
+            "RenderStepped 0.017",
+            "Stepped 0.017",
+            "bound"
+        ]
+    );
+
+    clock.set(0.034);
+    let last = runtime.resume();
+    assert_eq!(last.output.lines().len(), 4);
+    assert!(matches!(last.state, RunState::Finished));
+}
+
+/// Studio 0.751 in Edit: `a100 b200 d200 c300 stepped pre`.
+#[test]
+fn bound_render_steps_run_by_priority_before_the_events() {
+    let output = runtime()
+        .run(
+            "local RunService = game:GetService('RunService') \
+             local seen = {} \
+             local function note(name) return function() table.insert(seen, name) end end \
+             RunService.RenderStepped:Connect(note('stepped')) \
+             RunService.PreRender:Connect(note('pre')) \
+             RunService:BindToRenderStep('b', 200, note('b200')) \
+             RunService:BindToRenderStep('a', 100, note('a100')) \
+             RunService:BindToRenderStep('c', 300, note('c300')) \
+             RunService:BindToRenderStep('d', 200, note('d200')) \
+             RunService.Heartbeat:Wait() task.wait() \
+             for _, name in { 'a', 'b', 'c', 'd' } do RunService:UnbindFromRenderStep(name) end \
+             print(table.concat(seen, ' ', 1, 6))",
+        )
+        .expect("the run finishes");
+    assert_eq!(output.lines(), ["a100 b200 d200 c300 stepped pre"]);
+}
+
+#[test]
+fn a_run_waits_on_a_frame_event_but_not_for_a_connection_left_over() {
+    let output = runtime()
+        .run(
+            "local RunService = game:GetService('RunService') \
+             local n = 0 \
+             RunService.RenderStepped:Connect(function() n += 1 end) \
+             print(RunService.RenderStepped:Wait() > 0) \
+             task.wait(0.3) \
+             print(n >= 1)",
+        )
+        .expect("the run finishes");
+    assert_eq!(output.lines(), ["true", "true"]);
 }
 
 /// A test's run isn't cut short by the 10 seconds a real one gets: the
@@ -416,7 +518,7 @@ fn bindable_events_and_functions() {
          f.OnInvoke = function(x) return x * 2 end \
          print('invoked', f:Invoke(21))",
     );
-    assert_eq!(printed, ["fired 7", "waited 2 5", "invoked 42"]);
+    assert_eq!(printed, ["waited 2 5", "fired 7", "invoked 42"]);
 }
 
 #[test]
@@ -664,7 +766,7 @@ fn get_service_creates_a_missing_service() {
     let output = runtime
         .run("local rs = game:GetService('RunService') print(rs.Name, rs == game:GetService('RunService'))")
         .unwrap();
-    assert_eq!(output.lines(), ["RunService true"]);
+    assert_eq!(output.lines(), ["Run Service true"]);
     let dom = runtime.dom();
     assert!(dom
         .root_refs()

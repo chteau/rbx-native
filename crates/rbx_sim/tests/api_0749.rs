@@ -54,7 +54,9 @@ print(c.DeliverMessage, c.MatchMode)
             "0",
             "40",
             "0",
-            "false false rbxassetid://109051681185542 rbxassetid://122825750317644",
+            // Studio 0.751 ships new default textures (0.749 had
+            // 109051681185542 and 122825750317644).
+            "false false rbxassetid://136564188360271 rbxassetid://114817445425875",
             "1 1 0",
             "true",
             "false 0",

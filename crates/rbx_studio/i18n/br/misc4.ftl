@@ -18,7 +18,6 @@ misc4-reset = Adderaouekaat
 
 # Prenestr an aozer
 misc4-assets-offline = { $count } danvez n’int ket er grubuilh ha n’hallont ket bezañ tapet ezlinenn. { $reason }.
-misc4-search = Klask
 misc4-search-wally = Klask e Wally
 misc4-layout-name-placeholder = Anv an aozadur nevez
 misc4-rig-user-placeholder = UserId, sk. 156

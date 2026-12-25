@@ -10,7 +10,7 @@ use rapier3d::parry::partitioning::{Bvh, BvhBuildStrategy, BvhNode};
 use rapier3d::parry::query::{cast_shapes, intersection_test, Ray, ShapeCastOptions};
 use rapier3d::parry::shape::Shape;
 use rapier3d::prelude::*;
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use rbx_dom::{Change, Instance, Ref, Variant, WeakDom};
 use rbx_lua::server::{CollisionGroups, QueryFilter, QueryHit, QueryShape};
@@ -55,14 +55,22 @@ const SHAPE_KEYS: &[&str] = &[
 /// with no query shape).
 struct Built {
     class: String,
-    keys: Vec<Option<rbx_dom::Variant>>,
+    /// Those of [`SHAPE_KEYS`] it had, in that order: a part has a few, and
+    /// a big place tens of thousands of parts.
+    keys: Vec<(&'static str, Variant)>,
     entry: Option<Entry>,
 }
+
+/// Studs a moved part's box in the tree is larger than the part: it is only
+/// filed again once it leaves that. Each goes in where it fits by itself, so
+/// a car driving off costs its own way down the tree and not a pass over a
+/// whole city's.
+const SLACK: Real = 0.5;
 
 #[derive(Default)]
 pub struct Spatial {
     entries: Vec<Entry>,
-    /// The entries' world boxes, so a query only tests the parts near it.
+    /// Boxes round the entries' own, so a query only tests the parts near it.
     tree: Bvh,
     /// Per part, what its entry was last built from.
     built_from: HashMap<Ref, Built>,
@@ -77,9 +85,6 @@ pub struct Spatial {
     /// The touched parts with an edit to what their shape is built from;
     /// the others only moved.
     reshaped: HashSet<Ref>,
-    /// Leaves moved in place since the tree was last built: past a few
-    /// times the entry count, it is built again rather than refit.
-    drift: usize,
     /// Roots of subtrees with parts that came or went.
     moved: Vec<Ref>,
     structural: bool,
@@ -121,6 +126,7 @@ fn to_array(v: Vector) -> [f64; 3] {
 fn allowed(
     entry: &Entry,
     filter: &QueryFilter,
+    dom: &WeakDom,
     groups: &CollisionGroups,
     skip: Option<Ref>,
 ) -> bool {
@@ -130,7 +136,7 @@ fn allowed(
         && Some(entry.referent) != skip
         && (!filter.respect_can_collide || entry.can_collide)
         && groups.collides(&entry.group, &filter.collision_group)
-        && filter.parts.contains(&entry.referent) == filter.include
+        && filter.names(dom, entry.referent) == filter.include
 }
 
 impl Spatial {
@@ -138,6 +144,7 @@ impl Spatial {
     #[cfg(test)]
     pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
         let mut spatial = Spatial {
+            slots: entries.iter().map(|e| e.referent).zip(0..).collect(),
             entries,
             ..Default::default()
         };
@@ -254,7 +261,7 @@ impl Spatial {
                         if self.built_from.contains_key(&r) {
                             touched.insert(r);
                         } else {
-                            let built = self.read(db, instance, None);
+                            let built = Self::read(db, instance, None);
                             self.place(r, built);
                             if let Some(&slot) = self.slots.get(&r) {
                                 let entry = &self.entries[slot];
@@ -283,7 +290,6 @@ impl Spatial {
                 }
             }
         }
-        self.drift += touched.len();
         for referent in touched {
             let Some(instance) = dom.get(referent) else {
                 return false;
@@ -311,7 +317,7 @@ impl Spatial {
                 }
                 None => {
                     let previous = self.built_from.remove(&referent);
-                    let built = self.read(db, instance, previous);
+                    let built = Self::read(db, instance, previous);
                     let Some(entry) = &built.entry else {
                         return false;
                     };
@@ -321,18 +327,11 @@ impl Spatial {
                     aabb
                 }
             };
-            if self
-                .tree
-                .update_partially_if_present(aabb, slot as u32, 0.0)
-                .is_none()
-            {
-                self.tree.insert(aabb, slot as u32);
-            }
+            self.tree
+                .reinsert_or_update_with_change_detection(aabb, slot as u32, SLACK);
         }
-        if changed * 8 >= self.entries.len() || self.drift >= 4 * self.entries.len() {
+        if changed * 8 >= self.entries.len() {
             self.index();
-        } else {
-            self.tree.refit_without_opt();
         }
         true
     }
@@ -349,6 +348,7 @@ impl Spatial {
             .copied()
             .find(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
         {
+            let mut parts = Vec::new();
             let mut stack = vec![workspace];
             while let Some(at) = stack.pop() {
                 let Some(instance) = dom.get(at) else {
@@ -361,8 +361,10 @@ impl Spatial {
                 if !self.is_part(db, instance.class()) {
                     continue;
                 }
-                let built = self.read(db, instance, previous.remove(&at));
-                self.place(at, built);
+                parts.push((at, instance, previous.remove(&at)));
+            }
+            for (at, instance, previous) in parts {
+                self.place(at, Self::read(db, instance, previous));
             }
         }
         self.index();
@@ -400,26 +402,22 @@ impl Spatial {
 
     /// A part's entry as it stands, reusing `previous`'s shape while its
     /// shape properties stay the same.
-    fn read(&self, db: &ReflectionDatabase, instance: &Instance, previous: Option<Built>) -> Built {
+    fn read(db: &ReflectionDatabase, instance: &Instance, previous: Option<Built>) -> Built {
         let properties = instance.properties();
         let class = instance.class();
+        let now = || (SHAPE_KEYS.iter()).filter_map(|k| Some((*k, properties.get(k)?)));
         let same = |old: &Built| {
             old.class == class
-                && old
-                    .keys
-                    .iter()
-                    .zip(SHAPE_KEYS)
-                    .all(|(v, k)| v.as_ref() == properties.get(*k))
+                && old.keys.len() == now().count()
+                && (old.keys.iter().zip(now()))
+                    .all(|((k, v), (key, value))| *k == key && v == value)
         };
         let mut built = match previous {
             Some(old) if same(&old) => old,
             _ => Built {
                 class: class.to_owned(),
-                keys: SHAPE_KEYS
-                    .iter()
-                    .map(|k| properties.get(*k).cloned())
-                    .collect(),
-                entry: PartData::read(db, instance).map(|part| Entry {
+                keys: now().map(|(k, v)| (k, v.clone())).collect(),
+                entry: PartData::read_solid(db, instance).map(|part| Entry {
                     referent: part.referent,
                     shape: part.shape_collider().shape,
                     pose: pose_of(&part.cframe),
@@ -439,7 +437,6 @@ impl Spatial {
     }
 
     fn index(&mut self) {
-        self.drift = 0;
         self.tree = Bvh::from_iter(
             BvhBuildStrategy::Binned,
             self.entries
@@ -470,7 +467,7 @@ impl Spatial {
     }
 
     fn entry(&self, part: Ref) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.referent == part)
+        self.slots.get(&part).map(|&slot| &self.entries[slot])
     }
 
     /// The query shape, and the part it must never hit.
@@ -490,6 +487,7 @@ impl Spatial {
         origin: [f64; 3],
         direction: [f64; 3],
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Option<QueryHit> {
         let (origin, dir) = (to_vec(origin), to_vec(direction));
@@ -502,7 +500,7 @@ impl Spatial {
         for entry in self
             .near(|node| node.cast_ray(&ray, 1.0) < Real::MAX)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, None))
+            .filter(|e| allowed(e, filter, dom, groups, None))
         {
             let shape: &dyn Shape = &*entry.shape;
             let Some(hit) = shape.cast_ray_and_get_normal(&entry.pose, &ray, 1.0, true) else {
@@ -529,6 +527,7 @@ impl Spatial {
         from: &rbx_dom::CFrameData,
         direction: [f64; 3],
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Option<QueryHit> {
         let (moving, skip) = self.resolve(shape)?;
@@ -551,7 +550,7 @@ impl Spatial {
         for entry in self
             .near_box(&swept)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, skip))
+            .filter(|e| allowed(e, filter, dom, groups, skip))
         {
             let target: &dyn Shape = &*entry.shape;
             let overlapping = intersection_test(&start, moving, &entry.pose, target)
@@ -596,6 +595,7 @@ impl Spatial {
         at: &rbx_dom::CFrameData,
         exact: bool,
         filter: &QueryFilter,
+        dom: &WeakDom,
         groups: &CollisionGroups,
     ) -> Vec<Ref> {
         let Some((query, skip)) = self.resolve(shape) else {
@@ -613,7 +613,7 @@ impl Spatial {
         let area = query.compute_aabb(&pose);
         self.near_box(&area)
             .into_iter()
-            .filter(|e| allowed(e, filter, groups, skip))
+            .filter(|e| allowed(e, filter, dom, groups, skip))
             .filter(|entry| {
                 let hit = if exact {
                     intersection_test(&pose, query, &entry.pose, &*entry.shape)
@@ -654,7 +654,8 @@ mod tests {
 
     fn filter() -> QueryFilter {
         QueryFilter {
-            parts: HashSet::new(),
+            parts: HashSet::default(),
+            under: Default::default(),
             include: false,
             respect_can_collide: false,
             collision_group: "Default".to_owned(),
@@ -680,6 +681,7 @@ mod tests {
                 [0.0; 3],
                 [0.0, 0.0, 30.0],
                 &filter(),
+                &WeakDom::new(),
                 &CollisionGroups::default(),
             )
             .expect("hit");
@@ -696,6 +698,7 @@ mod tests {
             [0.0, 0.0, 10.0],
             [0.0, 0.0, 30.0],
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert!(hit.is_none());
@@ -709,6 +712,7 @@ mod tests {
             &cframe(0.0, 0.0, 0.0),
             [0.0, 0.0, 30.0],
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert!(hit.is_none());
@@ -724,8 +728,144 @@ mod tests {
             &cframe(2.5, 0.0, 0.0),
             false,
             &filter(),
+            &WeakDom::new(),
             &CollisionGroups::default(),
         );
         assert_eq!(parts, vec![found]);
+    }
+
+    /// An excluded character's parts are passed through whether they were
+    /// in it when the params were made or put on since.
+    #[test]
+    fn a_filter_names_what_is_under_its_instances_now() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Crowd", None);
+        let limb = dom.new_instance("Part", "Limb", Some(model));
+        let hat = dom.new_instance("Part", "Hat", None);
+        let entry = |referent, z| Entry {
+            referent,
+            ..block([0.0, 0.0, z], [4.0; 3])
+        };
+        let spatial = Spatial::from_entries(vec![entry(limb, 10.0), entry(hat, 20.0)]);
+        let crowd = |include| QueryFilter {
+            under: [model].into(),
+            include,
+            ..filter()
+        };
+        let hit = |dom: &WeakDom, include| {
+            let groups = CollisionGroups::default();
+            spatial
+                .raycast([0.0; 3], [0.0, 0.0, 50.0], &crowd(include), dom, &groups)
+                .map(|hit| hit.part)
+        };
+        assert_eq!(hit(&dom, false), Some(hat));
+        assert_eq!(hit(&dom, true), Some(limb));
+        dom.set_parent(hat, Some(limb));
+        assert_eq!(hit(&dom, false), None);
+        dom.set_parent(limb, None);
+        assert_eq!(hit(&dom, true), None);
+        assert_eq!(hit(&dom, false), Some(limb));
+    }
+
+    /// The index reads less of a part than physics does, and both must make
+    /// the same shape of it.
+    #[test]
+    fn a_part_read_for_queries_is_the_one_physics_reads() {
+        let db = ReflectionDatabase::shared();
+        let mut dom = WeakDom::new();
+        for class in [
+            "Part",
+            "WedgePart",
+            "CornerWedgePart",
+            "MeshPart",
+            "TrussPart",
+            "Folder",
+        ] {
+            for shape in 0..5 {
+                let r = dom.new_instance(class, class, None);
+                let set = [
+                    ("CFrame", Variant::CFrame(cframe(1.0, 2.0, shape as f32))),
+                    ("Shape", Variant::Enum(shape)),
+                    ("CanQuery", Variant::Bool(shape != 1)),
+                    ("CanCollide", Variant::Bool(shape != 2)),
+                    (
+                        "CollisionGroup",
+                        Variant::String(["", "A"][shape as usize % 2].into()),
+                    ),
+                    ("MeshId", Variant::String(format!("rbxassetid://{shape}"))),
+                ];
+                for (name, value) in set {
+                    let _ = dom.set_property(r, name, value);
+                }
+                let instance = dom.get(r).unwrap();
+                let said = |part: PartData| {
+                    let made = part.shape_collider().shape.compute_local_aabb();
+                    let asset = (class == "MeshPart").then_some(part.asset());
+                    let asset = format!("{asset:?} {made:?} {:?} {:?}", part.size, part.cframe);
+                    (
+                        asset,
+                        part.can_query,
+                        part.can_collide,
+                        part.collision_group,
+                    )
+                };
+                assert_eq!(
+                    PartData::read_solid(db, instance).map(said),
+                    PartData::read(db, instance).map(said)
+                );
+            }
+        }
+    }
+
+    /// Parts that move about, come and go leave the index answering as one
+    /// built from the same Workspace does.
+    #[test]
+    fn a_kept_index_answers_like_a_new_one() {
+        let db = ReflectionDatabase::shared();
+        let mut state = 9u32;
+        let mut roll = |below: u32| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 9) % below
+        };
+        let mut dom = WeakDom::new();
+        let ws = dom.new_instance("Workspace", "Workspace", None);
+        let mut parts = Vec::new();
+        let mut kept = Spatial::default();
+        let groups = CollisionGroups::default();
+        for step in 0..60 {
+            for _ in 0..if step == 0 { 300 } else { roll(4) } {
+                parts.push(dom.new_instance("Part", "Part", Some(ws)));
+                let r = parts[parts.len() - 1];
+                let _ = dom.set_property(r, "CFrame", Variant::CFrame(cframe(0.0, 0.0, 0.0)));
+            }
+            for _ in 0..40 {
+                let r = parts[roll(parts.len() as u32) as usize];
+                let near = |v: u32| v as f32 / 10.0 - 40.0;
+                let at = cframe(near(roll(800)), near(roll(800)), near(roll(800)));
+                let _ = dom.set_property(r, "CFrame", Variant::CFrame(at));
+            }
+            for _ in 0..roll(4) {
+                dom.remove(parts.swap_remove(roll(parts.len() as u32) as usize));
+            }
+            kept.refresh(&dom, db, HashSet::default());
+            let mut new = Spatial::default();
+            new.refresh(&dom, db, HashSet::default());
+            for _ in 0..20 {
+                let from = [0; 3].map(|_| f64::from(roll(800)) / 10.0 - 40.0);
+                let way = [0; 3].map(|_| f64::from(roll(800)) / 5.0 - 80.0);
+                let hit = |s: &Spatial| {
+                    s.raycast(from, way, &filter(), &dom, &groups)
+                        .map(|h| (h.part, h.distance))
+                };
+                assert_eq!(hit(&kept), hit(&new), "step {step}");
+                let [x, y, z] = from.map(|v| v as f32);
+                let mut found = [&kept, &new].map(|s| {
+                    let shape = QueryShape::Ball(6.0);
+                    s.overlap(&shape, &cframe(x, y, z), true, &filter(), &dom, &groups)
+                });
+                found.iter_mut().for_each(|f| f.sort_unstable());
+                assert_eq!(found[0], found[1], "step {step}");
+            }
+        }
     }
 }

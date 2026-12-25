@@ -38,7 +38,8 @@ impl LuaRay {
                 y: point.y - self.origin.y,
                 z: point.z - self.origin.z,
             };
-            (dot(rel, d) / len_sq).clamp(0.0, 1.0)
+            // Studio runs it past the end: the ray is a half-line, not a segment.
+            (dot(rel, d) / len_sq).max(0.0)
         };
         Vector3Data {
             x: self.origin.x + d.x * t,
@@ -107,12 +108,15 @@ fn ray(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     table.set(
         "new",
-        lua.create_function(|_, (origin, direction): (LuaVector3, LuaVector3)| {
-            Ok(LuaRay {
-                origin: origin.0,
-                direction: direction.0,
-            })
-        })?,
+        lua.create_function(
+            |_, (origin, direction): (Option<LuaVector3>, Option<LuaVector3>)| {
+                let zero = LuaVector3::new(0.0, 0.0, 0.0);
+                Ok(LuaRay {
+                    origin: origin.unwrap_or(zero).0,
+                    direction: direction.unwrap_or(zero).0,
+                })
+            },
+        )?,
     )?;
     Ok(table)
 }

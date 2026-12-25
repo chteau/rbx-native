@@ -7,7 +7,6 @@
 //! and `DidLoop` together and keeps posing its last frame.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -19,10 +18,17 @@ use rbx_assets::AssetFetcher;
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::humanoid::{inverse, mul, reference, set};
 
 mod faces;
+mod layout;
+mod pose;
+mod registered;
+
+pub use layout::lay_out;
+pub(crate) use registered::Registered;
 
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
@@ -86,6 +92,12 @@ pub struct Animations {
     clips: HashMap<u64, Result<Arc<Prepared>, String>>,
     loading: HashMap<u64, Receiver<Result<Clip, String>>>,
     pub fetcher: Option<Arc<dyn AssetFetcher>>,
+    /// Clips the session's scripts registered. `None` refuses to register
+    /// any, as a server outside Studio does.
+    pub(crate) registered: Option<Arc<Registered>>,
+    /// The ones registered on this peer, whose tracks have their length at
+    /// once; another peer's land on the next frame.
+    own_clips: HashSet<u64>,
     /// Record or replay: when loads land.
     pub(crate) gate: Option<crate::replay::Gate>,
     /// The warnings a client prints for animations that failed to load,
@@ -109,25 +121,40 @@ struct JointsUnder {
     found: RefCell<Found>,
 }
 
-/// The joints found under a model, by model and whether welds count.
-type Found = HashMap<(Ref, bool), Rc<[Ref]>>;
+/// The joints found under a model: those a track poses, and with the welds.
+type Found = HashMap<Ref, [Rc<[Ref]>; 2]>;
+
+const POSED: &[&str] = &["Motor6D", "AnimationConstraint"];
+const HOLDING: &[&str] = &[
+    "Motor6D",
+    "AnimationConstraint",
+    "Weld",
+    "ManualWeld",
+    "Snap",
+    "Glue",
+    "Motor",
+    "RigidConstraint",
+];
 
 impl JointsUnder {
-    /// The Motor6Ds under `model`, or with `welds` the C0/C1 welds too.
+    /// The Motor6Ds and `AnimationConstraint`s under `model`, or with
+    /// `welds` the C0/C1 welds too.
     fn under(&self, dom: &WeakDom, model: Ref, welds: bool) -> Rc<[Ref]> {
         if self.at.get() != Some(dom.tree_version()) {
             self.found.borrow_mut().clear();
             self.at.set(Some(dom.tree_version()));
         }
         let mut found = self.found.borrow_mut();
-        let joints = found.entry((model, welds)).or_insert_with(|| {
-            let classes: &[&str] = match welds {
-                true => &["Motor6D", "Weld", "ManualWeld", "Snap", "Glue", "Motor"],
-                false => &["Motor6D"],
-            };
-            of_classes(dom, model, classes).into()
+        // One walk for both: a frame that asks for the one asks for the
+        // other, and a game that spawns things makes it every frame.
+        let both = found.entry(model).or_insert_with(|| {
+            let all = of_classes(dom, model, HOLDING);
+            let posed = (all.iter().copied())
+                .filter(|j| dom.get(*j).is_some_and(|i| POSED.contains(&i.class())))
+                .collect();
+            [posed, all.into()]
         });
-        Rc::clone(joints)
+        Rc::clone(&both[usize::from(welds)])
     }
 }
 
@@ -162,7 +189,9 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
                 "RegisterKeyframeSequence" | "GetKeyframeSequenceAsync#fetch"
             )
         }
-        "AnimationClipProvider" => key == "GetAnimationClipAsync#fetch",
+        "AnimationClipProvider" => {
+            matches!(key, "RegisterAnimationClip" | "GetAnimationClipAsync#fetch")
+        }
         _ => false,
     }
 }
@@ -246,6 +275,49 @@ fn fetch(id: u64, fetcher: Option<Arc<dyn AssetFetcher>>) -> Result<Vec<u8>, Str
     Ok(bytes)
 }
 
+/// `GetKeyframeSequenceAsync` and `GetAnimationClipAsync`: the asset's own
+/// KeyframeSequence or CurveAnimation, unparented, nil while it's on its
+/// way; `animation.luau` waits and words the failure.
+pub(crate) fn fetched(
+    shared: &mut crate::physics::Shared,
+    dom: &mut WeakDom,
+    method: &str,
+    args: &[Arg],
+) -> Result<CallReply, String> {
+    let wanted: &[&str] = if method.starts_with("GetKeyframe") {
+        &["KeyframeSequence"]
+    } else {
+        &["KeyframeSequence", "CurveAnimation"]
+    };
+    if let (Some(Arg::String(text)), Some(held)) = (args.first(), &shared.animations.registered) {
+        if let Some(copy) = registered::key(text).and_then(|key| held.copy(dom, key, wanted)) {
+            return Ok(CallReply::value(Arg::Instance(copy)));
+        }
+    }
+    let id = match args.first() {
+        Some(Arg::String(text)) => content_id(text),
+        Some(Arg::Number(n)) => Some(*n as u64),
+        _ => None,
+    }
+    .ok_or("no asset")?;
+    let (frame, fetcher) = (shared.players.frame, shared.animations.fetcher.clone());
+    let key = format!("animation:{id}");
+    let found = shared.fetches.poll("fetch", frame, key, move || {
+        crate::load::parse_place(&fetch(id, fetcher)?)
+    })?;
+    let Some(model) = found else {
+        return Ok(CallReply::value(Arg::Nil));
+    };
+    let root = model
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| model.get(*r).is_some_and(|i| wanted.contains(&i.class())))
+        .ok_or("not an animation")?;
+    let copy = crate::players::graft(dom, &model, root, None);
+    Ok(CallReply::value(Arg::Instance(copy)))
+}
+
 impl Animations {
     fn track_of(&self, track: Ref) -> Result<&TrackRef, String> {
         self.tracks
@@ -261,6 +333,23 @@ impl Animations {
     fn inner_mut(&mut self, track: Ref) -> Option<&mut rbx_animation::animator::Track> {
         let t = self.tracks.get(&track)?;
         self.rigs.get_mut(&t.animator)?.animator.track_mut(t.id)
+    }
+
+    /// The clip `track` waited for is in.
+    fn land(&mut self, track: Ref, clip: Arc<Prepared>) {
+        let written = self
+            .tracks
+            .get(&track)
+            .map(|t| (t.priority_set, t.looped_set));
+        if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
+            if !looped_set {
+                t.looped = clip.clip().looped;
+            }
+            if !priority_set {
+                t.priority = clip.clip().priority;
+            }
+            t.set_clip(clip);
+        }
     }
 
     /// `LoadAnimation` on an Animator, or on a Humanoid or
@@ -285,7 +374,17 @@ impl Animations {
             Some(Variant::String(s)) => s.clone(),
             _ => String::new(),
         };
-        let asset = content_id(&text);
+        let held = registered::key(&text).and_then(|key| {
+            let clip = self.registered.as_ref()?.clip(key)?;
+            Some((key, clip))
+        });
+        let asset = match &held {
+            Some((key, clip)) => {
+                self.clips.insert(*key, Ok(clip.clone()));
+                Some(*key)
+            }
+            None => content_id(&text),
+        };
         if let Some(id) = asset {
             if !self.clips.contains_key(&id) && !self.loading.contains_key(&id) {
                 let (send, receive) = mpsc::channel();
@@ -325,6 +424,9 @@ impl Animations {
                 looped_set: false,
             },
         );
+        if let Some((_, clip)) = held.filter(|(key, _)| self.own_clips.contains(key)) {
+            self.land(track, clip);
+        }
         Ok(track)
     }
 
@@ -344,6 +446,13 @@ impl Animations {
                 };
                 if dom.get(*animation).map(|i| i.class()) != Some("Animation") {
                     return Err("Unable to cast value to Object".into());
+                }
+                let id = dom
+                    .get(*animation)
+                    .and_then(|i| i.properties().get("AnimationId"));
+                if !matches!(id, Some(Variant::Content(Content::Uri(s)) | Variant::String(s)) if !s.is_empty())
+                {
+                    return Err("LoadAnimation requires the asset id to not be empty".into());
                 }
                 let track = self.load(dom, db, referent, *animation)?;
                 if self.record {
@@ -380,7 +489,7 @@ impl Animations {
             // (AnimationApi `an_by_id`: a loaded, stopped one isn't found).
             ("Animator", "GetTrackByAnimationId") => {
                 let asset = match args.first() {
-                    Some(Arg::String(text)) => content_id(text),
+                    Some(Arg::String(text)) => registered::key(text).or_else(|| content_id(text)),
                     _ => None,
                 };
                 let found = self
@@ -392,34 +501,25 @@ impl Animations {
                     .min();
                 Ok(CallReply::value(found.map_or(Arg::Nil, Arg::Instance)))
             }
-            // The asset's own KeyframeSequence or CurveAnimation, unparented;
-            // `animation.luau` words the failure.
-            (_, "GetKeyframeSequenceAsync#fetch" | "GetAnimationClipAsync#fetch") => {
-                let id = match args.first() {
-                    Some(Arg::String(text)) => content_id(text),
-                    Some(Arg::Number(n)) => Some(*n as u64),
-                    _ => None,
-                }
-                .ok_or("no asset")?;
-                let bytes = fetch(id, self.fetcher.clone())?;
-                let model = crate::load::parse_place(&bytes)?;
-                let wanted: &[&str] = if method.starts_with("GetKeyframe") {
-                    &["KeyframeSequence"]
-                } else {
-                    &["KeyframeSequence", "CurveAnimation"]
+            (_, "RegisterKeyframeSequence" | "RegisterAnimationClip") => {
+                // A live server refuses (AnimationTrack `register`,
+                // AnimationApi `acp_register`).
+                let Some(held) = &self.registered else {
+                    return Err(match method {
+                        "RegisterAnimationClip" => {
+                            "Usage error: RegisterAnimationClip can only be called in Studio."
+                        }
+                        _ => "RegisterKeyframeSequence can only be called from Studio",
+                    }
+                    .into());
                 };
-                let root = model
-                    .root_refs()
-                    .iter()
-                    .copied()
-                    .find(|r| model.get(*r).is_some_and(|i| wanted.contains(&i.class())))
-                    .ok_or("not an animation")?;
-                let copy = crate::players::graft(dom, &model, root, None);
-                Ok(CallReply::value(Arg::Instance(copy)))
-            }
-            ("KeyframeSequenceProvider", "RegisterKeyframeSequence") => {
-                // A running server refuses it (AnimationTrack `register`).
-                Err("RegisterKeyframeSequence can only be called from Studio".into())
+                let clip = match args.first() {
+                    Some(Arg::Instance(clip)) => Some(*clip),
+                    _ => None,
+                };
+                let id = held.add(dom, clip);
+                self.own_clips.extend(registered::key(&id));
+                Ok(CallReply::value(Arg::String(id)))
             }
             ("AnimationTrack", "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight")
                 if self.record && !self.recording_call =>
@@ -645,8 +745,9 @@ impl Animations {
 
     /// One frame: finished loads join their tracks, every rig steps by
     /// `dt` and its pose goes to its joints' `Transform`s, and with `faces`
-    /// (a client) to its head's `FaceControls`.
-    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool) {
+    /// (a client) to its head's `FaceControls`. `own` is the character a client
+    /// plays.
+    pub fn step(&mut self, dom: &mut WeakDom, dt: f64, faces: bool, own: Option<Ref>) {
         let done: Vec<(u64, Result<Clip, String>)> = self
             .loading
             .iter()
@@ -678,19 +779,7 @@ impl Animations {
             .map(|(r, clip)| (r, clip.clone()))
             .collect();
         for (track, clip) in waiting {
-            let written = self
-                .tracks
-                .get(&track)
-                .map(|t| (t.priority_set, t.looped_set));
-            if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
-                if !looped_set {
-                    t.looped = clip.clip().looped;
-                }
-                if !priority_set {
-                    t.priority = clip.clip().priority;
-                }
-                t.set_clip(clip);
-            }
+            self.land(track, clip);
         }
         // `Ended` comes the frame after the fade-out's last (AnimationTrack
         // `stop_events`: weight 0 on the 6th frame, `ended@7`).
@@ -746,18 +835,28 @@ impl Animations {
                 }
                 self.events.push(Event::Signal { owner, name, args });
             }
-            pose_rig(dom, &self.joints, *animator, &rig.animator);
+            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
             if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
                 faces::pose(dom, model, &rig.animator, &mut self.faced);
             }
         }
+        self.rest_own(dom, own);
     }
 
     /// Writes every rig's current pose to its joints' `Transform`s again,
     /// without stepping: over what scripts wrote since the last step.
-    pub(crate) fn repose(&self, dom: &mut WeakDom) {
+    pub(crate) fn repose(&self, dom: &mut WeakDom, own: Option<Ref>) {
         for (animator, rig) in &self.rigs {
-            pose_rig(dom, &self.joints, *animator, &rig.animator);
+            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
+        }
+        self.rest_own(dom, own);
+    }
+
+    /// The played character's joints, when its `Animator` never had a track.
+    fn rest_own(&self, dom: &mut WeakDom, own: Option<Ref>) {
+        let animator = own.and_then(|model| pose::animator_of(dom, model));
+        if let Some(animator) = animator.filter(|a| !self.rigs.contains_key(a)) {
+            pose::write(dom, &self.joints, animator, None, own);
         }
     }
 }
@@ -809,137 +908,104 @@ const IDENTITY: CFrameData = CFrameData {
     rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
 };
 
-/// Writes the blended pose to the `Transform` of each Motor6D whose `Part1`
-/// a track poses. A joint no track poses keeps the last one (AnimationTrack
-/// `rest_hip`: a sliver of the walk's last faded frame, not the rest pose).
-/// Not logged: `Transform` changes every frame and fires no `Changed`.
-fn pose_rig(dom: &mut WeakDom, joints: &JointsUnder, animator: Ref, rig: &Animator) {
-    let Some(model) = model_of(dom, animator) else {
-        return;
-    };
-    let pose = rig.pose();
-    if pose.is_empty() {
-        return;
-    }
-    for &motor in joints.under(dom, model, false).iter() {
-        let Some(part1) = reference(dom, motor, "Part1") else {
-            continue;
-        };
-        let Some(frame) = dom.get(part1).and_then(|i| pose.get(i.name())) else {
-            continue;
-        };
-        let transform = Variant::CFrame(frame.to_data());
-        if let Some(props) = dom.get_mut(motor).map(|i| i.properties_mut()) {
-            match props.get_mut("Transform") {
-                Some(old) => *old = transform,
-                None => {
-                    props.insert("Transform".into(), transform);
-                }
-            }
+/// Whether `joint` is a kinematic `AnimationConstraint` whose parts aren't
+/// where it holds them.
+pub(crate) fn stands_apart(dom: &WeakDom, joint: Ref) -> bool {
+    let apart = || {
+        let instance = dom.get(joint)?;
+        let on = |key: &str| instance.properties().get(key);
+        if instance.class() != "AnimationConstraint"
+            || !matches!(on("IsKinematic"), Some(Variant::Bool(true)))
+            || matches!(on("Enabled"), Some(Variant::Bool(false)))
+        {
+            return None;
         }
-    }
+        let frame = |at: Ref, key: &str| match dom.get(at)?.properties().get(key) {
+            Some(Variant::CFrame(c)) => Some(*c),
+            _ => None,
+        };
+        let world = |key: &str| {
+            let attachment = reference(dom, joint, key)?;
+            let part = frame(dom.parent(attachment)?, "CFrame")?;
+            let at = frame(attachment, "CFrame").unwrap_or(IDENTITY);
+            Some(mul(&part, &at))
+        };
+        let transform = frame(joint, "Transform").unwrap_or(IDENTITY);
+        let held = mul(&world("Attachment0")?, &transform);
+        let stands = world("Attachment1")?;
+        let far = |a: f32, b: f32| (a - b).abs() > 1e-3;
+        let (p, q) = (held.position, stands.position);
+        let turned = (held.rotation.iter().zip(&stands.rotation)).any(|(a, b)| far(*a, *b));
+        Some(far(p.x, q.x) || far(p.y, q.y) || far(p.z, q.z) || turned)
+    };
+    apart().unwrap_or(false)
 }
 
-/// Lays the parts of every animated model out through their joints, from
-/// the parts no Motor6D moves down: a Motor6D puts
-/// `Part1 = Part0 * C0 * Transform * C1⁻¹`, and a weld (an accessory's
-/// `AccessoryWeld`, its handle as `Part0`) holds its two parts the same way
-/// with no `Transform`, whichever side is reached first. Where the renderer
-/// and scripts see the limbs and what they wear. Not logged: returns the
-/// parts it moved.
-pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
-    let mut posed = Vec::new();
-    let mut models: Vec<Ref> = animations
-        .rigs
-        .keys()
-        .filter_map(|animator| model_of(dom, *animator))
-        .collect();
-    // A scripted motor poses the model it is in, or just its own parts
-    // when it is in none.
-    models.extend(animations.scripted.iter().filter_map(|&motor| {
-        let parent = dom.parent(motor)?;
-        let mut at = parent;
-        while let Some(i) = dom.get(at) {
-            match i.class() {
-                "Model" => return Some(at),
-                "Workspace" => break,
-                _ => at = dom.parent(at)?,
-            }
+#[cfg(test)]
+mod joint_tests {
+    use super::*;
+
+    #[test]
+    fn one_walk_finds_what_a_walk_for_each_would_until_the_tree_changes() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Rig", None);
+        for class in HOLDING.iter().chain(&["Part", "WeldConstraint", "Motor6D"]) {
+            let part = dom.new_instance("Part", "Part", Some(model));
+            dom.new_instance(class, class, Some(part));
         }
-        Some(parent)
-    }));
-    models.sort_unstable();
-    models.dedup();
-    for model in models {
-        let joints: Vec<(Ref, Ref, CFrameData, bool)> = (animations.joints)
-            .under(dom, model, true)
-            .iter()
-            .filter_map(|&j| {
-                let p0 = reference(dom, j, "Part0")?;
-                let p1 = reference(dom, j, "Part1")?;
-                let instance = dom.get(j)?;
-                // A disabled joint holds nothing: physics has its parts.
-                if matches!(
-                    instance.properties().get("Enabled"),
-                    Some(Variant::Bool(false))
-                ) {
-                    return None;
-                }
-                let get = |key: &str| match instance.properties().get(key) {
-                    Some(Variant::CFrame(c)) => Some(*c),
-                    _ => None,
-                };
-                let motor = instance.class() == "Motor6D";
-                let c0 = get("C0").unwrap_or(IDENTITY);
-                let c1 = get("C1").unwrap_or(IDENTITY);
-                let t = if motor {
-                    get("Transform").unwrap_or(IDENTITY)
-                } else {
-                    IDENTITY
-                };
-                Some((p0, p1, mul(&mul(&c0, &t), &inverse(&c1)), motor))
-            })
-            .collect();
-        let moved: HashSet<Ref> = joints.iter().filter(|j| j.3).map(|j| j.1).collect();
-        let mut frontier: Vec<Ref> = joints
-            .iter()
-            .filter(|j| j.3 && !moved.contains(&j.0))
-            .map(|j| j.0)
-            .collect();
-        frontier.dedup();
-        let mut done: HashSet<Ref> = frontier.iter().copied().collect();
-        while let Some(at) = frontier.pop() {
-            let Some(Variant::CFrame(base)) = dom
-                .get(at)
-                .and_then(|i| i.properties().get("CFrame"))
-                .cloned()
-            else {
-                continue;
-            };
-            for (p0, p1, offset, _) in &joints {
-                let (next, frame) = if *p0 == at {
-                    (*p1, mul(&base, offset))
-                } else if *p1 == at {
-                    (*p0, mul(&base, &inverse(offset)))
-                } else {
-                    continue;
-                };
-                if !done.insert(next) {
-                    continue;
-                }
-                if let Some(i) = dom.get_mut(next) {
-                    let old = i
-                        .properties_mut()
-                        .insert("CFrame".into(), Variant::CFrame(frame));
-                    if old != Some(Variant::CFrame(frame)) {
-                        posed.push(next);
-                    }
-                }
-                frontier.push(next);
+        let joints = JointsUnder::default();
+        for _ in 0..2 {
+            for (welds, classes) in [(true, HOLDING), (false, POSED)] {
+                let found = joints.under(&dom, model, welds);
+                assert_eq!(*found, *of_classes(&dom, model, classes));
             }
+            dom.new_instance("Motor6D", "Neck", Some(model));
         }
     }
-    posed
+
+    /// `Part1 = Part0 * C0 * Transform * C1⁻¹`, down a chain, whichever
+    /// joint is listed first.
+    #[test]
+    fn limbs_hang_from_the_part_no_motor_moves() {
+        let mut dom = WeakDom::new();
+        let world = dom.new_instance("Workspace", "Workspace", None);
+        let model = dom.new_instance("Model", "Rig", Some(world));
+        let at = |x: f32| {
+            let mut frame = IDENTITY;
+            frame.position.x = x;
+            Variant::CFrame(frame)
+        };
+        let part = |dom: &mut WeakDom, x: f32| {
+            let part = dom.new_instance("Part", "Part", Some(model));
+            let _ = dom.set_property(part, "CFrame", at(x));
+            part
+        };
+        let (root, arm, hand) = (
+            part(&mut dom, 1.0),
+            part(&mut dom, 0.0),
+            part(&mut dom, 0.0),
+        );
+        let mut animations = Animations::default();
+        for (p0, p1) in [(arm, hand), (root, arm)] {
+            let joint = dom.new_instance("Motor6D", "Joint", Some(model));
+            for (key, value) in [
+                ("Part0", Variant::Ref(p0)),
+                ("Part1", Variant::Ref(p1)),
+                ("C0", at(2.0)),
+                ("C1", at(0.5)),
+                ("Transform", at(0.25)),
+            ] {
+                let _ = dom.set_property(joint, key, value);
+            }
+            animations.scripted.insert(joint);
+        }
+        let mut moved = lay_out(&mut dom, &animations);
+        moved.sort_unstable();
+        assert_eq!(moved, [arm, hand]);
+        let held = |r: Ref| dom.get(r).unwrap().properties()["CFrame"].clone();
+        assert_eq!((held(arm), held(hand)), (at(2.75), at(4.5)));
+        assert!(lay_out(&mut dom, &animations).is_empty(), "already there");
+    }
 }
 
 #[cfg(test)]

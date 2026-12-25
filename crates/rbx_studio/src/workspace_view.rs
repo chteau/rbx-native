@@ -23,6 +23,7 @@ pub(crate) mod input;
 pub(crate) mod joints;
 mod label;
 mod measure;
+mod modeling;
 mod notes;
 mod orientation;
 pub(crate) use orientation::snapped_forward;
@@ -64,6 +65,7 @@ use frame::{blurred, device_pixels, Viewport};
 use gizmo::Drag;
 use input::{camera_key, chorded, tool_key, wheel_notches, Layout};
 pub(crate) use joints::JointPhase;
+pub(crate) use modeling::{ModelInput, ModelPhase};
 pub(crate) use notes::NoteMark;
 pub(crate) use play_input::PlayInput;
 pub(crate) use play_input::Sink as PlaySink;
@@ -73,7 +75,7 @@ use pump::Pump;
 pub(crate) use pump::TerrainChunks;
 pub(crate) use scroll::{scrolled, Scroll};
 pub(crate) use stats::dock_built;
-pub(crate) use stats::requested as stats_requested;
+pub(crate) use stats::{requested as stats_requested, stepped as game_stepped};
 pub(crate) use summon::install as install_key_bindings;
 pub(crate) use terrain::{Dial, TerrainInput, TerrainPhase};
 
@@ -85,8 +87,9 @@ const PAN_DISTANCE_OVER_NOTHING: f32 = 100.0;
 const SPEED_LABEL: Duration = Duration::from_millis(1500);
 // How many times per frame budget the UI thread looks for a finished frame. Two
 // loops running at the same rate beat against each other, and every beat is a
-// frame shown a whole budget late; waking twice as often costs one `try_recv`.
-const POLLS_PER_FRAME: u32 = 2;
+// frame shown a whole budget late; waking four times as often costs a few
+// `try_recv`s, and a picture is collected within a quarter of a frame.
+const POLLS_PER_FRAME: u32 = 4;
 
 /// The render thread's latest free-flight pose, throttled and deduplicated
 /// already (see `pump::due_pose`), emitted at most a few times a second while
@@ -234,6 +237,9 @@ pub(crate) enum ViewportAction {
         to: glam::Vec3,
         phase: JointPhase,
     },
+    /// A press, drag step or release while a model is being shaped (see
+    /// `modeling`).
+    Model(ModelInput),
     /// A press, drag step, release or hover on a plugin's handle (see
     /// `plugin_handles`), for `Shell` to hand to the plugins.
     PluginHandle(rbx_lua::plugin::HandleEvent),
@@ -257,6 +263,10 @@ pub(crate) struct Opened {
     pub(crate) viewer: Headless,
     pub(crate) dom: WeakDom,
 }
+
+/// Reads the boxes a handle drag can snap onto, see
+/// `WorkspaceView::set_neighbours`.
+type Neighbours = dyn Fn(&App) -> Rc<Vec<Mat4>>;
 
 pub(crate) struct WorkspaceView {
     /// Why no GPU draws this place (see `Headless::unavailable`), said where
@@ -416,11 +426,11 @@ pub(crate) struct WorkspaceView {
     /// the draggers here rather than on the render thread, and a drag can
     /// move the whole selection together (see `transform::Targets`).
     targets: Targets,
-    /// The boxes every other drawn part occupies, for a free drag to soft-snap
-    /// onto (see `gizmo::Landing`). Pushed down from `Shell` when the
-    /// selection changes rather than read per move: only the dragged part is
-    /// moving, so its neighbours stand still for the length of a gesture.
-    neighbours: Vec<Mat4>,
+    /// The boxes every other drawn part occupies, for a handle drag to
+    /// soft-snap onto. Asked of `Shell` at the press, not per move: only the
+    /// dragged part is moving, so its neighbours stand still for the length
+    /// of a gesture.
+    neighbours: Rc<Neighbours>,
     /// The camera the last frame was drawn from, see `pump::Ready::view`.
     /// Everything screen-to-world unprojects against this, so a click resolves
     /// against the view it was aimed at.
@@ -488,6 +498,8 @@ pub(crate) struct WorkspaceView {
     /// The auto-rigger's joint markers and the one being edited (see
     /// `joints`): empty while no mesh is being rigged.
     joint_markers: (Vec<glam::Vec3>, Option<usize>),
+    /// The 3D Modeling tab has the view (see `modeling`).
+    modeling: bool,
     /// Studio's editable measurement box, up after a Move-arrow drag (see
     /// `measure`).
     measure: Option<measure::Measure>,
@@ -522,6 +534,7 @@ pub(crate) struct WorkspaceView {
     /// The UI editor's canvas: the request last forwarded, and the last
     /// frame drawn for it, see [`canvas`].
     canvas_request: Option<CanvasRequest>,
+    canvas_raster: Option<rbx_viewer::GuiRaster>,
     /// See [`WorkspaceView::overflows`].
     overflows: Vec<rbx_dom::Ref>,
     canvas: Option<Canvas>,
@@ -686,7 +699,7 @@ impl WorkspaceView {
             selection_occluded,
             transform: Transform::default(),
             targets: Targets::default(),
-            neighbours: Vec::new(),
+            neighbours: Rc::new(|_| Rc::default()),
             view: None,
             aspect: 1.0,
             notes: Vec::new(),
@@ -699,6 +712,7 @@ impl WorkspaceView {
             click_on_release: None,
             ref_picking: false,
             joint_markers: (Vec::new(), None),
+            modeling: false,
             measure: None,
             held: Targets::default(),
             dragged: false,
@@ -709,6 +723,7 @@ impl WorkspaceView {
             summon: summon::Summon::default(),
             snapped: None,
             canvas_request: None,
+            canvas_raster: None,
             overflows: Vec::new(),
             canvas: None,
             _subscriptions: [blur, deactivated],
@@ -1300,6 +1315,13 @@ impl WorkspaceView {
         let slash = play_input::key_code(&keystroke.key, layout == Layout::Azerty).as_deref()
             == Some("Slash");
         if self.play.is_some() && self.core_gui.key(keystroke, pressed, slash) {
+            // Roblox's menu takes Escape and the game still hears it, as
+            // input the engine already processed.
+            if keystroke.key == "escape" && !chatting {
+                if let Some(play) = self.play.as_mut() {
+                    play.keystroke(keystroke, pressed, layout == Layout::Azerty);
+                }
+            }
             if self.core_gui.take_release() || self.core_gui.has_keys() {
                 if let Some(play) = self.play.as_mut() {
                     play.release();

@@ -3,8 +3,6 @@
 //! them, so the boolean kept a sliver between them (see `bsp::EPSILON` and
 //! `repair::clean`); and parts touching only along an edge, read as a leak.
 
-use std::collections::BTreeMap;
-
 use glam::{DVec3, Mat4, Vec3};
 
 use super::super::tree::{Leaf, Node};
@@ -23,7 +21,7 @@ fn cube(size: Vec3, at: Vec3, negate: bool) -> Node {
             offset: Vec3::ZERO,
         },
         cframe: Mat4::from_translation(at),
-        properties: BTreeMap::new(),
+        properties: rbx_dom::Properties::new(),
     })
 }
 

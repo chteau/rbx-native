@@ -1,11 +1,14 @@
 //! `CFrame` datatype.
 
-use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value};
+use mlua::{
+    IntoLua, Lua, MetaMethod, Result, Table, UserData, UserDataFields, UserDataMethods, Value,
+};
 use rbx_dom::{CFrameData, Vector3Data};
 
 use super::vector3::LuaVector3;
-use super::{from_userdata, g9};
+use super::{from_userdata, g9, located, member_name, typeof_name};
 
+mod euler;
 pub(crate) mod ops;
 
 const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -22,7 +25,7 @@ impl LuaCFrame {
     }
 
     // Roblox applies the three rotations in Z, Y, X order, i.e. R = Rx · Ry · Rz.
-    fn angles(rx: f32, ry: f32, rz: f32) -> Self {
+    pub(crate) fn angles(rx: f32, ry: f32, rz: f32) -> Self {
         let (sx, cx) = rx.sin_cos();
         let (sy, cy) = ry.sin_cos();
         let (sz, cz) = rz.sin_cos();
@@ -167,17 +170,23 @@ impl UserData for LuaCFrame {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // `c:lerp(…)`, `cf:inverse()`: the deprecated lowercase methods.
-        methods.add_meta_function(MetaMethod::Index, |lua, (this, key): (Value, String)| {
+        methods.add_meta_function(MetaMethod::Index, |lua, (_, key): (Value, Value)| {
+            let key = member_name(lua, &key)?;
             match crate::compat::datatype_method(lua, &key)? {
                 Some(method) => Ok(method),
                 None => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of {}",
-                    this.type_name()
+                    "{key} is not a valid member of CFrame"
                 ))),
             }
         });
+        methods.add_meta_function(MetaMethod::NewIndex, |_, (_, key): (Value, String)| {
+            Err::<(), _>(mlua::Error::runtime(format!(
+                "{key} member of CFrame is read-only and cannot be assigned to"
+            )))
+        });
         methods.add_method("Inverse", |_, this, ()| Ok(this.inverse()));
         ops::add_methods(methods);
+        euler::add_methods(methods);
         methods.add_meta_method(MetaMethod::Mul, |lua, this, rhs: Value| {
             if let Value::UserData(data) = &rhs {
                 if let Ok(other) = data.borrow::<LuaCFrame>() {
@@ -186,9 +195,16 @@ impl UserData for LuaCFrame {
                         .map(Value::UserData);
                 }
             }
-            let point: LuaVector3 = from_userdata(&rhs, "CFrame or Vector3")?;
-            lua.create_userdata(LuaVector3(this.transform(point.0)))
-                .map(Value::UserData)
+            let point = LuaVector3::of(&rhs).ok_or_else(|| {
+                located(
+                    lua,
+                    &format!(
+                        "invalid argument #2 (Vector3 expected, got {})",
+                        typeof_name(&rhs)
+                    ),
+                )
+            })?;
+            LuaVector3(this.transform(point.0)).into_lua(lua)
         });
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: LuaCFrame| {
             Ok(*this == other)
@@ -214,6 +230,7 @@ impl mlua::FromLua for LuaCFrame {
 pub(crate) fn constructors(lua: &Lua) -> Result<Table> {
     let table = lua.create_table()?;
     ops::register(lua, &table)?;
+    euler::register(lua, &table)?;
     let angles =
         lua.create_function(|_, (rx, ry, rz): (f32, f32, f32)| Ok(LuaCFrame::angles(rx, ry, rz)))?;
     table.set("Angles", angles.clone())?;

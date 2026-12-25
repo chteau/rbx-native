@@ -28,10 +28,11 @@
 use std::collections::HashMap;
 
 use gpui_kit::{ClipboardItem, Context, Keystroke, Modifiers};
-use rbx_dom::{Content, Ref, Variant, WeakDom};
+use rbx_dom::{attributes, Content, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::explorer::{self, insert};
+use crate::properties::attributes::ATTRIBUTES_PROPERTY;
 
 use super::Shell;
 use crate::command_bar::Feedback;
@@ -245,6 +246,12 @@ pub(super) fn detached(source: &WeakDom, roots: &[Ref]) -> WeakDom {
 
 fn drop_outside(dom: &mut WeakDom, node: &Clipped, map: &HashMap<Ref, Ref>) {
     for (name, value) in &node.properties {
+        if name == ATTRIBUTES_PROPERTY {
+            let inside = attributes::remap_refs(value, |r| map.get(&r).copied());
+            if let Some(blob) = inside {
+                let _ = dom.set_property(map[&node.origin], name, blob);
+            }
+        }
         if let Variant::Ref(r) | Variant::Content(Content::Object(r)) = value {
             if !map.contains_key(r) {
                 let _ = dom.remove_property(map[&node.origin], name);
@@ -309,14 +316,14 @@ fn write_properties(dom: &mut WeakDom, node: &Clipped, map: &HashMap<Ref, Ref>) 
         return;
     };
     for (name, value) in &node.properties {
-        let _ = dom.set_property(reference, name, remap(value, map));
+        let _ = dom.set_property(reference, name, remap(name, value, map));
     }
     for child in &node.children {
         write_properties(dom, child, map);
     }
 }
 
-/// Rewrites a `Ref`-carrying property through `map`: built fresh per
+/// Rewrites a `Ref`-carrying property, or the attributes, through `map`: built fresh per
 /// [`materialize`] call from this one clipboard entry's own referents, so
 /// a reference to something that was copied *along with* it now points at
 /// the copy, exactly as `Class.Instance:Clone()`'s own docs describe: "If a
@@ -324,13 +331,13 @@ fn write_properties(dom: &mut WeakDom, node: &Clipped, map: &HashMap<Ref, Ref>) 
 /// will refer to the copy... If [it] refers to an instance that was not
 /// cloned, the same value is maintained." A referent absent from `map`
 /// (something outside this entry, or the null referent) is left as-is.
-fn remap(value: &Variant, map: &HashMap<Ref, Ref>) -> Variant {
+fn remap(name: &str, value: &Variant, map: &HashMap<Ref, Ref>) -> Variant {
     match value {
-        Variant::Ref(r) => Variant::Ref(map.get(r).copied().unwrap_or(*r)),
         Variant::Content(Content::Object(r)) => {
             Variant::Content(Content::Object(map.get(r).copied().unwrap_or(*r)))
         }
-        other => other.clone(),
+        other => attributes::copied_value(name, other, |r| Some(map.get(&r).copied().unwrap_or(r)))
+            .unwrap_or_else(|| other.clone()),
     }
 }
 
@@ -443,7 +450,7 @@ impl Shell {
         };
         self.dom = dom;
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(touched, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -570,7 +577,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(pasted, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -605,7 +612,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(duplicated, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

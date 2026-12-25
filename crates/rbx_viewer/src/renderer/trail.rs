@@ -153,7 +153,9 @@ impl Trails {
         self.last_tick = None;
         self.elapsed = 0.0;
         self.enabled = quality.trails;
-        if !self.enabled || trails.is_empty() {
+        // Not for want of a trail: one a script makes later is patched in
+        // without a rebuild, and draws through the white slot made here.
+        if !self.enabled {
             return;
         }
 
@@ -244,11 +246,7 @@ impl Trails {
         eye: Vec3,
         view_projection: Mat4,
     ) {
-        let now = Instant::now();
-        let dt = self
-            .last_tick
-            .replace(now)
-            .map_or(0.0, |previous| (now - previous).as_secs_f32().min(0.25));
+        let dt = super::effect_clock::tick(&mut self.last_tick);
         self.elapsed += dt;
 
         queue.write_buffer(

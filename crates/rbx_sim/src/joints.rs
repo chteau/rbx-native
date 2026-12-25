@@ -47,6 +47,10 @@ pub(crate) fn is_property(class: &str, key: &str) -> bool {
 /// (the part's own, in its own space).
 pub(crate) fn property(dom: &WeakDom, db: &ReflectionDatabase, part: Ref, key: &str) -> Arg {
     if key == "AssemblyRootPart" {
+        // A part out of the tree has no assembly: Studio reads nil.
+        if dom.parent(part).is_none() {
+            return Arg::Nil;
+        }
         return Arg::Instance(root_part(dom, db, part));
     }
     let (assembly, anchored) = crate::ownership::assembly_in_dom(dom, db, part);
@@ -267,7 +271,7 @@ pub(crate) fn root_of(dom: &WeakDom, db: &ReflectionDatabase, parts: &[Ref]) -> 
         let named = dom.get(*r).is_some_and(|i| i.name() == "HumanoidRootPart");
         (
             flag(dom, db, *r, "Anchored"),
-            !flag(dom, db, *r, "Massless"),
+            !flag(dom, db, *r, "Massless") && !crate::accessories::is_worn(dom, db, *r),
             priority,
             named,
             (volume * 1000.0) as i64,
@@ -299,6 +303,7 @@ fn touching(physics: &dyn Physics, dom: &WeakDom, db: &ReflectionDatabase, part:
     };
     let filter = QueryFilter {
         parts: [part].into_iter().collect(),
+        under: Default::default(),
         include: false,
         respect_can_collide: false,
         collision_group: "Default".into(),

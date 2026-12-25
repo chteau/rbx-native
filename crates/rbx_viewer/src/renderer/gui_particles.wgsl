@@ -7,9 +7,13 @@
 // result being `colour * alpha + under * (1 - alpha * (1 - Blend))`, which
 // a premultiplied source with `alpha * (1 - Blend)` in its alpha gives.
 
+// `gui.wgsl`'s viewport: `size` layout pixels from `origin` fill the target.
 struct Viewport {
     size: vec2<f32>,
-    padding: vec2<f32>,
+    origin: vec2<f32>,
+    scale: f32,
+    padding0: f32,
+    padding1: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> viewport: Viewport;
@@ -55,7 +59,7 @@ struct VertexOutput {
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    let normalized = in.position / viewport.size;
+    let normalized = (in.position - viewport.origin) / viewport.size;
     out.clip_position = vec4<f32>(normalized.x * 2.0 - 1.0, 1.0 - normalized.y * 2.0, 0.0, 1.0);
     out.uv = in.uv;
     out.uv_next = in.uv_next;

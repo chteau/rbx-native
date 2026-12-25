@@ -19,12 +19,13 @@ use super::super::play::Phase;
 use super::super::Shell;
 use super::capture;
 use super::snapshots::{Answer, Snapshots};
-use super::ui_check;
+use super::{edit_animation, edit_effect, edit_model, render_effect, render_sheet, ui_check};
 
 const LUAU_DEADLINE: Duration = Duration::from_secs(100);
 const PLAY_DEADLINE: Duration = Duration::from_secs(200);
 pub(super) const CAPTURE_DEADLINE: Duration = Duration::from_secs(20);
 const UI_CHECK_DEADLINE: Duration = Duration::from_secs(90);
+const RENDER_DEADLINE: Duration = Duration::from_secs(120);
 
 /// get_console_output keeps the newest rows whose lengths add up to at
 /// most this many characters, as Studio's does.
@@ -39,12 +40,22 @@ pub(super) enum Wait {
     Ack(u64),
     /// play_start, until it reaches Running or falls back to Idle; `begun`
     /// once play_start has been called, so the Idle before it is not taken
-    /// for a failed start.
-    PlayStart { begun: bool },
+    /// for a failed start; `asked` once it was sent, which waits for a
+    /// Local Run that is still stopping, or play_start would refuse it.
+    PlayStart {
+        begun: bool,
+        asked: bool,
+    },
     /// screen_capture's steps.
     Capture(capture::Step),
     /// ui_check's thread.
     UiCheck(ui_check::Step),
+    /// render_effect's and render_sheet's threads.
+    RenderEffect(render_effect::Step),
+    RenderSheet(render_sheet::Step),
+    EditModel(edit_model::Step),
+    EditEffect(edit_effect::Step),
+    EditAnimation(edit_animation::Step),
 }
 
 struct Pending {
@@ -172,6 +183,11 @@ impl Shell {
                 let text = console_text(&self.output);
                 return request.answer(Some(job_reply(id, Ok(vec![text_content(&text)]))));
             }
+            Job::PublishNew {
+                details,
+                group_name,
+                mode,
+            } => return self.mcp_publish_new(request, id, details, group_name, mode, cx),
             Job::Save { path } => {
                 let saved = self.save_for_mcp(path.as_deref(), cx);
                 return request.answer(Some(job_reply(id, text_outcome(saved))));
@@ -204,9 +220,15 @@ impl Shell {
                     return request.answer(Some(reply));
                 }
                 PlayAction::Start => {
-                    self.mcp_play_start(cx);
+                    let asked = !self.local_run_stopping();
+                    if asked {
+                        self.mcp_play_start(cx);
+                    }
                     (
-                        Wait::PlayStart { begun: false },
+                        Wait::PlayStart {
+                            begun: false,
+                            asked,
+                        },
                         PLAY_DEADLINE,
                         "Start play hasn't finished yet",
                     )
@@ -232,6 +254,46 @@ impl Shell {
                     Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
                 }
             }
+            Job::RenderEffect(shot) => match render_effect::begin(self.edit_dom(), shot) {
+                Ok(step) => (
+                    Wait::RenderEffect(step),
+                    RENDER_DEADLINE,
+                    "render_effect did not finish within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
+            Job::RenderSheet { path } => match render_sheet::begin(self.edit_dom(), &path) {
+                Ok(step) => (
+                    Wait::RenderSheet(step),
+                    RENDER_DEADLINE,
+                    "render_sheet did not finish within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
+            Job::EditModel(edit) => match self.edit_model(*edit, cx) {
+                Ok(step) => (
+                    Wait::EditModel(step),
+                    RENDER_DEADLINE,
+                    "edit_model did not finish its pictures within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
+            Job::EditEffect(edit) => match self.edit_effect(*edit, cx) {
+                Ok(step) => (
+                    Wait::EditEffect(step),
+                    RENDER_DEADLINE,
+                    "edit_effect did not finish its pictures within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
+            Job::EditAnimation(edit) => match self.edit_animation(*edit, cx) {
+                Ok(step) => (
+                    Wait::EditAnimation(step),
+                    RENDER_DEADLINE,
+                    "edit_animation did not finish its pictures within 120 s",
+                ),
+                Err(err) => return request.answer(Some(job_reply(id, Err(err)))),
+            },
             Job::Capture { camera } => match self.capture_begin(camera, cx) {
                 Ok(step) => (
                     Wait::Capture(step),
@@ -277,7 +339,7 @@ impl Shell {
                 this.update(cx, |shell, cx| {
                     shell.play_start(window, cx);
                     for pending in &mut shell.mcp_jobs.pending {
-                        if let Wait::PlayStart { begun } = &mut pending.wait {
+                        if let Wait::PlayStart { begun, asked: true } = &mut pending.wait {
                             *begun = true;
                         }
                     }
@@ -323,7 +385,14 @@ impl Shell {
         match wait {
             Wait::Luau(reported) => reported.borrow().clone().map(text_outcome),
             Wait::Ack(id) => self.mcp_jobs.acks.remove(id).map(text_outcome),
-            Wait::PlayStart { begun } => match self.mcp_play_phase() {
+            Wait::PlayStart { asked, .. } if !*asked => {
+                if !self.local_run_stopping() {
+                    *asked = true;
+                    self.mcp_play_start(cx);
+                }
+                None
+            }
+            Wait::PlayStart { begun, .. } => match self.mcp_play_phase() {
                 Phase::Running => Some(text_outcome(Ok("Game Started".to_owned()))),
                 Phase::Idle if *begun => Some(Err(last_play_error(&self.output)
                     .unwrap_or_else(|| "Play did not start".to_owned()))),
@@ -331,6 +400,11 @@ impl Shell {
             },
             Wait::Capture(step) => self.capture_progress(step, cx),
             Wait::UiCheck(step) => ui_check::progress(step),
+            Wait::RenderEffect(step) => render_effect::progress(step),
+            Wait::RenderSheet(step) => render_sheet::progress(step),
+            Wait::EditModel(step) => edit_model::progress(step),
+            Wait::EditEffect(step) => edit_effect::progress(step),
+            Wait::EditAnimation(step) => edit_animation::progress(step),
         }
     }
 }

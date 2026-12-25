@@ -483,10 +483,13 @@ end
 
 local function bind(name, callback, touch, priority, ...)
 	if type(name) ~= "string" then
-		error("Argument 1 missing or nil", 3)
+		error("Argument 1 missing or nil", 0)
 	end
 	if type(callback) ~= "function" then
-		error("Argument 2 missing or nil", 3)
+		if callback == nil then
+			error("Argument 2 missing or nil", 0)
+		end
+		error(`Unable to cast {if type(callback) == "number" then "double" else typeof(callback)} to Function`, 0)
 	end
 	dropButton(bindings[name])
 	bound += 1
@@ -507,6 +510,9 @@ end
 -- `f(button, value)` on `name`'s button, when it has one.
 local function onButton(f)
 	return function(_, name, value)
+		if name == nil then
+			error("Argument 1 missing or nil", 0)
+		end
 		local binding = bindings[name]
 		if binding and binding.button then
 			f(binding.button, value)
@@ -561,6 +567,9 @@ local CAS = {
 		bind(name, callback, touch, tonumber(priority) or DEFAULT_PRIORITY, ...)
 	end,
 	UnbindAction = function(_, name)
+		if name == nil then
+			error("Argument 1 missing or nil", 0)
+		end
 		dropButton(bindings[name])
 		bindings[name] = nil
 	end,

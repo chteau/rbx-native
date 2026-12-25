@@ -33,9 +33,7 @@ pub(crate) fn to_lua(lua: &Lua, ctx: &Ctx, arg: &Arg) -> Result<Value> {
         Arg::Vector2([x, y]) => lua
             .create_userdata(LuaVector2(rbx_dom::Vector2Data { x: *x, y: *y }))
             .map(Value::UserData),
-        Arg::Vector3([x, y, z]) => lua
-            .create_userdata(LuaVector3::new(*x, *y, *z))
-            .map(Value::UserData),
+        Arg::Vector3([x, y, z]) => LuaVector3::new(*x, *y, *z).into_lua(lua),
         Arg::Color3([r, g, b]) => lua
             .create_userdata(LuaColor3::new(*r, *g, *b))
             .map(Value::UserData),
@@ -90,6 +88,7 @@ fn convert(value: &Value, depth: usize) -> Arg {
         Value::Integer(i) => Arg::Number(*i as f64),
         Value::Number(n) => Arg::Number(*n),
         Value::String(s) => Arg::String(s.to_string_lossy().to_string()),
+        Value::Vector(v) => Arg::Vector3([v.x(), v.y(), v.z()]),
         Value::Table(table) => {
             if depth >= MAX_DEPTH {
                 return Arg::Nil;
@@ -127,8 +126,6 @@ fn convert(value: &Value, depth: usize) -> Arg {
         Value::UserData(ud) => {
             if let Ok(i) = ud.borrow::<LuaInstance>() {
                 Arg::Instance(i.referent())
-            } else if let Ok(v) = ud.borrow::<LuaVector3>() {
-                Arg::Vector3([v.0.x, v.0.y, v.0.z])
             } else if let Ok(v) = ud.borrow::<LuaVector2>() {
                 Arg::Vector2([v.0.x, v.0.y])
             } else if let Ok(c) = ud.borrow::<LuaColor3>() {

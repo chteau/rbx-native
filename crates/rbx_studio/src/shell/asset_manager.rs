@@ -5,9 +5,11 @@
 //! names an asset, grouped by asset, with the instances that use it (a
 //! click selects them). "Inventory" asks Open Cloud for the key owner's
 //! models, meshes, images, audio and packages and inserts one the way the
-//! Toolbox does. Studio's bulk upload queue (its Import button) lives in
+//! Toolbox does. "Places" lists the places of the experience the file is
+//! linked to and opens one. Studio's bulk upload queue (its Import button) lives in
 //! Import here, so it isn't repeated.
 
+mod places;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -25,15 +27,17 @@ pub(super) enum Source {
     #[default]
     Place,
     Inventory,
+    Places,
 }
 
 impl Source {
-    pub(super) const ALL: [Source; 2] = [Source::Place, Source::Inventory];
+    pub(super) const ALL: [Source; 3] = [Source::Place, Source::Inventory, Source::Places];
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Source::Place => t!("assetmanager-source-place"),
             Source::Inventory => t!("assetmanager-source-inventory"),
+            Source::Places => t!("assetmanager-source-places"),
         }
     }
 }
@@ -67,6 +71,15 @@ pub(crate) struct AssetManager {
     pub(super) place: Vec<AssetRow>,
     pub(super) inventory: Vec<AssetRow>,
     pub(super) load: Load,
+    /// The linked experience's places; `None` before a fetch or unlinked.
+    pub(super) places: Option<places::Listing>,
+    /// Idle means the file isn't linked to a published place.
+    pub(super) places_load: Load,
+    /// The place being downloaded to open, if any.
+    pub(super) opening: Option<u64>,
+    /// The place the open file is linked to, read at the last refresh.
+    pub(super) places_here: Option<u64>,
+    places_generation: u64,
     generation: u64,
     lang: usize,
 }
@@ -254,15 +267,22 @@ impl Shell {
 
     pub(super) fn set_asset_source(&mut self, source: Source, cx: &mut Context<Self>) {
         self.asset_manager.source = source;
-        if source == Source::Inventory && self.asset_manager.load == Load::Idle {
+        let manager = &self.asset_manager;
+        if (source == Source::Inventory && manager.load == Load::Idle)
+            || (source == Source::Places && manager.places_load == Load::Idle)
+        {
             self.refresh_assets(cx);
         }
         cx.notify();
     }
 
-    /// Refresh: the place re-read; the inventory re-asked when it shows.
+    /// Refresh: the place re-read; the inventory or the experience's
+    /// places re-asked when they show.
     pub(super) fn refresh_assets(&mut self, cx: &mut Context<Self>) {
         self.asset_manager.place = place_assets(&self.dom);
+        if self.asset_manager.source == Source::Places {
+            return self.refresh_places(cx);
+        }
         if self.asset_manager.source != Source::Inventory {
             cx.notify();
             return;

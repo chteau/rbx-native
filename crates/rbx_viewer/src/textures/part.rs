@@ -219,6 +219,7 @@ fn painted(
     Some((
         reference,
         FaceInstance {
+            cut: 0,
             mesh: None,
             referent,
             kind: placement.kind,
@@ -269,7 +270,7 @@ fn worn(dom: &WeakDom, referent: Ref, placement: &Placement) -> Vec<(AssetRef, F
             Garment::Graphic => &[NormalId::Front],
             _ => &clothing::FACES,
         };
-        for &face in cuts {
+        for (index, &face) in cuts.iter().enumerate() {
             let projection = match garment {
                 Garment::Graphic => clothing::whole(face),
                 _ => clothing::projection(limb, face),
@@ -278,7 +279,8 @@ fn worn(dom: &WeakDom, referent: Ref, placement: &Placement) -> Vec<(AssetRef, F
                 layer.image.clone(),
                 FaceInstance {
                     mesh: None,
-                    referent: layer.referent,
+                    referent,
+                    cut: 1 + garment as u8 * 6 + index as u8,
                     kind: placement.kind,
                     model: placement.model,
                     projection,
@@ -335,6 +337,7 @@ fn advertised(
     Some((
         reference,
         FaceInstance {
+            cut: 0,
             mesh: None,
             referent,
             kind: placement.kind,

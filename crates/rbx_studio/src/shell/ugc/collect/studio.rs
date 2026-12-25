@@ -89,7 +89,7 @@ pub(super) fn node(dom: &WeakDom, root: Ref) -> Node {
     };
     let props = inst.properties();
     let vector = |keys: &[&str]| {
-        keys.iter().find_map(|k| match props.get(*k) {
+        keys.iter().find_map(|k| match props.get(k) {
             Some(Variant::Vector3(v)) => Some([v.x, v.y, v.z]),
             _ => None,
         })

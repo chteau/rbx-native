@@ -120,15 +120,14 @@ impl Calibration {
 /// flat silhouette. Roblox feeds it from its own constant buffer; a tenth of the
 /// sun, tinted cool, is what lands the shaded side of that same 163-grey part
 /// between Studio's (94, 110, 137) and (108, 122, 147) once the sky irradiance
-/// is in, under `Voxel` (the `game_retro_room` scene). The filmic look takes
-/// half of that, its sky's light from above lifted instead (see `sky_ambient`
-/// in `lighting.wgsl`): what lands the shaded fronts and the floor in shadow
-/// of `studio_lighting` nearest the real client's.
+/// is in, under `Voxel` (the `game_retro_room` scene). The filmic look has
+/// no such lamp: with no ambient or environment light a face turned from the
+/// sun is black in Studio 0.751.
 const FILL_FRACTION: f32 = 0.10;
-const FILMIC_FILL_FRACTION: f32 = 0.05;
 const FILL_TINT: Vec3 = Vec3::new(0.82, 0.9, 1.0);
-/// Moonlight, once the sun is below the horizon: same lamp, 0.21 as bright
-/// and as white as the sun, fitted to the lit tops of the `night` scene.
+/// Voxel's moonlight, once the sun is below the horizon: same lamp, 0.21 as
+/// bright and as white as the sun, times [`VOXEL_MOON`]. The filmic look's is
+/// [`sun::light_at`]'s.
 const MOON_FRACTION: f32 = 0.21;
 const MOON_TINT: Vec3 = Vec3::ONE;
 /// Half-width, in `sun_direction.y`, of the band the sun hands the fill lamp
@@ -159,11 +158,10 @@ pub(crate) enum Fog {
         color: Vec3,
         decay: Vec3,
         density: f32,
-        offset: f32,
         /// `Atmosphere.StartDistance`: studs of clear air before the haze
         /// starts to build.
         start: f32,
-        /// `Atmosphere.Glare`: how much the sun's halo burns through the sky.
+        /// `Atmosphere.Glare`: how much `Decay` and the sun light the haze.
         glare: f32,
         /// `Atmosphere.Haze`: how thick the band along the horizon gets.
         haze: f32,
@@ -198,6 +196,8 @@ pub(crate) struct Lighting {
     /// Local lights are kept in Roblox's voxel grid, which is every
     /// `Technology` but `Future` (see `renderer/lights.wgsl`).
     pub(crate) voxel_locals: bool,
+    /// Whether the fill lamp, as the moon, is the one that casts shadows.
+    pub(crate) moonlit: bool,
     /// `Lighting.ShadowSoftness`, 0 (hard edge) to 1 (very soft). Drives the
     /// PCF kernel radius, nothing else.
     pub(crate) shadow_softness: f32,
@@ -413,6 +413,7 @@ impl Lighting {
         let mut lighting = Lighting::assemble(&defaults, None, Effects::default(), None);
         let lamp = SUN_BASE * DEFAULT_BRIGHTNESS;
         lighting.sun_direction = NEUTRAL_KEY.normalize();
+        lighting.moonlit = false;
         // Untinted, unlike a real afternoon's cool bounce: neutral is the
         // whole point.
         lighting.sun_color = Vec3::splat(lamp);
@@ -476,27 +477,39 @@ impl Lighting {
         let sun_direction = sun_direction(read.clock, read.latitude);
         // 1 in full daylight, 0 once the sun is a hair below the horizon.
         let day = ((sun_direction.y + TWILIGHT_BAND) / (2.0 * TWILIGHT_BAND)).clamp(0.0, 1.0);
-        let (sun_base, ambient_scale, moon, fill) = if filmic {
+        let (sun_base, ambient_scale) = if filmic {
             if effects.tonemap == Tonemap::Default {
                 effects.tonemap = Tonemap::Filmic;
             }
-            (FILMIC_SUN, FILMIC_AMBIENT, 1.0, FILMIC_FILL_FRACTION)
+            (FILMIC_SUN, FILMIC_AMBIENT)
         } else {
             let ambient = VOXEL_NIGHT_AMBIENT + (1.0 - VOXEL_NIGHT_AMBIENT) * day;
-            (VOXEL_SUN, ambient, VOXEL_MOON, FILL_FRACTION)
+            (VOXEL_SUN, ambient)
         };
         let lamp = sun_base * read.brightness.max(0.0);
+        let light = lamp * sun::light_at(read.clock, read.environment_diffuse);
+        // Voxel's fill lamp does two jobs: a bounce opposite the sun by day,
+        // the moon by night (see `Lighting::fill_direction`). The filmic look
+        // has one light at a time, the sun's until the moon takes it over,
+        // and `ColorShift_Bottom` does nothing to it.
+        let (moonlit, sun_color, fill_color) = if filmic {
+            let moonlit = sun_direction.y < sun::MOONRISE;
+            match moonlit {
+                true => (moonlit, Vec3::ZERO, light),
+                false => (moonlit, light, Vec3::ZERO),
+            }
+        } else {
+            let moon = VOXEL_MOON * MOON_FRACTION * MOON_TINT * (1.0 - day);
+            let fill =
+                lamp * (FILL_FRACTION * FILL_TINT * day + moon) * (Vec3::ONE + read.shift_bottom);
+            (sun_direction.y < 0.0, light * day, fill)
+        };
 
         Lighting {
             sun_direction,
-            sun_color: Vec3::splat(lamp * day)
-                * sun::transmittance(sun_direction.y)
-                * (Vec3::ONE + read.shift_top),
-            // One lamp does both jobs: a bounce opposite the sun by day, the
-            // moon by night (see `Lighting::fill_direction`).
-            fill_color: Vec3::splat(lamp)
-                * (fill * FILL_TINT * day + moon * MOON_FRACTION * MOON_TINT * (1.0 - day))
-                * (Vec3::ONE + read.shift_bottom),
+            moonlit,
+            sun_color: sun_color * hue_shift(read.shift_top),
+            fill_color,
             ambient: read.ambient * ambient_scale,
             indoor_ambient: read.indoor_ambient.min(read.ambient) * ambient_scale,
             exposure: read.exposure.exp2(),
@@ -512,7 +525,7 @@ impl Lighting {
             }),
             // The sky itself, its bounce and its reflection are ambient light
             // too: scaled with it, they land where the real sky does.
-            sky_tint: sky::tint(sun_direction.y) * ambient_scale,
+            sky_tint: sky::tint(sun_direction.y, read.environment_diffuse) * ambient_scale,
             star_fade: sky::star_fade(sun_direction.y),
             effects,
             clouds,
@@ -556,26 +569,45 @@ fn parse_clock(text: &str) -> Option<f32> {
 /// Roblox does too, the two never composite.
 fn atmosphere(dom: &WeakDom, database: &ReflectionDatabase, lighting: rbx_dom::Ref) -> Option<Fog> {
     let children = dom.get(lighting)?.children();
-    let referent = *children.iter().find(|&&child| {
-        dom.get(child)
-            .is_some_and(|instance| database.is_subclass_of(instance.class(), ATMOSPHERE_CLASS))
-    })?;
+    let child = |class: &str| {
+        children.iter().copied().find(|&child| {
+            dom.get(child)
+                .is_some_and(|instance| database.is_subclass_of(instance.class(), class))
+        })
+    };
+    // Without a `Sky` beside it an Atmosphere does nothing at all: neither
+    // Studio's sky nor its far parts change by one level.
+    child("Sky")?;
+    let referent = child(ATMOSPHERE_CLASS)?;
     let properties = dom.get(referent)?.properties();
 
     Some(Fog::Atmosphere {
         color: color(properties.get("Color")).unwrap_or(Vec3::splat(srgb_to_linear(0.78))),
         decay: color(properties.get("Decay")).unwrap_or(Vec3::splat(srgb_to_linear(0.45))),
         density: number(properties.get("Density")).unwrap_or(0.3).max(0.0),
-        offset: number(properties.get("Offset")).unwrap_or(0.0).max(0.0),
         start: number(properties.get("StartDistance"))
             .unwrap_or(0.0)
             .max(0.0),
-        // Both reach the sky shader rather than a screen-space pass: see
-        // `lighting.wgsl`, where each is an approximation of what the property
-        // visibly does rather than of how Roblox computes it.
+        // `Offset` is left out: moving it from 0 to 1 changes no pixel in
+        // Studio 0.751. The rest is applied in `atmosphere.wgsl`.
         glare: number(properties.get("Glare")).unwrap_or(0.0).max(0.0),
         haze: number(properties.get("Haze")).unwrap_or(0.0).max(0.0),
     })
+}
+
+/// `ColorShift_Top` as the real client applies it: only its hue tints the
+/// sun, never its brightness. Measured in Studio on the grey ramp under an
+/// overhead sun: a mid grey shift (128) leaves every face as it was, and
+/// 255, 200, 150 scales the sun by 1.52, 0.95, 0.53 in linear light, which is
+/// that colour over its own luminance (1.54, 0.89, 0.47). Black, the
+/// default, is no shift.
+fn hue_shift(color: Vec3) -> Vec3 {
+    let luma = color.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    if luma > 1e-4 {
+        color / luma
+    } else {
+        Vec3::ONE
+    }
 }
 
 // Colours in a place file are sRGB, and every one of them is multiplied into

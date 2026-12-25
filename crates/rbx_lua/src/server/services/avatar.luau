@@ -54,67 +54,14 @@ function HUMANOID.GetAccessories(self)
 	return accessories(self.Parent)
 end
 
--- The attachment on the character an accessory's handle attachment names,
--- outside any accessory.
-local function matching(model, name)
-	for _, d in model:GetDescendants() do
-		if d:IsA("Attachment") and d.Name == name and not d:FindFirstAncestorWhichIsA("Accoutrement") then
-			return d
-		end
-	end
-end
-
-local function weld(parent, name, part0, part1, c0, c1)
-	local w = Instance.new("Weld")
-	w.Name = name
-	w.C0 = c0
-	w.C1 = c1
-	w.Part0 = part0
-	w.Part1 = part1
-	w.Parent = parent
-	return w
-end
-
 function HUMANOID.AddAccessory(self, accessory)
 	if not instanceOf(accessory, "Accoutrement") then
 		fail("AddAccessory should be passed a valid Accessory object.")
 	end
-	local model = self.Parent
-	accessory.Parent = model
-	local handle = accessory:FindFirstChild("Handle")
-	if not (model and handle and handle:IsA("BasePart")) then
-		return
-	end
-	for _, attachment in handle:GetChildren() do
-		if attachment:IsA("Attachment") then
-			local target = matching(model, attachment.Name)
-			if target then
-				-- A live server moves the handle onto the attachment, holds
-				-- it with a RigidConstraint and notes the handle's size
-				-- (AvatarApi `acc_new`, `acc_handle_pos`).
-				handle.CFrame = target.WorldCFrame * attachment.CFrame:Inverse()
-				local size = Instance.new("Vector3Value")
-				size.Name = "OriginalSize"
-				size.Value = handle.Size
-				size.Parent = handle
-				local rigid = Instance.new("RigidConstraint")
-				rigid.Name = "AccessoryRigidConstraint"
-				rigid.Attachment0 = attachment
-				rigid.Attachment1 = target
-				rigid.Parent = handle
-				return
-			end
-		end
-	end
-	-- No matching attachment (or none at all): the head holds it by
-	-- AttachmentPoint, with a "HeadWeld" in the head (AvatarApi
-	-- `acc_add_legacy`, `acc_add_unmatched`).
-	local head = model:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		local c0 = CFrame.new(0, 0.5, 0)
-		handle.CFrame = head.CFrame * c0 * accessory.AttachmentPoint:Inverse()
-		weld(head, "HeadWeld", head, handle, c0, accessory.AttachmentPoint)
-	end
+	accessory.Parent = self.Parent
+	-- The engine seats and holds it (`rbx_sim::accessories`), as it does for
+	-- one a script only parents to the character.
+	self["AddAccessory#hold"](self, accessory)
 end
 
 function HUMANOID.RemoveAccessories(self)
@@ -205,8 +152,97 @@ function HUMANOID.ReplaceBodyPartR15(self, bodyPart, part)
 	return true
 end
 
--- Motor6Ds between parts whose RigAttachments share a name, from the root
--- outwards, each in its child part.
+-- What Studio 0.751 puts on an upgraded rig's joints: a socket's cone and
+-- twist range in degrees, and its friction per unit of the limb's mass (the
+-- same at seven body shapes).
+local SOCKETS = {
+	Neck = { 45, -40, 40, 48.784 },
+	Waist = { 20, -40, 20, 17.473 },
+	Shoulder = { 110, -85, 85, 54.993 },
+	Elbow = { 20, 5, 120, 71.226 },
+	Wrist = { 30, -10, 10, 72.322 },
+	Hip = { 40, -5, 80, 26.076 },
+	Knee = { 5, -120, -5, 76.462 },
+	Ankle = { 10, -10, 10, 114.489 },
+}
+
+local UNCOLLIDED = {
+	Head = { "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" },
+	LeftUpperArm = { "LeftHand" },
+	LeftUpperLeg = { "LeftFoot", "RightUpperLeg" },
+	LowerTorso = { "LeftLowerLeg", "LeftUpperArm", "RightLowerLeg", "RightUpperArm" },
+	RightUpperArm = { "RightHand" },
+	RightUpperLeg = { "RightFoot" },
+	UpperTorso = {
+		"HumanoidRootPart",
+		"LeftLowerArm",
+		"LeftLowerLeg",
+		"LeftUpperLeg",
+		"RightLowerArm",
+		"RightLowerLeg",
+		"RightUpperLeg",
+	},
+}
+
+-- The shoulders' sockets turn about frames of their own.
+local function shoulderFrame(attachment, turn)
+	local frame = attachment:FindFirstChild("JointRotation")
+	if not frame then
+		frame = Instance.new("Attachment")
+		frame.Name = "JointRotation"
+		frame.CFrame = turn
+		frame.Parent = attachment
+	end
+	return frame
+end
+
+local function constrain(joint, a, b, part)
+	local drive = Instance.new("AnimationConstraint")
+	drive.Name = joint
+	drive.IsKinematic = true
+	drive.MaxForce, drive.MaxTorque = 0, 3000
+	drive.LinearStrength, drive.LinearDamping = 1, 1
+	drive.AngularStrength, drive.AngularDamping = 1, 1
+	drive.Attachment0, drive.Attachment1 = a, b
+	drive.Parent = part
+	local kind = string.gsub(string.gsub(joint, "^Left", ""), "^Right", "")
+	local limits = SOCKETS[kind]
+	if not limits then
+		return
+	end
+	if kind == "Shoulder" then
+		local side = if string.find(joint, "^Left") then CFrame.Angles(0, math.pi, 0) else CFrame.identity
+		a = shoulderFrame(a, side)
+		b = shoulderFrame(b, side * CFrame.Angles(0, 0, -math.pi / 2))
+	end
+	local socket = Instance.new("BallSocketConstraint")
+	socket.Name = joint .. "BallSocket"
+	socket.LimitsEnabled, socket.TwistLimitsEnabled = true, true
+	socket.UpperAngle, socket.TwistLowerAngle, socket.TwistUpperAngle = limits[1], limits[2], limits[3]
+	socket.MaxFrictionTorque = limits[4] * part:GetMass()
+	socket.Restitution, socket.Radius = 0, 0.15
+	socket.Attachment0, socket.Attachment1 = a, b
+	socket.Parent = part
+end
+
+local function uncollide(model)
+	for host, others in UNCOLLIDED do
+		local part0 = model:FindFirstChild(host)
+		for _, other in others do
+			local part1 = model:FindFirstChild(other)
+			if part0 and part1 and not part0:FindFirstChild(other .. "NoCollision") then
+				local pair = Instance.new("NoCollisionConstraint")
+				pair.Name = other .. "NoCollision"
+				pair.Part0, pair.Part1 = part0, part1
+				pair.Parent = part0
+			end
+		end
+	end
+end
+
+-- Joints between parts whose RigAttachments share a name, from the root
+-- outwards, each in its child part: `AnimationConstraint`s with their
+-- sockets, or Motor6Ds where the place turned the upgrade off.
 function HUMANOID.BuildRigFromAttachments(self)
 	local model = self.Parent
 	local root = model and model:FindFirstChild("HumanoidRootPart")
@@ -218,6 +254,10 @@ function HUMANOID.BuildRigFromAttachments(self)
 		if child:IsA("BasePart") then
 			table.insert(parts, child)
 		end
+	end
+	local upgraded = self["BuildRigFromAttachments#upgraded"](self)
+	if upgraded then
+		uncollide(model)
 	end
 	local done = { [root] = true }
 	local queue = { root }
@@ -231,16 +271,24 @@ function HUMANOID.BuildRigFromAttachments(self)
 					if b and b:IsA("Attachment") then
 						done[part] = true
 						local old = part:FindFirstChild(joint)
-						if old and old:IsA("Motor6D") then
+						if old and (old:IsA("Motor6D") or old:IsA("AnimationConstraint")) then
 							old:Destroy()
 						end
-						local motor = Instance.new("Motor6D")
-						motor.Name = joint
-						motor.Part0 = parent
-						motor.Part1 = part
-						motor.C0 = a.CFrame
-						motor.C1 = b.CFrame
-						motor.Parent = part
+						local socket = part:FindFirstChild(joint .. "BallSocket")
+						if socket then
+							socket:Destroy()
+						end
+						if upgraded then
+							constrain(joint, a, b, part)
+						else
+							local motor = Instance.new("Motor6D")
+							motor.Name = joint
+							motor.Part0 = parent
+							motor.Part1 = part
+							motor.C0 = a.CFrame
+							motor.C1 = b.CFrame
+							motor.Parent = part
+						end
 						table.insert(queue, part)
 					end
 				end
@@ -257,6 +305,13 @@ local function description(value)
 		fail("Argument 1 is invalid: expected 'HumanoidDescription' instance type")
 	end
 	return value
+end
+
+-- A character is built for it on the side; nothing changes until it has.
+function HUMANOID.ApplyDescription(self, value)
+	while not self["ApplyDescription#apply"](self, value) do
+		task.wait()
+	end
 end
 
 local function applyAsync(self, value)
@@ -310,7 +365,7 @@ end
 local DESCRIPTION = {}
 local DESCRIPTION_SIGNALS = { EmotesChanged = true, EquippedEmotesChanged = true }
 -- Kept as raw properties so a copy (GetAppliedDescription, Clone) keeps them.
-local EMOTES, EQUIPPED, BLOB = "EmotesDataInternal", "EquippedEmotesDataInternal", "AccessoryBlob"
+local EMOTES, EQUIPPED = "EmotesDataInternal", "EquippedEmotesDataInternal"
 
 local function rawTable(self, name)
 	local text = host.raw(host.id(self), name)
@@ -422,78 +477,62 @@ function DESCRIPTION.SetEquippedEmotes(self, equipped)
 	host.fire(host.id(self), "EquippedEmotesChanged", equippedOf(self))
 end
 
--- Rigid accessory types and the property each is kept in, in the order
--- GetAccessories lists them.
-local RIGID = {
-	{ "Hat", "HatAccessory" },
-	{ "Hair", "HairAccessory" },
-	{ "Face", "FaceAccessory" },
-	{ "Neck", "NeckAccessory" },
-	{ "Shoulder", "ShouldersAccessory" },
-	{ "Front", "FrontAccessory" },
-	{ "Back", "BackAccessory" },
-	{ "Waist", "WaistAccessory" },
-}
-local RIGID_PROPERTY = {}
-for _, r in RIGID do
-	RIGID_PROPERTY[r[1]] = r[2]
+-- The accessory types a description has a property for.
+local RIGID = {}
+for _, name in { "Hat", "Hair", "Face", "Neck", "Shoulder", "Front", "Back", "Waist" } do
+	RIGID[name] = true
 end
 
-local function entry(kind, id, layered)
-	return {
-		AssetId = id,
-		AccessoryType = Enum.AccessoryType[kind],
-		IsLayered = layered,
-		Position = Vector3.zero,
-		Rotation = Vector3.zero,
-		Scale = Vector3.one,
-	}
-end
-
+-- One table for each AccessoryDescription, in their order.
 function DESCRIPTION.GetAccessories(self, includeRigid)
 	local out = {}
-	if includeRigid then
-		for _, r in RIGID do
-			local ids = {}
-			for id in string.gmatch(self[r[2]], "%d+") do
-				table.insert(ids, 1, tonumber(id))
+	for _, child in self:GetChildren() do
+		if child:IsA("AccessoryDescription") and (child.IsLayered or includeRigid) then
+			local e = {
+				AssetId = child.AssetId,
+				AccessoryType = child.AccessoryType,
+				IsLayered = child.IsLayered,
+				Position = child.Position,
+				Rotation = child.Rotation,
+				Scale = child.Scale,
+			}
+			if child.IsLayered then
+				e.Order = child.Order
+				e.Puffiness = child.Puffiness
 			end
-			for _, id in ids do
-				table.insert(out, entry(r[1], id, false))
-			end
+			table.insert(out, e)
 		end
-	end
-	for _, l in rawTable(self, BLOB) do
-		local e = entry(l.AccessoryType, l.AssetId, true)
-		e.Order = l.Order
-		e.Puffiness = l.Puffiness or 1
-		table.insert(out, e)
 	end
 	return out
 end
 
+-- Without `includeRigid` the rigid ones stay, and those in `list` are
+-- ignored.
 function DESCRIPTION.SetAccessories(self, list, includeRigid)
 	if type(list) ~= "table" then
 		fail("Unable to cast " .. typeof(list) .. " to Array")
 	end
-	local rigid, layered = {}, {}
+	for _, child in self:GetChildren() do
+		if child:IsA("AccessoryDescription") and (child.IsLayered or includeRigid) then
+			child:Destroy()
+		end
+	end
 	for _, a in ipairs(list) do
-		local kind = typeof(a) == "table" and typeof(a.AccessoryType) == "EnumItem" and a.AccessoryType.Name
+		local kind = typeof(a) == "table" and typeof(a.AccessoryType) == "EnumItem" and a.AccessoryType
 		local id = kind and tonumber(a.AssetId)
-		if id and a.IsLayered then
-			table.insert(layered, { AssetId = id, AccessoryType = kind, Order = a.Order, Puffiness = a.Puffiness })
-		elseif id and includeRigid and RIGID_PROPERTY[kind] then
-			local ids = rigid[kind] or {}
-			table.insert(ids, tostring(id))
-			rigid[kind] = ids
+		if id and (a.IsLayered or includeRigid and RIGID[kind.Name]) then
+			local made = Instance.new("AccessoryDescription")
+			made.AssetId = id
+			made.AccessoryType = kind
+			made.IsLayered = a.IsLayered == true
+			for _, key in { "Order", "Puffiness", "Position", "Rotation", "Scale" } do
+				if a[key] ~= nil then
+					made[key] = a[key]
+				end
+			end
+			made.Parent = self
 		end
 	end
-	if includeRigid then
-		for _, r in RIGID do
-			self[r[2]] = table.concat(rigid[r[1]] or {}, ",")
-		end
-	end
-	setRaw(self, BLOB, layered)
 end
 
 local ACCESSORY_DESCRIPTION = {}

@@ -273,7 +273,13 @@ fn a_fixed_order_service_is_always_shown_by_default() {
 
 #[test]
 fn a_deliberately_noisy_service_is_hidden_by_default() {
-    for noisy in ["HttpService", "TestService", "Chat", "InsertService"] {
+    for noisy in [
+        "HttpService",
+        "TestService",
+        "Chat",
+        "InsertService",
+        "CoreGui",
+    ] {
         assert!(!is_default_visible(noisy), "{noisy}");
     }
 }
@@ -732,9 +738,9 @@ fn an_explorer_icon_content_replaces_the_class_icon_once_loaded() {
 
     let image = crate::render_image::to_render_image(vec![9; 4], 1, 1).unwrap();
     let loaded = HashMap::from([(uri.to_owned(), image)]);
-    let swapped = explorer.with_custom_icons(&loaded);
-    assert_eq!(bytes(&swapped, "7"), Some(vec![9; 4]));
-    assert_eq!(bytes(&swapped, "8"), before);
+    explorer.set_custom_icons(&loaded);
+    assert_eq!(bytes(&explorer, "7"), Some(vec![9; 4]));
+    assert_eq!(bytes(&explorer, "8"), before);
 }
 
 /// A wide image is scaled to the tile's width and centred top to bottom.

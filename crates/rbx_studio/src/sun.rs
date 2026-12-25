@@ -269,7 +269,7 @@ pub(crate) fn writes(
     if let Some(current) = properties.get(CLOCK_TIME) {
         writes.push((CLOCK_TIME, number_like(Some(current), placement.clock_time)));
     }
-    writes.retain(|(name, value)| properties.get(*name) != Some(value));
+    writes.retain(|(name, value)| properties.get(name) != Some(value));
     writes
 }
 

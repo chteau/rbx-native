@@ -1,0 +1,13 @@
+[package]
+name = "rbx_modeler"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Polygon modeling as a list of steps: shapes, push, inset, bevel, carve, replayed into one closed mesh"
+
+[dependencies]
+glam = "0.33"
+rbx_csg = { path = "../rbx_csg" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

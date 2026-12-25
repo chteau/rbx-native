@@ -92,6 +92,26 @@ impl Client {
     }
 }
 
+impl Client {
+    /// Whether the signed-in user has asset `id` in their inventory.
+    pub fn owns_asset(&self, id: u64) -> Result<bool, CloudError> {
+        let user = self.whoami()?.id;
+        let url = self.web_url(
+            "inventory",
+            &format!("/v1/users/{user}/items/Asset/{id}/is-owned"),
+        );
+        let response = self.get_raw(&url, Auth::Session, true)?;
+        if !(200..300).contains(&response.status) {
+            return Err(error::error_for_status(
+                &url,
+                response.status,
+                &response.headers,
+            ));
+        }
+        Ok(serde_json::from_slice(&response.body)?)
+    }
+}
+
 /// `asset_types` as the inventory API's comma-separated names; unknown
 /// names are dropped.
 fn web_types(asset_types: &[&str]) -> String {
@@ -163,6 +183,21 @@ mod tests {
         assert_eq!(
             line,
             "GET /inventory/v2/users/7/inventory?assetTypes=Decal&limit=50&sortOrder=Desc&cursor=next HTTP/1.1"
+        );
+    }
+
+    #[test]
+    fn ownership_is_asked_about_the_signed_in_user() {
+        let (root, served) = crate::web::serve::serve(vec![
+            (200, "", r#"{"id":7,"name":"a","displayName":"a"}"#),
+            (200, "", "true"),
+        ]);
+        let client = Client::with_session(SessionCookie::mock()).with_web_root(&root);
+        assert!(client.owns_asset(42).unwrap());
+        let request = served.join().unwrap().remove(1);
+        assert!(
+            request.starts_with("GET /inventory/v1/users/7/items/Asset/42/is-owned "),
+            "{request}"
         );
     }
 }

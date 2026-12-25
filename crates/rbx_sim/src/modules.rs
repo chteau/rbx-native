@@ -1,14 +1,15 @@
 //! `require(assetId)`: the asset is a model, and the `ModuleScript` named
 //! `MainModule` in it is what's required, copied into the game with no
 //! parent, as a live server loads it (the require page on the creator
-//! docs). A require yields while the asset loads: ours blocks instead.
+//! docs). A require yields while the asset loads, on a thread of its own:
+//! `require.rs` in `rbx_lua` asks again every frame until it's here.
 
 use rbx_dom::{Ref, WeakDom};
 use rbx_lua::server::{Arg, CallReply};
 
 use crate::physics::Shared;
 
-/// The engine call `require` makes for an asset id.
+/// The engine call `require` makes for an asset id, nil while it loads.
 pub(crate) const CLASS: &str = "require";
 pub(crate) const METHOD: &str = "LoadModule";
 
@@ -26,14 +27,14 @@ pub(crate) fn load(
     } else {
         id.to_string()
     };
-    let failed = || {
+    let failed = {
         format!(
             "Downloading asset failed for asset id {shown}.  Is the asset id correct and is \
              the asset type \"Model\"?"
         )
     };
     if *id < 1.0 {
-        return Err(failed());
+        return Err(failed);
     }
     let id = *id as u64;
     if let Some(&module) = shared.modules.get(&id) {
@@ -41,18 +42,27 @@ pub(crate) fn load(
             return Ok(CallReply::value(Arg::Instance(module)));
         }
     }
-    let cached = crate::replay::cached(shared.sounds.fetcher.as_ref(), id);
-    let bytes = match cached {
-        Some(bytes) => bytes,
-        None => {
-            let fetcher = shared.sounds.fetcher.clone().ok_or_else(failed)?;
-            let bytes = fetcher.fetch_id(id).map_err(|_| failed())?;
-            crate::replay::keep_asset(&*fetcher, id, &bytes);
-            bytes
-        }
+    let (frame, fetcher) = (shared.players.frame, shared.sounds.fetcher.clone());
+    let found = shared
+        .fetches
+        .poll("fetch", frame, format!("module:{id}"), move || {
+            let bytes = match crate::replay::cached(fetcher.as_ref(), id) {
+                Some(bytes) => bytes,
+                None => {
+                    let fetcher = fetcher.ok_or("offline")?;
+                    let bytes = fetcher.fetch_id(id).map_err(|e| e.to_string())?;
+                    crate::replay::keep_asset(&*fetcher, id, &bytes);
+                    bytes
+                }
+            };
+            crate::load::parse_place(&bytes)
+        });
+    let model = match found {
+        Ok(Some(model)) => model,
+        Ok(None) => return Ok(CallReply::value(Arg::Nil)),
+        Err(_) => return Err(failed),
     };
-    let model = crate::load::parse_place(&bytes).map_err(|_| failed())?;
-    let main = main_module(&model).ok_or_else(failed)?;
+    let main = main_module(&model).ok_or(failed)?;
     let module = crate::players::graft(dom, &model, main, None);
     shared.modules.insert(id, module);
     Ok(CallReply::value(Arg::Instance(module)))

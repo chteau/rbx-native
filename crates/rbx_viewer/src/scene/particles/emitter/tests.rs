@@ -19,7 +19,14 @@ fn a_disabled_emitter_spawns_nothing_on_its_own() {
     let properties = props(vec![("Enabled", Variant::Bool(false))]);
     // Kept (its particles live out their life, `Emit` still works), at
     // rate 0 and with no share of the budget.
-    let emitter = build(&properties, at_origin(), Ref::new(1), &mut budget).unwrap();
+    let emitter = build(
+        &properties,
+        at_origin(),
+        Vec3::ZERO,
+        Ref::new(1),
+        &mut budget,
+    )
+    .unwrap();
     assert_eq!(emitter.rate, 0.0);
     assert_eq!(budget, TOTAL_CAP, "a disabled emitter spends no budget");
 }
@@ -27,12 +34,19 @@ fn a_disabled_emitter_spawns_nothing_on_its_own() {
 #[test]
 fn an_emitter_with_no_properties_falls_back_to_documented_defaults() {
     let mut budget = TOTAL_CAP;
-    let emitter = build(&props(vec![]), at_origin(), Ref::new(1), &mut budget).unwrap();
+    let emitter = build(
+        &props(vec![]),
+        at_origin(),
+        Vec3::ZERO,
+        Ref::new(1),
+        &mut budget,
+    )
+    .unwrap();
     assert_eq!(emitter.rate, 20.0);
     assert_eq!(emitter.lifetime, (5.0, 10.0));
     assert_eq!(emitter.texture, AssetRef::parse(DEFAULT_TEXTURE).unwrap());
     assert_eq!(
-        emitter.direction,
+        emitter.direction(),
         Vec3::Y,
         "default EmissionDirection is Top"
     );
@@ -46,13 +60,13 @@ fn time_scale_is_clamped_to_the_documented_zero_to_one() {
     let frozen = props(vec![("TimeScale", Variant::Float32(0.0))]);
     let over = props(vec![("TimeScale", Variant::Float32(4.0))]);
     assert_eq!(
-        build(&frozen, at_origin(), Ref::new(1), &mut budget)
+        build(&frozen, at_origin(), Vec3::ZERO, Ref::new(1), &mut budget)
             .unwrap()
             .time_scale,
         0.0
     );
     assert_eq!(
-        build(&over, at_origin(), Ref::new(2), &mut budget)
+        build(&over, at_origin(), Vec3::ZERO, Ref::new(2), &mut budget)
             .unwrap()
             .time_scale,
         1.0
@@ -69,7 +83,14 @@ fn cap_is_rate_times_max_lifetime_clamped_to_the_per_emitter_ceiling() {
             Variant::NumberRange(rbx_dom::NumberRange { min: 1.0, max: 3.0 }),
         ),
     ]);
-    let emitter = build(&properties, at_origin(), Ref::new(1), &mut budget).unwrap();
+    let emitter = build(
+        &properties,
+        at_origin(),
+        Vec3::ZERO,
+        Ref::new(1),
+        &mut budget,
+    )
+    .unwrap();
     assert_eq!(emitter.cap, 30);
 
     let huge = props(vec![
@@ -80,7 +101,7 @@ fn cap_is_rate_times_max_lifetime_clamped_to_the_per_emitter_ceiling() {
         ),
     ]);
     let mut budget = TOTAL_CAP;
-    let emitter = build(&huge, at_origin(), Ref::new(2), &mut budget).unwrap();
+    let emitter = build(&huge, at_origin(), Vec3::ZERO, Ref::new(2), &mut budget).unwrap();
     assert_eq!(emitter.cap, PER_EMITTER_CAP);
 }
 
@@ -94,8 +115,22 @@ fn the_whole_scene_budget_is_shared_across_emitters_in_order() {
         ),
     ]);
     let mut budget = PER_EMITTER_CAP + 500;
-    let first = build(&properties, at_origin(), Ref::new(1), &mut budget).unwrap();
-    let second = build(&properties, at_origin(), Ref::new(2), &mut budget).unwrap();
+    let first = build(
+        &properties,
+        at_origin(),
+        Vec3::ZERO,
+        Ref::new(1),
+        &mut budget,
+    )
+    .unwrap();
+    let second = build(
+        &properties,
+        at_origin(),
+        Vec3::ZERO,
+        Ref::new(2),
+        &mut budget,
+    )
+    .unwrap();
     assert_eq!(first.cap, PER_EMITTER_CAP);
     assert_eq!(second.cap, 500);
 }
@@ -171,6 +206,7 @@ fn size_is_the_half_side() {
     let emitter = build(
         &props(vec![("Size", size)]),
         at_origin(),
+        Vec3::ZERO,
         Ref::new(1),
         &mut budget,
     )

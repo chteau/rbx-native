@@ -1,6 +1,6 @@
 --!nonstrict
--- SoundService's listener and input device, VRService, HapticService and
--- VideoService on a Local Run peer, past what the simulation answers
+-- SoundService's listener and input device, VRService, HapticService,
+-- VideoService and VideoPlayer:LoadAsync on a Local Run peer, past what the simulation answers
 -- (SoundService:PlayLocalSound and GetMixerTime). Local Run is never in
 -- VR and has no microphone or video sampler: VRService answers as a
 -- desktop client does (identity CFrames, nothing enabled), the motors
@@ -167,11 +167,24 @@ function VIDEO.CreateVideoSamplerAsync(_, content)
 	fail("CreateVideoSamplerAsync failed: video decoding is not available in Local Run")
 end
 
+local VIDEO_PLAYER = {}
+
+-- The simulation loads it on the side and answers nil until it has.
+function VIDEO_PLAYER.LoadAsync(self)
+	local status = self["LoadAsync#status"](self)
+	while status == nil do
+		task.wait()
+		status = self["LoadAsync#status"](self)
+	end
+	return status
+end
+
 local MEMBERS = {
 	SoundService = SOUND,
 	VRService = VR,
 	HapticService = HAPTIC,
 	VideoService = VIDEO,
+	VideoPlayer = VIDEO_PLAYER,
 }
 
 function M.member(class, id, key)

@@ -184,6 +184,20 @@ fn connect(lua: &Lua, key: &SignalKey, func: Function, once: bool) -> LuaConnect
     }
 }
 
+/// `Connect` given no function: Studio reports it and still hands back a
+/// connection, so the script carries on.
+fn not_connected(lua: &Lua, key: &SignalKey) -> Result<LuaConnection> {
+    engine(lua).host.output(
+        LineKind::Error,
+        "Attempt to connect failed: Passed value is not a function".to_owned(),
+    );
+    // Ids start at 1, so this one never is `Connected`.
+    Ok(LuaConnection {
+        key: key.clone(),
+        id: 0,
+    })
+}
+
 /// A part's first touch connection gives it a `TouchInterest`, as in
 /// Roblox: a part that doesn't collide then touches, and is touched by,
 /// what overlaps it (`GetTouchingParts`).
@@ -235,31 +249,36 @@ impl UserData for LuaSignal {
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: AnyUserData| {
             Ok(other.borrow::<LuaSignal>().is_ok_and(|o| o.0 == this.0))
         });
-        methods.add_method("Connect", |lua, this, func: Function| {
-            Ok(connect(lua, &this.0, func, false))
+        methods.add_method("Connect", |lua, this, func: Value| match func {
+            Value::Function(func) => Ok(connect(lua, &this.0, func, false)),
+            _ => not_connected(lua, &this.0),
         });
         methods.add_method("ConnectParallel", |lua, this, func: Function| {
             let handler = super::parallel::connect_handler(lua, func)?;
             Ok(connect(lua, &this.0, handler, false))
         });
-        methods.add_method("Once", |lua, this, func: Function| {
-            Ok(connect(lua, &this.0, func, true))
+        methods.add_method("Once", |lua, this, func: Value| match func {
+            Value::Function(func) => Ok(connect(lua, &this.0, func, true)),
+            _ => not_connected(lua, &this.0),
         });
-        methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
+        methods.add_meta_method(MetaMethod::Index, |lua, _this, key: String| {
             match key.as_str() {
-                "Wait" => wait_function(lua).map(Value::Function),
-                "wait" => wait_function(lua).map(Value::Function),
-                _ if key.starts_with(|c: char| c.is_ascii_lowercase()) => {
+                "Wait" | "wait" => wait_function(lua).map(Value::Function),
+                "connect" | "once" | "connectParallel" => {
                     Ok(crate::compat::lowercase_method(lua, &key)?.unwrap_or(Value::Nil))
                 }
                 _ => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of Signal {}",
-                    this.0.event
+                    "{key} is not a valid member of RBXScriptSignal"
                 ))),
             }
         });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("Signal {}", this.0.event))
+            // A property's and an attribute's go by it: `Signal SizeChanged`,
+            // `Signal XAttributeChanged`.
+            Ok(match this.0.event.split_once(':') {
+                Some((kind, of)) => format!("Signal {of}{kind}"),
+                None => format!("Signal {}", this.0.event),
+            })
         });
     }
 }
@@ -271,10 +290,12 @@ impl UserData for LuaConnection {
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("Disconnect", |lua, this, ()| {
-            engine(lua)
-                .signals
-                .borrow_mut()
-                .disconnect(&this.key, this.id);
+            let engine = engine(lua);
+            engine.signals.borrow_mut().disconnect(&this.key, this.id);
+            let mut scheduler = engine.scheduler.borrow_mut();
+            if scheduler.connection.values().any(|id| *id == this.id) {
+                scheduler.disconnected.insert(this.id);
+            }
             Ok(())
         });
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: String| {
@@ -290,7 +311,11 @@ impl UserData for LuaConnection {
                     ))
                 }
                 // `disconnect`, the deprecated spelling.
-                _ => match crate::compat::lowercase_method(lua, &key)? {
+                _ => match (key == "disconnect")
+                    .then(|| crate::compat::lowercase_method(lua, &key))
+                    .transpose()?
+                    .flatten()
+                {
                     Some(alias) => Ok(alias),
                     None => Err(mlua::Error::runtime(format!(
                         "{key} is not a valid member of RBXScriptConnection"
@@ -341,10 +366,11 @@ pub(crate) fn fire_from_script(lua: &Lua, key: &SignalKey, args: MultiValue) -> 
     if !deferred_signals(lua) {
         return deliver(lua, key, args, None);
     }
-    for (_, func, script) in take_listeners(lua, key, None) {
+    for (connection, func, script) in take_listeners(lua, key, None) {
         if let Some(depth) = handler_depth(lua, key, None, &func) {
             scheduler::as_script(lua, script, || {
-                scheduler::defer_handler(lua, func, args.clone(), (key.clone(), depth))
+                let event = (key.clone(), depth);
+                scheduler::defer_handler(lua, func, args.clone(), event, connection)
             })?;
         }
     }
@@ -507,9 +533,9 @@ fn take_listeners(lua: &Lua, key: &SignalKey, change: Option<u64>) -> Vec<Listen
         .filter(|c| hears(c))
         .map(|c| ((!c.once).then_some(c.id), c.func.clone(), c.script))
         .collect();
-    if engine.host.newest_first() {
-        funcs.reverse();
-    }
+    // Newest connection first, `Wait`s included, in Edit as in Play: the
+    // SignalBehavior golden's A, B, a `Wait` W, then C fire as `C W B A`.
+    funcs.reverse();
     list.retain(|c| !(c.once && hears(c)));
     if list.is_empty() {
         signals.connections.remove(key);

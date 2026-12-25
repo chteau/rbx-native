@@ -6,13 +6,13 @@
 use std::collections::BTreeMap;
 
 use futures::executor::block_on;
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_sim::replay::Action;
 use rbx_sim::{Peer, Session};
 
 use super::super::worker::{Side, Slot, Worker};
 use super::super::{changes_between, mirror};
-use super::{mirror_shown, snapshots, Frame, McpTree, Step, ViewAsk};
+use super::{mirror_shown, snapshots, whole_moves, Frame, McpTree, Step, ViewAsk};
 
 fn service(dom: &WeakDom, class: &str) -> Ref {
     *dom.root_refs()
@@ -205,6 +205,55 @@ fn snapshots_bring_a_copy_where_the_mirror_did() {
     assert!(new.get(input).is_none());
     assert!(new.get(loose).is_none() && new.get(dropped).is_none());
     assert_eq!(new.get(kept).map(|i| i.name()), Some("Renamed"));
+}
+
+/// Prompt cards and chat bubbles hang in a `CoreGui` the run itself makes:
+/// it reaches the shown copy, unlike the other services a script asks for.
+#[test]
+fn what_the_run_puts_in_core_gui_is_shown() {
+    let mut dom = rbx_sim::conformance::bare_place();
+    dom.take_changes();
+    let mut copy = dom.clone();
+    let core = dom.new_instance("CoreGui", "CoreGui", None);
+    let screen = dom.new_instance("ScreenGui", "ProximityPrompts", Some(core));
+    let changes = dom.take_changes();
+    mirror_shown(&mut copy, &mut snapshots(&dom, &changes));
+    let card = dom.new_instance("BillboardGui", "Prompt", Some(screen));
+    let changes = dom.take_changes();
+    mirror_shown(&mut copy, &mut snapshots(&dom, &changes));
+    assert_eq!(copy.parent(card), Some(screen));
+    assert_eq!(copy.parent(screen), Some(core));
+}
+
+/// A folder a script keeps aside takes its parts out of the picture, which
+/// hears of each one, and brings them all back when it returns, whatever
+/// frame that is.
+#[test]
+fn a_folder_kept_aside_leaves_and_returns_with_its_parts() {
+    let mut dom = rbx_sim::conformance::bare_place();
+    let workspace = service(&dom, "Workspace");
+    let far = dom.new_instance("Folder", "Far", Some(workspace));
+    let inner = dom.new_instance("Model", "Inner", Some(far));
+    let wall = dom.new_instance("Part", "Wall", Some(inner));
+    dom.take_changes();
+    let mut copy = dom.clone();
+
+    dom.unparent(far);
+    let changes = whole_moves(&dom, dom.changes().to_vec());
+    dom.take_changes();
+    mirror_shown(&mut copy, &mut snapshots(&dom, &changes));
+    assert_eq!(tree(&copy), tree(&dom));
+    assert!(copy.get(wall).is_none());
+    for gone in [inner, wall] {
+        assert!(changes.contains(&Change::Removed(gone)));
+    }
+
+    dom.set_parent(far, Some(workspace));
+    let changes = whole_moves(&dom, dom.changes().to_vec());
+    dom.take_changes();
+    mirror_shown(&mut copy, &mut snapshots(&dom, &changes));
+    assert_eq!(tree(&copy), tree(&dom));
+    assert!(copy.get(wall).is_some());
 }
 
 /// Switching the shown peer hands over its whole DataModel, with the

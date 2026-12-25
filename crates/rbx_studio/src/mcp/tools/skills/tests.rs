@@ -122,7 +122,9 @@ fn building_snippets_run_in_the_edit_runtime() {
     use rbx_dom::{Instance, Ref, WeakDom};
     use rbx_reflection::ReflectionDatabase;
 
-    for skill in skills().filter(|skill| skill.name.starts_with("build-")) {
+    for skill in skills()
+        .filter(|skill| skill.name.starts_with("build-") || skill.name.starts_with("animate-"))
+    {
         let blocks = skill.body.split("```lua").skip(1);
         for block in blocks.map(|rest| rest.split("```").next().unwrap_or_default()) {
             let mut dom = WeakDom::new();
@@ -133,4 +135,67 @@ fn building_snippets_run_in_the_edit_runtime() {
             }
         }
     }
+}
+
+/// The recipes a guide shows are ones `edit_model` takes as they are.
+#[test]
+fn a_guides_model_recipes_build_without_a_note() {
+    let (_, body) = text(call(&json!({ "name": "build-model-in-steps" })));
+    let blocks: Vec<_> = body.split("```json").skip(1).collect();
+    assert_eq!(blocks.len(), 4);
+    for block in blocks {
+        let block = block.split("```").next().unwrap_or_default();
+        let recipe = rbx_modeler::Recipe::parse(block).unwrap();
+        let model = crate::modeling::Model::make(recipe).unwrap();
+        assert!(model.notes.is_empty(), "{:?}", model.notes);
+    }
+}
+
+/// The recipes a guide shows are ones `edit_effect` takes as they are.
+#[test]
+fn a_guides_effect_recipe_is_a_good_one() {
+    let (_, body) = text(call(&json!({ "name": "build-vfx" })));
+    let blocks: Vec<_> = body.split("```json").skip(1).collect();
+    assert!(!blocks.is_empty());
+    for block in blocks {
+        let block = block.split("```").next().unwrap_or_default();
+        let recipe: Value = serde_json::from_str(block).unwrap();
+        let read = rbx_vfx::Effect::read(&recipe).unwrap_or_else(|errors| panic!("{errors:?}"));
+        assert!(read.notes.is_empty(), "{:?}", read.notes);
+    }
+}
+
+/// The motions a guide shows do what it says: no foot slides, sinks or
+/// falls short. The fox is the starter, the person `insert_rig`'s.
+#[test]
+fn a_guides_motions_are_good_ones() {
+    use rbx_animation::motion::{Body, Motion};
+    use rbx_animation::Rig;
+
+    let mut dom = rbx_dom::WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let db = rbx_reflection::ReflectionDatabase::embedded();
+    let options = crate::shell::rig::RigOptions::rig_builder_block();
+    let person = crate::shell::rig::build_rig(&mut dom, &options, workspace);
+    let fox = include_str!("../../../shell/modeling/starters/fox.json");
+    let fox = crate::modeling::Model::make(rbx_modeler::Recipe::parse(fox).unwrap()).unwrap();
+    let fox = crate::modeling::create(&mut dom, &db, workspace, "Fox", &fox, None);
+
+    let (_, body) = text(call(&json!({ "name": "animate-with-poses" })));
+    let mut seen = 0;
+    for (word, model) in [("r15", person), ("fox", fox)] {
+        let rig = Rig::read(&dom, model);
+        let measured = Body::new(&rig, crate::anim_editor::motion::sizes(&dom, &rig));
+        // No `\n` after the word: a Windows checkout has `\r\n` there.
+        for block in body.split(&format!("```json {word}")).skip(1) {
+            let block = block.split("```").next().unwrap_or_default();
+            let motion = Motion::parse(block).unwrap();
+            let made = motion.make("Guide", &measured).unwrap();
+            let bad = made.notes.iter();
+            let bad: Vec<_> = bad.filter(|n| !n.contains("stay planted")).collect();
+            assert!(bad.is_empty(), "{word}: {bad:?}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 4);
 }

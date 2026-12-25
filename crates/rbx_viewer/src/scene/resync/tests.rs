@@ -265,6 +265,22 @@ fn a_part_moved_into_workspace_is_built() {
     assert_eq!(scene.parts().len(), 3);
 }
 
+/// A `SurfaceGui` in the world can hold a `ViewportFrame`: what that shows is
+/// drawn in it alone, whether the place is read whole or edited.
+#[test]
+fn a_part_in_a_viewport_frame_is_not_drawn_in_the_world() {
+    let (mut dom, mut scene) = place();
+    let database = ReflectionDatabase::embedded();
+    let frame = dom.new_instance("ViewportFrame", "Frame", Some(Ref::new(MODEL_B)));
+    let part = Ref::new(PLAIN_PART);
+    dom.set_parent(part, Some(frame));
+
+    assert!(!in_workspace(&dom, &database, part));
+    assert_gone(resync(&mut scene, &dom, PLAIN_PART), 0..0);
+    let read: Vec<Ref> = crate::scene::workspace_descendants(&dom, &database).collect();
+    assert!(read.contains(&frame) && !read.contains(&part));
+}
+
 #[test]
 fn workspace_itself_and_a_root_are_not_inside_workspace() {
     let (dom, _) = place();
@@ -413,6 +429,40 @@ fn a_material_needing_a_new_layer_is_a_rebuild() {
 
     assert_eq!(
         resync(&mut scene, &dom, PLAIN_PART).err(),
+        Some(Rebuild::Asset)
+    );
+}
+
+// Made, deleted, and made again after a load in between: its shape is known
+// but its mesh went with that load, and the union stood as a grey box for
+// good, waiting for something that had already come.
+#[test]
+fn a_union_made_again_after_a_load_is_a_rebuild() {
+    let (dom, mut scene) = place();
+    let database = ReflectionDatabase::embedded();
+    let mut with_union = dom.clone();
+    let mut union = sized(UNION, "UnionOperation", 12.0);
+    union.properties_mut().insert(
+        "ChildData2".into(),
+        Variant::Unknown {
+            type_id: 0x1c,
+            raw: union_tests_support::inline_bytes(&[
+                union_tests_support::Leaf::additive(Vec3::ZERO, 2.0),
+                union_tests_support::Leaf::negation(Vec3::splat(1.0), 1.0),
+            ]),
+        },
+    );
+    with_union.insert(union);
+    with_union.set_parent(Ref::new(UNION), Some(Ref::new(MODEL_B)));
+
+    let mut unions = UnionEvaluations::default();
+    let mut first = Scene::from_dom(&with_union, &database).unwrap();
+    first.resolve_unions(HashMap::new(), &mut unions);
+    let sync = resync_with(&mut first, &with_union, UNION, &unions).unwrap();
+    assert!(matches!(sync.drawn, Drawn::Mesh { .. }));
+
+    assert_eq!(
+        resync_with(&mut scene, &with_union, UNION, &unions).err(),
         Some(Rebuild::Asset)
     );
 }

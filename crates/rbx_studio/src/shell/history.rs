@@ -105,7 +105,9 @@ impl Shell {
             }
         }
         if refreshed {
-            changes.extend(self.dom.take_changes());
+            let rebuilt = self.dom.take_changes();
+            self.note_explorer(&rebuilt);
+            changes.extend(rebuilt);
         }
         self.history.record_changes(changes);
     }
@@ -117,7 +119,7 @@ impl Shell {
     pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
         // In the Graph side a move or Optimize graph is undone first; it
         // never reached the DOM.
-        if self.undo_graph_layout(cx) || self.undo_animation(cx) {
+        if self.undo_graph_layout(cx) || self.undo_animation(cx) || self.undo_vfx(cx) {
             return;
         }
         // A script editor's text reaches the DOM on a debounce (see
@@ -140,7 +142,7 @@ impl Shell {
     /// Ctrl+Y / Ctrl+Shift+Z: symmetric to [`Shell::undo`]. A no-op with
     /// nothing to redo. `pub(crate)` for the same reason as `undo` above.
     pub(crate) fn redo(&mut self, cx: &mut Context<Self>) {
-        if self.redo_animation(cx) {
+        if self.redo_animation(cx) || self.redo_vfx(cx) {
             return;
         }
         self.commit_plugin_step();
@@ -183,7 +185,7 @@ impl Shell {
         self.dom = dom;
         self.dom.raise_next_ref(floor);
         self.history_installs += 1;
-        self.rebuild_explorer(cx);
+        self.sync_explorer(changes, cx);
         let kept: Vec<rbx_dom::Ref> = self
             .selected_all()
             .iter()

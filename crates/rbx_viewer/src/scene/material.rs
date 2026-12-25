@@ -10,16 +10,16 @@
 //! `Kind` is what keeps Neon and ForceField procedural, but none of its maps
 //! are projected: see `scene::filemesh::appearance`.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::FastSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::assets::Image;
+use crate::textures::asset_uri;
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_materials::{MapKind, Set};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::assets::Image;
-use crate::textures::asset_uri;
 
 mod variant;
 
@@ -59,6 +59,13 @@ pub(crate) struct Slot {
     pub(crate) alpha: VariantAlpha,
 }
 
+impl Slot {
+    /// Whether the colour map's alpha leaves holes in what wears it.
+    pub(crate) fn cuts_out(&self) -> bool {
+        self.alpha == VariantAlpha::Transparency
+    }
+}
+
 /// The maps of one material, indexed by [`MapKind::ALL`].
 pub(crate) type Maps = [Option<AssetRef>; 4];
 
@@ -81,7 +88,7 @@ pub(super) struct Service {
     variants: HashMap<(String, String), Def>,
     /// The service and every variant in it, so a reader can tell an edit
     /// to one of them from any other.
-    pub(super) referents: HashSet<Ref>,
+    pub(super) referents: FastSet<Ref>,
 }
 
 /// Every distinct material a scene uses, deduplicated into texture-array layers.
@@ -354,7 +361,7 @@ pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes:
         set: Set::Current,
         overrides: HashMap::new(),
         variants: HashMap::new(),
-        referents: HashSet::new(),
+        referents: FastSet::default(),
     };
 
     let Some(referent) = super::descendants(dom).find(|&referent| {

@@ -295,7 +295,8 @@ impl Shell {
                 .dom
                 .set_property(me, "CurDocGUID", Variant::String(guid));
             let _ = self.dom.set_property(me, "Status", Variant::Enum(status));
-            self.dom.take_changes();
+            let written = self.dom.take_changes();
+            self.note_explorer(&written);
             told = Some((service, own, status));
         }
         let next = Variant::CFrame(CFrameData {
@@ -317,7 +318,8 @@ impl Shell {
             let _ = self.dom.set_property(me, "CFrame", next);
             let _ = self.dom.set_property(me, "IsIdle", Variant::Bool(false));
             // Not an edit of the place: nothing to undo or save.
-            self.dom.take_changes();
+            let written = self.dom.take_changes();
+            self.note_explorer(&written);
         }
         told
     }
@@ -506,7 +508,7 @@ impl Shell {
         }
         if poll.loaded {
             self.history.clear();
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&poll.changes, cx);
             self.reflect_changes(&poll.changes, cx);
             self.refresh_collaborators(cx);
             if !tc.told_loaded {
@@ -525,7 +527,7 @@ impl Shell {
                 self.push_history_snapshot(before);
                 self.record_history_change(poll.changes.clone());
             }
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&poll.changes, cx);
             self.reflect_changes(&poll.changes, cx);
             self.refresh_collaborators(cx);
             cx.notify();

@@ -60,6 +60,22 @@ fn the_default_layout_is_the_shell_that_was_hardcoded() {
     assert!(layout.floating().is_empty());
 }
 
+/// What a document that takes the whole window sets aside: tabs behind
+/// others too, or shutting one would show the next, and never a window of
+/// its own.
+#[test]
+fn every_dock_on_an_edge_is_docked_and_no_window_is() {
+    let mut layout = Layout::default();
+    layout.float(Panel::Properties);
+    layout.close(Panel::Toolbox);
+    let docked: Vec<Panel> = layout.docked().collect();
+
+    assert!(docked.contains(&Panel::Explorer));
+    assert!(docked.contains(&Panel::Output) && docked.contains(&Panel::Viewport));
+    assert!(!docked.contains(&Panel::Properties));
+    assert!(!docked.contains(&Panel::Toolbox));
+}
+
 /// Behind Output, not in front of it: the Viewport dock samples the frame
 /// rate only while it is on screen, and a fresh editor should not.
 #[test]

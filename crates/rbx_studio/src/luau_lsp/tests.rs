@@ -108,3 +108,56 @@ fn a_spec_file_knows_testez_globals() {
         "the typo should be flagged: {scripts:?}"
     );
 }
+
+/// Studio's "Luau Exports and Cyclic Requires" beta: two modules that
+/// export may require each other, and what they export is for others to use.
+/// A cycle with a module that doesn't export stays an error.
+#[test]
+fn exporting_modules_that_require_each_other_are_clean() {
+    let mut dom = WeakDom::new();
+    let storage = dom.new_instance("ReplicatedStorage", "ReplicatedStorage", None);
+    let mut module = |name: &str, source: &str| {
+        let module = dom.new_instance("ModuleScript", name, Some(storage));
+        let _ = dom.set_property(module, "Source", Variant::String(source.into()));
+        module
+    };
+    let exporting = |other: &str| {
+        format!(
+            "local Other = require(script.Parent.{other})\nlocal idle = 1\nexport const name = 'x'\n\
+             export function other() return Other.name end\nif local x = name then print(x) end\n"
+        )
+    };
+    let a = module("A", &exporting("B"));
+    let b = module("B", &exporting("A"));
+    let old = module(
+        "Old",
+        "local New = require(script.Parent.New)\nreturn { New = New }\n",
+    );
+    let new = module(
+        "New",
+        "local Old = require(script.Parent.Old)\nexport function old() return Old end\n",
+    );
+
+    let root = std::env::temp_dir().join(format!("rbx-luau-exports-{}", std::process::id()));
+    let mut mirror = Mirror::new(root.clone());
+    mirror.sync(&dom, &ReflectionDatabase::embedded()).unwrap();
+    let client = start(&root).expect("server starts");
+    let reply =
+        wait(client.request("workspace/diagnostic", json!({"previousResultIds": []}))).unwrap();
+    let scripts = diagnostics::parse(&reply, &mirror);
+    let of = |script| {
+        let mut found = scripts.iter().filter(|(at, _)| *at == script);
+        found.next().map_or(&[][..], |(_, problems)| problems)
+    };
+    for script in [a, b] {
+        let lines: Vec<u32> = of(script).iter().map(|p| p.range.start.line).collect();
+        // Only `idle`, which really is unused.
+        assert_eq!(lines, [1], "{reply:#}");
+    }
+    for script in [old, new] {
+        assert!(
+            of(script).iter().any(|p| p.message.contains("Cyclic")),
+            "{reply:#}"
+        );
+    }
+}

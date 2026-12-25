@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use glam::{DVec3, Mat4, Quat, Vec3};
 use rbx_dom::Variant;
 
@@ -27,7 +25,7 @@ fn leaf(kind: ShapeKind, size: Vec3, at: Vec3, negate: bool) -> Node {
             offset: Vec3::ZERO,
         },
         cframe: Mat4::from_translation(at),
-        properties: BTreeMap::new(),
+        properties: rbx_dom::Properties::new(),
     })
 }
 
@@ -563,7 +561,7 @@ fn rotated_leaf(kind: ShapeKind, size: Vec3, at: Vec3, rotation: Quat, negate: b
             offset: Vec3::ZERO,
         },
         cframe: Mat4::from_rotation_translation(rotation, at),
-        properties: BTreeMap::new(),
+        properties: rbx_dom::Properties::new(),
     })
 }
 

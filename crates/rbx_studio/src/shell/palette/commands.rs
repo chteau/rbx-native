@@ -192,7 +192,8 @@ pub(in crate::shell) fn registry(
             Run::Focus(panel),
         )
     }));
-    commands.extend(Document::ALL.map(|document| {
+    let documents = Document::ALL.into_iter().filter(|d| d.offered());
+    commands.extend(documents.map(|document| {
         command(
             t!("misc6-palette-view"),
             &t!("misc6-palette-focus", name = document.name()),

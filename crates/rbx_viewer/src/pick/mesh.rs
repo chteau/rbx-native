@@ -2,17 +2,17 @@
 //! that lets a hit test read the geometry the render thread already parsed
 //! to draw it.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::assets::Image;
+use crate::scene::{AlphaMode, Kind, Scene, Slot};
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, WeakDom};
 use rbx_mesh::Mesh;
 use rbx_reflection::ReflectionDatabase;
-
-use crate::assets::Image;
-use crate::scene::{AlphaMode, Kind, Scene, Slot};
 
 use super::shape::Local;
 use super::Ray;
@@ -50,23 +50,23 @@ pub struct Meshes {
     /// What [`super::parts_along`] resolved against this set last, see
     /// [`super::index`].
     index: super::index::Slot,
-    textures: Arc<HashMap<Ref, Arc<Image>>>,
-    surfaces: Arc<HashMap<Ref, Surface>>,
-    materials: Arc<HashMap<Ref, Arc<Pack>>>,
+    textures: Arc<FastMap<Ref, Arc<Image>>>,
+    surfaces: Arc<FastMap<Ref, Surface>>,
+    materials: Arc<FastMap<Ref, Arc<Pack>>>,
     /// Every part drawn as one of the materials no texture captures (Neon,
     /// Glass, ForceField); the rest are plain.
-    kinds: Arc<HashMap<Ref, Kind>>,
+    kinds: Arc<FastMap<Ref, Kind>>,
     /// The additive pieces each union whose boolean could not be run is
     /// drawn as instead (see `scene::union`).
-    pieces: Arc<HashMap<Ref, Vec<Piece>>>,
+    pieces: Arc<FastMap<Ref, Vec<Piece>>>,
     /// The roots an isolated view draws (see `Headless::set_isolation`), or
     /// `None` while the whole place does. Carried with the meshes because a
     /// click has to reach exactly what is on screen, and this handle is the
     /// one thing the host's hit test already takes from the renderer.
-    isolation: Option<Arc<HashSet<Ref>>>,
+    isolation: Option<Arc<FastSet<Ref>>>,
     /// Instances (and what hangs under them) the editor's layer filter or
     /// an isolation leaves undrawn.
-    hidden: Arc<HashSet<Ref>>,
+    hidden: Arc<FastSet<Ref>>,
 }
 
 /// One recovered piece of a union, as the scene draws it.
@@ -102,7 +102,7 @@ pub(crate) struct Surface {
 impl Meshes {
     pub(crate) fn new(
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
-        textures: HashMap<Ref, Arc<Image>>,
+        textures: FastMap<Ref, Arc<Image>>,
     ) -> Self {
         Self::reusing(meshes, textures, &Meshes::default())
     }
@@ -113,7 +113,7 @@ impl Meshes {
     /// would otherwise be grown again.
     pub(crate) fn reusing(
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
-        textures: HashMap<Ref, Arc<Image>>,
+        textures: FastMap<Ref, Arc<Image>>,
         previous: &Meshes,
     ) -> Self {
         let picks: HashMap<AssetRef, Arc<Pickable>> = meshes
@@ -150,8 +150,8 @@ impl Meshes {
 
     pub(crate) fn with_isolation(
         mut self,
-        roots: Option<HashSet<Ref>>,
-        hidden: HashSet<Ref>,
+        roots: Option<FastSet<Ref>>,
+        hidden: FastSet<Ref>,
     ) -> Self {
         self.isolation = roots.map(Arc::new);
         self.hidden = Arc::new(hidden);
@@ -175,22 +175,22 @@ impl Meshes {
             && !crate::scene::isolation_within(&self.hidden, referent, parent_of)
     }
 
-    pub(crate) fn with_materials(mut self, materials: HashMap<Ref, Arc<Pack>>) -> Self {
+    pub(crate) fn with_materials(mut self, materials: FastMap<Ref, Arc<Pack>>) -> Self {
         self.materials = Arc::new(materials);
         self
     }
 
-    pub(crate) fn with_kinds(mut self, kinds: HashMap<Ref, Kind>) -> Self {
+    pub(crate) fn with_kinds(mut self, kinds: FastMap<Ref, Kind>) -> Self {
         self.kinds = Arc::new(kinds);
         self
     }
 
-    pub(crate) fn with_pieces(mut self, pieces: HashMap<Ref, Vec<Piece>>) -> Self {
+    pub(crate) fn with_pieces(mut self, pieces: FastMap<Ref, Vec<Piece>>) -> Self {
         self.pieces = Arc::new(pieces);
         self
     }
 
-    pub(crate) fn with_surfaces(mut self, surfaces: HashMap<Ref, Surface>) -> Self {
+    pub(crate) fn with_surfaces(mut self, surfaces: FastMap<Ref, Surface>) -> Self {
         self.surfaces = Arc::new(surfaces);
         self
     }
@@ -208,8 +208,8 @@ impl Meshes {
     /// it shares with `scene` (see [`Meshes::reusing`]).
     pub(crate) fn after(scene: &Scene, previous: &Meshes) -> Self {
         let resolved = scene.resolved_file_meshes();
-        let mut textures = HashMap::new();
-        let mut surfaces = HashMap::new();
+        let mut textures = FastMap::default();
+        let mut surfaces = FastMap::default();
         for instance in &resolved.instances {
             if let Some(appearance) = instance
                 .appearance
@@ -237,10 +237,10 @@ impl Meshes {
         }
         // One pack per layer, however many parts are made of it.
         let catalog = scene.materials();
-        let mut packs: HashMap<u32, Option<Arc<Pack>>> = HashMap::new();
-        let mut materials = HashMap::new();
-        let mut kinds = HashMap::new();
-        let mut pieces: HashMap<Ref, Vec<Piece>> = HashMap::new();
+        let mut packs: FastMap<u32, Option<Arc<Pack>>> = FastMap::default();
+        let mut materials = FastMap::default();
+        let mut kinds = FastMap::default();
+        let mut pieces: FastMap<Ref, Vec<Piece>> = FastMap::default();
         for part in scene.parts() {
             if part.id.piece_index().is_some() {
                 pieces.entry(part.id.referent()).or_default().push(Piece {
@@ -355,7 +355,7 @@ impl Meshes {
             }
         }
         if failures.is_empty() {
-            Ok(Meshes::new(meshes, HashMap::new()))
+            Ok(Meshes::new(meshes, FastMap::default()))
         } else {
             failures.sort();
             Err(failures)

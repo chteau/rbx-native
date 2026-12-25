@@ -9,10 +9,13 @@
 //! its own and is painted again every frame (see [`Space::animate`]).
 
 mod budget;
+mod kept;
 mod pipeline;
 mod quad;
 
+use crate::hash::FastMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
@@ -70,6 +73,15 @@ pub(super) struct Space {
     /// Kept between bakes where one is needed, see `twin`.
     converter: Option<Converter>,
     canvases: Vec<Canvas>,
+    /// What each of `canvases` was baked from, see [`kept`].
+    baked: Vec<kept::Baked>,
+    /// Each canvas' last layout and the planning it was laid out from (see
+    /// `SpaceGui::stamp`): a rebuild follows an edit to any GUI, and lays
+    /// out again only the canvases that edit planned again.
+    layouts: FastMap<rbx_dom::Ref, (u64, Arc<[GuiElement]>)>,
+    /// Nothing laid out or baked so far may be kept: a face landed, and
+    /// text in it would measure and shape differently now.
+    stale: bool,
     items: Vec<Item>,
     vertices: Option<wgpu::Buffer>,
     /// Grown, never shrunk, same reasoning as `renderer::beam::Beams`.
@@ -118,6 +130,9 @@ impl Space {
             painter: None,
             converter: None,
             canvases: Vec::new(),
+            baked: Vec::new(),
+            layouts: FastMap::default(),
+            stale: false,
             items: Vec::new(),
             vertices: None,
             vertex_capacity: 0,
@@ -138,7 +153,17 @@ impl Space {
         materials: &wgpu::BindGroup,
         spaces: &[SpaceGui],
     ) {
+        let stale = std::mem::take(&mut self.stale);
+        let layouts = std::mem::take(&mut self.layouts);
+        let (mut kept, layouts) = match stale {
+            true => (kept::Kept::default(), FastMap::default()),
+            false => (
+                kept::Kept::new(self.baked.drain(..).zip(self.canvases.drain(..))),
+                layouts,
+            ),
+        };
         self.canvases.clear();
+        self.baked.clear();
         self.items.clear();
         if spaces.is_empty() {
             return;
@@ -167,10 +192,14 @@ impl Space {
         });
         // Every canvas is laid out before any is baked: how many texels one
         // gets depends on all the others (see `budget`).
-        let laid: Vec<Vec<GuiElement>> = spaces
+        let laid: Vec<Arc<[GuiElement]>> = spaces
             .iter()
             .enumerate()
             .map(|(index, gui)| {
+                match layouts.get(&gui.referent) {
+                    Some((stamp, elements)) if *stamp == gui.stamp => return Arc::clone(elements),
+                    _ => {}
+                }
                 let mut elements = gui_canvas_layout_with(gui, fonts);
                 viewports.bake_all(
                     device,
@@ -180,8 +209,15 @@ impl Space {
                     &format!("canvas/{index}"),
                     &mut elements,
                 );
-                elements
+                elements.into()
             })
+            .collect();
+        // A `ViewportFrame` draws a world its plan does not describe.
+        self.layouts = spaces
+            .iter()
+            .zip(&laid)
+            .filter(|(_, elements)| elements.iter().all(|element| element.viewport.is_none()))
+            .map(|(gui, elements)| (gui.referent, (gui.stamp, Arc::clone(elements))))
             .collect();
         // Bytes a canvas texel costs: twice the four where the painting
         // lands in a texture of its own (see `twin`).
@@ -191,22 +227,33 @@ impl Space {
         };
         let plan = budget::plan(spaces, &laid, texel, budget::budget(crate::gpu::lean()));
 
+        let images = atlas.generation();
         let mut canvas_of = vec![0; spaces.len()];
         for &(first, texture) in &plan.textures {
-            let (canvas, live) = bake(
-                device,
-                queue,
-                (&mut painter, viewport_layout, &mut self.converter),
-                (atlas, fonts),
-                &laid[first],
-                (plan.layouts[first], texture),
-            );
-            canvas_of[first] = self.canvases.len();
-            self.canvases.push(Canvas {
-                bind_group: self.bind(device, canvas.texture(), &sampler),
-                twin: canvas,
-                live,
+            let baked = kept::Baked {
+                canvas: spaces[first].referent,
+                elements: Arc::clone(&laid[first]),
+                sizes: (plan.layouts[first], texture),
+                images,
+            };
+            let canvas = kept.take(&baked).unwrap_or_else(|| {
+                let (canvas, live) = bake(
+                    device,
+                    queue,
+                    (&mut painter, viewport_layout, &mut self.converter),
+                    (atlas, fonts),
+                    &baked.elements,
+                    baked.sizes,
+                );
+                Canvas {
+                    bind_group: self.bind(device, canvas.texture(), &sampler),
+                    twin: canvas,
+                    live,
+                }
             });
+            canvas_of[first] = self.canvases.len();
+            self.canvases.push(canvas);
+            self.baked.push(baked);
         }
         for (index, gui) in spaces.iter().enumerate() {
             self.items.push(Item {
@@ -218,6 +265,23 @@ impl Space {
             });
         }
         self.painter = Some(painter);
+    }
+
+    /// Bakes nothing again from what earlier rebuilds baked.
+    pub(super) fn forget_bakes(&mut self) {
+        self.stale = true;
+    }
+
+    /// Each canvas hangs where `spaces`, the list it was baked from, now
+    /// says; `false` for another list.
+    pub(super) fn rehang(&mut self, spaces: &[SpaceGui]) -> bool {
+        if self.items.len() != spaces.len() {
+            return false;
+        }
+        for (item, gui) in self.items.iter_mut().zip(spaces) {
+            item.anchor = gui.anchor;
+        }
+        true
     }
 
     /// Paints every canvas with particles again, its particles moved on to

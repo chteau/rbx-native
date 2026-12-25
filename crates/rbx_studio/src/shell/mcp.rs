@@ -21,13 +21,33 @@ use super::play::Phase;
 use super::{clipboard, Shell};
 
 mod capture;
+mod edit_animation;
+mod edit_effect;
+mod edit_model;
 mod jobs;
+pub(super) mod render_effect;
+mod render_poses;
+mod render_sheet;
+mod sheet;
 mod snapshots;
 #[cfg(test)]
 mod tests;
 mod ui_check;
 
 pub(super) use jobs::Jobs;
+#[cfg(test)]
+pub(crate) use render_poses::VIEWS;
+
+/// Whether `err` is this machine having nothing to draw on, software
+/// included: a test about a picture has nothing to look at there.
+#[cfg(test)]
+fn no_gpu(err: &str) -> bool {
+    let none = err.contains("no GPU adapter");
+    if none {
+        eprintln!("skipped: {err}");
+    }
+    none
+}
 
 /// How long a client waits at most for the next drain: short enough that a
 /// chain of tool calls does not crawl, long enough to cost nothing idle.
@@ -222,7 +242,7 @@ impl Shell {
         }
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(roots.clone(), cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -268,9 +288,6 @@ impl Shell {
         }
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        if edit.creates() {
-            self.rebuild_explorer(cx);
-        }
         // An open tab on the script re-seeds from the DOM on its next render
         // (`resync_scripts`).
         self.reflect_changes(&changes, cx);

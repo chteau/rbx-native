@@ -74,13 +74,13 @@ pub(super) fn of(wrap: &Instance) -> Props {
     };
     if !["HSRAssetId", "HSRData"]
         .iter()
-        .any(|key| properties.get(*key).is_some_and(filled))
+        .any(|key| properties.get(key).is_some_and(filled))
     {
         return Vec::new();
     }
     PROPERTIES
         .iter()
-        .filter_map(|key| Some((key.to_string(), properties.get(*key)?.clone())))
+        .filter_map(|key| Some((key.to_string(), properties.get(key)?.clone())))
         .collect()
 }
 

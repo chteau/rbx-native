@@ -18,16 +18,16 @@ mod legacy;
 mod patch;
 mod tree;
 
+use crate::hash::FastSet;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::textures::asset_uri;
 use glam::{Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::textures::asset_uri;
 
 use super::material::{Catalog, Slot};
 use super::{Part, ResolvedInstance};
@@ -377,7 +377,7 @@ pub(crate) struct Resolution {
     /// Additive-only stand-ins for every union whose boolean failed.
     pub(crate) parts: Vec<Part>,
     /// Every union that resolved either way, whose fallback box must hide.
-    pub(crate) hidden: HashSet<Ref>,
+    pub(crate) hidden: FastSet<Ref>,
     /// One computed mesh per asset, shared by every instance of it.
     pub(crate) meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     pub(crate) instances: Vec<ResolvedInstance>,
@@ -394,7 +394,7 @@ pub(crate) struct Resolution {
 /// rebuilt, are handed straight over through `fresh_parts`.
 #[derive(Default)]
 pub(crate) struct Merged {
-    pub(crate) hidden: HashSet<Ref>,
+    pub(crate) hidden: FastSet<Ref>,
     pub(crate) meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     pub(crate) instances: Vec<ResolvedInstance>,
     /// The parts of the latest [`Merged::absorb`] alone, for the caller to
@@ -402,7 +402,7 @@ pub(crate) struct Merged {
     pub(crate) fresh_parts: Vec<Part>,
     /// Every union referent merged in so far, whichever way it resolved. What
     /// makes [`Merged::absorb`] idempotent, see its doc comment.
-    absorbed: HashSet<Ref>,
+    absorbed: FastSet<Ref>,
 }
 
 impl Merged {
@@ -429,7 +429,7 @@ impl Merged {
     pub(crate) fn absorb(&mut self, resolution: Resolution) {
         self.hidden.extend(resolution.hidden);
         self.meshes.extend(resolution.meshes);
-        let fresh: HashSet<Ref> = resolution
+        let fresh: FastSet<Ref> = resolution
             .instances
             .iter()
             .map(|instance| instance.referent)

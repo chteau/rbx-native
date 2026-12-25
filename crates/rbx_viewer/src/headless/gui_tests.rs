@@ -227,6 +227,47 @@ fn a_tree_made_moved_or_destroyed_takes_its_place_without_a_walk() {
     assert_eq!(place.patch(&mut headless), 0);
 }
 
+/// A game groups its billboards in a `ScreenGui`, and prompt cards and chat
+/// bubbles are kept that way too: each is a canvas of its own there, not
+/// part of the screen, whatever happens to it once the place is open.
+#[test]
+fn a_canvas_kept_in_a_screen_is_drawn_from_the_moment_it_comes() {
+    let mut place = place();
+    let mut headless = headless(&place.dom);
+    let shown = |headless: &Headless| headless.loaded.scene().drawn_gui_spaces().len();
+
+    let screen = place
+        .dom
+        .new_instance("ScreenGui", "Tags", Some(place.starter));
+    let tag = canvas(&mut place.dom, "BillboardGui", screen);
+    let on = Variant::Ref(place.parts[1]);
+    place.dom.set_property(tag, "Adornee", on).unwrap();
+    place.patch(&mut headless);
+    assert_eq!(shown(&headless), 3);
+
+    let label = place.dom.new_instance("TextLabel", "Name", Some(tag));
+    place
+        .dom
+        .set_property(label, "Text", Variant::String("Zed".into()))
+        .unwrap();
+    place.patch(&mut headless);
+
+    for (enabled, listed) in [(false, 2), (true, 3)] {
+        place
+            .dom
+            .set_property(tag, "Enabled", Variant::Bool(enabled))
+            .unwrap();
+        place.patch(&mut headless);
+        assert_eq!(shown(&headless), listed);
+    }
+
+    place.dom.set_parent(screen, Some(place.workspace));
+    place.patch(&mut headless);
+    place.dom.remove(screen);
+    place.patch(&mut headless);
+    assert_eq!(shown(&headless), 2);
+}
+
 #[test]
 fn a_template_kept_outside_every_tree_costs_nothing_to_write_to() {
     let mut place = place();
@@ -369,6 +410,67 @@ fn a_beam_list_is_planned_from_the_beams_found_until_one_comes_or_moves() {
     place.dom.set_class(one, "Folder").unwrap();
     patch(&mut place, &mut headless);
     assert_eq!(beams(&headless), [made]);
+}
+
+/// A game animating avatars in a shop's `ViewportFrame`s moves their
+/// parts, and writes their joints, every step: the frames are drawn where
+/// those parts are now, and none of them is planned again for it.
+#[test]
+fn a_part_moved_in_a_viewport_frame_plans_no_frame_again() {
+    let mut place = place();
+    let [screen, _] = place.screens;
+    let frames = [(); 2].map(|()| {
+        let frame = place
+            .dom
+            .new_instance("ViewportFrame", "Slot", Some(screen));
+        (frame, part(&mut place.dom, frame, 0.0))
+    });
+    let joint = place
+        .dom
+        .new_instance("Motor6D", "Waist", Some(frames[0].1));
+    place.dom.take_changes();
+    let mut headless = headless(&place.dom);
+    // Marks every planned frame: one planned again starts over.
+    let marks = |headless: &mut Headless, set: bool| {
+        let mut marks = Vec::new();
+        headless.loaded.scene_mut().each_viewport(&mut |viewport| {
+            if set {
+                viewport.meshes.joins = 99;
+            }
+            marks.push(viewport.meshes.joins);
+        });
+        marks
+    };
+    assert_eq!(marks(&mut headless, true), [99, 99]);
+
+    let moved = rbx_dom::CFrameData {
+        position: rbx_dom::Vector3Data {
+            x: 4.0,
+            y: 5.0,
+            z: 6.0,
+        },
+        rotation: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0],
+    };
+    place
+        .dom
+        .set_property(frames[0].1, "CFrame", Variant::CFrame(moved))
+        .unwrap();
+    place
+        .dom
+        .set_property(joint, "Transform", Variant::CFrame(moved))
+        .unwrap();
+    assert_eq!(place.patch(&mut headless), 0);
+    assert_eq!(marks(&mut headless, false), [99, 99]);
+    let placed = |headless: &mut Headless| {
+        let mut parts = Vec::new();
+        (headless.loaded.scene_mut())
+            .each_viewport(&mut |viewport| parts.push(viewport.parts.clone()));
+        parts
+    };
+    assert_eq!(
+        placed(&mut headless),
+        placed(&mut self::headless(&place.dom))
+    );
 }
 
 #[test]

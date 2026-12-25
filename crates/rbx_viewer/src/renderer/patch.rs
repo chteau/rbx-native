@@ -8,8 +8,10 @@ use rbx_dom::Ref;
 use super::{highlight, lighting, shadow, Renderer, World};
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
-use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene};
-use crate::textures::FaceInstance;
+use crate::scene::{
+    Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, ResolvedInstance, Scene, SpaceGui,
+};
+use crate::textures::{FaceId, FaceInstance};
 
 impl Renderer {
     /// Brings every pass in line with what `Scene::resync_part` now holds
@@ -47,10 +49,13 @@ impl Renderer {
                 self.sync_box(device, part);
                 self.selection.place(referent, part.placement());
                 self.hover.place(device, referent, part.placement());
-                self.filemesh.remove(referent);
-                self.shadows.remove_mesh_caster(referent);
-                self.highlights.remove_mesh(referent);
-                self.cues.remove_mesh(referent);
+                // A box that only moved was a box before, and no mesh.
+                if !sync.moved {
+                    self.filemesh.remove(referent);
+                    self.shadows.remove_mesh_caster(referent);
+                    self.highlights.remove_mesh(referent);
+                    self.cues.remove_mesh(referent);
+                }
                 true
             }
             Drawn::Pieces { placement, pieces } => {
@@ -83,6 +88,12 @@ impl Renderer {
             }
             Drawn::Mesh { index, placement } => {
                 let instance = &resolved.instances[*index];
+                if sync.moved && instance.is_drawn() && self.move_mesh(resolved, instance) {
+                    self.selection.place(referent, *placement);
+                    self.hover.place(device, referent, *placement);
+                    return self.highlights.sync_mesh(device, resolved, instance)
+                        && self.cues.sync_mesh(device, resolved, instance);
+                }
                 self.drop_box(whole);
                 // A mesh part keeps a placement in both outline maps, its own
                 // oriented bounding box, so it still outlines on hover and
@@ -101,6 +112,7 @@ impl Renderer {
                     return true;
                 }
                 self.refracting |= crate::scene::reads_behind(&instance.material, instance.alpha);
+                self.cutouts |= instance.material.cuts_out();
                 self.filemesh.sync(device, queue, resolved, instance)
                     && self.shadows.sync_mesh_caster(device, resolved, instance)
                     && self.highlights.sync_mesh(device, resolved, instance)
@@ -117,6 +129,28 @@ impl Renderer {
                 true
             }
         }
+    }
+
+    /// Puts a mesh that only moved where it stands now, in the batches it is
+    /// in: every limb of a crowd comes through here each frame, and what
+    /// batch it draws in was settled the last time anything else about it
+    /// changed. `false` where one of them does not have it after all.
+    fn move_mesh(&mut self, resolved: &Resolved, instance: &ResolvedInstance) -> bool {
+        (self.filemesh.moved(resolved, instance))
+            .is_some_and(|sphere| self.shadows.move_mesh_caster(instance, sphere))
+    }
+
+    /// Every opaque part, caster and decal this draws, and where.
+    #[cfg(test)]
+    pub(crate) fn drawn_records(&self) -> [Vec<String>; 5] {
+        let [meshes, shapes] = self.shadows.records();
+        [
+            self.filemesh.records(),
+            self.shaped.records(),
+            meshes,
+            shapes,
+            self.textured.records(),
+        ]
     }
 
     /// Re-uploads the vertices of `meshes`: skinned meshes `Scene::pose_skins`
@@ -138,7 +172,7 @@ impl Renderer {
         if let (true, Some(skinner)) = (resolved.skins_on_gpu, self.skinner.as_mut()) {
             for key in meshes {
                 match resolved.rigs.values().find(|rig| rig.key == *key) {
-                    Some(rig) => skinner.update(device, queue, key, rig.source(), rig.applied()),
+                    Some(rig) => skinner.update(device, key, rig.source(), rig.applied()),
                     None => skinner.remove(key),
                 }
             }
@@ -181,6 +215,7 @@ impl Renderer {
     /// added or dropped across the three passes that draw boxes.
     fn sync_box(&mut self, device: &wgpu::Device, part: &Part) {
         self.refracting |= crate::scene::reads_behind(&part.material, part.alpha);
+        self.cutouts |= part.material.cuts_out();
         self.meshes.ensure(device, part.kind);
         self.shaped.sync(device, part);
         self.translucent.sync(device, part);
@@ -213,26 +248,31 @@ impl Renderer {
         self.textured.sync(device, reference, face, resolved)
     }
 
+    /// See `textured::Textured::moved`.
+    pub(crate) fn move_face(&mut self, face: &FaceInstance) -> bool {
+        self.textured.moved(face)
+    }
+
     /// Drops one `Decal`/`Texture`'s projection, its part stopped drawing
     /// as a box, or the instance itself is gone. A no-op for a referent no
     /// batch holds.
-    pub(crate) fn remove_face(&mut self, referent: Ref) {
-        self.textured.remove(referent);
+    pub(crate) fn remove_face(&mut self, face: FaceId) {
+        self.textured.remove(face);
     }
 
     /// Uploads every instance record the edits since the last frame left
-    /// owed to a batch buffer, one write per buffer touched, see
-    /// `slots::Slots::flush`. [`Renderer::draw`] runs it before any pass
+    /// owed to a batch buffer, all of them in one go, see `slots::Gather`. [`Renderer::draw`] runs it before any pass
     /// reads a buffer; nothing else needs to.
-    pub(super) fn flush_writes(&mut self, queue: &wgpu::Queue) {
-        self.shaped.flush(queue);
-        self.shadows.flush(queue);
-        self.filemesh.flush(queue);
-        self.textured.flush(queue);
+    pub(super) fn flush_writes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.shaped.flush(&mut self.owed);
+        self.shadows.flush(&mut self.owed);
+        self.filemesh.flush(&mut self.owed);
+        self.textured.flush(&mut self.owed);
         // Every edit that moves a part, a drag, a typed `CFrame`, an undo,
         // reaches the highlight and cue masks through `sync_part` too.
-        self.highlights.flush(queue);
-        self.cues.flush(queue);
+        self.highlights.flush(&mut self.owed);
+        self.cues.flush(&mut self.owed);
+        self.owed.send(device, queue);
     }
 
     /// Applies a `Lighting`/`Atmosphere`/`Clouds`/`PostEffect` edit. The
@@ -333,6 +373,13 @@ impl Renderer {
             world.fonts,
             &quality,
         );
+    }
+
+    /// The canvases hang where `spaces` says, nothing they paint having
+    /// changed since the last [`Renderer::refresh_gui`]: `false` where the
+    /// list is not the one those canvases were baked from.
+    pub(crate) fn rehang_gui_spaces(&mut self, spaces: &[SpaceGui]) -> bool {
+        self.gui.rehang(spaces)
     }
 
     /// Re-frames on a scene whose extent moved, exactly as a rebuild does:

@@ -1,12 +1,11 @@
 //! Per-row presentation for the Output dock, split out of `output.rs` per
 //! `GUIDELINES.md` §6 once the per-kind styling and timestamp work pushed
-//! that file past its line budget: which color/icon family a [`Feedback`]
+//! that file past its line budget: which colour a [`Feedback`]
 //! maps to (see [`RowKind`]), and the `HH:MM:SS.SSS` format `output`'s
 //! `OutputEntry::timestamp_label` paints when "Show Timestamp" is on.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::assets::IconName;
 use gpui_kit::SharedString;
 
 use crate::command_bar::Feedback;
@@ -31,8 +30,8 @@ pub(super) fn format_timestamp(time: SystemTime) -> SharedString {
     SharedString::from(format!("{hours:02}:{minutes:02}:{seconds:02}.{millis:03}"))
 }
 
-/// Which color/icon family a row's [`Feedback`] maps to, Studio's Output
-/// window docs give each of its four message kinds its own color and icon.
+/// Which colour a row's [`Feedback`] maps to, Studio's Output
+/// window docs give each of its four message kinds its own colour.
 /// `Info` is `LogService`'s `MessageInfo`, what `TestService:Message` (and
 /// the engine's own notices) print in a running game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,15 +72,6 @@ impl RowKind {
         }
     }
 
-    pub(super) fn icon(self) -> IconName {
-        match self {
-            RowKind::Success => IconName::CircleCheckBig,
-            RowKind::Info => IconName::Info,
-            RowKind::Warning => IconName::CircleAlert,
-            RowKind::Error => IconName::CircleX,
-        }
-    }
-
     pub(super) fn color(self) -> RowColor {
         match self {
             RowKind::Success => RowColor::Default,
@@ -95,8 +85,6 @@ impl RowKind {
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
-
-    use gpui_kit::assets::IconName;
 
     use super::{format_timestamp, RowColor, RowKind, UNIX_EPOCH};
     use crate::command_bar::Feedback;
@@ -133,34 +121,30 @@ mod tests {
     }
 
     #[test]
-    fn success_output_maps_to_the_default_color_and_a_check_icon() {
+    fn success_output_maps_to_the_default_color() {
         let kind = RowKind::of(&output("done"));
         assert_eq!(kind, RowKind::Success);
         assert_eq!(kind.color(), RowColor::Default);
-        assert_eq!(kind.icon(), IconName::CircleCheckBig);
     }
 
     #[test]
-    fn info_maps_to_the_info_color_and_an_info_icon() {
+    fn info_maps_to_the_info_color() {
         let kind = RowKind::of(&Feedback::Info("note".to_string()));
         assert_eq!(kind, RowKind::Info);
         assert_eq!(kind.color(), RowColor::Info);
-        assert_eq!(kind.icon(), IconName::Info);
     }
 
     #[test]
-    fn warning_maps_to_the_warning_color_and_an_alert_icon() {
+    fn warning_maps_to_the_warning_color() {
         let kind = RowKind::of(&warning("careful"));
         assert_eq!(kind, RowKind::Warning);
         assert_eq!(kind.color(), RowColor::Warning);
-        assert_eq!(kind.icon(), IconName::CircleAlert);
     }
 
     #[test]
-    fn error_maps_to_the_danger_color_and_an_x_icon() {
+    fn error_maps_to_the_danger_color() {
         let kind = RowKind::of(&error("boom"));
         assert_eq!(kind, RowKind::Error);
         assert_eq!(kind.color(), RowColor::Danger);
-        assert_eq!(kind.icon(), IconName::CircleX);
     }
 }

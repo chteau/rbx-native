@@ -210,7 +210,7 @@ impl Shell {
         self.solid_toast = None;
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(made, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

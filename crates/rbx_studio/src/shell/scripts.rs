@@ -358,12 +358,14 @@ impl Shell {
         // rather than a full reload, but only if the log that write produced
         // is attached to the snapshot (see `shell::history`).
         let changes = self.dom.take_changes();
-        self.record_history_change(changes);
+        // No row shows a source, but the rows count what the log held.
+        self.sync_explorer(&changes, cx);
+        self.record_history_change(changes.clone());
         self.mark_synced(reference, text);
         // A `Source` write never goes through `reflect_changes` (it skips the
         // viewport on purpose), so Script Sync is nudged here too, the one
         // place a live script edit lands in the DOM.
-        self.forward_to_sync(cx);
+        self.forward_to_sync(&changes, cx);
         cx.notify();
     }
 

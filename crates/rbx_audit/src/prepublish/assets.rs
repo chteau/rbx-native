@@ -140,7 +140,42 @@ pub(super) fn check(
             });
         }
     }
+    findings.extend(twin_conflict(dom, db));
     findings
+}
+
+/// One finding for every ContentId whose `Content` twin holds another value
+/// (`TextureID` and `TextureContent`): Studio refuses such a place ("Content
+/// property conflict"). Both writers already save the pair agreeing, so the
+/// upload is fixed; this says which value it keeps.
+fn twin_conflict(dom: &WeakDom, db: &ReflectionDatabase) -> Option<Finding> {
+    let mut conflicts = instances(dom).flat_map(|instance| {
+        instance
+            .properties()
+            .iter()
+            .filter(|(key, _)| db.is_content_id(instance.class(), key.as_str()))
+            .filter_map(move |(key, value)| {
+                let agreed = db.agreed_twin_value(instance, key.as_str(), value)?;
+                let uri = rbx_dom::twin::twin_uri(&agreed)?.to_owned();
+                Some((instance.referent(), key.to_string(), uri))
+            })
+    });
+    let (instance, key, uri) = conflicts.next()?;
+    let others = match conflicts.count() {
+        0 => String::new(),
+        1 => " (and 1 other)".to_string(),
+        n => format!(" (and {n} others)"),
+    };
+    Some(Finding {
+        check: Check::BrokenAsset,
+        severity: Severity::Medium,
+        instance,
+        path: full_name(dom, instance),
+        line: None,
+        message: format!(
+            "`{key}` and its Content twin hold different assets{others}, which Studio refuses to open. Publishing writes `{uri}` to both."
+        ),
+    })
 }
 
 /// The property an instance needs and leaves empty, and the severity.
@@ -155,7 +190,7 @@ fn required(
     if *class == "SpecialMesh" && properties.get("MeshType") != Some(&Variant::Enum(FILE_MESH)) {
         return None;
     }
-    let filled = keys.iter().any(|key| match properties.get(*key) {
+    let filled = keys.iter().any(|key| match properties.get(key) {
         Some(Variant::Content(rbx_dom::Content::Object(_))) => true,
         Some(value) => content_uri(db, class, key, value).is_some_and(|uri| !uri.trim().is_empty()),
         None => false,

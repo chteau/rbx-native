@@ -198,8 +198,9 @@ fn offsets_take_any_number_and_cut_it() {
     assert_eq!(printed, ["{0, 1}, {0, -2}", "0, 9"]);
 }
 
-/// The bar's `InsertService:LoadAsset` and `game:GetObjects` go through the
-/// editor's model download (mocked here: asset 1 is a `Part` named `Crate`).
+/// The bar's `InsertService:LoadAsset` and `game:GetObjects` download the
+/// asset (mocked here: asset 1 is a `Part` named `Crate`, 4 an image);
+/// `LoadAsset` refuses in Studio's words.
 #[test]
 fn load_asset_and_get_objects_download_the_asset() {
     crate::plugin::world::mock_models();
@@ -208,14 +209,99 @@ fn load_asset_and_get_objects_download_the_asset() {
          print(model.ClassName, model.Name, model.Parent, model.Crate.ClassName) \
          local objects = game:GetObjects('rbxassetid://1') \
          print(#objects, objects[1].Name, objects[1].Parent) \
-         print(pcall(function() return game:GetService('InsertService'):LoadAsset(7) end))",
+         for _, id in { 7, 0, 4 } do \
+             print(pcall(function() return game:GetService('InsertService'):LoadAsset(id) end)) \
+         end \
+         print(pcall(game.GetObjects, game, 'rbxassetid://7'))",
     );
     assert_eq!(
         printed,
         [
             "Model Model nil Part",
             "1 Crate nil",
-            "false InsertService:LoadAsset() failed because HTTP 404 (Not Found)"
+            "false Request asset was not found",
+            "false Request asset was not found",
+            "false Asset is not trusted for this place",
+            "false DataModel:GetObjects() failed because HTTP 404 (Not Found)",
+        ]
+    );
+}
+
+/// An avatar builder whose models are a `Model` named `Built` with a
+/// `Humanoid`, and whose user 5 wears hat 55.
+fn mock_avatars() {
+    crate::set_avatar_builder(crate::AvatarBuilder {
+        describe: Box::new(|id| {
+            if id != 5 {
+                return Err(format!("User {id} has no avatar"));
+            }
+            let mut dom = WeakDom::new();
+            let d = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+            let hat = rbx_dom::Variant::String("55".into());
+            let _ = dom.set_property(d, "HatAccessory", hat);
+            Ok(dom)
+        }),
+        build: Box::new(|description, _, r6| {
+            let root = description.root_refs()[0];
+            assert_eq!(
+                description.get(root).unwrap().class(),
+                "HumanoidDescription"
+            );
+            let mut dom = WeakDom::new();
+            let model = dom.new_instance("Model", if r6 { "Built R6" } else { "Built" }, None);
+            dom.new_instance("Humanoid", "Humanoid", Some(model));
+            Ok(dom)
+        }),
+    });
+}
+
+/// The bar's `Players:CreateHumanoidModelFromDescription` returns a model
+/// from the editor's avatar builder, parented to nil, wearing a copy of the
+/// description.
+#[test]
+fn create_humanoid_model_from_description_builds_in_edit() {
+    mock_avatars();
+    let printed = lines(
+        "local Players = game:GetService('Players') \
+         local d = Instance.new('HumanoidDescription') d.HatAccessory = '5' \
+         local m = Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15) \
+         local applied = m.Humanoid:FindFirstChildOfClass('HumanoidDescription') \
+         print(m.Name, m.Parent, applied.HatAccessory, applied ~= d) \
+         print(Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R6).Name) \
+         print(pcall(Players.CreateHumanoidModelFromDescription, Players, nil))",
+    );
+    assert_eq!(
+        printed,
+        [
+            "Built nil 5 true",
+            "Built R6",
+            "false Argument 1 missing or nil"
+        ]
+    );
+}
+
+#[test]
+fn a_user_s_avatar_is_looked_up_and_built_in_edit() {
+    mock_avatars();
+    let printed = lines(
+        "local Players = game:GetService('Players') \
+         local d = Players:GetHumanoidDescriptionFromUserId(5) \
+         print(d.ClassName, d.Parent, d.HatAccessory) \
+         for _, name in { 'CreateHumanoidModelFromUserId', 'CreateHumanoidModelFromUserIdAsync' } do \
+             local m = Players[name](Players, 5) \
+             print(m.Name, m.Parent, m.Humanoid:FindFirstChildOfClass('HumanoidDescription').HatAccessory) \
+         end \
+         print(pcall(Players.CreateHumanoidModelFromUserId, Players, 6)) \
+         print(pcall(Players.GetHumanoidDescriptionFromUserIdAsync, Players, nil))",
+    );
+    assert_eq!(
+        printed,
+        [
+            "HumanoidDescription nil 55",
+            "Built nil 55",
+            "Built nil 55",
+            "false User 6 has no avatar",
+            "false Unable to cast nil to int64",
         ]
     );
 }

@@ -151,7 +151,7 @@ fn a_missing_script_is_created_under_its_parent() {
     assert!(!failed, "{result}");
     assert_eq!(result, "Created Shop (ModuleScript) with 1 edits applied");
     let planned = planned.unwrap();
-    assert!(planned.creates());
+    assert!(matches!(planned.target, Target::New { .. }));
     let shop = apply(&mut dom, &planned).unwrap();
     assert_eq!(dom.parent(shop), Some(service));
     let instance = dom.get(shop).unwrap();

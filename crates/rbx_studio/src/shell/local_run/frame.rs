@@ -4,6 +4,7 @@
 //! DataModel come up to date through `rbx_dom`'s snapshots (instances
 //! shared copy-on-write), never by reading the session's tree.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use rbx_dom::{CFrameData, Change, Ref, WeakDom};
@@ -59,7 +60,7 @@ pub(super) struct ViewAsk {
 /// after a join, a resync, a restart), else the frame's changes, so a big
 /// place isn't copied whole every frame.
 pub(super) enum McpTree {
-    Whole(WeakDom),
+    Whole(Box<WeakDom>),
     Changed(Vec<rbx_dom::Snapshot>),
 }
 
@@ -74,13 +75,40 @@ impl McpTree {
         frame
             .into_iter()
             .map(|(peer, tree)| match tree {
-                McpTree::Whole(dom) => (peer, dom),
+                McpTree::Whole(dom) => (peer, *dom),
                 McpTree::Changed(snapshots) => {
                     let at = trees.iter().position(|(p, _)| *p == peer);
                     let mut dom = at.map(|at| trees.swap_remove(at).1).unwrap_or_default();
                     dom.mirror(snapshots);
                     (peer, dom)
                 }
+            })
+            .collect()
+    }
+}
+
+impl McpTree {
+    /// Two steps' trees as one, for [`Frame::absorb`]: the later lists
+    /// every peer the editor keeps.
+    fn fold(earlier: Vec<(Peer, McpTree)>, later: Vec<(Peer, McpTree)>) -> Vec<(Peer, McpTree)> {
+        let mut earlier = earlier;
+        later
+            .into_iter()
+            .map(|(peer, tree)| {
+                let was = earlier.iter().position(|(p, _)| *p == peer);
+                let was = was.map(|at| earlier.swap_remove(at).1);
+                let tree = match (was, tree) {
+                    (Some(McpTree::Whole(mut dom)), McpTree::Changed(snapshots)) => {
+                        dom.mirror(snapshots);
+                        McpTree::Whole(dom)
+                    }
+                    (Some(McpTree::Changed(mut before)), McpTree::Changed(snapshots)) => {
+                        before.extend(snapshots);
+                        McpTree::Changed(before)
+                    }
+                    (_, tree) => tree,
+                };
+                (peer, tree)
             })
             .collect()
     }
@@ -126,6 +154,87 @@ pub(super) struct Frame {
     pub(super) sought: u64,
     /// What the main view's viewport gets directly, see [`Posed`].
     pub(super) pose: Option<Posed>,
+}
+
+impl Frame {
+    /// Folds `later`, the next step's frame, into this one, for an editor
+    /// that fell behind: what each says once (output, answers, events) is
+    /// kept in order, what each says of now (status, the dialog, a view's
+    /// camera) is the later's, and each slot's view shows both steps'
+    /// changes. The session keeps its clock instead of waiting for it.
+    pub(super) fn absorb(&mut self, mut later: Frame) {
+        fn joined<T>(earlier: Option<Vec<T>>, later: Option<Vec<T>>) -> Option<Vec<T>> {
+            match (earlier, later) {
+                (Some(mut a), Some(b)) => {
+                    a.extend(b);
+                    Some(a)
+                }
+                (a, b) => b.or(a),
+            }
+        }
+        self.status = later.status;
+        self.ended |= later.ended;
+        self.divergence = self.divergence.take().or(later.divergence);
+        self.restarted = later.restarted.or(self.restarted.take());
+        self.joined = joined(self.joined.take(), later.joined);
+        self.kicked.append(&mut later.kicked);
+        self.output.append(&mut later.output);
+        self.teleport = self.teleport.take().or(later.teleport);
+        self.notices.append(&mut later.notices);
+        self.dialog = later.dialog;
+        self.uplinks.append(&mut later.uplinks);
+        self.remotes.append(&mut later.remotes);
+        self.mcp = McpTree::fold(std::mem::take(&mut self.mcp), later.mcp);
+        // A stalled editor drops the sound it missed rather than play it late.
+        self.sound = later.sound.or(self.sound.take());
+        self.outgoing.append(&mut later.outgoing);
+        self.arrived.append(&mut later.arrived);
+        self.answers.append(&mut later.answers);
+        self.report = later.report.or(self.report.take());
+        self.sought = later.sought;
+        self.pose = later.pose.or(self.pose.take());
+        let mut earlier = std::mem::take(&mut self.views);
+        let mut views = Vec::with_capacity(later.views.len());
+        for view in later.views {
+            match earlier.iter().position(|v| v.slot == view.slot) {
+                Some(at) => {
+                    let mut merged = earlier.remove(at);
+                    merged.absorb(view);
+                    views.push(merged);
+                }
+                None => views.push(view),
+            }
+        }
+        earlier.extend(views);
+        self.views = earlier;
+    }
+}
+
+impl View {
+    /// [`Frame::absorb`] for one slot: the later step's changes land after
+    /// this one's, on the copy this one started over on if it did.
+    fn absorb(&mut self, mut later: View) {
+        match later.reset.take() {
+            Some(dom) => self.reset = Some(dom),
+            None => {
+                if let Some(dom) = &mut self.reset {
+                    mirror_shown(dom, &mut later.snapshots.clone());
+                }
+            }
+        }
+        self.peer = later.peer;
+        self.changes.append(&mut later.changes);
+        self.snapshots.append(&mut later.snapshots);
+        self.camera = later.camera;
+        self.mouse = later.mouse;
+        self.player_gui = later.player_gui;
+        self.core = later.core;
+        self.chat.append(&mut later.chat);
+        self.bursts.append(&mut later.bursts);
+        self.perf = later.perf.or(self.perf.take());
+        self.authority = later.authority.or(self.authority.take());
+        self.leaks = later.leaks.or(self.leaks.take());
+    }
 }
 
 /// The main view's step for the viewport's feed: the parts that moved,
@@ -193,16 +302,55 @@ pub(super) fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snaps
         .collect()
 }
 
+/// `changes` with everything under what left the game's tree (parented to
+/// nil, or under something that is) named as removed, and everything under
+/// what came back into it named as added. The log names only the top of
+/// such a subtree, while the shown copy drops the whole of it (see
+/// [`snapshots`]) and the picture takes out each instance it is told of: a
+/// script keeping a folder of parts aside left them drawn, and got the
+/// folder back empty.
+pub(super) fn whole_moves(dom: &WeakDom, changes: Vec<Change>) -> Vec<Change> {
+    let mut seen = HashSet::new();
+    let mut out = changes;
+    for at in 0..out.len() {
+        let Change::Parent { referent, old, .. } = out[at] else {
+            continue;
+        };
+        let gone = super::hidden(dom, referent);
+        // Moved within the tree: the copy has what it carries. (A parent
+        // destroyed since says nothing of where it was, so it counts as out.)
+        if !gone && old.is_some_and(|old| dom.in_tree(old)) {
+            continue;
+        }
+        let mut stack = vec![referent];
+        while let Some(at) = stack.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            for &child in dom.get(at).map(|i| i.children()).unwrap_or_default() {
+                out.push(if gone {
+                    Change::Removed(child)
+                } else {
+                    Change::Added(child)
+                });
+                stack.push(child);
+            }
+        }
+    }
+    out
+}
+
 /// `snapshots` as the copy `dom` takes them: what a script made at the
 /// root level (an `InputObject`, a service it asked for) or parented to
 /// nil stays out, as the old in-thread mirror kept it, unless the copy
-/// already has it there.
+/// already has it there. `CoreGui` comes in all the same: prompt cards and
+/// chat bubbles are in it, and left out they were never drawn.
 pub(in crate::shell) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
     for snapshot in snapshots.iter_mut() {
         let at = snapshot.referent();
         let rooted =
             dom.get(at).is_some() && dom.parent(at).is_none() && dom.root_refs().contains(&at);
-        if snapshot.at_root() && !rooted {
+        if snapshot.at_root() && !rooted && snapshot.class() != Some("CoreGui") {
             *snapshot = rbx_dom::Snapshot::absent(at);
         }
     }
@@ -491,7 +639,12 @@ impl Side {
                     };
                     (Some(dom), changes)
                 }
-                None => (None, changes_of(ask.peer)),
+                None => {
+                    let changes = changes_of(ask.peer);
+                    let left = (self.session.sim(ask.peer))
+                        .map(|sim| whole_moves(&sim.dom(), changes.clone()));
+                    (None, left.unwrap_or(changes))
+                }
             };
             if let (true, Peer::Client(i)) = (ask.clear_authority, ask.peer) {
                 self.session.clear_authority_stats(i);
@@ -600,11 +753,18 @@ impl Side {
             .iter()
             .map(|&peer| {
                 let synced = self.mcp_synced.contains(&peer);
-                let tree = match self.session.sim(peer) {
-                    Some(sim) if synced => {
-                        McpTree::Changed(snapshots(&sim.dom(), &changes_of(peer)))
+                // A view's snapshots, where one shows the same peer:
+                // the same changes on the same tree.
+                let shown = (frame.views.iter())
+                    .find(|view| view.peer == peer && view.reset.is_none())
+                    .map(|view| view.snapshots.clone());
+                let tree = match (self.session.sim(peer), shown) {
+                    (Some(_), Some(shown)) if synced => McpTree::Changed(shown),
+                    (Some(sim), _) if synced => {
+                        let dom = sim.dom();
+                        McpTree::Changed(snapshots(&dom, &whole_moves(&dom, changes_of(peer))))
                     }
-                    _ => McpTree::Whole(self.shown(peer)),
+                    _ => McpTree::Whole(Box::new(self.shown(peer))),
                 };
                 (peer, tree)
             })

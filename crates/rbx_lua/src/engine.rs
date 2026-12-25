@@ -10,7 +10,9 @@ mod attribute_types;
 pub(crate) mod changes;
 pub(crate) mod collection;
 pub(crate) mod edit;
+pub(crate) mod edit_physics;
 pub(crate) mod events;
+pub(crate) mod frame;
 pub(crate) mod json;
 pub(crate) mod parallel;
 pub(crate) mod require;
@@ -18,6 +20,7 @@ pub(crate) mod scheduler;
 pub(crate) mod signal;
 pub(crate) mod simulation;
 pub(crate) mod thread_error;
+pub(crate) mod variant_physics;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -42,12 +45,6 @@ pub(crate) trait Host {
     /// timer is then never over in the frame it was set in, so
     /// `task.wait(0)` waits for the next frame, as in Roblox.
     fn frame_clock(&self) -> bool {
-        false
-    }
-
-    /// Whether a signal calls its newest connection first, as a real
-    /// server does with immediate signals (`Wait`s count as connections).
-    fn newest_first(&self) -> bool {
         false
     }
 
@@ -94,6 +91,8 @@ pub(crate) struct Engine {
     pub(crate) scheduler: RefCell<Scheduler>,
     pub(crate) signals: RefCell<Signals>,
     pub(crate) modules: RefCell<Modules>,
+    /// Whether `TweenService` has a tween playing, which needs frames.
+    pub(crate) tweening: std::cell::Cell<bool>,
     /// Instances whose `Destroying` already fired from `Destroy` itself
     /// (see `changes::destroying`), so their `Removed` doesn't fire it again.
     pub(crate) destroyed: RefCell<std::collections::HashSet<Ref>>,
@@ -113,6 +112,7 @@ impl Engine {
             scheduler: RefCell::default(),
             signals: RefCell::default(),
             modules: RefCell::default(),
+            tweening: Default::default(),
             destroyed: RefCell::default(),
             attributes: RefCell::default(),
         })
@@ -133,5 +133,6 @@ pub(crate) fn install(lua: &Lua, engine: Rc<Engine>) -> mlua::Result<()> {
     lua.set_app_data(engine);
     simulation::install(lua);
     scheduler::install(lua)?;
-    parallel::install(lua)
+    parallel::install(lua)?;
+    crate::luau::lock_metatables(lua)
 }

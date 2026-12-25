@@ -9,7 +9,10 @@
 //!   Roblox can load (High), names an asset the asset service says doesn't
 //!   exist (High) or refuses (Medium), or is empty where the class needs it
 //!   (`MeshPart` mesh, `FileMesh` `SpecialMesh`, `Animation`: Medium;
-//!   `Sound`, `Decal`, `Texture`: Low).
+//!   `Sound`, `Decal`, `Texture`: Low). Also a ContentId whose `Content`
+//!   twin holds another asset (`TextureID` and `TextureContent`), which
+//!   Studio refuses to open (Medium, one finding with the count; the
+//!   writers save the pair agreeing, so the upload is already fixed).
 //! - **`assets-not-checked`** (Low): ids whose existence couldn't be asked
 //!   (offline, or the check was skipped).
 //! - **`deprecated-api`** (Low): `wait`, `spawn`, `delay`,

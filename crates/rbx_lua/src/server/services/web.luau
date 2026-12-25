@@ -239,6 +239,13 @@ function ASSETS.SearchAudioAsync(_, params)
 	end)
 end
 
+-- What Studio says for an asset it won't load, with no method named.
+local REFUSALS = {
+	["Request asset was not found"] = true,
+	["Requester does not have permission for Asset."] = true,
+	["Asset is not trusted for this place"] = true,
+}
+
 -- A model asset, its roots under a Model (as Roblox wraps them).
 local function loadAsset(method, assetId, missing)
 	assetId = int64(assetId)
@@ -247,7 +254,8 @@ local function loadAsset(method, assetId, missing)
 	end
 	local ok, token = pcall(host.download_asset, assetId)
 	if not ok then
-		fail(method .. " failed because " .. tostring(token))
+		local why = tostring(token)
+		fail(if REFUSALS[why] then why else method .. " failed because " .. why)
 	end
 	return host.model_of_download(token, "Model")
 end
@@ -377,7 +385,14 @@ end
 local INSERT = {}
 
 function INSERT.LoadAsset(_, assetId)
-	return loadAsset("InsertService:LoadAsset()", assetId)
+	return loadAsset("InsertService:LoadAsset()", assetId, "Request asset was not found")
+end
+
+function INSERT.CreateMeshPartAsync(_, meshId, collisionFidelity, renderFidelity)
+	return game:GetService("AssetService"):CreateMeshPartAsync(Content.fromUri(meshId), {
+		CollisionFidelity = collisionFidelity,
+		RenderFidelity = renderFidelity,
+	})
 end
 
 function INSERT.LoadAssetVersion(_, versionId)

@@ -43,3 +43,39 @@ fn a_sphere_of_points_is_closed_and_outward() {
     let volume = hull.volume();
     assert!(volume > 4.0 && volume < 4.0 * std::f64::consts::PI / 3.0);
 }
+
+/// Thin, nearly flat slivers, like the convex pieces of a feathered model:
+/// rounding there once left a face the walk round the horizon met twice.
+#[test]
+fn slivers_have_closed_hulls_too() {
+    let mut seed = 7u64;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut made = 0;
+    for round in 0..20_000 {
+        let thin = 10f64.powf(-3.0 - random() * 3.0);
+        let points: Vec<DVec3> = (0..6 + round % 20)
+            .map(|_| {
+                let (x, y) = ((random() * 4.0).round() / 4.0, random());
+                DVec3::new(x, y, x * 0.37 - y * 0.21 + (random() - 0.5) * thin)
+            })
+            .collect();
+        let Some(hull) = Hull::new(&points) else {
+            continue;
+        };
+        made += 1;
+        let mut edges = std::collections::HashSet::new();
+        for &[a, b, c] in &hull.triangles {
+            for edge in [(a, b), (b, c), (c, a)] {
+                assert!(edges.insert(edge), "round {round}: an edge twice");
+            }
+        }
+        assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
+        assert_eq!(hull.triangles.len(), 2 * hull.points.len() - 4);
+    }
+    assert!(made > 19_990, "{made}");
+}

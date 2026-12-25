@@ -695,6 +695,35 @@ fn a_layered_garment_follows_the_part_it_wraps() {
     assert!(resolved.rigs.get(&HANDLE).is_some_and(Rig::wraps));
 }
 
+#[test]
+fn a_garment_landing_mid_pose_is_fitted_to_the_body_at_rest() {
+    let mut dom = dressed_arm();
+    let mut plan = planned(&dom);
+    let meshes = HashMap::from([
+        (AssetRef::Id(30), points(&[[0.0; 3]])),
+        (AssetRef::Id(31), points(&column(0.0, -1.0, 1.0, 0.25))),
+        (AssetRef::Id(32), points(&column(0.5, -2.0, 2.0, 0.5))),
+        (AssetRef::Id(33), points(&column(0.0, -2.0, 2.0, 0.25))),
+    ]);
+    let fitted = |plan: &Plan| {
+        let resolved = resolve(plan, meshes.clone(), HashMap::new()).0;
+        resolved.rigs[&HANDLE].source().clone()
+    };
+    let rest = fitted(&plan);
+
+    dom.get_mut(LOWER)
+        .unwrap()
+        .properties_mut()
+        .insert("CFrame".into(), cframe(Vec3::new(1.0, 5.0, 0.0), QUARTER_Z));
+    plan.poses.track(&dom, LOWER);
+    plan.entries = planned(&dom).entries;
+    let posed = fitted(&plan);
+    assert!(
+        Arc::ptr_eq(&rest, &posed),
+        "the fit it had, its skin does the bending"
+    );
+}
+
 /// Half a turn about +Y, row-major.
 const HALF_Y: [f32; 9] = [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0];
 
@@ -714,7 +743,7 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     let mut plan = planned(&dom);
     let poses = &mut plan.poses;
     assert!(
-        poses.rejoint(&dom, &database, elbow).is_none(),
+        !poses.rejoint(&dom, &database, MODEL),
         "an untouched joint moves no rest"
     );
 
@@ -728,12 +757,13 @@ fn a_part_turned_with_its_joint_rests_where_it_now_stands() {
     motor.insert("C1".into(), cframe(Vec3::ZERO, HALF_Y));
     poses.track(&dom, LOWER);
 
-    assert_eq!(poses.rejoint(&dom, &database, elbow), Some(MODEL));
+    assert_eq!(poses.rig_of(&dom, &database, elbow), Some(MODEL));
+    assert!(poses.rejoint(&dom, &database, MODEL));
     let now = poses.current(LOWER).unwrap();
     assert!(poses.rest[&LOWER].abs_diff_eq(now, 1e-5), "{now}");
     assert!(
         poses.rest[&UPPER].abs_diff_eq(poses.current(UPPER).unwrap(), 1e-5),
         "the part no joint drives keeps its rest"
     );
-    assert!(poses.rejoint(&dom, &database, elbow).is_none());
+    assert!(!poses.rejoint(&dom, &database, MODEL));
 }

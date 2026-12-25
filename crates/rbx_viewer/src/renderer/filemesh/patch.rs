@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use rbx_dom::Ref;
 
+use super::super::cull::Sphere;
 use super::super::skinning::Layout;
 use super::pipelines::Skin;
 use super::vertex::{AppearanceVertex, TexturedVertex};
@@ -56,6 +57,25 @@ impl FileMeshes {
         }
     }
 
+    /// [`FileMeshes::sync`] for an instance that only moved since this pass
+    /// last had it, which is then in the batch it belongs in already. `None`
+    /// where neither pass holds it, otherwise its sphere where it is now.
+    pub(in crate::renderer) fn moved(
+        &mut self,
+        resolved: &Resolved,
+        instance: &ResolvedInstance,
+    ) -> Option<Sphere> {
+        let sphere = self.extents.sphere(resolved, instance);
+        if (self.opaque).rewrite(instance.referent, raw(instance), sphere) {
+            return Some(sphere);
+        }
+        let batch = *self.blended_index.get(&instance.referent)?;
+        let held =
+            (self.blended[batch].items.iter_mut()).find(|(held, ..)| *held == instance.referent)?;
+        *held = (instance.referent, center(instance), raw(instance), sphere);
+        Some(sphere)
+    }
+
     /// Drops an instance the scene no longer draws at all (it turned fully
     /// transparent, or is gone); a no-op for one neither pass held.
     pub(in crate::renderer) fn remove(&mut self, referent: Ref) {
@@ -66,8 +86,8 @@ impl FileMeshes {
     /// Uploads what the edits since the last frame owe the opaque batches,
     /// see `slots::Slots::flush`. The blended batches re-upload every frame
     /// regardless (see `FileMeshes::prepare`).
-    pub(in crate::renderer) fn flush(&mut self, queue: &wgpu::Queue) {
-        self.opaque.flush(queue);
+    pub(in crate::renderer) fn flush(&mut self, owed: &mut crate::renderer::slots::Gather) {
+        self.opaque.flush(owed);
     }
 
     /// Re-uploads the vertices of every batch drawing one of `meshes` from
@@ -102,6 +122,75 @@ impl FileMeshes {
                 queue.write_buffer(&geometry.vertices, 0, &bytes);
             }
         }
+    }
+
+    /// Takes on the appearances `resolved` has gained since the last build,
+    /// which come after those already uploaded.
+    pub(in crate::renderer) fn hold_appearances(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        resolved: &Resolved,
+    ) {
+        if self.appearances.len() == resolved.appearances.len() {
+            return;
+        }
+        let binding = Binding {
+            layout: &self.appearance_layout,
+            sampler: &self.sampler,
+            max_size: self.texture_max_size,
+        };
+        self.appearances.rebuild(device, queue, binding, resolved);
+    }
+
+    /// Uploads `meshes` again for the batches already drawing them: their
+    /// keys stand for another shape now.
+    pub(in crate::renderer) fn reshape(
+        &mut self,
+        device: &wgpu::Device,
+        resolved: &Resolved,
+        meshes: &[rbx_assets::AssetRef],
+    ) {
+        self.extents.forget(meshes);
+        let fresh = |key: &GroupKey, geometry: &Geometry| {
+            let changed = meshes.contains(&key.mesh);
+            let mesh = changed.then(|| resolved.meshes.get(&key.mesh)).flatten()?;
+            Some(build(device, &key.mesh, mesh, geometry.skin))
+        };
+        self.opaque.refit(fresh);
+        for blended in &mut self.blended {
+            if let Some(geometry) = fresh(&blended.key, &blended.geometry) {
+                blended.geometry = geometry;
+            }
+        }
+    }
+
+    /// Drops the batches nothing is drawn with any more, and their images.
+    pub(in crate::renderer) fn sweep(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.opaque.sweep();
+        self.blended.retain(|blended| !blended.items.is_empty());
+        self.blended_index.clear();
+        for (batch, blended) in self.blended.iter().enumerate() {
+            let referents = blended.items.iter().map(|(referent, ..)| *referent);
+            self.blended_index
+                .extend(referents.map(|referent| (referent, batch)));
+        }
+        self.order.clear();
+        let opaque = self.opaque.groups().iter().map(|group| group.extra.skin);
+        let blended = self.blended.iter().map(|blended| blended.geometry.skin);
+        let used = opaque
+            .chain(blended)
+            .filter_map(|skin| match skin {
+                Skin::Image(slot) => Some(slot),
+                _ => None,
+            })
+            .collect();
+        let binding = Binding {
+            layout: &self.image_layout,
+            sampler: &self.sampler,
+            max_size: self.texture_max_size,
+        };
+        self.images.sweep((device, queue), binding, &used);
     }
 
     /// Every vertex buffer drawing one of the meshes, with where its

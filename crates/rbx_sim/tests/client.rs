@@ -1,6 +1,8 @@
 //! Play (local)'s client half: input through `ContextActionService` and
 //! `UserInputService`, our default controls and camera.
 
+mod common;
+
 use rbx_dom::{Variant, WeakDom};
 use rbx_sim::{conformance, Input, MouseBehavior, Session, Simulation};
 
@@ -88,6 +90,35 @@ fn root(sim: &Play) -> [f32; 3] {
 
 fn lines(sim: &mut Play) -> Vec<String> {
     sim.take_output().lines().to_vec()
+}
+
+/// `StarterPlayer.LoadCharacterAppearance` off (Studio 0.751): a grey body
+/// with no colours or clothes of its own, and no `CharacterAppearanceLoaded`.
+#[test]
+fn a_character_without_its_appearance_is_grey() {
+    let mut place = place(
+        r#"
+        local player = game:GetService("Players").LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        player.CharacterAppearanceLoaded:Connect(function() print("loaded") end)
+        task.wait(0.5)
+        local head = character:WaitForChild("Head").Color
+        print(math.round(head.R * 255), math.round(head.G * 255), math.round(head.B * 255))
+        print(character:FindFirstChildOfClass("BodyColors"))
+        print(player:HasAppearanceLoaded())
+        "#,
+    );
+    let starter = *place
+        .root_refs()
+        .iter()
+        .find(|r| place.get(**r).is_some_and(|i| i.class() == "StarterPlayer"))
+        .expect("StarterPlayer");
+    let _ = place.set_property(starter, "LoadCharacterAppearance", Variant::Bool(false));
+    let mut sim = Play::new(place);
+    sim.run_for(1.5);
+    let mut printed = lines(&mut sim);
+    printed.retain(|l| !common::animation_warning(l));
+    assert_eq!(printed, ["163 162 165", "nil", "true"]);
 }
 
 #[test]

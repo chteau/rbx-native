@@ -489,7 +489,7 @@ impl Shell {
         let model = build_rig(&mut self.dom, &options, workspace);
         let origin = root_pivot(&self.dom, model).map(|at| at - cut.root);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(vec![model], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

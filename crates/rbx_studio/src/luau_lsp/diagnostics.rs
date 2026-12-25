@@ -23,6 +23,8 @@ pub(crate) fn parse(reply: &Value, mirror: &Mirror) -> Vec<(Ref, Vec<Diagnostic>
             let script = mirror.script_at(&path)?;
             let mut problems: Vec<Diagnostic> =
                 serde_json::from_value(report["items"].clone()).ok()?;
+            let source = mirror.source_of(script).unwrap_or_default();
+            problems.retain(|problem| !wrong_about_exports(problem, source));
             problems
                 .sort_by_key(|problem| (problem.range.start.line, problem.range.start.character));
             (!problems.is_empty()).then_some((script, problems))
@@ -31,6 +33,30 @@ pub(crate) fn parse(reply: &Value, mirror: &Mirror) -> Vec<(Ref, Vec<Diagnostic>
     scripts.sort_by_key(|(script, _)| *script);
     scripts
 }
+
+/// What the server gets wrong about a module with `export local`, `export
+/// const` or `export function` (its 1.70): each value counts as unused in
+/// its own module, and two such modules that require each other are an error
+/// although it's what they are for. A cycle that really can't work comes
+/// with the list of the modules to change.
+fn wrong_about_exports(problem: &Diagnostic, source: &str) -> bool {
+    if problem.message.contains(CYCLE) {
+        return problem.message.trim_end().ends_with(CYCLE);
+    }
+    // The lint's name starts the message; its code is only a number.
+    let unused = ["LocalUnused: ", "FunctionUnused: "]
+        .iter()
+        .any(|lint| problem.message.starts_with(lint));
+    let line = || source.lines().nth(problem.range.start.line as usize);
+    unused
+        && line().is_some_and(|line| {
+            let first = line.split_whitespace().next();
+            first == Some("export")
+        })
+}
+
+const CYCLE: &str =
+    "Cyclic dependencies are only supported if all modules in the cycle use 'export' syntax";
 
 /// Loren's duplicate-name warnings for every script of `dom`, in the same
 /// shape as the server's problems (columns are bytes into the line, like the

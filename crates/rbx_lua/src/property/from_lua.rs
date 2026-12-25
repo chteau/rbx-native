@@ -7,8 +7,10 @@ use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
 use crate::datatypes::color3::LuaColor3;
 use crate::datatypes::content::{LuaContent, Source};
+use crate::datatypes::extra::LuaRay;
 use crate::datatypes::font::LuaFont;
 use crate::datatypes::misc::{LuaBrickColor, LuaNumberRange, LuaUDim, LuaUDim2, LuaVector2};
+use crate::datatypes::params::region::{LuaAxes, LuaFaces};
 use crate::datatypes::physical_properties::LuaPhysicalProperties;
 use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{LuaColorSequence, LuaNumberSequence};
@@ -19,11 +21,7 @@ use crate::lua_enum::LuaEnumItem;
 fn type_error(name: &str, expected: &str, value: &Value) -> mlua::Error {
     mlua::Error::runtime(format!(
         "Unable to assign property {name}. {expected} expected, got {}",
-        // Luau splits numbers into two value types; scripts only know "number".
-        match value {
-            Value::Integer(_) => "number",
-            other => other.type_name(),
-        }
+        crate::datatypes::typeof_name(value)
     ))
 }
 
@@ -37,7 +35,8 @@ fn number(name: &str, value: &Value) -> Result<f64> {
             .to_str()
             .ok()
             .and_then(|text| text.trim().parse().ok())
-            .ok_or_else(|| type_error(name, "number", value)),
+            // One that doesn't raises nothing in Studio 0.751 either.
+            .map_or(Ok(0.0), Ok),
         other => Err(type_error(name, "number", other)),
     }
 }
@@ -84,10 +83,10 @@ pub(crate) fn lua_to_variant(
         "bool" => match value {
             Value::Boolean(flag) => Ok(Variant::Bool(*flag)),
             Value::Nil => Ok(Variant::Bool(false)),
-            // A string is taken too (`Anchored = "yes"` raises nothing in
-            // Studio 0.751); what it reads back was not measured, and
-            // ours goes by Luau's truthiness.
-            Value::String(_) => Ok(Variant::Bool(true)),
+            // A string or a number is taken too (`Anchored = "yes"` and
+            // `Anchored = 1` raise nothing in Studio 0.751); what they read
+            // back was not measured, and ours goes by Luau's truthiness.
+            Value::String(_) | Value::Integer(_) | Value::Number(_) => Ok(Variant::Bool(true)),
             other => Err(type_error(name, "boolean", other)),
         },
         // A ContentId (`Decal.Texture`) is the asset URI as a plain string,
@@ -100,18 +99,20 @@ pub(crate) fn lua_to_variant(
         },
         "float" => Ok(Variant::Float32(number(name, value)? as f32)),
         "double" => Ok(Variant::Float64(number(name, value)?)),
-        // A fraction rounds, half away from zero (`IntValue.Value = 2.7`
-        // reads 3).
-        "int" => Ok(Variant::Int32(number(name, value)?.round() as i32)),
+        // A fraction is cut off (`ZIndex = 2.7` reads 2, `-2.7` reads -2),
+        // but an `IntValue`, the one `int64` a script writes, rounds half
+        // away from zero (2.7 reads 3).
+        "int" => Ok(Variant::Int32(number(name, value)? as i32)),
         "int64" => Ok(Variant::Int64(number(name, value)?.round() as i64)),
-        "Vector3" => Ok(Variant::Vector3(
-            datatype::<LuaVector3>(name, "Vector3", value)?.0,
-        )),
+        "Vector3" => match LuaVector3::of(value) {
+            Some(v) => Ok(Variant::Vector3(v.0)),
+            None => Err(type_error(name, "Vector3", value)),
+        },
         "Vector2" => Ok(Variant::Vector2(
             datatype::<LuaVector2>(name, "Vector2", value)?.0,
         )),
         "CFrame" => Ok(Variant::CFrame(
-            datatype::<LuaCFrame>(name, "CFrame", value)?.0,
+            datatype::<LuaCFrame>(name, "CoordinateFrame", value)?.0,
         )),
         "Color3" => Ok(Variant::Color3(
             datatype::<LuaColor3>(name, "Color3", value)?.0,
@@ -131,6 +132,19 @@ pub(crate) fn lua_to_variant(
         )),
         "ColorSequence" => Ok(Variant::ColorSequence(
             datatype_clone::<LuaColorSequence>(name, "ColorSequence", value)?.0,
+        )),
+        "Ray" => {
+            let ray = datatype::<LuaRay>(name, "Ray", value)?;
+            Ok(Variant::Ray {
+                origin: ray.origin,
+                direction: ray.direction,
+            })
+        }
+        "Faces" => Ok(Variant::Faces(
+            datatype::<LuaFaces>(name, "Faces", value)?.saved(),
+        )),
+        "Axes" => Ok(Variant::Axes(
+            datatype::<LuaAxes>(name, "Axes", value)?.saved(),
         )),
         "Rect" => Ok(Variant::Rect(datatype::<LuaRect>(name, "Rect", value)?.0)),
         "PhysicalProperties" => match value {
@@ -178,15 +192,36 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
         Value::UserData(data) => {
             let item = data
                 .borrow::<LuaEnumItem>()
-                .map_err(|_| type_error(name, &format!("Enum.{enum_name}"), value))?;
+                .map_err(|_| type_error(name, "EnumItem, number, or string", value))?;
             if item.enum_name() != enum_name {
-                return Err(type_error(name, &format!("Enum.{enum_name}"), value));
+                return Err(mlua::Error::runtime(format!(
+                    "Unable to assign property {name}. EnumItem of type {enum_name} expected, \
+                     got an EnumItem of type {}",
+                    item.enum_name()
+                )));
             }
             Ok(Variant::Enum(item.value()))
         }
-        // Roblox accepts the ordinal and the item name as well as the EnumItem.
-        Value::Integer(ordinal) => Ok(Variant::Enum(*ordinal as u32)),
-        Value::Number(ordinal) => Ok(Variant::Enum(*ordinal as u32)),
+        // Roblox accepts the ordinal and the item name as well as the EnumItem,
+        // but only an ordinal the enum has. A fraction is cut to a whole
+        // number first, and one that isn't a number is 0.
+        Value::Integer(_) | Value::Number(_) => {
+            let ordinal = match value {
+                Value::Integer(n) => *n as f64,
+                Value::Number(n) => *n,
+                _ => f64::NAN,
+            };
+            let ordinal = ordinal as i32;
+            u32::try_from(ordinal)
+                .ok()
+                .filter(|n| ctx.database().enum_name(enum_name, *n).is_some())
+                .map(Variant::Enum)
+                .ok_or_else(|| {
+                    mlua::Error::runtime(format!(
+                        "Unable to assign property {name}. Invalid value {ordinal} for enum {enum_name}"
+                    ))
+                })
+        }
         Value::String(text) => {
             let item = text.to_str()?.to_string();
             ctx.database()
@@ -199,7 +234,7 @@ fn enum_variant(ctx: &Ctx, name: &str, enum_name: &str, value: &Value) -> Result
                     ))
                 })
         }
-        other => Err(type_error(name, &format!("Enum.{enum_name}"), other)),
+        other => Err(type_error(name, "EnumItem, number, or string", other)),
     }
 }
 

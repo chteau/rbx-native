@@ -1,13 +1,13 @@
 //! The frame loop: scripts and physics stepped together.
 
 use std::cell::{Ref as CellRef, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Event, Physics, ServerVm};
 use rbx_lua::Output;
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashSet as HashSet;
 
 use crate::animation::TrackOp;
 use crate::humanoid::State;
@@ -56,6 +56,8 @@ const STRUCTURAL: &[&str] = &[
     "CanTouch",
     "Massless",
     "Material",
+    "MaterialVariant",
+    "MaterialVariantSerialized",
     "CustomPhysicalProperties",
     "CollisionGroup",
     "CollisionGroupId",
@@ -102,6 +104,7 @@ pub struct Simulation {
     view_changes: Option<Vec<Change>>,
     /// The same, kept for a recording's frame hashes.
     traced: Option<Vec<Change>>,
+    paths: crate::replay::PathBook,
     /// While a replicated tree arrives: the roots whose scripts start once
     /// all of it is here (see [`Simulation::hold_scripts`]).
     held_scripts: Option<Vec<Ref>>,
@@ -117,8 +120,21 @@ pub struct Simulation {
     costs: crate::profile::Costs,
     /// See [`Simulation::set_pacing`].
     pacing: Pacing,
-    /// How long the last step took, when it overran its frame.
+    /// The tape of a run whose clocks move with its frames, see
+    /// [`Simulation::set_stepped_clock`].
+    stepped: Option<rbx_lua::tape::Tape>,
+    /// How long the last frame lasted, when it overran.
     overran: Option<f64>,
+    /// What the session's other peers took between this one's last step
+    /// and this one, under wall clock pacing: a frame lasts the whole
+    /// session's step, not this peer's share of it (see
+    /// [`crate::Session::step`]).
+    pub(crate) others: std::time::Duration,
+    /// How long this peer's own last step took.
+    pub(crate) last_wall: std::time::Duration,
+    /// The fraction of a frame an overrun left over, so frames of 25 ms
+    /// move the world 25 ms each on average, not 1/60 s or 2/60 s.
+    owed: f64,
     /// `leaderstats` values renamed after they arrived (a server script's
     /// `Instance.new(class, folder)` then `.Name =`): the player list sorts
     /// those by name (live probe: Delta, Bravo, Charlie, Alpha made that
@@ -193,6 +209,7 @@ impl Simulation {
             output: Output::default(),
             view_changes: None,
             traced: None,
+            paths: Default::default(),
             held_scripts: None,
             inputs: None,
             role: Role::Server,
@@ -200,8 +217,12 @@ impl Simulation {
             overruled: Vec::new(),
             costs: Default::default(),
             pacing: Pacing::Fixed,
+            stepped: None,
             overran: None,
-            renamed_stats: HashSet::new(),
+            others: std::time::Duration::ZERO,
+            last_wall: std::time::Duration::ZERO,
+            owed: 0.0,
+            renamed_stats: HashSet::default(),
             locales: (None, Vec::new()),
             facing: Vec::new(),
             resimulating: false,
@@ -435,10 +456,11 @@ impl Simulation {
         // `C0`/`C1` scripts set there hold, their `Transform` gives way to
         // the animators'. The view poses from the `Transform`s it has, so
         // those scripts wrote follow the animators' there too.
+        let own = self.played();
         let scripted: Vec<Ref> = {
             let mut dom = self.dom.borrow_mut();
             let shared = self.shared.borrow();
-            shared.animations.repose(&mut dom);
+            shared.animations.repose(&mut dom, own);
             let scripted = shared.animations.scripted.iter().copied();
             scripted.filter(|r| dom.get(*r).is_some()).collect()
         };
@@ -486,6 +508,7 @@ impl Simulation {
                     .find(|c| dom.get(*c).is_some_and(|i| i.class() == "PlayerGui"))
             });
             if let Some(root) = root {
+                shared.gui.add_core_screens(&mut dom, root);
                 shared.gui.relayout(&mut dom, self.db, root);
             }
         }
@@ -792,6 +815,7 @@ impl Simulation {
                 &|from, to, parts| {
                     let filter = rbx_lua::server::QueryFilter {
                         parts,
+                        under: Default::default(),
                         include: false,
                         respect_can_collide: false,
                         collision_group: "Default".into(),
@@ -1176,7 +1200,7 @@ impl Simulation {
 
     /// Where avatars come from (`GetHumanoidDescriptionFromUserId`,
     /// `ApplyDescription`).
-    pub fn set_avatars(&mut self, avatars: std::rc::Rc<dyn Avatars>) {
+    pub fn set_avatars(&mut self, avatars: std::sync::Arc<dyn Avatars>) {
         self.shared.borrow_mut().players.avatars = Some(avatars);
     }
 
@@ -1194,6 +1218,12 @@ impl Simulation {
             player,
             crate::humanoid::reference(&dom, player, "Character"),
         ))
+    }
+
+    /// The character this client plays.
+    fn played(&self) -> Option<Ref> {
+        let client = self.role == Role::Client;
+        client.then(|| self.local_player())?.and_then(|(_, c)| c)
     }
 
     /// Starts every script the server would run, in tree order, and runs
@@ -1271,10 +1301,29 @@ impl Simulation {
         }
     }
 
-    /// The changes since the last call, as [`Simulation::take_view_changes`]
-    /// has them, for a recording's frame hashes.
-    pub(crate) fn take_trace(&mut self) -> Vec<Change> {
-        self.traced.as_mut().map(std::mem::take).unwrap_or_default()
+    /// What this frame did, for a recording's hash of it: the changes since
+    /// the last call, as [`Simulation::take_view_changes`] has them, and
+    /// where physics left the moving parts.
+    pub(crate) fn trace_frame(&mut self) -> crate::replay::Traced {
+        let changes = self.traced.as_mut().map(std::mem::take);
+        crate::replay::Traced::read(
+            &self.dom.borrow(),
+            &mut self.paths,
+            changes.unwrap_or_default(),
+            self.world.moving_parts(),
+        )
+    }
+
+    /// Every clock scripts can read (`os.clock`, `tick`, `os.time`) moves
+    /// with the frames, 1/60 s each, and `math.random` draws from `seed`.
+    pub(crate) fn set_stepped_clock(&mut self, seed: u32) {
+        let tape = rbx_lua::tape::Tape::stepped(seed);
+        match self.vm.set_tape(tape.clone()) {
+            Ok(()) => self.stepped = Some(tape),
+            Err(err) => self
+                .output
+                .push_text(rbx_lua::LineKind::Error, err.to_string()),
+        }
     }
 
     /// Record or replay: the clock, randomness and the web's answers go
@@ -1288,6 +1337,8 @@ impl Simulation {
         let mut shared = self.shared.borrow_mut();
         shared.players.tape = Some(tape);
         shared.sounds.gate = Some(gate.clone());
+        shared.players.jobs.gate = Some(gate.clone());
+        shared.fetches.gate = Some(gate.clone());
         shared.animations.gate = Some(gate.clone());
         shared.images.gate = Some(gate.clone());
         shared.videos.gate = Some(gate);
@@ -1336,6 +1387,9 @@ impl Simulation {
     /// (after `Heartbeat`: the TouchedOrder golden), the deferred queue.
     pub fn step(&mut self) {
         let step_started = std::time::Instant::now();
+        if let Some(tape) = &self.stepped {
+            tape.advance(1.0 / FRAME_HZ);
+        }
         let script_before = self.vm.profiler().borrow().script_time();
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
@@ -1344,13 +1398,24 @@ impl Simulation {
         if self.inputs.is_some() {
             self.gui_layout();
         }
+        crate::laps::lap("edits and gui");
         // After a frame that overran (wall clock pacing only), the step
         // the events report is the frame's real length, while the world
         // moves on at most `CATCH_UP` frames: the rest is skipped (the
         // FrameOverrun golden: a 2 s stall reports dt 2.0, time() and
         // physics move 0.05 s).
         let (dt, frames) = match self.overran.take() {
-            Some(wall) => (wall, ((wall * FRAME_HZ).round() as u64).clamp(1, CATCH_UP)),
+            Some(wall) => {
+                let owed = wall * FRAME_HZ + self.owed;
+                let frames = (owed as u64).clamp(1, CATCH_UP);
+                // Past the catch-up cap the rest is skipped, not owed.
+                self.owed = if owed < (CATCH_UP + 1) as f64 {
+                    owed - frames as f64
+                } else {
+                    0.0
+                };
+                (wall, frames)
+            }
             None => (1.0 / FRAME_HZ, 1),
         };
         let world_dt = frames as f64 / FRAME_HZ;
@@ -1378,14 +1443,18 @@ impl Simulation {
         let changes = self.vm.tween_step(world_dt);
         self.apply(changes);
         self.sound_step(world_dt);
+        crate::laps::lap("tweens and sound");
         self.fire(Event::RunService("PreAnimation", vec![dt]));
+        crate::laps::lap("scripts");
         self.animate(world_dt);
+        crate::laps::lap("animations");
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
         // CPU time, not wall: the radius follows what the step costs, not
         // how busy the rest of the machine is.
         let simulation_started = rbx_lua::profiler::thread_cpu();
         self.simulation_phase(started, dt);
+        crate::laps::lap("scripts");
 
         let physics_started = std::time::Instant::now();
         let mut touches = Vec::new();
@@ -1393,22 +1462,28 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
-        self.radius
-            .step((rbx_lua::profiler::thread_cpu() - simulation_started).as_secs_f64());
+        let spent = (rbx_lua::profiler::thread_cpu() - simulation_started)
+            .saturating_sub(self.world.take_solver_cpu());
+        self.radius.step(spent.as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
         self.fire(Event::RunService("Heartbeat", vec![dt]));
+        crate::laps::lap("scripts");
         self.fire_touches(touches);
+        crate::laps::lap("touched");
         self.resume();
+        crate::laps::lap("scripts");
         self.collect_output();
         self.client_frame(dt);
         self.vm.leak_tick();
+        crate::laps::lap("client frame");
         let wall = step_started.elapsed();
         self.costs.total += wall;
+        self.last_wall = wall;
         let length = match self.pacing {
             Pacing::Fixed => None,
-            Pacing::Wall => Some(wall),
+            Pacing::Wall => Some(wall + std::mem::take(&mut self.others)),
             Pacing::Scripts => Some(
                 self.vm
                     .profiler()
@@ -1437,6 +1512,8 @@ impl Simulation {
         self.pacing = pacing;
         let _ = self.vm.set_cpu_clock(pacing == Pacing::Scripts);
         self.overran = None;
+        self.others = std::time::Duration::ZERO;
+        self.owed = 0.0;
     }
 
     /// `game:IsLoaded()`; turning it on fires `game.Loaded`.
@@ -1561,12 +1638,9 @@ impl Simulation {
     /// to rest since (`last`), at rest: the others' copies stop too. One
     /// handed to another peer meanwhile didn't stop: its new owner carries
     /// on from the velocities already sent.
-    pub(crate) fn moved_parts_since(
-        &self,
-        last: &mut std::collections::HashSet<Ref>,
-    ) -> Vec<Placed> {
+    pub(crate) fn moved_parts_since(&self, last: &mut HashSet<Ref>) -> Vec<Placed> {
         let mut moved = self.moved_parts();
-        let now: std::collections::HashSet<Ref> = moved.iter().map(|p| p.part).collect();
+        let now: HashSet<Ref> = moved.iter().map(|p| p.part).collect();
         let stopped: Vec<Ref> = last
             .difference(&now)
             .copied()
@@ -1690,10 +1764,16 @@ impl Simulation {
     pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
         let unsat = {
             let mut shared = self.shared.borrow_mut();
-            let Some(c) = shared.humanoids.characters.get(&humanoid) else {
+            let Some(c) = shared.humanoids.characters.get_mut(&humanoid) else {
                 return;
             };
-            if c.state == state || !self.world.is_remote(c.root) {
+            if state == State::Seated {
+                c.seated_here = false;
+            }
+            // Seated here, the owner still reporting what it was doing
+            // before `Sit` reached it: Roblox's client takes the seat too.
+            let stale = c.seated_here && c.state == State::Seated && state != State::Dead;
+            if c.state == state || !self.world.is_remote(c.root) || stale {
                 return;
             }
             // Its owner jumped it out of a seat: the server's seat lets go
@@ -1772,7 +1852,7 @@ impl Simulation {
     /// body made dynamic or kinematic as its owner says.
     fn sync_ownership(&mut self) {
         if self.role == Role::Server && !self.server_authority() {
-            let characters: Vec<(Ref, std::collections::HashSet<Ref>, [f64; 3])> = {
+            let characters: Vec<(Ref, HashSet<Ref>, [f64; 3])> = {
                 let dom = self.dom.borrow();
                 let shared = self.shared.borrow();
                 shared
@@ -1813,10 +1893,19 @@ impl Simulation {
                 Some(Variant::Float64(v)) => Some(*v),
                 _ => None,
             };
+            // Asked once per assembly a player could own: read once here.
+            let reaches: Vec<(Ref, f64)> = (characters.iter())
+                .map(|(player, _, _)| {
+                    let max = number(*player, "MaximumSimulationRadius")
+                        .unwrap_or(crate::ownership::REACH);
+                    let reach = number(*player, "SimulationRadius").unwrap_or(max).min(max);
+                    (*player, reach)
+                })
+                .collect();
             let reach = |player: Ref| {
-                let max =
-                    number(player, "MaximumSimulationRadius").unwrap_or(crate::ownership::REACH);
-                number(player, "SimulationRadius").unwrap_or(max).min(max)
+                (reaches.iter())
+                    .find(|(known, _)| *known == player)
+                    .map_or(crate::ownership::REACH, |(_, reach)| *reach)
             };
             shared.ownership.assign(
                 self.frame,
@@ -1859,9 +1948,11 @@ impl Simulation {
                 _ => std::mem::take(&mut self.facing),
             };
         }
+        crate::laps::lap("humanoids");
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
         self.rebuild_if_changed();
+        crate::laps::lap("rebuild");
         let mut drives: Vec<Drive> = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
@@ -1875,11 +1966,14 @@ impl Simulation {
             )
         };
         self.humanoid_events();
+        crate::laps::lap("humanoids");
         // Deaths and seats can break or make joints: rebuild now.
         let edits = self.dom.borrow_mut().take_changes();
         self.apply(edits);
         self.rebuild_if_changed();
+        crate::laps::lap("rebuild");
         self.sync_ownership();
+        crate::laps::lap("ownership");
         let steps = (PHYSICS_HZ / FRAME_HZ).round() as u32;
         self.world.refresh_constraints(&self.dom.borrow(), self.db);
         if self.role == Role::Client {
@@ -1890,7 +1984,17 @@ impl Simulation {
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
+        crate::laps::lap("physics");
+        let reached = std::mem::take(&mut self.shared.borrow_mut().reached);
+        for owner in reached {
+            self.fire(Event::Signal {
+                owner,
+                name: "ReachedTarget".into(),
+                args: Vec::new(),
+            });
+        }
         self.lay_out_rigs();
+        crate::laps::lap("limbs");
         self.shared
             .borrow_mut()
             .humanoids
@@ -1923,6 +2027,7 @@ impl Simulation {
             let changes = self.vm.destroy(part);
             self.apply(changes);
         }
+        crate::laps::lap("humanoids");
         touches
     }
 
@@ -2106,12 +2211,13 @@ impl Simulation {
 
     /// Steps every Animator `dt` and fires what its tracks did.
     fn animate(&mut self, dt: f64) {
+        let own = self.played();
         let events = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
             shared
                 .animations
-                .step(&mut dom, dt, self.role != Role::Server);
+                .step(&mut dom, dt, self.role != Role::Server, own);
             let faced = std::mem::take(&mut shared.animations.faced);
             if let Some(kept) = self.view_changes.as_mut() {
                 kept.extend(
@@ -2211,6 +2317,14 @@ impl Simulation {
         let changes = self.vm.purchase_finished(prompt, bought);
         self.apply(changes);
         self.collect_output();
+    }
+
+    /// The session's registered clips, `None` to refuse registering.
+    pub(crate) fn set_registered_clips(
+        &mut self,
+        clips: Option<std::sync::Arc<crate::animation::Registered>>,
+    ) {
+        self.shared.borrow_mut().animations.registered = clips;
     }
 
     /// Where animations not in the asset cache are downloaded from.
@@ -2333,20 +2447,26 @@ impl Simulation {
                 &mut rejoined,
                 &mut rig,
             ) && self.world.refit(&dom, self.db, &groups, &refit, &mut rig)
-                && self
-                    .world
-                    .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig)
-                && self
+            {
+                self.world
+                    .add(&dom, self.db, &groups, &roots, &mut rejoined, &mut rig);
+                if self
                     .world
                     .rejoin(&dom, self.db, &groups, &rejoined, present, &mut rig)
-            {
-                self.world.rig(&dom, self.db, &rig, present);
-                return;
+                {
+                    self.world.rig(&dom, self.db, &rig, present);
+                    return;
+                }
             }
         }
         self.world.rebuild(&dom, self.db, &groups);
         self.dirty = false;
         self.full_rebuilds += 1;
+    }
+
+    /// How many times the client laid its GUI out, for tests.
+    pub fn gui_layouts(&self) -> u64 {
+        self.shared.borrow().gui.layouts
     }
 
     /// How many times the whole physics world was built again rather than
@@ -2465,7 +2585,7 @@ impl Simulation {
             );
         }
 
-        for change in changes {
+        for (i, change) in changes.iter().cloned().enumerate() {
             match change {
                 // A character can arrive before the player's `Character`
                 // names it (a respawn): its LocalScripts start then.
@@ -2485,6 +2605,12 @@ impl Simulation {
                 }
                 Change::Property { referent, name } => self.property_changed(referent, &name),
                 Change::Added(referent) | Change::Parent { referent, .. } => {
+                    let moved = match change {
+                        Change::Parent { old, .. } => Some(old),
+                        _ => None,
+                    };
+                    self.wear(referent, moved, &changes[i + 1..]);
+                    self.dirty |= self.is_variant(referent);
                     if !in_workspace(&self.dom.borrow(), referent) {
                         let dom = self.dom.borrow();
                         self.removed.extend(
@@ -2493,6 +2619,7 @@ impl Simulation {
                                 .filter(|r| self.world.is_part(*r) || self.world.is_joint(*r)),
                         );
                     } else if self.touches_physics(referent) {
+                        self.snap(referent);
                         self.added.push(referent);
                     }
                     // A client's Terrain arrives with the place, voxels and
@@ -2511,6 +2638,7 @@ impl Simulation {
                     self.start_scripts_under(referent);
                 }
                 Change::Removed(referent) => {
+                    self.dirty |= self.is_variant(referent);
                     if self.world.is_part(referent) || self.world.is_joint(referent) {
                         self.removed.push(referent);
                     }
@@ -2519,6 +2647,37 @@ impl Simulation {
             }
         }
         self.shared.borrow_mut().placed_alone.clear();
+    }
+
+    /// A `MaterialVariant`, also one just destroyed: the parts that use it
+    /// weigh something else once it comes or goes.
+    fn is_variant(&self, referent: Ref) -> bool {
+        self.dom
+            .borrow()
+            .get_or_destroyed(referent)
+            .is_some_and(|i| i.class() == "MaterialVariant")
+    }
+
+    /// An accessory a server script parented to a character is put on, as
+    /// `AddAccessory` would, and one it moved out (`moved`: from where) is
+    /// taken off. A client is sent what holds it.
+    /// `after` is what changed since.
+    fn wear(&mut self, referent: Ref, moved: Option<Option<Ref>>, after: &[Change]) {
+        let put_on = !self.shared.borrow().players.client
+            && crate::accessories::is_accessory(&self.dom.borrow(), self.db, referent);
+        if put_on {
+            let mut dom = self.dom.borrow_mut();
+            if let Some(old) = moved {
+                crate::accessories::let_go(&mut dom, self.db, referent, old);
+            }
+            let since = |joint| {
+                after.iter().any(|change| {
+                    matches!(change, Change::Added(r) | Change::Parent { referent: r, .. } if *r == joint)
+                })
+            };
+            let own = crate::accessories::held_since(&dom, self.db, referent, since);
+            crate::accessories::hold(&mut dom, self.db, referent, moved.is_some() && !own);
+        }
     }
 
     fn property_changed(&mut self, referent: Ref, name: &str) {
@@ -2560,6 +2719,26 @@ impl Simulation {
         // Constraint parameters are re-read every frame; what a constraint
         // joins (and where its attachments sit) needs a rebuild.
         if crate::physics::is_constraint(class) {
+            // A kinematic `AnimationConstraint` is a rigid joint, any other a
+            // drive: a switch between the two changes both.
+            if class == "AnimationConstraint" && in_workspace(&dom, referent) {
+                if name == "Transform" {
+                    drop(dom);
+                    let mut shared = self.shared.borrow_mut();
+                    shared.animations.scripted.insert(referent);
+                    return;
+                }
+                if matches!(
+                    name,
+                    "Attachment0" | "Attachment1" | "Enabled" | "IsKinematic"
+                ) {
+                    drop(dom);
+                    self.snap(referent);
+                    self.rejoined.push(referent);
+                    self.rerig.push(referent);
+                    return;
+                }
+            }
             let switch = matches!(
                 name,
                 "Attachment0" | "Attachment1" | "Enabled" | "LimitsEnabled" | "Mode"
@@ -2578,6 +2757,11 @@ impl Simulation {
                 }
                 self.rerig.extend(on);
             }
+            return;
+        }
+        // What parts of that material weigh and how they slide.
+        if class == "MaterialVariant" || (class == "MaterialService" && name.ends_with("Name")) {
+            self.dirty = true;
             return;
         }
         if !(is_part || is_joint) {
@@ -2617,8 +2801,6 @@ impl Simulation {
             // A part's own shape and surface: its assembly is built again.
             if is_part {
                 self.refit.push(referent);
-            } else if class == "RigidConstraint" {
-                self.dirty = true;
             } else {
                 self.rejoined.push(referent);
             }
@@ -2750,6 +2932,19 @@ impl Simulation {
                 _ => {}
             }
         }
+    }
+
+    /// Kinematic `AnimationConstraint`s under `root` whose parts stand apart
+    /// pull them together from now on, as a rig's do (the golden's bar is in
+    /// place frames after it was put 2 studs off). A rig built in place
+    /// needs nothing.
+    fn snap(&mut self, root: Ref) {
+        let dom = self.dom.borrow();
+        let mut shared = self.shared.borrow_mut();
+        let apart = scripts::subtree(&dom, root)
+            .into_iter()
+            .filter(|&r| crate::animation::stands_apart(&dom, r));
+        shared.animations.scripted.extend(apart);
     }
 
     /// Whether `root`'s arrival or move changes the world: physical
@@ -2884,6 +3079,20 @@ impl rbx_lua::server::AssetSource for Models {
 
     fn fetch_thumb(&self, spec: &str) -> Result<Vec<u8>, String> {
         self.0.fetch_thumb(spec).map_err(|e| e.to_string())
+    }
+
+    fn warm_mesh(
+        &self,
+        vertices: Vec<[f32; 3]>,
+        triangles: Vec<[u32; 3]>,
+        size: [f32; 3],
+        fidelity: &str,
+    ) {
+        crate::physics::warm_mesh(vertices, triangles, size, fidelity);
+    }
+
+    fn warm_model(&self, model: &WeakDom) {
+        crate::physics::warm_model(model);
     }
 
     /// Content shipped with the client (`rbxasset://`) and thumbnails are

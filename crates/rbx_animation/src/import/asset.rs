@@ -81,15 +81,20 @@ pub fn clip_from_model(bytes: &[u8], name: &str) -> Result<Clip, ImportError> {
     } else {
         rbx_binary::deserialize(bytes).map_err(|e| ImportError::Format(e.to_string()))?
     };
-    if let Some(seq) = find(&dom, "KeyframeSequence") {
-        let mut clip = sequence::read(&dom, seq);
+    clip_from_dom(&dom, name)
+}
+
+/// The first animation in `dom`, called `name` when its own name says nothing.
+pub fn clip_from_dom(dom: &WeakDom, name: &str) -> Result<Clip, ImportError> {
+    if let Some(seq) = find(dom, "KeyframeSequence") {
+        let mut clip = sequence::read(dom, seq);
         if clip.name.is_empty() || clip.name == "KeyframeSequence" {
             clip.name = name.to_owned();
         }
         return Ok(clip);
     }
-    if let Some(r) = find(&dom, "CurveAnimation") {
-        let curves = file::read(&dom, r).map_err(ImportError::Format)?;
+    if let Some(r) = find(dom, "CurveAnimation") {
+        let curves = file::read(dom, r).map_err(ImportError::Format)?;
         let mut clip = file::bake(&curves, CURVE_BAKE_FPS);
         if clip.name.is_empty() || clip.name == "CurveAnimation" {
             clip.name = name.to_owned();

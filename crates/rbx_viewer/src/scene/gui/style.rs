@@ -14,8 +14,7 @@
 //! would reveal it survive into a place file, so here a matching rule always
 //! wins over the instance's stored value.
 
-use std::collections::{HashMap, HashSet};
-
+use crate::hash::{FastMap, FastSet};
 use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -38,7 +37,7 @@ const GUI_ROOT: &str = "GuiBase";
 /// `StyleLink` in it costs one walk of the tree and nothing more.
 pub(super) struct Styled<'db> {
     database: &'db ReflectionDatabase,
-    styled: HashMap<Ref, rbx_dom::Properties>,
+    styled: FastMap<Ref, rbx_dom::Properties>,
 }
 
 impl<'db> Styled<'db> {
@@ -53,7 +52,7 @@ impl<'db> Styled<'db> {
     fn empty(database: &'db ReflectionDatabase) -> Self {
         Styled {
             database,
-            styled: HashMap::new(),
+            styled: FastMap::default(),
         }
     }
 
@@ -80,7 +79,7 @@ impl<'db> Styled<'db> {
             styled.gather(dom, root);
             return styled;
         }
-        let mut path = HashSet::new();
+        let mut path = FastSet::default();
         let mut up = dom.parent(root);
         while let Some(ancestor) = up {
             path.insert(ancestor);
@@ -93,7 +92,7 @@ impl<'db> Styled<'db> {
         styled
     }
 
-    fn gather_toward(&mut self, dom: &WeakDom, referent: Ref, root: Ref, path: &HashSet<Ref>) {
+    fn gather_toward(&mut self, dom: &WeakDom, referent: Ref, root: Ref, path: &FastSet<Ref>) {
         let Some(instance) = dom.get(referent) else {
             return;
         };
@@ -159,7 +158,9 @@ impl<'db> Styled<'db> {
             .entry(instance.referent())
             .or_insert_with(|| properties.clone());
         for (name, value) in missing {
-            filled.entry(name.into()).or_insert_with(|| value.clone());
+            if !filled.contains_key(name) {
+                filled.insert(name.into(), value.clone());
+            }
         }
     }
 

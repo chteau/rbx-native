@@ -23,7 +23,7 @@ struct InstanceInput {
 };
 
 struct VertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
+    @invariant @builtin(position) clip_position: vec4<f32>,
     // Flat: an index is a name, and interpolating one across a triangle would
     // blend two highlights into a third that does not exist.
     @location(0) @interpolate(flat) index: u32,
@@ -49,7 +49,10 @@ fn vs_main(vertex: VertexInput, instance: InstanceInput) -> VertexOutput {
     );
 
     var out: VertexOutput;
-    out.clip_position = frame.view_proj * model * vec4<f32>(vertex.position, 1.0);
+    // In the steps the colour pass takes: a matrix product first rounds
+    // differently, and the depths then fight over every surface.
+    let world = model * vec4<f32>(vertex.position, 1.0);
+    out.clip_position = frame.view_proj * world;
     out.index = instance.index;
     return out;
 }

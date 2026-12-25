@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use rbx_cloud::{AssetRefusal, Avatar, AvatarAsset, Client, CloudError};
 use rbx_dom::{BrickColor, Content, Ref, Variant, WeakDom, DEFAULT_BRICK_COLOR};
@@ -126,6 +127,7 @@ pub(crate) fn options_for(
 ) -> RigOptions {
     let rig_type = rig_type.unwrap_or_else(|| own_type(avatar));
     let mut options = RigOptions::new(rig_type, BodyShape::Masculine, BodyScale::Classic, joints);
+    options.wear_block_body();
     let s = &avatar.scales;
     options.set_scales(Scales {
         height: s.height as f32,
@@ -177,10 +179,13 @@ pub(crate) fn fetch(user: Option<u64>) -> Result<Fetched, String> {
     };
     let signed = client.is_signed_in();
     let avatar = client.avatar(id).map_err(|err| user_error(&err, id))?;
-    let log = std::cell::RefCell::new(vec![route_header(signed)]);
-    let fetched = ready(avatar, id, |asset| download(&client, asset, signed, &log))?;
+    let log = Mutex::new(vec![route_header(signed)]);
+    let r15 = own_type(&avatar) == RigType::R15;
+    let fetched = ready(avatar, id, |asset| {
+        download(&client, asset, r15, signed, &log)
+    })?;
     Ok(Fetched {
-        log: log.into_inner(),
+        log: log.into_inner().unwrap_or_else(|e| e.into_inner()),
         ..fetched
     })
 }
@@ -212,16 +217,19 @@ const DOWNLOAD_ATTEMPTS: u32 = 3;
 fn download(
     client: &Client,
     asset: &AvatarAsset,
+    r15: bool,
     signed: bool,
-    log: &std::cell::RefCell<Vec<String>>,
+    log: &Mutex<Vec<String>>,
 ) -> Result<Vec<u8>, String> {
     let id = asset.id;
-    let format = rbx_cloud::avatar_format(asset.asset_type.id);
+    let format = rbx_cloud::avatar_format(asset.asset_type.id, r15);
     let mut attempt = 1;
     loop {
         match client.asset_as(id, format) {
             Ok(content) => {
-                log.borrow_mut().push(served_line(id, content.signed));
+                log.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(served_line(id, content.signed));
                 return Ok(content.bytes);
             }
             Err(err) if attempt < DOWNLOAD_ATTEMPTS && is_transient(&err) => {
@@ -230,8 +238,11 @@ fn download(
             }
             Err(err) => {
                 let why = download_error(&err, signed);
-                log.borrow_mut()
-                    .push(t!("rig2-asset-failed", id = id, why = &why));
+                log.lock().unwrap_or_else(|e| e.into_inner()).push(t!(
+                    "rig2-asset-failed",
+                    id = id,
+                    why = &why
+                ));
                 return Err(why);
             }
         }
@@ -307,7 +318,7 @@ fn mock_fetch(mock: &str, user: Option<u64>) -> Result<Fetched, String> {
             None if std::env::var_os(MOCK_LIVE_VARIABLE).is_some() => {
                 let client = Client::signed_in();
                 let signed = client.is_signed_in();
-                download(&client, worn, signed, &std::cell::RefCell::new(Vec::new()))
+                download(&client, worn, true, signed, &Mutex::new(Vec::new()))
             }
             None => Err(format!("asset {asset}: no {asset}.rbxm beside {mock}")),
         }
@@ -333,7 +344,7 @@ fn simulated(status: &str) -> CloudError {
 fn ready(
     avatar: Avatar,
     user: u64,
-    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String> + Sync,
 ) -> Result<Fetched, String> {
     if avatar.assets.is_empty() {
         return Err(if user == 0 {
@@ -345,21 +356,40 @@ fn ready(
     Ok(gather(avatar, download))
 }
 
+/// How many of an avatar's assets are asked for at the same time.
+const DOWNLOADS_AT_ONCE: usize = 6;
+
+/// `avatar` with what `download` gives for each asset it wears, a few side by
+/// side: a look is a dozen small downloads, and one after another they take
+/// seconds.
 pub(crate) fn gather(
     avatar: Avatar,
-    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String>,
+    download: impl Fn(&AvatarAsset) -> Result<Vec<u8>, String> + Sync,
 ) -> Fetched {
-    let worn = avatar
+    let used: Vec<&AvatarAsset> = avatar
         .assets
         .iter()
         .filter(|a| is_used(a.asset_type.id))
-        .map(|asset| Worn {
-            asset: asset.clone(),
-            dom: download(asset).and_then(|bytes| {
-                read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
-            }),
-        })
         .collect();
+    let mut worn = Vec::with_capacity(used.len());
+    for some in used.chunks(DOWNLOADS_AT_ONCE) {
+        let downloads: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = some
+                .iter()
+                .map(|asset| scope.spawn(|| download(asset)))
+                .collect();
+            running.into_iter().map(|d| d.join()).collect()
+        });
+        for (asset, bytes) in some.iter().zip(downloads) {
+            let bytes = bytes.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            worn.push(Worn {
+                asset: (*asset).clone(),
+                dom: bytes.and_then(|bytes| {
+                    read_model(&bytes).map_err(|e| t!("rig2-unreadable-model-error", error = e))
+                }),
+            });
+        }
+    }
     Fetched {
         avatar,
         worn,
@@ -573,6 +603,19 @@ fn dynamic_head(options: &mut RigOptions, dom: &WeakDom) -> bool {
     head.face = false;
     head.texture =
         content_id(dom, mesh, "TextureId").or_else(|| content_id(dom, mesh, "TextureID"));
+    // A head textured by a `SurfaceAppearance` (most of the Dynamic Heads
+    // store's) brings its maps; one without drops the stock head's.
+    head.surface = find_of(dom, &[mesh], &["SurfaceAppearance"]).map(|(_, maps)| {
+        [
+            "ColorMap",
+            "MetalnessMap",
+            "NormalMap",
+            "RoughnessMap",
+            "TexturePack",
+        ]
+        .map(|key| uri_text(dom.get(maps).and_then(|m| m.properties().get(key))?))
+        .map(|text| text.and_then(asset_id).unwrap_or(0))
+    });
     true
 }
 
@@ -799,6 +842,13 @@ fn wear_accessory(
     let (_, accessory) = find_of(source, source.root_refs(), &["Accessory", "Hat"])
         .ok_or(t!("rig2-no-accessory"))?;
     let worn = clipboard::graft(dom, source, accessory, rig).ok_or(t!("rig2-copy-failed"))?;
+    // Roblox sets it from the asset's type on every accessory it builds,
+    // whatever the file said (old ones say Unknown).
+    if let Some(accessory_type) = accessory_type(kind) {
+        if dom.get(worn).is_some_and(|i| i.class() == "Accessory") {
+            set(dom, worn, "AccessoryType", Variant::Enum(accessory_type));
+        }
+    }
     let wrap = child_named(dom, worn, "Handle")
         .and_then(|handle| child_of_class(dom, handle, "WrapLayer"));
     let welded = match wrap {
@@ -828,6 +878,12 @@ fn layered_part(kind: u32) -> &'static str {
 /// and would seat it a torso-length off.
 fn weld_layered(dom: &mut WeakDom, rig: Ref, worn: Ref, kind: u32) -> Result<(), String> {
     let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
+    // An upgraded rig holds it by its attachment like any other accessory
+    // (Studio 0.751); the fit draws it on the body wherever the handle is.
+    let by_attachment = child_of_class(dom, handle, "Attachment").is_some();
+    if by_attachment && is_upgraded(dom, rig) && weld_accessory(dom, rig, worn).is_ok() {
+        return Ok(());
+    }
     let name = layered_part(kind);
     let part = child_named(dom, rig, name).ok_or_else(|| t!("rig2-no-part", part = name))?;
     let at = cframe_of(dom, part);
@@ -866,7 +922,31 @@ fn wear_makeup(dom: &mut WeakDom, rig: Ref, source: &WeakDom, r15: bool) -> Resu
     Ok(())
 }
 
-/// Welds the grafted accessory to the rig attachment named like its own.
+/// Whether `rig`'s joints are the upgraded ones, whose accessories are held
+/// by a `RigidConstraint` between the two attachments.
+fn is_upgraded(dom: &WeakDom, rig: Ref) -> bool {
+    child_named(dom, rig, "UpperTorso")
+        .is_some_and(|torso| child_of_class(dom, torso, "AnimationConstraint").is_some())
+}
+
+/// The attachment called `name` on `rig`'s own body: the first hat's is
+/// called the same, and a second one hung on it went where the first did.
+fn seat(dom: &WeakDom, rig: Ref, name: &str) -> Option<Ref> {
+    let parts = dom.get(rig)?.children().iter();
+    parts
+        .filter(|&&part| {
+            dom.get(part)
+                .is_some_and(|i| !matches!(i.class(), "Accessory" | "Hat"))
+        })
+        .flat_map(|&part| dom.get(part).map(|i| i.children()).unwrap_or_default())
+        .copied()
+        .find(|&a| {
+            dom.get(a)
+                .is_some_and(|i| i.class() == "Attachment" && i.name() == name)
+        })
+}
+
+/// Holds the grafted accessory to the rig attachment named like its own.
 fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> {
     let handle = child_named(dom, worn, "Handle").ok_or(t!("rig2-no-handle"))?;
     // A legacy hat has no attachment of its own and sits on the head.
@@ -874,21 +954,23 @@ fn weld_accessory(dom: &mut WeakDom, rig: Ref, worn: Ref) -> Result<(), String> 
     let wanted = own
         .and_then(|a| dom.get(a).map(|i| i.name().to_owned()))
         .unwrap_or_else(|| "HatAttachment".into());
-    let on_accessory = descendants(dom, worn);
-    let body = descendants(dom, rig)
-        .into_iter()
-        .find(|r| {
-            !on_accessory.contains(r)
-                && dom
-                    .get(*r)
-                    .is_some_and(|i| i.class() == "Attachment" && i.name() == wanted)
-        })
-        .ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
+    let body =
+        seat(dom, rig, &wanted).ok_or_else(|| t!("rig2-no-attachment", attachment = &wanted))?;
     let part = dom.parent(body).ok_or(t!("rig2-attachment-no-part"))?;
+    let db = rbx_reflection::ReflectionDatabase::shared();
+    rbx_sim::accessories::fit(dom, db, handle, Some(part));
     let c0 = own.map_or(Cf::at([0.; 3]), |a| cframe_of(dom, a));
     let c1 = cframe_of(dom, body);
     let at = cframe_of(dom, part).joined(&c1, &c0);
     set(dom, handle, "CFrame", Variant::CFrame(at.data()));
+    // What a character wears collides with nothing.
+    set(dom, handle, "CanCollide", Variant::Bool(false));
+    if let Some(own) = own.filter(|_| is_upgraded(dom, rig)) {
+        let rigid = dom.new_instance("RigidConstraint", "AccessoryRigidConstraint", Some(handle));
+        set(dom, rigid, "Attachment0", Variant::Ref(own));
+        set(dom, rigid, "Attachment1", Variant::Ref(body));
+        return Ok(());
+    }
     let weld = dom.new_instance("Weld", "AccessoryWeld", Some(handle));
     set(dom, weld, "Part0", Variant::Ref(handle));
     set(dom, weld, "Part1", Variant::Ref(part));
@@ -1063,6 +1145,7 @@ pub(crate) fn describe_avatar(dom: &mut WeakDom, rig: Ref, avatar: &Avatar) {
             let _ = dom.set_property(node, property, value);
         }
     }
+    rbx_lua::description::settle(dom, description);
 }
 
 /// `Enum.AccessoryType` of an accessory asset type.

@@ -68,7 +68,7 @@ struct Blades {
 }
 
 pub(in crate::renderer) struct Grass {
-    pipeline: wgpu::RenderPipeline,
+    pub(super) pipeline: wgpu::RenderPipeline,
     look_layout: wgpu::BindGroupLayout,
     look: wgpu::Buffer,
     look_group: wgpu::BindGroup,

@@ -9,7 +9,9 @@
 //! within it is handed back at once, a whole frame sooner. A frame that
 //! takes longer is left in flight and the one before it handed back
 //! instead, as [`Pace`] decides: one frame of latency then buys the entire
-//! overlap.
+//! overlap. Where the CPU's part of a frame is next to nothing beside the
+//! GPU's there is no overlap worth that latency, and the frame is waited for
+//! however long it takes.
 
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -19,7 +21,7 @@ use std::time::Duration;
 /// cannot view a texture as another format (OpenGL) gets the twin alone, and
 /// the resolve encodes in its shader instead (see `renderer::post`). The
 /// bytes read back are the same encoded sRGB either way.
-pub(super) fn format(device: &wgpu::Device) -> wgpu::TextureFormat {
+pub(crate) fn format(device: &wgpu::Device) -> wgpu::TextureFormat {
     if crate::gpu::views_other_formats(device) {
         wgpu::TextureFormat::Rgba8UnormSrgb
     } else {
@@ -154,17 +156,17 @@ impl Target {
     }
 
     /// Whether the GPU has `pending`'s bytes ready, waiting up to `patience`
-    /// for them.
+    /// for them, or as long as it takes with `None`.
     pub(super) fn ready(
         &self,
         device: &wgpu::Device,
         pending: &Pending,
-        patience: Duration,
+        patience: Option<Duration>,
     ) -> bool {
         device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(pending.submission.clone()),
-                timeout: Some(patience),
+                timeout: patience,
             })
             .is_ok()
     }
@@ -250,7 +252,24 @@ pub(super) struct Pace {
     sitting_out: u32,
     /// How many the last miss sat out, zero when the last try made it.
     stretch: u32,
+    /// Whether a frame that misses its try is waited for all the same, see
+    /// [`Pace::waited`].
+    alone: bool,
+    /// Frames in a row that spoke for overlapping again.
+    level: u32,
 }
+
+/// How many times the CPU's share of a frame the wait for the GPU has to be
+/// before the two stop overlapping. At six, drawing one frame at a time costs
+/// at most an eighth of the frame rate, and the picture is up to a whole
+/// frame fresher: at 10 fps that is a tenth of a second off what a drag or a
+/// turn of the camera lags behind the hand.
+const LOPSIDED: u32 = 6;
+/// And under how many they overlap again, once [`LEVEL_FRAMES`] in a row say
+/// so. Well apart and slow on purpose: each switch back leaves one call with
+/// no picture to hand over.
+const LEVEL: u32 = 3;
+const LEVEL_FRAMES: u32 = 8;
 
 /// A first miss sits out half a second of frames at 60 a second.
 const FIRST_STRETCH: u32 = 30;
@@ -274,6 +293,24 @@ impl Pace {
         } else {
             self.stretch = (self.stretch * 2).clamp(FIRST_STRETCH, LONGEST_STRETCH);
             self.sitting_out = self.stretch;
+        }
+    }
+
+    /// Whether to wait for the frame just queued whatever it takes.
+    pub(super) fn alone(&self) -> bool {
+        self.alone
+    }
+
+    /// A frame had the CPU `busy` this long since the one before it, then
+    /// waiting `idle` for the GPU.
+    pub(super) fn waited(&mut self, busy: Duration, idle: Duration) {
+        let times = if self.alone { LEVEL } else { LOPSIDED };
+        if idle >= busy * times && !idle.is_zero() {
+            self.alone = true;
+            self.level = 0;
+        } else if self.alone {
+            self.level += 1;
+            self.alone = self.level < LEVEL_FRAMES;
         }
     }
 }
@@ -337,7 +374,9 @@ fn extent(size: (u32, u32)) -> wgpu::Extent3d {
 
 #[cfg(test)]
 mod tests {
-    use super::{padded_row, to_bgra, Pace, Stream, FIRST_STRETCH, LONGEST_STRETCH};
+    use std::time::Duration;
+
+    use super::{padded_row, to_bgra, Pace, Stream, FIRST_STRETCH, LEVEL_FRAMES, LONGEST_STRETCH};
 
     /// How many frames in a row `pace` hands back one behind.
     fn sat_out(pace: &mut Pace) -> u32 {
@@ -388,6 +427,30 @@ mod tests {
             FIRST_STRETCH,
             "and the stretch starts over"
         );
+    }
+
+    #[test]
+    fn a_frame_is_drawn_alone_only_beside_a_far_slower_gpu() {
+        let ms = Duration::from_millis;
+        let mut pace = Pace::default();
+        assert!(!pace.alone());
+        pace.waited(ms(5), ms(90));
+        assert!(pace.alone(), "nothing to gain from overlapping 5 ms");
+        // In between, or level but for a frame now and then: it stays.
+        for _ in 0..LEVEL_FRAMES {
+            pace.waited(ms(40), ms(60));
+            pace.waited(ms(10), ms(40));
+        }
+        assert!(pace.alone());
+        for _ in 0..LEVEL_FRAMES {
+            assert!(pace.alone());
+            pace.waited(ms(40), ms(60));
+        }
+        assert!(!pace.alone(), "the CPU's 40 ms fit under the GPU's");
+        pace.waited(ms(10), ms(40));
+        assert!(!pace.alone(), "not lopsided enough to begin");
+        pace.waited(Duration::ZERO, Duration::ZERO);
+        assert!(!pace.alone());
     }
 
     #[test]

@@ -20,7 +20,8 @@ use glam::Vec2;
 use crate::camera::DepthRange;
 use crate::lighting::Effects;
 use crate::quality::{NeonGlow, QualityProfile};
-use pipelines::{attachment, blur_layout, fullscreen, resolve_source, sample_layout};
+pub(in crate::renderer) use pipelines::attachment;
+use pipelines::{blur_layout, fullscreen, resolve_source, sample_layout};
 use samples::supported;
 use targets::Sources;
 pub(super) use targets::{Targets, ADORNMENT_LAYER_FORMAT};
@@ -318,7 +319,7 @@ impl Post {
             return None;
         }
 
-        let bloom_blur = bloom::glow(self.effects.bloom.size, self.neon_glow, size.1);
+        let bloom_blur = bloom::glow(self.effects.bloom.size, size.1);
         let blur_levels = self.blur_levels(size.1);
         if self
             .targets

@@ -101,3 +101,36 @@ fn a_ui_scale_above_is_divided_back_out_of_the_pixels_written() {
     let scaled = place(&member, [0.0, 0.0], [200.0, 100.0], [[true; 2]; 2]);
     assert_eq!(scaled, ([(0.3, 0), (0.3, 0)], [(0.2, 0), (0.2, 0)]));
 }
+
+#[test]
+fn a_fitted_canvas_is_drawn_whole_at_the_zoom_it_shows_at() {
+    let view = View::fit([1000.0, 600.0], [1920.0, 1080.0], 24.0);
+    let raster = view.raster([1000.0, 600.0], [1920.0, 1080.0], 2.0).unwrap();
+    assert_eq!(raster.region, [0, 0, 1920, 1080]);
+    assert_eq!(raster.scale, view.zoom * 2.0);
+}
+
+#[test]
+fn a_zoomed_canvas_draws_only_what_the_panel_shows() {
+    let panel = [800.0, 600.0];
+    let view = View {
+        zoom: 8.0,
+        pan: [-4000.0, -2000.0],
+    };
+    let raster = view.raster(panel, [1920.0, 1080.0], 1.0).unwrap();
+    // (4000 - 64) / 8 .. (4000 + 800 + 64) / 8 across, likewise down.
+    assert_eq!(raster.region, [492, 242, 116, 91]);
+    assert_eq!(raster.scale, 8.0);
+    // About the panel and its margin in pixels, never the screen at 8x.
+    let (width, height) = raster.target();
+    assert!(width <= 800 + 2 * 64 + 8 && height <= 600 + 2 * 64 + 8);
+}
+
+#[test]
+fn a_canvas_panned_out_of_the_panel_draws_nothing() {
+    let view = View {
+        zoom: 1.0,
+        pan: [5000.0, 0.0],
+    };
+    assert_eq!(view.raster([800.0, 600.0], [1920.0, 1080.0], 1.0), None);
+}

@@ -28,6 +28,19 @@ fn reported(source: &str) -> Result<String, String> {
     answer.expect("the run reported nothing")
 }
 
+/// The timeout errors again in the wrapper's error handler, so the run
+/// never reaches `done`: its slot still gets the error.
+#[test]
+fn a_timed_out_run_still_reports() {
+    let mut runtime = runtime();
+    runtime.budget = std::time::Duration::from_millis(100);
+    let slot = runtime.start_reported("while true do end", PLAIN);
+    runtime.resume();
+    let answer = slot.borrow().clone();
+    let error = answer.expect("the run reported nothing").unwrap_err();
+    assert_eq!(error, "Script timeout: exhausted allowed execution time");
+}
+
 #[test]
 fn bare_expression_yields_its_value() {
     assert_eq!(reported("1 + 2"), Ok("3".to_string()));

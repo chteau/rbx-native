@@ -420,3 +420,42 @@ fn focus_lost_reads_the_typed_text_through_script_parent() {
         "{lines:?}"
     );
 }
+
+/// A `PlayerGui` nothing touches is laid out once, not on every frame; a
+/// label moved, added or put back is, and a colour isn't.
+#[test]
+fn only_a_changed_gui_is_laid_out_again() {
+    let mut session = playing(
+        r#"
+        local button = script.Parent.Button
+        task.wait(2)
+        button.BackgroundColor3 = Color3.new(1, 0, 0)
+        button.BackgroundTransparency = 0.5
+        task.wait(1)
+        button.Position = UDim2.fromOffset(10, 100)
+        task.wait(1)
+        print("moved", button.AbsolutePosition)
+        local made = Instance.new("Frame")
+        made.Size = UDim2.fromOffset(30, 40)
+        made.Parent = button
+        task.wait(1)
+        print("made", made.AbsoluteSize)
+        made.Parent = nil
+        made.Size = UDim2.fromOffset(50, 60)
+        made.Parent = script.Parent
+        task.wait(1)
+        print("back", made.AbsoluteSize)
+        "#,
+    );
+    session.run_for(0.5);
+    let settled = session.clients[0].sim.gui_layouts();
+    session.run_for(1.0);
+    assert_eq!(session.clients[0].sim.gui_layouts(), settled);
+    session.run_for(5.0);
+    let laid = session.clients[0].sim.gui_layouts() - settled;
+    assert!((3..=12).contains(&laid), "{laid} layouts");
+    let lines = output(&mut session);
+    for want in ["moved 10, 42", "made 30, 40", "back 50, 60"] {
+        assert!(lines.iter().any(|l| l.ends_with(want)), "{want}: {lines:?}");
+    }
+}

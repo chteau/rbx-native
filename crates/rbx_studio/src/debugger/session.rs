@@ -60,7 +60,7 @@ pub(crate) type Evaluation = Result<String, String>;
 pub(crate) enum Event {
     Paused(Pause),
     Inspected(Inspection),
-    Finished(Finished),
+    Finished(Box<Finished>),
 }
 
 #[derive(Debug)]
@@ -100,7 +100,7 @@ impl Session {
                     let events = event_tx.clone();
                     move |paused| on_pause(paused, &events, &command_rx)
                 });
-                let _ = event_tx.send(Event::Finished(finished));
+                let _ = event_tx.send(Event::Finished(Box::new(finished)));
             })
             .expect("spawning the script debugger thread");
         Session {
@@ -233,7 +233,7 @@ mod tests {
 
     fn finished(event: Event) -> Finished {
         match event {
-            Event::Finished(finished) => finished,
+            Event::Finished(finished) => *finished,
             other => panic!("expected the run to finish, got {other:?}"),
         }
     }

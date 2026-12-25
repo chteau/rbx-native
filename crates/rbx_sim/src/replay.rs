@@ -19,28 +19,30 @@
 //! a replay that hashes differently has diverged, and says where.
 
 pub(crate) mod format;
+mod hash;
+mod hasher;
 
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use hash::describe;
+pub(crate) use hash::{PathBook, Traced};
+use hasher::Frames;
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use rbx_dom::{Change, Ref, Variant, WeakDom};
+use rbx_dom::{Change, Ref, WeakDom};
 pub use rbx_lua::tape::{Mode, Reel, Tape};
 
 use crate::link::Network;
-use crate::{Input, Peer, Session, Simulation};
+use crate::{Input, Peer, Session};
 
 pub use format::{header, FORMAT};
 
 /// The engine version a recording names; a replay on another build may
 /// diverge, and says so first.
 pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
-
-/// Entry hashes a frame keeps per peer, to say what differed; a busier
-/// frame keeps its total hash only.
-const ENTRIES: usize = 64;
 
 /// Something done to a running session from outside.
 #[derive(Clone, Debug, PartialEq)]
@@ -237,185 +239,9 @@ pub fn default_dir() -> Option<PathBuf> {
     Some(base.join("rbx-native").join("recordings"))
 }
 
-/// A 64-bit FNV-1a hash, the same on every build and platform.
-#[derive(Clone, Copy)]
-struct Fnv(u64);
-
-impl Fnv {
-    fn new() -> Fnv {
-        Fnv(0xcbf2_9ce4_8422_2325)
-    }
-    fn bytes(mut self, bytes: &[u8]) -> Fnv {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
-        }
-        self
-    }
-    fn str(self, s: &str) -> Fnv {
-        self.bytes(s.as_bytes()).bytes(&[0xFF])
-    }
-}
-
 /// A hash of `bytes`, for the place in a recording's header.
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
-    Fnv::new().bytes(bytes).0
-}
-
-/// Instances' paths from the root (`Workspace.Model.Part`); the same
-/// instance has the same path in a replay whatever its referent. Each
-/// path is worked out once per frame hash: a frame names thousands of
-/// parts under the same few models.
-struct Paths<'a> {
-    dom: &'a WeakDom,
-    known: RefCell<HashMap<Ref, Rc<str>>>,
-}
-
-impl<'a> Paths<'a> {
-    fn new(dom: &'a WeakDom) -> Self {
-        Paths {
-            dom,
-            known: RefCell::default(),
-        }
-    }
-
-    fn of(&self, r: Ref) -> Rc<str> {
-        if let Some(known) = self.known.borrow().get(&r) {
-            return known.clone();
-        }
-        let Some(instance) = self.dom.get(r) else {
-            return Rc::from("");
-        };
-        let path: Rc<str> = match self.dom.parent(r).filter(|p| self.dom.get(*p).is_some()) {
-            Some(parent) => format!("{}.{}", self.of(parent), instance.name()).into(),
-            None => instance.name().into(),
-        };
-        self.known.borrow_mut().insert(r, path.clone());
-        path
-    }
-}
-
-/// A value's hash; an instance it points at counts by path. The values a
-/// frame writes most (numbers, vectors, CFrames, strings) hash from their
-/// bits, after a tag naming the type; the rest hash from their `Debug` text,
-/// which no hashed bit pattern can equal.
-fn value(paths: &Paths, hash: Fnv, v: &Variant) -> Fnv {
-    let floats = |tag: u8, fs: &[f32]| f32s(hash.bytes(&[0xFE, tag]), fs);
-    match v {
-        Variant::Ref(r) => hash.str(&paths.of(*r)),
-        Variant::String(s) => hash.bytes(&[0xFE, 0]).str(s),
-        Variant::Bool(b) => hash.bytes(&[0xFE, 1, *b as u8]),
-        Variant::Int32(i) => hash.bytes(&[0xFE, 2]).bytes(&i.to_le_bytes()),
-        Variant::Int64(i) => hash.bytes(&[0xFE, 3]).bytes(&i.to_le_bytes()),
-        Variant::Enum(i) => hash.bytes(&[0xFE, 4]).bytes(&i.to_le_bytes()),
-        Variant::Float64(f) => {
-            let bits = if f.is_nan() { f64::NAN } else { *f }.to_bits();
-            hash.bytes(&[0xFE, 5]).bytes(&bits.to_le_bytes())
-        }
-        Variant::Float32(f) => floats(6, &[*f]),
-        Variant::Vector2(v) => floats(7, &[v.x, v.y]),
-        Variant::Vector3(v) => floats(8, &[v.x, v.y, v.z]),
-        Variant::Color3(c) => floats(9, &[c.r, c.g, c.b]),
-        Variant::CFrame(c) => {
-            let p = c.position;
-            f32s(floats(10, &[p.x, p.y, p.z]), &c.rotation)
-        }
-        other => hash.str(&format!("{other:?}")),
-    }
-}
-
-fn f32s(hash: Fnv, fs: &[f32]) -> Fnv {
-    fs.iter().fold(hash, |h, f| h.bytes(&f32_bits(*f)))
-}
-
-/// `f`'s bits, every NaN alike: `Debug` printed them all as `NaN`, and a
-/// replay should not diverge on a NaN's payload.
-fn f32_bits(f: f32) -> [u8; 4] {
-    if f.is_nan() { f32::NAN } else { f }
-        .to_bits()
-        .to_le_bytes()
-}
-
-/// What each traced change left, keyed by (instance path, what), with the
-/// value's hash: written twice in a frame, it counts once, as it ended.
-fn entries(paths: &Paths, changes: &[Change]) -> BTreeMap<(String, String), u64> {
-    let dom = paths.dom;
-    let mut out = BTreeMap::new();
-    for change in changes {
-        let (r, what) = match change {
-            Change::Property { referent, name } => (*referent, name.clone()),
-            Change::Parent { referent, .. } => (*referent, "^parent".into()),
-            Change::Added(r) => (*r, "^added".into()),
-            Change::Removed(r) => (*r, "^removed".into()),
-            Change::Class(r) => (*r, "^class".into()),
-        };
-        let Some(instance) = dom.get(r) else {
-            out.insert(("(gone)".to_owned(), what), 0);
-            continue;
-        };
-        let h = match what.as_str() {
-            "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
-            "^added" | "^class" => {
-                let mut props: Vec<_> = instance.properties().iter().collect();
-                props.sort_by(|a, b| a.0.cmp(b.0));
-                props
-                    .into_iter()
-                    .fold(Fnv::new().str(instance.class()), |h, (k, v)| {
-                        value(paths, h.str(k), v)
-                    })
-            }
-            name => match instance.properties().get(name) {
-                Some(v) => value(paths, Fnv::new(), v),
-                None => Fnv::new().str("nil"),
-            },
-        };
-        out.insert((paths.of(r).to_string(), what), h.0);
-    }
-    out
-}
-
-fn entry_hash(key: &(String, String), value: u64) -> u32 {
-    let h = Fnv::new()
-        .str(&key.0)
-        .str(&key.1)
-        .bytes(&value.to_le_bytes())
-        .0;
-    (h ^ (h >> 32)) as u32
-}
-
-/// `sim`'s state after a frame: its traced `changes` and its moving parts.
-fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
-    let dom = sim.dom();
-    let paths = Paths::new(&dom);
-    let entries = entries(&paths, changes);
-    let mut total = Fnv::new();
-    for (key, v) in &entries {
-        total = total.str(&key.0).str(&key.1).bytes(&v.to_le_bytes());
-    }
-    let mut moving: Vec<(Rc<str>, u64)> = sim
-        .world()
-        .moving_parts()
-        .filter_map(|p| {
-            let cframe = dom.get(p)?.properties().get("CFrame")?;
-            Some((paths.of(p), value(&paths, Fnv::new(), cframe).0))
-        })
-        .collect();
-    moving.sort();
-    let physics = moving
-        .iter()
-        .fold(Fnv::new(), |h, (p, v)| h.str(p).bytes(&v.to_le_bytes()));
-    let capped = entries.len() > ENTRIES;
-    let mut hashes: Vec<u32> = if capped {
-        Vec::new()
-    } else {
-        entries.iter().map(|(k, v)| entry_hash(k, *v)).collect()
-    };
-    hashes.sort_unstable();
-    PeerHash {
-        dom: total.0,
-        physics: physics.0,
-        entries: hashes,
-        capped,
-    }
+    hash::Fnv::new().bytes(bytes).0
 }
 
 /// Where a replay first left its recording.
@@ -450,9 +276,9 @@ pub(crate) struct Trace {
     place: Held,
     services: Option<ServicesSnapshot>,
     actions: Vec<Logged>,
-    pub(crate) frames: Vec<FrameHash>,
-    /// Each peer's changes on the last frame, to say what differed.
-    pub(crate) last: Vec<Vec<Change>>,
+    frames: Frames,
+    /// Replay: each peer's changes on the last frame, to say what differed.
+    last: Vec<Vec<Change>>,
     /// Every VM's tape, the server's first.
     tapes: Vec<Tape>,
     /// Replay: the recorded reels, for the VMs still to come.
@@ -480,7 +306,7 @@ impl Trace {
             place,
             services: None,
             actions: Vec::new(),
-            frames: Vec::new(),
+            frames: Frames::aside(),
             last: Vec::new(),
             tapes: Vec::new(),
             reels: Vec::new(),
@@ -493,6 +319,7 @@ impl Trace {
     fn replay(rec: &Recording) -> Trace {
         Trace {
             mode: Mode::Replay,
+            frames: Frames::Here(Vec::new()),
             reels: rec.reels.clone(),
             blobs: Arc::new(Mutex::new(rec.blobs.clone())),
             ..Trace::record(rec.seed, Held::pack(&[]))
@@ -552,6 +379,13 @@ impl Trace {
         }
     }
 
+    /// Keeps the hash of the frame that just ended, counting as `times`,
+    /// from what it did to every peer: the server, then each client.
+    pub(crate) fn frame(&mut self, peers: Vec<Traced>, times: u64) {
+        let hashed = self.frames.push(peers, times);
+        self.last = hashed.into_iter().map(|peer| peer.changes).collect();
+    }
+
     pub(crate) fn set_frame(&self, frame: u64) {
         self.frame.set(frame);
     }
@@ -593,11 +427,32 @@ impl Trace {
         })
     }
 
-    pub(crate) fn avatars(&self, inner: Option<Rc<dyn crate::Avatars>>) -> Rc<dyn crate::Avatars> {
-        Rc::new(Avatars {
+    pub(crate) fn avatars(
+        &self,
+        inner: Option<Arc<dyn crate::Avatars>>,
+    ) -> Arc<dyn crate::Avatars> {
+        Arc::new(Avatars {
             inner: inner.filter(|_| self.recording()),
             blobs: self.blobs.clone(),
         })
+    }
+
+    /// [`Trace::finish`] for a run that's over: what the trace kept moves
+    /// into the recording rather than being copied, so Stop doesn't hold
+    /// every fetched asset twice.
+    pub(crate) fn take(&mut self) -> Recording {
+        let blobs = std::mem::take(&mut *self.blobs.lock().unwrap_or_else(|e| e.into_inner()));
+        Recording {
+            engine: ENGINE.into(),
+            place_hash: self.place.hash,
+            place: self.place.unpack(),
+            seed: self.seed,
+            services: self.services.take(),
+            actions: std::mem::take(&mut self.actions),
+            frames: self.frames.take(),
+            reels: self.tapes.iter().map(Tape::reel).collect(),
+            blobs,
+        }
     }
 
     pub(crate) fn finish(&self) -> Recording {
@@ -608,7 +463,7 @@ impl Trace {
             seed: self.seed,
             services: self.services.clone(),
             actions: self.actions.clone(),
-            frames: self.frames.clone(),
+            frames: self.frames.all(),
             reels: self.tapes.iter().map(Tape::reel).collect(),
             blobs: self.blobs.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         }
@@ -770,7 +625,7 @@ impl rbx_assets::AssetFetcher for Fetcher {
 
 /// Avatars: looked up and kept (as binary models), or the kept ones.
 struct Avatars {
-    inner: Option<Rc<dyn crate::Avatars>>,
+    inner: Option<Arc<dyn crate::Avatars>>,
     blobs: Blobs,
 }
 
@@ -785,13 +640,19 @@ impl Avatars {
             (Some(inner), None) => {
                 let got = look(inner.as_ref());
                 let value = match &got {
-                    Ok(dom) => rbx_binary::serialize(dom).map_err(|e| e.to_string()),
+                    // One the recording can't keep isn't kept: an error
+                    // kept here would be every later build's answer while
+                    // this one goes on with its model.
+                    Ok(dom) => match rbx_binary::serialize(dom) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(_) => return got,
+                    },
                     Err(e) => Err(e.clone()),
                 };
-                match keep(&self.blobs, key, value) {
-                    Some(kept) => kept,
-                    None => return got,
-                }
+                // The run gets the copy as it was kept, not the original:
+                // a file has every default written out, and a replay has
+                // nothing but the file.
+                keep(&self.blobs, key, value.clone()).unwrap_or(value)
             }
             (None, None) => Err(format!("{key} is not in the recording")),
         }?;
@@ -804,10 +665,14 @@ impl crate::Avatars for Avatars {
         self.get(format!("description:{user_id}"), |a| a.description(user_id))
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
-        let bytes = rbx_binary::serialize(description).unwrap_or_default();
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
+        let mut bytes = rbx_binary::serialize(description).unwrap_or_default();
+        // An R15 one keeps the key it had before R6 ones were told apart.
+        if r6 {
+            bytes.push(1);
+        }
         self.get(format!("character:{:016x}", hash_bytes(&bytes)), |a| {
-            a.character(description)
+            a.character(description, r6)
         })
     }
 
@@ -1046,8 +911,11 @@ fn compare(
     }
     for (i, (g, w)) in got.0.iter().zip(&want.0).enumerate() {
         let what = if g.dom != w.dom {
-            let counts = if g.capped || w.capped {
-                String::new()
+            // A frame with too many changes to list kept none of them:
+            // naming the replay's would blame ones that are the same.
+            let capped = g.capped || w.capped;
+            let counts = if capped {
+                " (too many changes to list)".to_owned()
             } else {
                 let only =
                     |a: &[u32], b: &[u32]| a.iter().filter(|e| b.binary_search(e).is_err()).count();
@@ -1057,10 +925,12 @@ fn compare(
                     only(&w.entries, &g.entries)
                 )
             };
-            format!(
-                "the DOM changed differently{counts}{}",
+            let shown = if capped {
+                String::new()
+            } else {
                 describe(i, &w.entries)
-            )
+            };
+            format!("the DOM changed differently{counts}{shown}")
         } else if g.physics != w.physics {
             "physics left the moving parts elsewhere".to_owned()
         } else {
@@ -1075,67 +945,11 @@ fn compare(
     Ok(())
 }
 
-/// `changes` (a frame's, on `dom`) that `recorded` (entry hashes) lacks,
-/// a few of them as `path.property = value`.
-fn describe(dom: &WeakDom, changes: &[Change], recorded: &[u32]) -> String {
-    let mut lines = Vec::new();
-    for (key, h) in entries(&Paths::new(dom), changes) {
-        if recorded.binary_search(&entry_hash(&key, h)).is_ok() {
-            continue;
-        }
-        let (at, what) = key;
-        let shown = find(dom, &at)
-            .and_then(|r| dom.get(r))
-            .and_then(|i| i.properties().get(what.as_str()))
-            .map(|v| format!(" = {v:?}"))
-            .unwrap_or_default();
-        lines.push(format!("{at}.{what}{shown}"));
-        if lines.len() == 5 {
-            break;
-        }
-    }
-    if lines.is_empty() {
-        String::new()
-    } else {
-        format!("; in the replay: {}", lines.join(", "))
-    }
-}
-
-/// The instance at `path`, if one is.
-fn find(dom: &WeakDom, path: &str) -> Option<Ref> {
-    let mut names = path.split('.');
-    let first = names.next()?;
-    let named = |r: &Ref, name: &str| dom.get(*r).is_some_and(|i| i.name() == name);
-    let mut at = *dom.root_refs().iter().find(|r| named(r, first))?;
-    for name in names {
-        at = *dom.get(at)?.children().iter().find(|c| named(c, name))?;
-    }
-    Some(at)
-}
-
-/// Every peer's state after a frame (the server's, then each client's),
-/// with the changes it was hashed from.
-pub(crate) fn hash_frame(
-    server: &mut Simulation,
-    clients: &mut [crate::session::Client],
-) -> (FrameHash, Vec<Vec<Change>>) {
-    let (hashes, changes) = std::iter::once(server)
-        .chain(clients.iter_mut().map(|c| &mut c.sim))
-        .map(|sim| {
-            let changes = sim.take_trace();
-            (peer_hash(sim, &changes), changes)
-        })
-        .unzip();
-    (FrameHash(hashes), changes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbx_dom::{CFrameData, Vector3Data};
+    use rbx_dom::Variant;
     use std::sync::atomic::{AtomicU32, Ordering};
-
-    const PINNED_CFRAME: u64 = 12_918_727_023_700_173_823;
 
     /// Answers once, then fails: a network or cache hiccup between two
     /// peers' loads of one asset.
@@ -1148,32 +962,6 @@ mod tests {
                 _ => Err(rbx_assets::FetchError::NotFound(id)),
             }
         }
-    }
-
-    #[test]
-    fn a_value_hashes_from_its_bits_the_same_on_every_run() {
-        let dom = WeakDom::new();
-        let h = |v: Variant| value(&Paths::new(&dom), Fnv::new(), &v).0;
-        let cframe = Variant::CFrame(CFrameData {
-            position: Vector3Data {
-                x: 1.5,
-                y: -2.0,
-                z: 0.25,
-            },
-            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        });
-        // Pinned: a recording's hashes must match on any later run or build.
-        assert_eq!(h(cframe), PINNED_CFRAME);
-        assert_eq!(
-            h(Variant::Float32(f32::NAN)),
-            h(Variant::Float32(-f32::NAN))
-        );
-        assert_ne!(h(Variant::Float32(0.0)), h(Variant::Float32(-0.0)));
-        assert_ne!(
-            h(Variant::Float32(1.0)),
-            h(Variant::Int32(1.0f32.to_bits() as i32))
-        );
-        assert_ne!(h(Variant::String("a".into())), h(Variant::Bool(true)));
     }
 
     #[test]
@@ -1203,5 +991,41 @@ mod tests {
             trace.finish().blobs[&format!("asset:{id}")],
             Ok(vec![1, 2, 3])
         );
+    }
+
+    /// Two instances of a class, one with a property the other leaves to
+    /// its default: a file writes it out for both.
+    struct Uneven;
+
+    impl crate::Avatars for Uneven {
+        fn description(&self, _: i64) -> Result<WeakDom, String> {
+            let mut dom = WeakDom::new();
+            let root = dom.new_instance("Model", "Look", None);
+            let sized = dom.new_instance("Part", "Sized", Some(root));
+            dom.new_instance("Part", "Plain", Some(root));
+            let _ = dom.set_property(sized, "Transparency", Variant::Float32(0.5));
+            Ok(dom)
+        }
+        fn character(&self, _: &WeakDom, _: bool) -> Result<WeakDom, String> {
+            Err("none".into())
+        }
+    }
+
+    /// The run a recording is made of holds the very avatar its replay
+    /// will: with the original, the first character to spawn already made
+    /// the replay part ways.
+    #[test]
+    fn a_recorded_run_gets_the_avatar_its_replay_gets() {
+        let mut trace = Trace::record(1, Held::pack(&[]));
+        let recorded = trace.avatars(Some(Arc::new(Uneven))).description(7);
+        let replayed = Trace::replay(&trace.take()).avatars(None).description(7);
+        let look = |dom: WeakDom| {
+            let root = dom.root_refs()[0];
+            let parts = dom.get(root).unwrap().children().to_vec();
+            (parts.iter())
+                .map(|p| format!("{:?}", dom.get(*p).unwrap().properties()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(look(recorded.unwrap()), look(replayed.unwrap()));
     }
 }

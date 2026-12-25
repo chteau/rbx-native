@@ -177,7 +177,7 @@ pub(crate) fn ref_key(referent: Ref) -> String {
 pub(super) fn read_attributes(ctx: &Ctx, referent: Ref) -> BTreeMap<String, Variant> {
     let dom = ctx.dom();
     let blob = dom
-        .get(referent)
+        .get_or_destroyed(referent)
         .and_then(|i| i.properties().get(ATTRIBUTES));
     rbx_dom::attributes::decode(blob)
 }
@@ -188,23 +188,30 @@ fn read_attribute_values(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<BTreeMap
     let enums = {
         let dom = ctx.dom();
         let blob = dom
-            .get(referent)
+            .get_or_destroyed(referent)
             .and_then(|i| i.properties().get(ATTRIBUTES));
         rbx_dom::attributes::enum_types(blob)
     };
     read_attributes(ctx, referent)
         .into_iter()
         .map(|(name, variant)| {
-            let value = match attribute_types::to_value(lua, ctx, &variant)? {
-                Some(value) => value,
-                None => {
-                    let enum_type = enums.get(&name).map(String::as_str);
-                    arg::to_lua(lua, ctx, &variant_to_arg(ctx, &variant, enum_type))?
-                }
-            };
+            let enum_type = enums.get(&name).map(String::as_str);
+            let value = attribute_value(lua, ctx, &variant, enum_type)?;
             Ok((name, value))
         })
         .collect()
+}
+
+fn attribute_value(
+    lua: &Lua,
+    ctx: &Ctx,
+    variant: &Variant,
+    enum_type: Option<&str>,
+) -> Result<Value> {
+    match attribute_types::to_value(lua, ctx, variant)? {
+        Some(value) => Ok(value),
+        None => arg::to_lua(lua, ctx, &variant_to_arg(ctx, variant, enum_type)),
+    }
 }
 
 fn variant_to_arg(ctx: &Ctx, variant: &Variant, enum_type: Option<&str>) -> Arg {
@@ -278,7 +285,7 @@ fn set_attribute(
     // names included.
     let old = ctx
         .dom()
-        .get(referent)
+        .get_or_destroyed(referent)
         .and_then(|i| i.properties().get(ATTRIBUTES).cloned());
     let blob = match old.clone() {
         Some(Variant::String(text)) => Variant::Unknown {
@@ -325,12 +332,14 @@ fn set_attribute(
 const ATTRIBUTE_NAME: usize = 100;
 
 /// What `SetAttribute` refuses a name for, in Roblox's words (Studio
-/// 0.751): anything but letters, digits and `_`, the `RBX` prefix kept for
+/// 0.751): none, anything but letters, digits, `_` and `-`, the `RBX` prefix kept for
 /// CoreScripts, more than 100 characters.
 fn attribute_name(name: &str) -> Result<()> {
-    let message = if let Some(bad) = name
+    let message = if name.is_empty() {
+        "Attribute name cannot be empty (\"\")".to_owned()
+    } else if let Some(bad) = name
         .chars()
-        .find(|c| !(c.is_ascii_alphanumeric() || *c == '_'))
+        .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
     {
         format!("Attribute name contains illegal character '{bad}' (\"{name}\")")
     } else if name.starts_with("RBX") {
@@ -415,13 +424,27 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
         // (`MaterialService.BrickName`), which never fires anyway.
         "GetPropertyChangedSignal" => {
             lua.create_function(move |_, (_this, name): (Value, String)| {
-                let hidden = {
+                // `None`: the instance is gone; `Some(None)`: no such property.
+                let old = name.starts_with(|c: char| c.is_ascii_lowercase());
+                let found = {
                     let dom = ctx.dom();
-                    dom.get(referent)
-                        .and_then(|i| ctx.database().resolve_property(i.class(), &name))
-                        .is_some_and(|d| d.tags.iter().any(|tag| tag == "NotScriptable"))
+                    dom.get(referent).map(|i| {
+                        ctx.database()
+                            .resolve_property(i.class(), &name)
+                            .map(|d| d.tags.iter().any(|tag| tag == "NotScriptable"))
+                    })
                 };
-                if hidden {
+                if old && matches!(name.as_str(), "size" | "position" | "name" | "parent") {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} is not a scriptable property."
+                    )));
+                }
+                if found == Some(None) {
+                    return Err(mlua::Error::runtime(format!(
+                        "{name} is not a valid property name."
+                    )));
+                }
+                if found == Some(Some(true)) {
                     return Err(mlua::Error::runtime(format!(
                         "{name} is not a scriptable property."
                     )));
@@ -433,9 +456,19 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
             return signal_getter(lua, referent, "AttributeChanged").map(Some)
         }
         "GetAttribute" => lua.create_function(move |lua, (_this, name): (Value, String)| {
-            Ok(read_attribute_values(lua, &ctx, referent)?
-                .remove(&name)
-                .unwrap_or(Value::Nil))
+            let found = {
+                let dom = ctx.dom();
+                let blob = dom
+                    .get_or_destroyed(referent)
+                    .and_then(|i| i.properties().get(ATTRIBUTES));
+                rbx_dom::attributes::decode_one(blob, &name)
+            };
+            match found {
+                Some((variant, enum_type)) => {
+                    attribute_value(lua, &ctx, &variant, enum_type.as_deref())
+                }
+                None => Ok(Value::Nil),
+            }
         })?,
         "SetAttribute" => {
             lua.create_function(move |lua, (_this, name, value): (Value, String, Value)| {
@@ -447,7 +480,18 @@ fn attribute_function(lua: &Lua, ctx: &Ctx, referent: Ref, key: &str) -> Result<
                 }
                 let variant = match attribute_types::from_value(&ctx, &name, &value)? {
                     Some(variant) => Some((variant, None)),
-                    None => arg_to_variant(&ctx, &name, arg::from_lua(&value))?,
+                    None => match (arg::from_lua(&value), &value) {
+                        (Arg::Nil, given) if !given.is_nil() => {
+                            return Err(mlua::Error::runtime(format!(
+                                "{} is not a supported attribute type",
+                                match given {
+                                    Value::Function(_) => "Function".to_owned(),
+                                    _ => crate::datatypes::typeof_name(given),
+                                }
+                            )))
+                        }
+                        (arg, _) => arg_to_variant(&ctx, &name, arg)?,
+                    },
                 };
                 let authority = super::simulation::attribute_limits(lua);
                 set_attribute(&ctx, authority, referent, &name, variant)
@@ -478,6 +522,7 @@ fn bindable_copy(lua: &Lua, value: Value, seen: &mut Vec<(Table, Table)>) -> Res
     }
     let copy = lua.create_table()?;
     seen.push((table.clone(), copy.clone()));
+    let array = !table.raw_get::<Value>(1)?.is_nil();
     let mut key = Value::Nil;
     // `next` by hand: the sender's `__pairs`/`__index` have no say.
     let next: Function = lua.globals().get("next")?;
@@ -487,8 +532,16 @@ fn bindable_copy(lua: &Lua, value: Value, seen: &mut Vec<(Table, Table)>) -> Res
             break;
         }
         let v = bindable_copy(lua, v, seen)?;
-        let copied = bindable_copy(lua, k.clone(), seen)?;
-        copy.raw_set(copied, v)?;
+        // An array (it has a `[1]`) loses its other keys, and a dictionary's
+        // keys that aren't strings are spelled out, as over a remote.
+        let copied = match &k {
+            _ if array && !matches!(k, Value::Integer(_) | Value::Number(_)) => Value::Nil,
+            Value::UserData(_) => Value::String(lua.create_string(k.to_string()?)?),
+            _ => bindable_copy(lua, k.clone(), seen)?,
+        };
+        if !copied.is_nil() {
+            copy.raw_set(copied, v)?;
+        }
         key = k;
     }
     Ok(Value::Table(copy))
@@ -539,15 +592,18 @@ fn bindable_function(
             })?)?,
         // `…Server` calls pass `nil` for the player the server would see;
         // `…Client` calls drop the player they name.
-        "FireServer" if is("RemoteEvent") => {
+        "FireServer" if is("BaseRemoteEvent") => {
             lua.create_function(move |lua, (_this, mut args): (Value, MultiValue)| {
                 args.push_front(Value::Nil);
                 signal::fire_from_script(lua, &instance_key(referent, "OnServerEvent"), args)
             })?
         }
-        "FireClient" | "FireAllClients" if is("RemoteEvent") => {
+        "FireClient" | "FireAllClients" if is("BaseRemoteEvent") => {
             let skip = usize::from(key == "FireClient");
             lua.create_function(move |lua, (_this, args): (Value, MultiValue)| {
+                if skip == 1 {
+                    a_client(args.front())?;
+                }
                 let args: MultiValue = args.into_iter().skip(skip).collect();
                 signal::fire_from_script(lua, &instance_key(referent, "OnClientEvent"), args)
             })?
@@ -557,6 +613,14 @@ fn bindable_function(
             call_through(
                 lua,
                 lua.create_function(move |lua, args: MultiValue| {
+                    if !server {
+                        a_client(args.front())?;
+                        if !is_player(lua, args.front()) {
+                            return Err(mlua::Error::runtime(
+                                "Argument 1 is invalid: expected 'Player' instance type",
+                            ));
+                        }
+                    }
                     let side = if server { "server" } else { "client" };
                     let callback: Option<Function> = registry_table(lua, ON_INVOKE_KEY)?
                         .get(format!("{side}:{}", ref_key(referent)))?;
@@ -579,6 +643,28 @@ fn bindable_function(
         _ => return Ok(None),
     };
     Ok(Some(Value::Function(f)))
+}
+
+fn is_player(lua: &Lua, value: Option<&Value>) -> bool {
+    let Some(Value::UserData(u)) = value else {
+        return false;
+    };
+    let Ok(player) = u.borrow::<crate::instance::LuaInstance>() else {
+        return false;
+    };
+    let ctx = crate::engine::engine(lua).ctx.clone();
+    let dom = ctx.dom();
+    dom.get(player.referent())
+        .is_some_and(|i| i.class() == "Player")
+}
+
+/// The player a remote is sent to has to be an instance.
+fn a_client(player: Option<&Value>) -> Result<()> {
+    match player {
+        None | Some(Value::Nil) => Err(mlua::Error::runtime("Argument 1 missing or nil")),
+        Some(Value::UserData(u)) if u.is::<crate::instance::LuaInstance>() => Ok(()),
+        Some(_) => Err(mlua::Error::runtime("Unable to cast value to Object")),
+    }
 }
 
 /// A method that calls the function `get(args…)` returns with the rest of

@@ -21,7 +21,7 @@ fn read(dom: &WeakDom, part: Ref) -> Option<Vec<(String, f32)>> {
     })?;
     let mut values: Vec<(String, f32)> = rbx_mesh::CONTROL_NAMES
         .iter()
-        .filter_map(|(name, _)| match controls.properties().get(*name) {
+        .filter_map(|(name, _)| match controls.properties().get(name) {
             Some(Variant::Float32(v)) if *v != 0.0 => Some((name.to_string(), v.clamp(0.0, 1.0))),
             _ => None,
         })
@@ -39,6 +39,9 @@ impl Poses {
             None => self.faces.remove(&part).is_some(),
         };
         self.dirty |= changed;
+        if changed {
+            self.moved.insert(part);
+        }
         changed
     }
 

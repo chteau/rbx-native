@@ -13,9 +13,12 @@ mod error;
 mod instance;
 pub mod merge;
 mod prop_name;
+mod properties;
+mod ref_map;
 mod reference;
 pub mod rotation;
 pub mod style;
+pub mod twin;
 mod variant;
 
 pub use brick_color::{BrickColor, DEFAULT_NUMBER as DEFAULT_BRICK_COLOR};
@@ -23,7 +26,8 @@ pub use change::Change;
 pub use dom::{Snapshot, WeakDom};
 pub use error::DomError;
 pub use instance::Instance;
-pub use prop_name::{PropName, Properties};
+pub use prop_name::PropName;
+pub use properties::{PropKey, Properties};
 pub use reference::Ref;
 pub use variant::{
     Axes, CFrameData, Color3Data, ColorSequence, ColorSequenceKeypoint, Content, Faces, Font,

@@ -6,8 +6,12 @@ use rbx_dom::{Color3Data, Content, PhysicalProperties, Variant};
 use crate::ctx::Ctx;
 use crate::datatypes::cframe::LuaCFrame;
 use crate::datatypes::color3::LuaColor3;
+use crate::datatypes::extra::LuaRay;
 use crate::datatypes::font::LuaFont;
-use crate::datatypes::misc::{LuaBrickColor, LuaNumberRange, LuaUDim, LuaUDim2, LuaVector2};
+use crate::datatypes::misc::{
+    LuaBrickColor, LuaNumberRange, LuaSecurityCapabilities, LuaUDim, LuaUDim2, LuaVector2,
+};
+use crate::datatypes::params::region::{LuaAxes, LuaFaces};
 use crate::datatypes::physical_properties::LuaPhysicalProperties;
 use crate::datatypes::rect::LuaRect;
 use crate::datatypes::sequence::{LuaColorSequence, LuaNumberSequence};
@@ -71,10 +75,18 @@ pub(crate) fn variant_to_lua(
         }
         Variant::NumberSequence(value) => LuaNumberSequence(value.clone()).into_lua(lua),
         Variant::ColorSequence(value) => LuaColorSequence(value.clone()).into_lua(lua),
+        Variant::Ray { origin, direction } => LuaRay {
+            origin: *origin,
+            direction: *direction,
+        }
+        .into_lua(lua),
+        Variant::Faces(value) => LuaFaces::from(*value).into_lua(lua),
+        Variant::Axes(value) => LuaAxes::from(*value).into_lua(lua),
         Variant::Rect(value) => LuaRect(*value).into_lua(lua),
         // Roblox itself reads a `Default` physics property as `nil`, not an object.
+        Variant::SecurityCapabilities(bits) => LuaSecurityCapabilities(*bits).into_lua(lua),
         Variant::PhysicalProperties(PhysicalProperties::Default) => Ok(Value::Nil),
-        Variant::PhysicalProperties(custom) => LuaPhysicalProperties(*custom).into_lua(lua),
+        Variant::PhysicalProperties(custom) => LuaPhysicalProperties(*custom, 1.0).into_lua(lua),
         Variant::Font(value) => LuaFont(value.clone()).into_lua(lua),
         // A `Content` property reads as a `Content`; its `ContentId` twin
         // and anything older as the URI string.
@@ -107,13 +119,9 @@ pub(crate) fn variant_to_lua(
 
 fn variant_kind(variant: &Variant) -> &'static str {
     match variant {
-        Variant::Ray { .. } => "Ray",
-        Variant::Faces(_) => "Faces",
-        Variant::Axes(_) => "Axes",
         Variant::Vector3int16 { .. } => "Vector3int16",
         Variant::SharedString(_) => "SharedString",
         Variant::UniqueId(_) => "UniqueId",
-        Variant::SecurityCapabilities(_) => "SecurityCapabilities",
         _ => "this property type",
     }
 }

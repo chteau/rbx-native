@@ -2,12 +2,12 @@
 //! mesh asset a `Decal`/`Texture` is projected onto (see `MeshFace`), drawn
 //! through the decal pipeline exactly like a unit shape.
 
-use std::collections::{HashMap, HashSet};
-
 use super::super::mesh::Vertex;
 use crate::gpu::BufferInit;
+use crate::hash::{FastMap, FastSet};
 use crate::scene::Resolved;
 use crate::textures::MeshFace;
+use rbx_assets::AssetRef;
 
 pub(super) struct DecalMesh {
     vertices: wgpu::Buffer,
@@ -26,7 +26,7 @@ impl DecalMesh {
 
 /// Every mesh a decal is projected onto, by [`MeshFace::key`].
 #[derive(Default)]
-pub(super) struct DecalMeshes(HashMap<u64, DecalMesh>);
+pub(super) struct DecalMeshes(FastMap<u64, DecalMesh>);
 
 impl DecalMeshes {
     pub(super) fn get(&self, key: u64) -> Option<&DecalMesh> {
@@ -69,11 +69,20 @@ impl DecalMeshes {
         true
     }
 
+    pub(super) fn forget(&mut self, meshes: &[AssetRef]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for mesh in meshes {
+            self.0.remove(&MeshFace::key_of(mesh));
+        }
+    }
+
     /// Keeps only the meshes in `keys`, building any that are missing.
     pub(super) fn rebuild(
         &mut self,
         device: &wgpu::Device,
-        keys: &HashSet<u64>,
+        keys: &FastSet<u64>,
         resolved: &Resolved,
     ) {
         self.0.retain(|key, _| keys.contains(key));

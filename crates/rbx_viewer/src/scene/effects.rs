@@ -3,7 +3,6 @@
 //! renderer draws from static definitions rather than from the instance
 //! buffers `Scene::resync_part` writes into, so an edit to one is a re-plan of
 //! its list, not a rewrite of one GPU slot.
-
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -104,7 +103,10 @@ impl Scene {
                 self.highlights = highlight::plan_among(dom, database, &among)
             }
             EffectKind::Adornments => {
-                let placements = self.placements();
+                let placements = super::Standings {
+                    parts: &self.parts,
+                    standing: &self.standing,
+                };
                 self.adornments = adornment::plan_among(dom, database, &placements, &among);
             }
         }
@@ -141,6 +143,7 @@ fn candidates(dom: &WeakDom, database: &ReflectionDatabase, kind: EffectKind) ->
 
 #[cfg(test)]
 mod tests {
+    use crate::hash::FastSet;
     use rbx_dom::{CFrameData, Instance, Ref, Variant, Vector3Data, WeakDom};
     use rbx_reflection::ReflectionDatabase;
 
@@ -330,6 +333,40 @@ mod tests {
 
         assert_eq!(scene.particle_emitters().len(), 1);
         assert_eq!(scene.drawn_particle_emitters().len(), 1);
+    }
+
+    // The same box holds up a name tag, a sign and an adornment: a label
+    // switched on after the mesh of the head under it had landed hung off
+    // nothing and was never drawn.
+    #[test]
+    fn replanning_keeps_what_hangs_off_a_part_whose_mesh_replaced_its_box() {
+        let mut dom = effects_place();
+        let size = || {
+            let side = |offset| rbx_dom::UDim { scale: 0.0, offset };
+            Variant::UDim2(rbx_dom::UDim2 {
+                x: side(40),
+                y: side(20),
+            })
+        };
+        let base = Some(Ref::new(BASE));
+        let tag = insert(&mut dom, 900, "BillboardGui", base, vec![("Size", size())]);
+        insert(&mut dom, 901, "Frame", Some(tag), vec![("Size", size())]);
+        let database = ReflectionDatabase::embedded();
+        let mut scene = Scene::from_dom(&dom, &database).unwrap();
+        assert_eq!(scene.gui_spaces.len(), 1);
+        let before = scene.adornments.len();
+        for part in &mut scene.parts {
+            part.suppressed = true;
+        }
+
+        let placed = FastSet::default();
+        let patched = scene.replan_gui_space_roots(&dom, &database, &[tag], &placed, false);
+        assert_eq!(patched, Some(true));
+        assert_eq!(scene.gui_spaces.len(), 1);
+        scene.replan_gui_spaces(&dom, &database);
+        assert_eq!(scene.gui_spaces.len(), 1);
+        scene.replan_effect(&dom, &database, EffectKind::Adornments);
+        assert_eq!(scene.adornments.len(), before);
     }
 
     #[test]

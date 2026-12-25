@@ -272,7 +272,10 @@ fn bind_offset_turns_the_garment_about_the_root_part() {
     );
 
     let wrap = of(&dom, &ReflectionDatabase::embedded(), handle).unwrap();
-    let bind = wrap.bind.expect("a BindOffset that is not the identity");
+    let bind = wrap
+        .bind
+        .expect("a BindOffset that is not the identity")
+        .world();
     // The root part stays put; a point a stud to its side swings above it.
     assert!(
         bind.transform_point3(Vec3::new(0.0, 5.0, 0.0))

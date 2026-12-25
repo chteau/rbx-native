@@ -32,6 +32,7 @@
 //! `Change` log the renderer is patched from; [`Metrics::report`] turns the
 //! records into one metric's figures, worst parts and heat bins.
 
+use crate::hash::{FastMap, FastSet};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -203,7 +204,7 @@ pub struct Report {
     pub worst: Vec<Ref>,
     /// The [`WORST`] costliest models, see `models`.
     pub models: Vec<ModelCost>,
-    readouts: HashMap<Ref, Readout>,
+    readouts: FastMap<Ref, Readout>,
 }
 
 impl Report {
@@ -287,9 +288,9 @@ struct Entry {
 /// Every part's record, kept in step with the DOM.
 pub struct Metrics {
     database: &'static ReflectionDatabase,
-    entries: HashMap<Ref, Entry>,
+    entries: FastMap<Ref, Entry>,
     /// Every weld or motor in the `Workspace`, as the two parts it joins.
-    joints: HashMap<Ref, (Ref, Ref)>,
+    joints: FastMap<Ref, (Ref, Ref)>,
     /// Triangle counts by mesh, `None` while the mesh is not in the cache.
     meshes: HashMap<AssetRef, Option<u32>>,
     /// Decoded bytes by image, `None` while the image is not in the cache.
@@ -300,12 +301,12 @@ pub struct Metrics {
     /// `MaterialService`, for the variant maps a part samples.
     materials: Service,
     /// Every garment in the `Workspace`, by the model it dresses.
-    garments: HashMap<Ref, Ref>,
+    garments: FastMap<Ref, Ref>,
     /// Every physics constraint in the `Workspace`, as the parts its
     /// attachments sit on.
-    constraints: HashMap<Ref, Vec<Ref>>,
+    constraints: FastMap<Ref, Vec<Ref>>,
     /// Every `Model` in the `Workspace`, by name.
-    models: HashMap<Ref, String>,
+    models: FastMap<Ref, String>,
 }
 
 impl Metrics {
@@ -313,16 +314,16 @@ impl Metrics {
         let database = ReflectionDatabase::shared();
         let mut metrics = Metrics {
             database,
-            entries: HashMap::new(),
-            joints: HashMap::new(),
+            entries: FastMap::default(),
+            joints: FastMap::default(),
             meshes: HashMap::new(),
             images: HashMap::new(),
             shapes: Vec::new(),
             unions: HashMap::new(),
             materials: material_service(dom, database, false),
-            garments: HashMap::new(),
-            constraints: HashMap::new(),
-            models: HashMap::new(),
+            garments: FastMap::default(),
+            constraints: FastMap::default(),
+            models: FastMap::default(),
         };
         let all: Vec<Ref> = super::workspace_descendants(dom, metrics.database).collect();
         for referent in all {
@@ -529,7 +530,7 @@ impl Metrics {
             *cells.entry(entry.cell).or_default() += entry.instances;
         }
         let busiest = cells.values().copied().max().unwrap_or(0);
-        let mut details = HashMap::new();
+        let mut details = FastMap::default();
         let values = self
             .entries
             .iter()
@@ -553,8 +554,8 @@ impl Metrics {
     fn triangles(&self) -> Figures {
         let mut total = 0_u64;
         let mut unknown = 0;
-        let mut details = HashMap::new();
-        let mut values = HashMap::new();
+        let mut details = FastMap::default();
+        let mut values = FastMap::default();
         for (&referent, entry) in &self.entries {
             let (count, detail) = match &entry.geometry {
                 Geometry::Shape(kind) => {
@@ -594,7 +595,7 @@ impl Metrics {
         let total: u64 = users.keys().filter_map(|asset| size(asset)).sum();
         let missing = users.keys().filter(|asset| size(asset).is_none()).count();
 
-        let mut details = HashMap::new();
+        let mut details = FastMap::default();
         let values = self
             .entries
             .iter()
@@ -636,7 +637,7 @@ impl Metrics {
 
     fn collision(&self) -> Figures {
         let assemblies = self.assemblies();
-        let mut details = HashMap::new();
+        let mut details = FastMap::default();
         let mut total = 0.0;
         let values = self
             .entries
@@ -684,9 +685,9 @@ impl Metrics {
 
     /// Every part in an unanchored assembly, with the assembly's size: parts
     /// joined through welds and motors, none of them anchored.
-    fn assemblies(&self) -> HashMap<Ref, usize> {
-        let mut root: HashMap<Ref, Ref> = HashMap::new();
-        fn find(root: &mut HashMap<Ref, Ref>, at: Ref) -> Ref {
+    fn assemblies(&self) -> FastMap<Ref, usize> {
+        let mut root: FastMap<Ref, Ref> = FastMap::default();
+        fn find(root: &mut FastMap<Ref, Ref>, at: Ref) -> Ref {
             let mut top = at;
             while let Some(&up) = root.get(&top).filter(|&&up| up != top) {
                 top = up;
@@ -702,8 +703,8 @@ impl Metrics {
                 }
             }
         }
-        let mut anchored: HashSet<Ref> = HashSet::new();
-        let mut sizes: HashMap<Ref, usize> = HashMap::new();
+        let mut anchored: FastSet<Ref> = FastSet::default();
+        let mut sizes: FastMap<Ref, usize> = FastMap::default();
         let mut groups = Vec::with_capacity(self.entries.len());
         for (&referent, entry) in &self.entries {
             let group = find(&mut root, referent);
@@ -721,11 +722,11 @@ impl Metrics {
     }
 
     fn draw_cost(&self) -> Figures {
-        let mut sharing: HashMap<u64, u32> = HashMap::new();
+        let mut sharing: FastMap<u64, u32> = FastMap::default();
         for entry in self.entries.values() {
             *sharing.entry(entry.batch).or_default() += 1;
         }
-        let mut details = HashMap::new();
+        let mut details = FastMap::default();
         let values = self
             .entries
             .iter()
@@ -946,7 +947,7 @@ impl Metrics {
 }
 
 /// Values, the summary line, and each part's detail line.
-type Figures = (HashMap<Ref, f32>, String, HashMap<Ref, String>);
+type Figures = (FastMap<Ref, f32>, String, FastMap<Ref, String>);
 
 fn reference(value: &Variant) -> Option<AssetRef> {
     match AssetRef::parse(asset_uri(value)?).ok()? {

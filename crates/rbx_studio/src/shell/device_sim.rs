@@ -36,7 +36,7 @@ mod client;
 mod options;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::Icon;
 use gpui_kit::*;
 use rbx_viewer::SafeInsets;
 
@@ -299,28 +299,61 @@ impl Shell {
         self.pick_device(Some(Choice::Custom), cx);
     }
 
-    /// The Test ribbon's Device tile and its menu.
-    pub(super) fn device_tile(&self, cx: &mut Context<Self>) -> AnyElement {
-        let active = self.simulated_device(cx).is_some();
-        let tile = super::ribbon::tile(
-            &self.ribbon_nav,
-            "ribbon-device",
+    /// The viewport strip's device picker: "Current device" or the one
+    /// simulated, and its menu.
+    pub(super) fn device_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let device = self.simulated_device(cx);
+        let value = match device {
+            Some(device) => device.display_name(),
+            None => t!("devicesim-current"),
+        };
+        let pill = super::viewport_strip::pill(
+            "viewport-device",
             IconName::Smartphone,
-            t!("devicesim-tile"),
-            cx,
-        )
-        .when(active, |this| {
-            this.bg(tokens::accent_soft())
-                .text_color(tokens::check_on())
-        });
+            value,
+            device.is_some(),
+        );
         menu::dropdown(
             self,
             MenuId::Device,
-            super::chrome::Trigger::new(tile),
+            super::chrome::Trigger::new(pill).tooltip(t!("devicesim-tile")),
             self.device_items(cx),
             cx,
         )
         .into_any_element()
+    }
+
+    /// Turns the simulated device, beside its picker, when it rotates.
+    pub(super) fn rotate_glyph(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let device = self.simulated_device(cx)?;
+        if !device.platform.rotates() {
+            return None;
+        }
+        let label = match self.device_sim.orientation.rotated() {
+            Orientation::Portrait => t!("devicesim-rotate-portrait"),
+            Orientation::Landscape => t!("devicesim-rotate-landscape"),
+        };
+        Some(
+            div()
+                .id("viewport-rotate")
+                .flex_none()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(tokens::radius())
+                .cursor_pointer()
+                .text_color(tokens::text_label())
+                .hover(|this| {
+                    tokens::hover_fx(this)
+                        .bg(tokens::hover())
+                        .text_color(tokens::text_full())
+                })
+                .tooltip(move |window, cx| super::tooltip::text(label, window, cx))
+                .on_click(cx.listener(|shell, _, _, cx| shell.rotate_device(cx)))
+                .child(Icon::new(IconName::RotateCw).size(px(14.)))
+                .into_any_element(),
+        )
     }
 
     fn device_items(&self, cx: &App) -> Vec<menu::Item> {

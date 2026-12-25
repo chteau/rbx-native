@@ -514,3 +514,35 @@ fn write_fixture_place() {
     let out = std::env::var("RBX_PREPUBLISH_FIXTURE_OUT").expect("RBX_PREPUBLISH_FIXTURE_OUT");
     std::fs::write(out, rbx_xml::serialize(&fixture()).unwrap()).unwrap();
 }
+
+#[test]
+fn disagreeing_content_twins_are_one_finding_naming_the_value_kept() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    for name in ["Trunk", "Trunk2", "Fine"] {
+        let referent = rbx_dom::Ref::new(dom.next_ref());
+        let mut instance = rbx_dom::Instance::new(referent, "MeshPart", name);
+        let props = instance.properties_mut();
+        props.insert("MeshContent".into(), uri("rbxassetid://1"));
+        props.insert("TextureContent".into(), uri("rbxassetid://2"));
+        let id = if name == "Fine" {
+            "rbxassetid://2"
+        } else {
+            "rbxassetid://3"
+        };
+        props.insert("TextureID".into(), Variant::String(id.into()));
+        dom.insert(instance);
+        dom.set_parent(referent, Some(workspace));
+    }
+    let twins: Vec<_> = run(&dom, Some(&HashMap::new()))
+        .into_iter()
+        .filter(|f| f.message.contains("Content twin"))
+        .collect();
+    assert_eq!(twins.len(), 1, "{twins:?}");
+    assert_eq!(twins[0].severity, Severity::Medium);
+    assert!(
+        twins[0].message.contains("(and 1 other)") && twins[0].message.contains("rbxassetid://2"),
+        "{}",
+        twins[0].message
+    );
+}

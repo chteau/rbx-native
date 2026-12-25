@@ -3,6 +3,8 @@
 //! offset until [`super::layout`] is handed a pixel rect to resolve it
 //! against.
 
+use std::sync::Arc;
+
 use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -55,7 +57,7 @@ pub(super) use stroke::{Stroke, StrokePosition};
 pub(crate) use text::Span as TextSpan;
 pub use text::{rich_runs, RichRun};
 pub(crate) use text::{span_face, text as read_text, Text};
-pub(super) use viewport::each_viewport;
+pub(super) use viewport::{each_viewport, find_mut as find_viewport};
 pub(crate) use viewport::{ViewCamera, Viewport};
 
 use super::space::{billboard_canvas, surface_canvas};
@@ -179,8 +181,8 @@ fn gather(
             clip_to_safe_area: constraints::clip_to_safe_area(properties),
             list: layout_of(dom, database, styles, instance.children()),
             padding: constraints::constraints(dom, database, styles, instance.children()).padding,
-            roots,
-            groups,
+            roots: Arc::new(roots),
+            groups: Arc::new(groups),
         });
         // A `ScreenGui` never nests inside another, and its own children are
         // already read above.
@@ -211,8 +213,8 @@ fn gather(
             clip_to_safe_area: false,
             list: layout_of(dom, database, styles, instance.children()),
             padding: None,
-            roots,
-            groups,
+            roots: Arc::new(roots),
+            groups: Arc::new(groups),
         });
         return;
     }

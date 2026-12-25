@@ -13,6 +13,7 @@ pub mod frame;
 pub mod graph;
 pub mod ik;
 pub mod import;
+pub mod motion;
 pub mod rig;
 pub mod sample;
 pub mod sequence;

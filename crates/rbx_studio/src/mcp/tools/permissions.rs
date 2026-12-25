@@ -5,7 +5,7 @@
 use rbx_permissions::Capability;
 use serde_json::Value;
 
-use super::{input, luau, snapshots, text_argument, Session};
+use super::{animation, effect, input, luau, model, snapshots, text_argument, Session};
 
 /// What `name` called with `arguments` needs. Tools that only describe
 /// the editor, read Roblox's own documentation or catalogue, or refuse
@@ -14,6 +14,9 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
     use Capability::*;
     let has = |key: &str| text_argument(arguments, key).is_some_and(|v| !v.trim().is_empty());
     match name {
+        model::NAME | animation::NAME if super::flag_argument(arguments, "save") == Some(true) => {
+            vec![EditPlace]
+        }
         "search_game_tree"
         | "inspect_instance"
         | "script_read"
@@ -22,12 +25,21 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | luau::CONSOLE_OUTPUT
         | luau::SCREEN_CAPTURE
         | luau::UI_CHECK
+        | luau::RENDER_SHEET
+        | model::NAME
+        | animation::NAME
         | snapshots::SNAPSHOT
         | snapshots::LIST
         | snapshots::DELETE => vec![ReadPlace],
         "multi_edit" => vec![EditScripts],
         snapshots::RESTORE => vec![EditPlace],
+        effect::NAME if super::flag_argument(arguments, "save") == Some(true) => {
+            vec![RunCode, EditPlace]
+        }
+        // In a scratch copy, but still the client's own code.
         luau::EXECUTE_LUAU
+        | luau::RENDER_EFFECT
+        | effect::NAME
         | luau::START_STOP_PLAY
         | input::NAVIGATION
         | input::KEYBOARD
@@ -38,6 +50,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         "import_model" if has("path") => vec![EditPlace, CloudUpload, Files],
         "import_model" => vec![EditPlace, CloudUpload],
         "upload_image" => vec![CloudUpload, Files],
+        "publish_new_experience" => vec![ReadPlace, CloudUpload],
         "store_image" => vec![Files],
         _ => Vec::new(),
     }
@@ -121,6 +134,16 @@ mod tests {
             vec![Capability::Files]
         );
         assert_eq!(needs("save_place", &json!({})), vec![Capability::EditPlace]);
+        assert_eq!(needs("edit_model", &json!({})), vec![Capability::ReadPlace]);
+        assert_eq!(
+            needs("edit_model", &json!({ "save": true })),
+            vec![Capability::EditPlace]
+        );
+        assert_eq!(needs("edit_effect", &json!({})), vec![Capability::RunCode]);
+        assert_eq!(
+            needs("edit_effect", &json!({ "save": true })),
+            vec![Capability::RunCode, Capability::EditPlace]
+        );
     }
 
     #[test]

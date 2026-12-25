@@ -10,11 +10,17 @@
 //! when its box comes within `StreamingTargetRadius` of a focus (the
 //! character's root, or `Player.ReplicationFocus`); persistent ones always.
 
-use std::collections::HashSet;
-
-use rbx_dom::{Change, Ref, Variant, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet as HashSet};
+
+mod grid;
+mod kept;
+
+pub(crate) use kept::{Look, Units};
+
+/// A world-aligned box: its centre and half extents.
+type Bounds = ([f32; 3], [f32; 3]);
 
 /// `Workspace.StreamingIntegrityMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +93,7 @@ pub(crate) struct Unit {
     pub root: Ref,
     pub kind: Kind,
     /// Its parts' world boxes: (centre, half extents).
-    pub boxes: Vec<([f32; 3], [f32; 3])>,
+    pub boxes: Vec<Bounds>,
 }
 
 fn is_part(db: &ReflectionDatabase, class: &str) -> bool {
@@ -148,7 +154,7 @@ fn position(dom: &WeakDom, r: Ref) -> Option<[f32; 3]> {
 }
 
 /// Part `r`'s world box: its centre and axis-aligned half extents.
-fn bounds(dom: &WeakDom, r: Ref) -> Option<([f32; 3], [f32; 3])> {
+fn bounds(dom: &WeakDom, r: Ref) -> Option<Bounds> {
     let props = dom.get(r)?.properties();
     let Some(Variant::CFrame(c)) = props.get("CFrame") else {
         return None;
@@ -175,18 +181,27 @@ pub(crate) fn units(
     characters: &HashSet<Ref>,
     persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
 ) -> Vec<Unit> {
-    let mut out = Vec::new();
-    let Some(ws) = workspace(dom) else {
-        return out;
-    };
-    // Asked of every instance in Workspace on every look: one lookup per
-    // class rather than a walk up the class tree per instance.
-    let mut classes: FxHashMap<&str, bool> = FxHashMap::default();
-    let mut is_part = |class| *classes.entry(class).or_insert_with(|| is_part(db, class));
-    let mut stack: Vec<Ref> = dom
-        .get(ws)
+    let under = workspace(dom)
+        .and_then(|ws| dom.get(ws))
         .map(|i| i.children().to_vec())
         .unwrap_or_default();
+    units_from(under, dom, db, player, characters, persistent_for)
+}
+
+/// The units at and under each of `stack`, none of them in a whole model.
+fn units_from(
+    mut stack: Vec<Ref>,
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    player: Ref,
+    characters: &HashSet<Ref>,
+    persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
+) -> Vec<Unit> {
+    let mut out = Vec::new();
+    // Asked of every instance: one lookup per class rather than a walk up
+    // the class tree per instance.
+    let mut classes: FxHashMap<&str, bool> = FxHashMap::default();
+    let mut is_part = |class| *classes.entry(class).or_insert_with(|| is_part(db, class));
     while let Some(r) = stack.pop() {
         let Some(instance) = dom.get(r) else {
             continue;
@@ -229,7 +244,7 @@ fn model_boxes<'d>(
     dom: &'d WeakDom,
     model: Ref,
     is_part: &mut impl FnMut(&'d str) -> bool,
-) -> Vec<([f32; 3], [f32; 3])> {
+) -> Vec<Bounds> {
     let mut boxes = Vec::new();
     let mut inner = vec![model];
     while let Some(at) = inner.pop() {
@@ -244,84 +259,27 @@ fn model_boxes<'d>(
     boxes
 }
 
-/// [`units`] kept from one look to the next. Walking all of Workspace
-/// every look cost a big map's frame a few milliseconds; now the walk is
-/// redone only when the tree changed shape, and between walks only the
-/// units holding a part that moved have their boxes read again.
-#[derive(Default)]
-pub(crate) struct Units {
-    units: Vec<Unit>,
-    index: FxHashMap<Ref, usize>,
-    /// The PersistentPerPlayer models, whose kind is asked again each look.
-    per_player: Vec<usize>,
-    characters: HashSet<Ref>,
-    walked: bool,
-    moved: FxHashSet<Ref>,
-}
-
-impl Units {
-    /// What changed on the server since the last look: its logged changes,
-    /// and the parts physics (or a client owning them) moved unlogged.
-    pub(crate) fn note(&mut self, changes: &[(u64, Change)], moved: impl Iterator<Item = Ref>) {
-        for (_, change) in changes {
-            match change {
-                Change::Property { referent, name } => match name.as_str() {
-                    "CFrame" | "Size" | "size" => {
-                        self.moved.insert(*referent);
-                    }
-                    "ModelStreamingMode" => self.walked = false,
-                    _ => {}
-                },
-                _ => self.walked = false,
+/// Every part of the whole models among `units`, with its model.
+fn members(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    units: &[Unit],
+    characters: &HashSet<Ref>,
+) -> FxHashMap<Ref, Ref> {
+    let mut out = FxHashMap::default();
+    for unit in units.iter().filter(|u| whole(dom, u.root, characters)) {
+        let mut inner = vec![unit.root];
+        while let Some(at) = inner.pop() {
+            let Some(i) = dom.get(at) else {
+                continue;
+            };
+            if at != unit.root && is_part(db, i.class()) {
+                out.insert(at, unit.root);
             }
+            inner.extend(i.children().iter().copied());
         }
-        self.moved.extend(moved);
     }
-
-    /// Every unit under Workspace as [`units`] would find it now, and where
-    /// each root sits in that list.
-    pub(crate) fn get(
-        &mut self,
-        dom: &WeakDom,
-        db: &ReflectionDatabase,
-        player: Ref,
-        characters: &HashSet<Ref>,
-        persistent_for: &dyn Fn(Ref) -> Vec<Ref>,
-    ) -> (&[Unit], &FxHashMap<Ref, usize>) {
-        if !self.walked || self.characters != *characters {
-            self.units = units(dom, db, player, characters, persistent_for);
-            self.index = self
-                .units
-                .iter()
-                .enumerate()
-                .map(|(i, u)| (u.root, i))
-                .collect();
-            self.per_player = (0..self.units.len())
-                .filter(|&i| mode(dom, self.units[i].root) == 3)
-                .collect();
-            self.characters = characters.clone();
-            self.walked = true;
-            self.moved.clear();
-        } else {
-            let mut is_part = |class: &str| is_part(db, class);
-            for part in self.moved.drain() {
-                let Some(root) = unit_of(dom, db, part, characters) else {
-                    continue;
-                };
-                let Some(&at) = self.index.get(&root) else {
-                    continue;
-                };
-                self.units[at].boxes = match whole(dom, root, characters) {
-                    true => model_boxes(dom, root, &mut is_part),
-                    false => bounds(dom, root).into_iter().collect(),
-                };
-            }
-            for &at in &self.per_player {
-                self.units[at].kind = kind_of(dom, self.units[at].root, player, persistent_for);
-            }
-        }
-        (&self.units, &self.index)
-    }
+    out
 }
 
 /// The world streams in cubes of this many studs, aligned on the origin;
@@ -397,86 +355,4 @@ pub(crate) fn characters(dom: &WeakDom) -> HashSet<Ref> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rbx_dom::{CFrameData, Vector3Data};
-
-    fn at(x: f32) -> Variant {
-        Variant::CFrame(CFrameData {
-            position: Vector3Data { x, y: 0.0, z: 0.0 },
-            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        })
-    }
-
-    fn part(dom: &mut WeakDom, parent: Ref, x: f32) -> Ref {
-        let part = dom.new_instance("Part", "Part", Some(parent));
-        dom.set_property(part, "CFrame", at(x)).ok();
-        part
-    }
-
-    #[test]
-    fn kept_units_match_a_fresh_walk_after_moves_and_new_parts() {
-        let db = ReflectionDatabase::shared();
-        let mut dom = WeakDom::new();
-        let ws = dom.new_instance("Workspace", "Workspace", None);
-        let a = part(&mut dom, ws, 0.0);
-        let model = dom.new_instance("Model", "Model", Some(ws));
-        dom.set_property(model, "ModelStreamingMode", Variant::Enum(1))
-            .ok();
-        let inside = part(&mut dom, model, 100.0);
-        let none = &|_: Ref| Vec::new();
-        let player = Ref::new(u32::MAX);
-        let characters = HashSet::new();
-        let mut kept = Units::default();
-        kept.get(&dom, db, player, &characters, none);
-
-        // Physics moves `a` unlogged; a script moves the model's part.
-        for (r, x) in [(a, 500.0), (inside, 900.0)] {
-            dom.get_mut(r)
-                .unwrap()
-                .properties_mut()
-                .insert("CFrame".into(), at(x));
-        }
-        let logged = [(
-            0,
-            Change::Property {
-                referent: inside,
-                name: "CFrame".into(),
-            },
-        )];
-        kept.note(&logged, std::iter::once(a));
-        let fresh = units(&dom, db, player, &characters, none);
-        assert_eq!(kept.get(&dom, db, player, &characters, none).0, fresh);
-
-        // A new part changes the tree's shape: walked again.
-        let b = part(&mut dom, ws, -300.0);
-        kept.note(&[(1, Change::Added(b))], std::iter::empty());
-        let fresh = units(&dom, db, player, &characters, none);
-        let (got, index) = kept.get(&dom, db, player, &characters, none);
-        assert_eq!(got, fresh);
-        assert!(index.contains_key(&b));
-    }
-
-    fn unit(at: [f32; 3]) -> Unit {
-        Unit {
-            root: Ref::new(1),
-            kind: Kind::Spatial,
-            boxes: vec![(at, [1.0, 1.0, 1.0])],
-        }
-    }
-
-    #[test]
-    fn reach_counts_whole_cubes_on_the_furthest_axis() {
-        let focus = [-3.0, 3.0, -2.0];
-        // P64's box touches the focus's cube column; P72's doesn't.
-        assert!(unit([64.0, 5.0, 0.0]).reach(focus) <= 64.0);
-        assert!(unit([72.0, 5.0, 0.0]).reach(focus) > 64.0);
-        // N128's box reaches into the cube 61 studs away.
-        assert!(unit([-128.0, 5.0, 0.0]).reach(focus) <= 64.0);
-        // On the diagonal it's the furthest axis that counts.
-        let at_zero = [0.0, 8.0, 0.0];
-        assert_eq!(unit([1086.0, 5.0, 1086.0]).reach(at_zero), 1024.0);
-        assert_eq!(unit([1088.0, 5.0, 0.0]).reach(at_zero), 1024.0);
-        assert!(unit([1152.0, 5.0, 0.0]).reach(at_zero) > 1024.0);
-    }
-}
+mod tests;

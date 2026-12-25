@@ -134,7 +134,7 @@ impl Shell {
             None => (0, 0, Vec::new()),
         };
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(vec![rig], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

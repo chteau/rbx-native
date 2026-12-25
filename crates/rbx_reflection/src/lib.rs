@@ -12,11 +12,15 @@ mod embedded;
 mod enums;
 mod error;
 mod member;
+mod memo;
 mod overlay;
 mod parse;
 mod stored;
 
-pub use class::{ClassDescriptor, FunctionDescriptor, MemberDescriptor, PropertyDescriptor};
+pub use class::{
+    ClassDescriptor, FunctionDescriptor, MemberDescriptor, ParameterDescriptor, PropertyDescriptor,
+};
+pub use content_id::TwinPair;
 pub use database::ReflectionDatabase;
 #[cfg(feature = "embedded-dump")]
 pub use embedded::ActiveDump;

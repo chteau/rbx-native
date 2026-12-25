@@ -174,12 +174,91 @@ pub(crate) enum Job {
     },
     /// `snapshot`, `restore`, `list_snapshots`, `delete_snapshot`, ours.
     Snapshot(SnapshotJob),
+    /// `publish_new_experience`, ours: a new experience made from
+    /// `details`, its group looked up by `group_name` when given, and the
+    /// place uploaded to it in `mode`.
+    PublishNew {
+        details: rbx_cloud::NewExperience,
+        group_name: Option<String>,
+        mode: rbx_cloud::PublishMode,
+    },
     /// `ui_check`, ours: the `ScreenGui` named, or every one under
     /// `StarterGui`; `per_device` answers an image per device, not a sheet.
     UiCheck {
         screen: Option<String>,
         per_device: bool,
     },
+    /// `render_effect`, ours.
+    RenderEffect(EffectShot),
+    /// `render_sheet`, ours: the instance at this path from every side.
+    RenderSheet { path: String },
+    /// `edit_model`, ours.
+    EditModel(Box<ModelEdit>),
+    /// `edit_effect`, ours.
+    EditEffect(Box<EffectEdit>),
+    /// `edit_animation`, ours.
+    EditAnimation(Box<AnimationEdit>),
+}
+
+/// What `edit_model` was asked. With nothing to change it is a look.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ModelEdit {
+    /// A union made this way, by its path or its name in `Workspace`; the
+    /// one the tab shows without. The name of a new one with a recipe.
+    pub model: Option<String>,
+    pub recipe: Option<serde_json::Value>,
+    pub add_steps: Vec<serde_json::Value>,
+    pub step_changes: Vec<serde_json::Value>,
+    pub smooth: Option<f64>,
+    pub shade: Option<f64>,
+    pub position: Option<[f32; 3]>,
+    pub save: bool,
+    pub show_recipe: bool,
+}
+
+/// An `edit_effect` call: where the effect comes from (a recipe, a starter,
+/// or the one `effect` names), what is changed, and what is done with it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct EffectEdit {
+    pub effect: Option<String>,
+    pub recipe: Option<serde_json::Value>,
+    pub starter: Option<String>,
+    pub changes: Option<serde_json::Value>,
+    pub save: bool,
+    pub show_recipe: bool,
+    /// Empty: moments picked over the effect's length.
+    pub times: Vec<f32>,
+    pub camera: Option<([f32; 3], [f32; 3])>,
+}
+
+/// An `edit_animation` call: the rig, the animation and what changes in it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct AnimationEdit {
+    /// The rig the Animation Editor shows without.
+    pub rig: Option<String>,
+    pub name: Option<String>,
+    pub motion: Option<serde_json::Value>,
+    pub settings: Option<serde_json::Value>,
+    pub pose_changes: Vec<serde_json::Value>,
+    pub save: bool,
+    /// Also what a game needs to play it with nothing uploaded.
+    pub playable: bool,
+    pub show_motion: bool,
+    /// Empty: moments picked over its length.
+    pub times: Vec<f32>,
+    pub view: Option<String>,
+}
+
+/// What `render_effect` films: `code` run on the client of a scratch copy
+/// of the place, a picture at each of `times` (seconds, in order).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EffectShot {
+    pub code: String,
+    pub times: Vec<f32>,
+    /// An eye and the point it looks at; the player's own camera without.
+    pub camera: Option<([f32; 3], [f32; 3])>,
+    /// A plain floor in place of everything in `Workspace`.
+    pub empty: bool,
 }
 
 /// What a snapshot tool asks the shell for. A snapshot is named by its id

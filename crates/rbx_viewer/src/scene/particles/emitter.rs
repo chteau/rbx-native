@@ -4,19 +4,18 @@
 //! preconfigured `Fire`/`Smoke`/`Sparkles` classes included, which
 //! [`legacy`](super::legacy) reads into emitters of this same shape.
 
-use std::collections::HashMap;
-
-use glam::{Mat4, Vec3};
+use crate::hash::FastMap;
+use crate::scene::beam::{world_cframe, ParentMap};
+use crate::scene::{self, Placement};
+use crate::textures::{asset_uri, NormalId};
+use glam::{Mat3, Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::{ColorSequence, NumberSequence, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-use crate::scene::beam::{world_cframe, ParentMap};
-use crate::scene::{self, Placement};
-use crate::textures::{asset_uri, NormalId};
-
 use super::layers::Layers;
 use super::legacy;
+use super::manner::{global_wind, Manner};
 use crate::scene::props::{
     bool_or, color_sequence_or, float_or, normal_id_or, number_range_or, number_sequence_or,
     vector2_or, vector3_or, Properties,
@@ -66,6 +65,13 @@ impl Origin {
         }
     }
 
+    /// The frame alone, its axes unit length whatever the part's size.
+    pub(super) fn pose(&self) -> Mat4 {
+        let axis = |local| world_axis(self.frame, local);
+        Mat4::from_translation(self.frame.w_axis.truncate())
+            * Mat4::from_mat3(Mat3::from_cols(axis(Vec3::X), axis(Vec3::Y), axis(Vec3::Z)))
+    }
+
     /// The emitter's own up: where a `Fire`'s flames rise and a `Smoke`'s
     /// plume drifts, both documented as the parent's **+Y**.
     pub(super) fn up(&self) -> Vec3 {
@@ -92,9 +98,6 @@ pub(crate) struct Emitter {
     /// Degrees, matching the property's own unit; converted to radians at spawn
     /// time, once per particle rather than once per emitter.
     pub(crate) spread_degrees: (f32, f32),
-    /// World-space, unit length: `EmissionDirection`'s local axis rotated by the
-    /// parent part's own orientation.
-    pub(crate) direction: Vec3,
     pub(crate) acceleration: Vec3,
     pub(crate) drag: f32,
     pub(crate) size: NumberSequence,
@@ -105,11 +108,10 @@ pub(crate) struct Emitter {
     pub(crate) rotation_degrees: (f32, f32),
     pub(crate) rot_speed_degrees: (f32, f32),
     pub(crate) z_offset: f32,
-    /// How much brighter than its own `Color` this effect draws, multiplied
-    /// into every particle's colour before the billboard samples its image.
+    /// How much brighter than its own `Color` this effect draws where the
+    /// place's light doesn't reach it (`LightInfluence` 0).
     ///
-    /// `1` for a `ParticleEmitter`, which has no such property and whose
-    /// `Texture` is whatever the place chose. A `Fire` needs more: Roblox's
+    /// A `ParticleEmitter`'s `Brightness`. A `Fire` has none and needs some: Roblox's
     /// own flame image (`textures/particles/fire_main.dds`) is a dark
     /// detail map the engine multiplies by a colour ramp, and drawn through
     /// this renderer's plain `image.rgb * colour` it would be a grey wisp
@@ -140,6 +142,10 @@ pub(crate) struct Emitter {
     /// The parent's placement, unit-cube-to-world: sampling a spawn point
     /// only needs `volume.transform_point3` on a `[-0.5, 0.5]^3` local point.
     pub(crate) volume: Mat4,
+    /// Where the parent is and how it is turned, without its size.
+    pub(crate) pose: Mat4,
+    /// Which way particles leave, and the rest of what a `Fire` has no say in.
+    pub(crate) manner: Manner,
     /// The detail, warp and alpha erosion layers, see [`super::layers`];
     /// `None` for the plain path (and every `Fire`, `Smoke` or `Sparkles`).
     pub(crate) layers: Option<Box<Layers>>,
@@ -149,6 +155,12 @@ impl Emitter {
     /// What a re-plan matches a running simulation by, see [`Emitter::slot`].
     pub(crate) fn id(&self) -> (Ref, u8) {
         (self.referent, self.slot)
+    }
+
+    /// The way it emits, in the world.
+    #[cfg(test)]
+    pub(crate) fn direction(&self) -> Vec3 {
+        self.pose.transform_vector3(self.manner.shape.axis)
     }
 }
 
@@ -166,7 +178,7 @@ impl Emitter {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
 ) -> Vec<Emitter> {
     plan_among(dom, database, placements, &candidates(dom, database))
 }
@@ -189,10 +201,11 @@ pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Re
 pub(crate) fn plan_among(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
     among: &[Ref],
 ) -> Vec<Emitter> {
     let parents = ParentMap::build(dom);
+    let wind = global_wind(dom);
     let mut budget = TOTAL_CAP;
     let mut emitters = Vec::new();
 
@@ -207,7 +220,7 @@ pub(crate) fn plan_among(
         };
         let properties = instance.properties();
         if particle_emitter {
-            emitters.extend(build(properties, origin, referent, &mut budget));
+            emitters.extend(build(properties, origin, wind, referent, &mut budget));
         } else {
             legacy::build(
                 class,
@@ -229,7 +242,7 @@ pub(crate) fn plan_among(
 fn origin_of(
     dom: &WeakDom,
     parents: &ParentMap<'_>,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
     referent: Ref,
 ) -> Option<Origin> {
     let parent = dom.parent(referent)?;
@@ -242,6 +255,7 @@ fn origin_of(
 fn build(
     properties: &Properties,
     origin: Origin,
+    wind: Vec3,
     referent: Ref,
     budget: &mut u32,
 ) -> Option<Emitter> {
@@ -260,7 +274,6 @@ fn build(
         lifetime,
         speed: number_range_or(properties, "Speed", (5.0, 5.0)),
         spread_degrees: vector2_or(properties, "SpreadAngle", (0.0, 0.0)),
-        direction: world_axis(origin.frame, direction_id.axis()),
         acceleration: vector3_or(properties, "Acceleration", Vec3::ZERO),
         drag: float_or(properties, "Drag", 0.0),
         // `Size` is half the side Studio draws, a Size 2 particle is 4 studs
@@ -277,13 +290,15 @@ fn build(
         rotation_degrees: number_range_or(properties, "Rotation", (0.0, 0.0)),
         rot_speed_degrees: number_range_or(properties, "RotSpeed", (0.0, 0.0)),
         z_offset: float_or(properties, "ZOffset", 0.0),
-        gain: 1.0,
+        gain: float_or(properties, "Brightness", 1.0).max(0.0),
         time_scale: time_scale(properties),
         cap: spend(rate, lifetime.1, budget),
         seed: seed_of(referent.value(), 0),
         referent,
         slot: 0,
         volume: origin.volume,
+        pose: origin.pose(),
+        manner: Manner::read(properties, direction_id.axis(), wind),
         layers: Layers::read(properties),
     })
 }

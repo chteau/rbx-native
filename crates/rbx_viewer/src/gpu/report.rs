@@ -12,7 +12,7 @@ pub(crate) struct Held {
 }
 
 /// The device's live allocations by label, `None` where its backend keeps
-/// no allocator report (GL, the no-op device).
+/// no allocator report (Metal, GL, the no-op device).
 pub(crate) fn by_label(device: &wgpu::Device) -> Option<HashMap<String, Held>> {
     let report = device.generate_allocator_report()?;
     let mut labels: HashMap<String, Held> = HashMap::new();

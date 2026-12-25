@@ -51,6 +51,7 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
         || (is_seat(class) && key == "Sit")
         || crate::players::is_method(class, key)
         || crate::gui::is_method(class, key)
+        || (class == "Humanoid" && key == crate::accessories::HOLD)
         || crate::tools::is_method(class, key)
         || crate::sound::is_method(class, key)
         || crate::audio_api::is_method(class, key)
@@ -61,6 +62,7 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
         || (class == "SoundService" && matches!(key, "PlayLocalSound" | "GetMixerTime"))
         || crate::joints::is_method(class, key)
         || (class == "Model" && key == "MoveTo")
+        || (class == "RocketPropulsion" && matches!(key, "Fire" | "fire" | "Abort"))
 }
 
 pub(crate) fn is_signal(class: &str, key: &str) -> bool {
@@ -74,6 +76,7 @@ pub(crate) fn is_signal(class: &str, key: &str) -> bool {
         || crate::video::is_signal(class, key)
         || crate::teams::is_signal(class, key)
         || (class == "Explosion" && key == "Hit")
+        || (class == "RocketPropulsion" && key == "ReachedTarget")
 }
 
 pub(crate) fn call(
@@ -93,9 +96,36 @@ pub(crate) fn call(
         let dom = dom.borrow();
         return crate::joints::call(&bridge, &dom, db, referent, method, &args);
     }
+    // Fired or not is the simulation's own state, out of scripts' sight.
+    if class == "RocketPropulsion" {
+        let rockets = &mut shared.borrow_mut().rockets;
+        if method == "Abort" {
+            rockets.remove(&referent);
+        } else {
+            rockets.insert(referent, false);
+        }
+        return Ok(CallReply::default());
+    }
     let mut dom = dom.borrow_mut();
     if class == "Model" && method == "MoveTo" {
         return crate::players::model_move_to(&mut dom, db, referent, &args);
+    }
+    if method == crate::accessories::MOVED {
+        if !shared.borrow().players.client {
+            let old = args.first().and_then(|arg| match arg {
+                Arg::Instance(old) => Some(*old),
+                _ => None,
+            });
+            crate::accessories::let_go(&mut dom, db, referent, old);
+            crate::accessories::hold(&mut dom, db, referent, true);
+        }
+        return Ok(CallReply::default());
+    }
+    if method == crate::accessories::HOLD {
+        if let Some(Arg::Instance(accessory)) = args.first() {
+            crate::accessories::hold(&mut dom, db, *accessory, true);
+        }
+        return Ok(CallReply::default());
     }
     let mut shared = shared.borrow_mut();
     if crate::gui::is_method(class, method) {
@@ -153,7 +183,7 @@ pub(crate) fn call(
         };
     }
     if crate::teams::is_method(class, method) {
-        return Ok(crate::teams::call(&dom, db, referent));
+        return crate::teams::call(&dom, db, referent);
     }
     // `Emit(count)` (16 when not given) and `Clear()`, for the renderer.
     if matches!(class, "ParticleEmitter" | "ParticleEmitter2D") {
@@ -168,6 +198,9 @@ pub(crate) fn call(
             shared.gui_bursts.push((referent, burst));
         }
         return Ok(CallReply::default());
+    }
+    if method.ends_with("Async#fetch") && crate::animation::is_method(class, method) {
+        return crate::animation::fetched(&mut shared, &mut dom, method, &args);
     }
     if crate::animation::is_method(class, method) {
         return shared
@@ -304,6 +337,10 @@ pub(crate) fn write(
     if matches!(key, "WalkSpeed" | "JumpPower" | "JumpHeight") {
         return (*written < 0.0).then_some(Arg::Number(0.0));
     }
+    // Studio holds the slope under vertical (120 reads 89.9).
+    if key == "MaxSlopeAngle" {
+        return (*written > 89.9).then_some(Arg::Number(89.9));
+    }
     if !matches!(key, "Health" | "MaxHealth") {
         return None;
     }
@@ -311,6 +348,9 @@ pub(crate) fn write(
     let dom = dom.borrow();
     let mut shared = shared.borrow_mut();
     if key == "MaxHealth" {
+        if *written < 0.0 {
+            return Some(Arg::Number(0.0));
+        }
         let health = crate::humanoid::number(&dom, db, referent, "Health");
         shared.humanoids.health_changed(referent, key, health);
         return None;

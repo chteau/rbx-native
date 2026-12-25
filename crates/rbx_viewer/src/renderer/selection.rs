@@ -16,15 +16,13 @@
 //! [`super::hover::Hover`]: only the GPU state below (which referents are
 //! tracked, the pipeline's colour) is specific to the selection.
 
-use std::collections::{HashMap, HashSet};
-
-use glam::{Mat3, Mat4, Vec3};
-use rbx_dom::Ref;
-
 use crate::gizmo;
 use crate::gpu::BufferInit;
+use crate::hash::{FastMap, FastSet};
 use crate::pick::Selected;
 use crate::scene::Placement;
+use glam::{Mat3, Mat4, Vec3};
+use rbx_dom::Ref;
 
 use super::cue::{overlay_pipeline, OverlayColors};
 use super::outline::{self, Vertex};
@@ -60,7 +58,7 @@ const SHADER: &str = include_str!("selection.wgsl");
 /// `rbxstudio` picks the same part the same way (`transform::Targets::read`
 /// flattens the very `pick::selection` entries these are, dedup and order
 /// alike), so the handles it hit-tests stand where these are drawn.
-fn anchor_of(placements: &HashMap<Ref, Placement>, selected: &[Selected]) -> Option<Mat4> {
+fn anchor_of(placements: &FastMap<Ref, Placement>, selected: &[Selected]) -> Option<Mat4> {
     Some(
         selected
             .iter()
@@ -84,7 +82,7 @@ struct Outline {
     /// outlines (see [`Scene::all_placements`]), read once from the scene at
     /// construction and kept in step by [`Outline::place`] afterwards, so
     /// there is no reason to walk the scene again on every selection change.
-    placements: HashMap<Ref, Placement>,
+    placements: FastMap<Ref, Placement>,
     /// What [`Selection::set`] last outlined, each entry already resolved to
     /// the parts it covers, so a placement that moves under the outline (see
     /// [`Outline::place`]) can redraw it without a DOM to walk.
@@ -93,7 +91,7 @@ struct Outline {
     /// `selected`: [`Outline::place`] runs this test once per moved part, and
     /// re-scanning an N-part model's entry each time would make dragging it
     /// quadratic in the membership test alone.
-    covered: HashSet<Ref>,
+    covered: FastSet<Ref>,
     /// Whether a placement under the outline has moved since the vertices were
     /// last worked out.
     stale: bool,
@@ -168,7 +166,7 @@ impl Selection {
         device: &wgpu::Device,
         target: Target,
         frame_layout: &wgpu::BindGroupLayout,
-        placements: HashMap<Ref, Placement>,
+        placements: FastMap<Ref, Placement>,
     ) -> Self {
         let color = OverlayColors::default().selection;
         let (on_top, occluded_by_scene) = Self::pipelines(device, target, frame_layout, color);
@@ -248,7 +246,7 @@ impl Selection {
     /// Replaces every placement with a rebuilt scene's, keeping the pipeline
     /// and the selection itself, redrawn straight away around wherever its
     /// parts stand in the new scene, or around nothing if they are gone.
-    pub(super) fn rebuild(&mut self, device: &wgpu::Device, placements: HashMap<Ref, Placement>) {
+    pub(super) fn rebuild(&mut self, device: &wgpu::Device, placements: FastMap<Ref, Placement>) {
         self.outline.placements = placements;
         let selected = std::mem::take(&mut self.outline.selected);
         self.set(device, &selected);

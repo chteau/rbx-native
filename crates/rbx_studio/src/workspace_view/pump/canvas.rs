@@ -9,7 +9,7 @@
 
 use rbx_dom::Ref;
 use rbx_pixels::unblend;
-use rbx_viewer::{GuiBox, Headless};
+use rbx_viewer::{GuiBox, GuiRaster, Headless};
 
 /// The canvas comes back transparent where the GUI is, so the editor's dot
 /// grid shows through it: drawn once over black and once over white (see
@@ -43,6 +43,9 @@ pub(crate) struct Drawn {
     /// What was drawn: `request.size`, or a `BillboardGui`/`SurfaceGui`'s
     /// own canvas size.
     pub(crate) size: (u32, u32),
+    /// The part of it `pixels` shows, `raster.target()` pixels, see
+    /// `rbx_viewer::Headless::render_gui_raster`.
+    pub(crate) raster: GuiRaster,
     pub(crate) pixels: Vec<u8>,
     pub(crate) boxes: Vec<GuiBox>,
     /// The text objects overflowing under the pseudo locale, see
@@ -52,11 +55,14 @@ pub(crate) struct Drawn {
     pub(crate) frame: Option<(FrameRequest, Vec<u8>)>,
 }
 
-/// What the render loop keeps between ticks: the standing request, and
-/// whether anything has happened since it was last drawn.
+/// What the render loop keeps between ticks: the standing request, the
+/// region and zoom it is drawn at, and whether anything has happened since
+/// it was last drawn.
 #[derive(Default)]
 pub(super) struct Canvas {
     request: Option<Request>,
+    /// `None` until the editor says: the whole canvas at 1:1.
+    raster: Option<GuiRaster>,
     dirty: bool,
 }
 
@@ -66,6 +72,16 @@ impl Canvas {
     pub(super) fn set(&mut self, request: Option<Request>) {
         if request != self.request {
             self.request = request;
+            self.dirty = true;
+        }
+    }
+
+    /// The region and zoom to draw at, sent once the editor's pan and zoom
+    /// settle: the layout is the same, only the picture is sharper or
+    /// covers another part of the canvas.
+    pub(super) fn set_raster(&mut self, raster: GuiRaster) {
+        if Some(raster) != self.raster {
+            self.raster = Some(raster);
             self.dirty = true;
         }
     }
@@ -84,16 +100,18 @@ impl Canvas {
         self.dirty = false;
         // ponytail: two full draws per change; clearing to transparent with a
         // fixed alpha blend in the GUI pipelines would make it one.
+        let raster = self.raster;
         let drawn = viewer
-            .render_gui(request.screen, request.size, WHITE)
+            .render_gui_raster(request.screen, request.size, WHITE, raster)
             .and_then(|white| {
                 viewer.hold_gui_particles();
-                let mut black = viewer.render_gui(request.screen, request.size, BLACK)?;
+                let mut black =
+                    viewer.render_gui_raster(request.screen, request.size, BLACK, raster)?;
                 unblend(&mut black.pixels, &white.pixels);
                 // `RBX_STUDIO_CANVAS_DUMP=<path.png>`: the canvas exactly as
                 // drawn, straight alpha, for pixel comparisons.
                 if let Some(path) = std::env::var_os("RBX_STUDIO_CANVAS_DUMP") {
-                    let (width, height) = black.size;
+                    let (width, height) = black.raster.target();
                     let _ = image::save_buffer(
                         path,
                         &black.pixels,
@@ -109,6 +127,7 @@ impl Canvas {
             Ok(canvas) => Some(Drawn {
                 request,
                 size: canvas.size,
+                raster: canvas.raster,
                 pixels: canvas.pixels,
                 boxes: canvas.boxes,
                 overflows: canvas.overflows,
@@ -157,5 +176,16 @@ mod tests {
         canvas.dirty = false;
         canvas.touch();
         assert!(canvas.dirty);
+
+        canvas.dirty = false;
+        let raster = GuiRaster {
+            region: [0, 0, 960, 540],
+            scale: 2.0,
+        };
+        canvas.set_raster(raster);
+        assert!(canvas.dirty, "a new zoom owes a sharper frame");
+        canvas.dirty = false;
+        canvas.set_raster(raster);
+        assert!(!canvas.dirty);
     }
 }

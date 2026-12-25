@@ -6,22 +6,24 @@
 
 mod appearance;
 mod clothing;
+mod entries;
 mod fit;
+pub(crate) mod join;
 mod makeup;
 pub(crate) mod skinned;
 mod wrap;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
-
-use glam::{Mat4, Vec3};
-use rbx_assets::AssetRef;
-use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_reflection::ReflectionDatabase;
 
 use crate::assets::Image;
 use crate::textures::asset_uri;
 use crate::textures::clothing::Limb;
+use glam::{Mat4, Vec3};
+use rbx_assets::AssetRef;
+use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 pub(crate) use appearance::{of as appearance_of, AlphaMode, Appearance};
 pub(crate) use fit::{
@@ -31,6 +33,7 @@ pub(crate) use wrap::Hsr;
 
 use super::material::{Catalog, Kind, Slot};
 use super::shape::{FILE_MESH, HEAD_MESH};
+use entries::Entries;
 
 const MESH_PART: &str = "MeshPart";
 
@@ -75,18 +78,23 @@ pub(super) struct Entry {
 
 /// Every file-mesh instance in a DOM, extracted once and reused both to list
 /// the assets a caller must download and to resolve them afterward.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Plan {
-    entries: Vec<Entry>,
+    entries: Entries,
     /// Rest and current frames of every part a skinned mesh could bind to.
     pub(crate) poses: skinned::Poses,
     /// Mesh parts whose model's parts changed since their rig was bound:
     /// re-patched at the end of the batch (see `Scene::take_skin_rebinds`).
-    pub(crate) rebinds: HashSet<Ref>,
+    pub(crate) rebinds: FastSet<Ref>,
     /// Derived meshes rebuilt by a patch, whose GPU copy is stale.
     pub(crate) rebound: Vec<AssetRef>,
     /// The `HiddenSurfaceRemovalAsset`s read so far, see `wrap::hsr`.
     pub(crate) surfaces: HashMap<AssetRef, Arc<Hsr>>,
+    /// Drawn without its skins posed (a `ViewportFrame`), so clothing is
+    /// fitted to the body as it stands.
+    unposed: bool,
+    /// Each dressed character's clothing as last fitted.
+    kept: wrap::kept::Kept,
 }
 
 /// One instance ready for the renderer: which downloaded mesh/texture it
@@ -154,11 +162,11 @@ pub(crate) struct Resolved {
     /// [`Resolved::remove`], the only two places the list changes length.
     /// A referent with two entries (two `SpecialMesh` children on one part)
     /// answers with its first, the same one a scan would find.
-    slot_of: HashMap<Ref, usize>,
+    slot_of: FastMap<Ref, usize>,
     /// Every skinned instance, by the part it draws, whose bones bind to
     /// parts of its model (see [`skinned`]); it draws through
     /// `skinned::key(referent, mesh)` in `meshes`.
-    pub(crate) rigs: HashMap<Ref, skinned::Rig>,
+    pub(crate) rigs: FastMap<Ref, skinned::Rig>,
     /// Whether the renderer deforms the rigs on the GPU: `meshes` then holds
     /// each rig's rest mesh under its key, and [`skinned::Rig::posed`]
     /// answers for the pose on the CPU. Off, `meshes` holds the posed copy.
@@ -174,7 +182,7 @@ impl Resolved {
     /// (the unions' own, put back after every file mesh pass), indexed like
     /// every other instance so an edit or a delete finds them.
     pub(crate) fn replace(&mut self, instances: &[ResolvedInstance]) {
-        let referents: HashSet<Ref> = instances.iter().map(|i| i.referent).collect();
+        let referents: FastSet<Ref> = instances.iter().map(|i| i.referent).collect();
         self.instances.retain(|i| !referents.contains(&i.referent));
         self.instances.extend(instances.iter().cloned());
         self.slot_of.clear();
@@ -280,19 +288,9 @@ impl Plan {
     /// draws has to leave the plan saying so, or the next landing would
     /// resolve the `MeshId` the file was opened with.
     pub(super) fn install(&mut self, referent: Ref, entry: Option<Entry>) {
-        let at = self
-            .entries
-            .iter()
-            .position(|held| held.referent == referent);
-        match (at, entry) {
-            // In place: the plan's order is the order `resolve` builds
-            // instances in, which is the order the renderer batches them in.
-            (Some(at), Some(entry)) => self.entries[at] = entry,
-            (Some(at), None) => {
-                self.entries.remove(at);
-            }
-            (None, Some(entry)) => self.entries.push(entry),
-            (None, None) => {}
+        match entry {
+            Some(entry) => self.entries.put(entry),
+            None => self.entries.take(referent),
         }
     }
 
@@ -332,7 +330,7 @@ pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase, materials: &mut
             from_mesh_part(dom, database, referent, materials)
                 .or_else(|| from_special_mesh_child(dom, database, referent, materials))
         })
-        .collect::<Vec<_>>();
+        .collect::<Entries>();
     let poses = skinned::Poses::plan(dom, database, &entries);
     Plan {
         entries,
@@ -355,11 +353,12 @@ pub(crate) fn plan_under(
             from_mesh_part(dom, database, referent, materials)
                 .or_else(|| from_special_mesh_child(dom, database, referent, materials))
         })
-        .collect::<Vec<_>>();
+        .collect::<Entries>();
     let poses = skinned::Poses::plan(dom, database, &entries);
     Plan {
         entries,
         poses,
+        unposed: true,
         ..Plan::default()
     }
 }
@@ -368,22 +367,91 @@ pub(crate) fn plan_under(
 ///
 /// Returns the renderer-ready instances alongside the set of referents that
 /// got real geometry, so the fallback box of everything else can stay put.
+impl Plan {
+    /// Puts `referent`'s entries where the DOM has its part now, for a part
+    /// a game only moved. `None` where it can't be read as a mesh any more.
+    pub(crate) fn refit(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        referent: Ref,
+    ) -> Option<()> {
+        let (_, fit) = fit::of(dom, database, referent)?;
+        if let Some(entry) = self.entries.of_mut(referent) {
+            entry.fit = fit;
+        }
+        Some(())
+    }
+
+    /// Whether `referent` is drawn as one of the plan's meshes.
+    pub(crate) fn draws(&self, referent: Ref) -> bool {
+        self.entries.of(referent).is_some()
+    }
+
+    /// Whether a layered garment is fitted here, whose shape follows where
+    /// the body's parts stand.
+    pub(crate) fn wraps(&self) -> bool {
+        self.entries.iter().any(|entry| entry.wrap.is_some())
+    }
+
+    /// `referent` stands at `frame` now, and that is all that changed about
+    /// it: where its mesh is drawn from there. `None` where there is no such
+    /// mesh, or one still to be bound to its rig again.
+    pub(crate) fn moved(
+        &mut self,
+        referent: Ref,
+        frame: Mat4,
+        meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    ) -> Option<Mat4> {
+        if self.rebinds.contains(&referent) {
+            return None;
+        }
+        let entry = self.entries.of_mut(referent)?;
+        let mesh = meshes.get(&entry.mesh)?;
+        entry.fit = entry.fit.at(frame);
+        Some(entry.fit.transform(mesh))
+    }
+
+    /// The model matrix [`resolve`] draws `referent` through, out of the
+    /// meshes it resolved with.
+    pub(crate) fn model_of(
+        &self,
+        referent: Ref,
+        meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    ) -> Option<Mat4> {
+        let entry = self.entries.of(referent)?;
+        Some(entry.fit.transform(meshes.get(&entry.mesh)?))
+    }
+}
+
 pub(crate) fn resolve(
     plan: &Plan,
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
-) -> (Resolved, HashSet<Ref>) {
+) -> (Resolved, FastSet<Ref>) {
+    plan.kept.pass();
+    resolve_entries(plan, &plan.entries, meshes, images)
+}
+
+/// [`resolve`] for some of the plan's entries.
+fn resolve_entries(
+    plan: &Plan,
+    entries: &[Entry],
+    meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    images: HashMap<AssetRef, Arc<Image>>,
+) -> (Resolved, FastSet<Ref>) {
     let mut instances = Vec::new();
     let mut appearances: Vec<Appearance> = Vec::new();
-    let mut hidden = HashSet::new();
-    let mut rigs = HashMap::new();
+    let mut hidden = FastSet::default();
+    let mut rigs = FastMap::default();
 
     let mut meshes = meshes;
     let mut images = images;
-    let dressed = clothing::derive(&plan.entries, &meshes, &images);
-    let wrapped = wrap::derive(&plan.entries, &meshes, &plan.surfaces);
+    let dressed = clothing::derive(entries, &meshes, &images);
+    let poses = (!plan.unposed).then_some(&plan.poses);
+    let wrapped = wrap::derive(entries, &meshes, &plan.surfaces, &plan.kept, poses);
 
-    for entry in &plan.entries {
+    for entry in entries {
         let Some(mesh) = meshes.get(&entry.mesh).cloned() else {
             continue;
         };
@@ -449,7 +517,7 @@ pub(crate) fn resolve(
         let mut made_up = false;
         if let Some(key) = makeup::key(entry, &images) {
             if !images.contains_key(&key) {
-                images.insert(key.clone(), Arc::new(makeup::composite(entry, &images)));
+                images.insert(key.clone(), makeup::made_up(entry, &key, &images));
             }
             if entry.texture.is_none() {
                 color = [1.0; 3];
@@ -487,7 +555,7 @@ pub(crate) fn resolve(
         });
     }
 
-    let mut slot_of = HashMap::new();
+    let mut slot_of = FastMap::default();
     for (index, instance) in instances.iter().enumerate() {
         slot_of.entry(instance.referent).or_insert(index);
     }
@@ -724,6 +792,56 @@ fn rig_type(dom: &WeakDom, database: &ReflectionDatabase, part: Ref) -> Option<u
         })
 }
 
+/// The images made out of others so far on this thread (a garment's
+/// composite, a texture backed by its colour), by what they were made from,
+/// with the template pixels a composite's garments cover.
+///
+/// A garment's composite is a full template's worth of blending, and every
+/// resolve used to make each one again: a `ViewportFrame` showing a dressed
+/// avatar resolves on every change to its tree, so a shop spinning a few of
+/// them every frame left the render thread compositing all of them each
+/// step, never drawing, and `screen_capture` waiting behind it.
+struct Derived;
+
+/// How many that no scene draws any more may pile up before they are let
+/// go; the ones in use are kept on top of these.
+/// Those in use are never dropped: a heavy place draws hundreds of tinted
+/// textures, and dropping them all whenever the cap was reached made every
+/// resolve blend each of them again.
+const MOST_DERIVED: usize = 64;
+
+type Made = (Arc<Image>, Arc<Vec<bool>>);
+
+/// What is held, and the size at which the unused are next swept.
+#[derive(Default)]
+struct Held {
+    made: HashMap<AssetRef, Made>,
+    sweep_at: usize,
+}
+
+thread_local! {
+    static DERIVED: std::cell::RefCell<Held> = std::cell::RefCell::default();
+}
+
+impl Derived {
+    fn get(key: &AssetRef) -> Option<Made> {
+        DERIVED.with_borrow(|held| held.made.get(key).cloned())
+    }
+
+    fn put(key: AssetRef, image: Arc<Image>, covered: Arc<Vec<bool>>) {
+        DERIVED.with_borrow_mut(|held| {
+            if held.made.len() >= held.sweep_at.max(MOST_DERIVED) {
+                held.made
+                    .retain(|_, (image, _)| Arc::strong_count(image) > 1);
+                // Swept again only once as many more came in, so a scene
+                // holding thousands costs a sweep now and then, not per put.
+                held.sweep_at = held.made.len() + MOST_DERIVED;
+            }
+            held.made.insert(key, (image, covered));
+        });
+    }
+}
+
 /// What [`backed`] keeps `texture` under for `backing`.
 fn backed_key(texture: &AssetRef, backing: Backing, color: [f32; 3]) -> AssetRef {
     match backing {
@@ -743,6 +861,9 @@ fn backed(
     images: &mut HashMap<AssetRef, Arc<Image>>,
 ) -> AssetRef {
     let key = backed_key(texture, backing, color);
+    if let Some((image, _)) = Derived::get(&key).filter(|_| key != *texture) {
+        images.insert(key.clone(), image);
+    }
     if !images.contains_key(&key) {
         let source = images[texture].clone();
         let image = if source
@@ -775,6 +896,9 @@ fn backed(
                 pixels,
             })
         };
+        if key != *texture {
+            Derived::put(key.clone(), image.clone(), Arc::default());
+        }
         images.insert(key.clone(), image);
     }
     key

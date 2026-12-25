@@ -45,6 +45,7 @@
 //! `wrap`); it keeps the source's `bounds`, so its fit never changes with
 //! the pose.
 
+use crate::hash::{FastMap, FastSet};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -114,21 +115,23 @@ fn ref_of(dom: &WeakDom, referent: Ref, property: &str) -> Option<Ref> {
 /// saved mid-pose still rests where its joints say, otherwise its `CFrame`
 /// at that moment, which is rest for a rig inserted the way the
 /// auto-rigger inserts one.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct Poses {
     /// Per watched model: its child parts by `Name`, the first of a name (in
     /// child order) winning.
-    models: HashMap<Ref, HashMap<String, Ref>>,
+    models: FastMap<Ref, HashMap<String, Ref>>,
     /// Every child part of a watched model: the model and its name.
-    members: HashMap<Ref, (Ref, String)>,
-    rest: HashMap<Ref, Mat4>,
+    members: FastMap<Ref, (Ref, String)>,
+    rest: FastMap<Ref, Mat4>,
     /// `CFrame` as of the last edit `track` saw.
-    current: HashMap<Ref, Mat4>,
+    current: FastMap<Ref, Mat4>,
     /// The non-zero `FaceControls` values under each `MeshPart` that has
     /// any (see `face`).
-    faces: HashMap<Ref, Vec<(String, f32)>>,
+    faces: FastMap<Ref, Vec<(String, f32)>>,
     /// Some tracked part moved since [`super::super::Scene::pose_skins`] ran.
     dirty: bool,
+    /// Which: the parts, and the models they are in.
+    moved: FastSet<Ref>,
 }
 
 impl Poses {
@@ -150,6 +153,7 @@ impl Poses {
             poses.face(dom, entry.referent);
         }
         poses.dirty = false;
+        poses.moved.clear();
         poses
     }
 
@@ -210,6 +214,7 @@ impl Poses {
                 .insert(part, cframe)
                 .is_some_and(|held| held != cframe)
             {
+                self.moved.insert(model);
                 self.dirty = true;
             }
             let rest = rests.get(&part).copied().unwrap_or(cframe);
@@ -320,6 +325,9 @@ impl Poses {
             if *held != cframe {
                 *held = cframe;
                 self.dirty = true;
+                self.moved.insert(referent);
+                self.moved
+                    .extend(self.members.get(&referent).map(|(model, _)| *model));
             }
         }
     }
@@ -329,21 +337,24 @@ impl Poses {
         std::mem::take(&mut self.dirty)
     }
 
+    /// The parts that moved since the last call, and their models.
+    pub(crate) fn take_moved(&mut self) -> FastSet<Ref> {
+        std::mem::take(&mut self.moved)
+    }
+
+    /// Where `referent` stands at rest, for a part a skin could bind to.
+    pub(super) fn rest(&self, referent: Ref) -> Option<Mat4> {
+        self.rest.get(&referent).copied()
+    }
+
     fn current(&self, referent: Ref) -> Option<Mat4> {
         self.current.get(&referent).copied()
     }
 
-    /// `joint` (a `Motor6D`, `Motor` or `AnimationConstraint`) was written:
-    /// re-reads the rests of the parts its model's joints drive, the parts
-    /// no joint drives keeping theirs. A rest is otherwise fixed once read,
-    /// and an edit that turns a part about its centre and its joints with it
-    /// (what the auto-rigger's publish does) moves its rest: left stale,
-    /// every neighbouring bone would warp the skin at rest. Answers with the
-    /// model when some rest moved, what makes its skinned meshes bind
-    /// again; a write that leaves every rest where it was (a `Transform`)
-    /// costs one walk of the model's joints.
-    pub(crate) fn rejoint(
-        &mut self,
+    /// The watched model whose skins `joint` (a `Motor6D`, `Motor` or
+    /// `AnimationConstraint`) holds together.
+    pub(crate) fn rig_of(
+        &self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         joint: Ref,
@@ -359,17 +370,33 @@ impl Poses {
             }
             _ => return None,
         };
-        let model = [other, one]
+        [other, one]
             .into_iter()
             .flatten()
-            .find_map(|part| Some(self.members.get(&part)?.0))?;
+            .find_map(|part| Some(self.members.get(&part)?.0))
+    }
+
+    /// Joints of `model` were written:
+    /// re-reads the rests of the parts its model's joints drive, the parts
+    /// no joint drives keeping theirs. A rest is otherwise fixed once read,
+    /// and an edit that turns a part about its centre and its joints with it
+    /// (what the auto-rigger's publish does) moves its rest: left stale,
+    /// every neighbouring bone would warp the skin at rest. Answers whether
+    /// some rest moved, what makes its skinned meshes bind again; a write that leaves every rest where it was (a `Transform`)
+    /// costs one walk of the model's joints.
+    pub(crate) fn rejoint(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        model: Ref,
+    ) -> bool {
         let members: Vec<Ref> = self
             .members
             .iter()
             .filter(|(_, (owner, _))| *owner == model)
             .map(|(part, _)| *part)
             .collect();
-        let known: HashMap<Ref, Mat4> = members
+        let known: FastMap<Ref, Mat4> = members
             .iter()
             .filter_map(|part| Some((*part, *self.rest.get(part)?)))
             .collect();
@@ -380,9 +407,10 @@ impl Poses {
             moved |= !held.is_some_and(|held| held.abs_diff_eq(rest, 1e-5));
         }
         if moved {
+            self.moved.insert(model);
             self.dirty = true;
         }
-        moved.then_some(model)
+        moved
     }
 }
 
@@ -408,9 +436,9 @@ fn joint_rests(
     database: &ReflectionDatabase,
     model: Ref,
     members: &[Ref],
-    known: &HashMap<Ref, Mat4>,
+    known: &FastMap<Ref, Mat4>,
     keep: Rests,
-) -> HashMap<Ref, Mat4> {
+) -> FastMap<Ref, Mat4> {
     let member = |part: Ref| members.contains(&part);
     let mut joints: Vec<(Ref, Ref, Mat4)> = Vec::new();
     for joint in crate::scene::descendants_of(dom, model) {
@@ -452,7 +480,7 @@ fn joint_rests(
         }
     }
 
-    let mut rests = HashMap::new();
+    let mut rests = FastMap::default();
     for &part in members {
         let driven = joints.iter().any(|&(_, part1, _)| part1 == part);
         let kept = match (keep, driven) {
@@ -765,6 +793,16 @@ impl Rig {
 
     /// Takes up the pose in `poses`: whether any bone moved since the pose
     /// last applied. Only the matrices are computed; [`Rig::posed`] deforms.
+    /// Whether something it is bent by is among `moved` (see
+    /// [`Poses::take_moved`]). A garment also follows a body and a face that
+    /// are not its own, and is always looked at.
+    pub(crate) fn follows(&self, moved: &FastSet<Ref>) -> bool {
+        self.wrapped
+            || self.lender.is_some()
+            || moved.contains(&self.referent)
+            || self.model.is_some_and(|model| moved.contains(&model))
+    }
+
     pub(crate) fn repose(&mut self, poses: &Poses) -> bool {
         let palette = self.palette(poses);
         let same = palette

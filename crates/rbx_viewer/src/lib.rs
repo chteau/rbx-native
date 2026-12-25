@@ -40,6 +40,7 @@ mod fps;
 pub mod gizmo;
 mod gpu;
 pub mod handle_pick;
+mod hash;
 #[cfg(not(target_arch = "wasm32"))]
 mod headless;
 mod input;
@@ -83,11 +84,12 @@ pub use lighting::light_guides;
 pub use assets::asset_bytes;
 pub use lighting::sun;
 pub use lighting::Calibration;
-pub use load::{parse_place, read_place};
+pub use load::{parse_place, read_place, read_place_repairing};
 pub use quality::{valid_band_ends, FrameRateManager, QualityLevel, TUNED_BAND_ENDS};
 pub use renderer::{
-    gui_particle_burst, measure_text, particle_burst, text_faces_generation, text_fit, Fill,
-    GuiBox, GuiTextEdit, GuiTextLine, GuiTextMap, OverlayColors, Segment, ISOLATION_BACKDROP,
+    gui_particle_burst, hold_effects, measure_text, particle_burst, text_faces_generation,
+    text_fit, Fill, GuiBox, GuiRaster, GuiTextEdit, GuiTextLine, GuiTextMap, OverlayColors,
+    Segment, ISOLATION_BACKDROP,
 };
 pub use scene::perf;
 pub use scene::{

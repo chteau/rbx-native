@@ -87,7 +87,7 @@ impl Shell {
 
         // The selection is the same instances as before, so it stays as it
         // is; `reflect_changes` is what re-reads it for their new classes.
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
 

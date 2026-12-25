@@ -72,6 +72,17 @@ fn random_is_deterministic_and_bounded() {
     assert_eq!(out[4], "true");
 }
 
+/// Measured in Studio: reversed bounds are swapped, not refused.
+#[test]
+fn random_swaps_reversed_bounds() {
+    let out = run(r#"
+        print(Random.new(1):NextInteger(5, 1))
+        print(string.format("%.5f", Random.new(1):NextNumber(5, 1)))
+        "#);
+    assert_eq!(out[0], "5");
+    assert_eq!(out[1], "4.79374");
+}
+
 #[test]
 fn date_time_conversions() {
     let out = run(r#"

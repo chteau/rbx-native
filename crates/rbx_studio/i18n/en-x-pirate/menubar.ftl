@@ -165,3 +165,4 @@ menubar-app-quit = Abandon RbxNative
 menubar-select-all = Select All Hands
 menubar-play-here = Sail From Here
 menubar-server-clients = Server & Clients, arr
+menubar-publish-new = Proclaim as a New Voyage…

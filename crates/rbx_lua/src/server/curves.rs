@@ -308,6 +308,7 @@ fn cast_name(value: &Value) -> String {
         Value::Integer(_) | Value::Number(_) => "double".into(),
         Value::String(_) => "string".into(),
         Value::Table(_) => "table".into(),
+        Value::Vector(_) => "Vector3".into(),
         Value::UserData(u) => u
             .metatable()
             .and_then(|m| m.get::<String>("__type"))

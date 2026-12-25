@@ -135,6 +135,10 @@ impl Sets {
         sets
     }
 
+    pub(super) fn len(&self) -> usize {
+        self.sets.len()
+    }
+
     /// Re-indexes the sets to `resolved.appearances`' order, uploading only
     /// the appearances the previous scene did not have: a character's limbs
     /// re-resolved after an edit elsewhere in the place still wear the very

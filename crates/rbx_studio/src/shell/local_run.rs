@@ -32,7 +32,7 @@ use super::output::game::Context as OutputContext;
 use super::play::Phase;
 use super::Shell;
 
-mod avatars;
+pub(crate) mod avatars;
 pub(crate) mod badges;
 pub(crate) mod data;
 mod experience;
@@ -487,9 +487,14 @@ impl rbx_assets::AssetFetcher for Fetcher {
         self.0
             .asset(id)
             .map(|content| content.bytes)
-            .map_err(|err| rbx_assets::FetchError::Other {
-                id,
-                message: err.to_string(),
+            .map_err(|err| {
+                if needs_sign_in(&err) {
+                    say_sign_in_once(id);
+                }
+                rbx_assets::FetchError::Other {
+                    id,
+                    message: err.to_string(),
+                }
             })
     }
 
@@ -503,9 +508,43 @@ impl rbx_assets::AssetFetcher for Fetcher {
     }
 }
 
+/// A refusal that is this editor's missing or expired sign-in, not the
+/// asset's: Roblox serves no asset to nobody.
+fn needs_sign_in(err: &rbx_cloud::CloudError) -> bool {
+    use rbx_cloud::{AssetRefusal, CloudError};
+    matches!(
+        err,
+        CloudError::NotSignedIn
+            | CloudError::AuthRequired { .. }
+            | CloudError::AssetRefused {
+                why: AssetRefusal::SignedOut,
+                ..
+            }
+    )
+}
+
+/// The game still warns for each asset that fails, as Roblox's client
+/// would; why they all fail is said once, to the editor's log.
+fn say_sign_in_once(id: u64) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!(
+            "rbxstudio: asset {id} and any like it can't load: Roblox only serves assets \
+             to a signed-in account (Settings › Account)"
+        );
+    }
+}
+
 /// The editor's own downloads for `AssetService` in the command bar and
 /// plugins, with whatever key is set when the call comes.
-pub(in crate::shell) struct EditFetcher;
+struct EditFetcher;
+
+/// Gives the command bar and plugins the asset download and the permission
+/// check a run has. Before any script can run.
+pub(crate) fn serve_edit_assets() {
+    rbx_lua::set_asset_source(rbx_sim::asset_source(std::sync::Arc::new(EditFetcher)));
+    rbx_lua::set_asset_owners(owners::shared(), owners::cache_dir());
+}
 
 impl rbx_assets::AssetFetcher for EditFetcher {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, rbx_assets::FetchError> {
@@ -566,7 +605,7 @@ impl LocalRun {
 /// with no player of its own.
 /// Scripts measure GUI text with the renderer's typesetter, `TextService`
 /// and the layout's `TextBounds` alike, so what they read is what's drawn.
-pub(super) fn measure_text_as_drawn() {
+pub(crate) fn measure_text_as_drawn() {
     rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
     rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
 }
@@ -590,7 +629,7 @@ impl rbx_sim::gui::TextFitter for DrawnText {
 }
 
 fn start_with_avatars(session: &mut rbx_sim::Session, avatars: impl rbx_sim::Avatars + 'static) {
-    session.set_avatars(std::rc::Rc::new(avatars));
+    session.set_avatars(Arc::new(avatars));
     session.start();
 }
 
@@ -1073,11 +1112,12 @@ impl Shell {
         cx.notify();
         let universe = crate::home::link_of(&self.path).map_or(0, |l| l.universe_id);
         let path = self.path.clone();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         cx.spawn(async move |this, cx| {
             let (player, badges, card) = cx
                 .background_executor()
                 .spawn(async move {
-                    let player = avatars::resolve();
+                    let player = avatars::resolve(joints);
                     let badges = badges::resolve(universe, player.0.user_id);
                     let verified = badges.verified.contains(&player.0.user_id);
                     let card = experience::resolve(universe, &path, &player.0, verified);
@@ -1110,6 +1150,9 @@ impl Shell {
         (place, held): (WeakDom, rbx_sim::replay::Held),
     ) -> (Worker, Pending<Started>, Plan) {
         let arriving = self.play.live.local.arriving.take();
+        // This run's recording replaces the last one at Stop; a heavy
+        // place's is hundreds of MB, so two don't sit side by side.
+        self.play.live.local.recording = None;
         let network = local_network(&self.play.network.applied.conditions);
         measure_text_as_drawn();
         let mode = data::mode(&self.path);
@@ -1152,13 +1195,17 @@ impl Shell {
         let windowed = windows.is_some();
         let rate = self.playtests.rate_hz;
         let edited = (!windowed).then(|| self.dom.clone());
-        let fetcher = Arc::new(Fetcher(rbx_cloud::Client::signed_in()));
+        // Fixed for the run: the editor in front may change while it plays.
+        let client = rbx_cloud::Client::signed_in().with_place(self.linked_asset_place());
+        let fetcher = Arc::new(Fetcher(client));
         let seed = replay::seed();
         let (player, studio_avatars) = player.unzip();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         let (worker, started) = Worker::spawn(move || {
             let mut session = rbx_sim::Session::new(place)?;
             // Every run is recorded, for Replay and Save recording.
             session.record_place(seed, held);
+            session.warm_storages();
             session.set_network(network);
             // A frame scripts overrun stretches the next one's step, as on
             // a real server.
@@ -1171,7 +1218,7 @@ impl Shell {
             session.set_join_after(rbx_sim::JOIN_AFTER);
             start_with_avatars(
                 &mut session,
-                studio_avatars.unwrap_or_else(avatars::lookups),
+                studio_avatars.unwrap_or_else(|| avatars::lookups(joints)),
             );
             // The player's own settings, for every client that joins.
             session.act(
@@ -1697,7 +1744,11 @@ impl Shell {
         // the editor is back on the edited place meanwhile, and starts
         // nothing new until it has.
         let stopped = worker.ask(move |side| {
-            let recording = if live { side.session.recording() } else { None };
+            let recording = if live {
+                side.session.take_recording()
+            } else {
+                None
+            };
             let carried = if carry {
                 side.remote.carry()
             } else {
@@ -1805,7 +1856,8 @@ impl Shell {
                 if let Some(arriving) = self.play.live.local.arriving.as_mut() {
                     arriving.carried = carried;
                 }
-                let player = player.map(|p| (p, avatars::lookups()));
+                let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
+                let player = player.map(|p| (p, avatars::lookups(joints)));
                 let cancel = self.local_run_begin_start();
                 self.start_local_warm(cancel, player, windows, cx);
             }
@@ -2317,17 +2369,14 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if now >= run.panels_due {
+        let panels_due = now >= run.panels_due;
+        if panels_due {
             run.panels_due = now + PANEL_REFRESH;
             if run.replay.is_some() || now >= run.bars_due {
                 run.bars_due = now + BARS_REFRESH;
                 cx.notify();
-            } else {
-                self.refresh_docks(cx);
-                self.viewport
-                    .update(cx, |viewport, cx| viewport.repaint(cx));
+                return;
             }
-            return;
         }
         use crate::shell::layout::Panel;
         let changed: Vec<Panel> = [
@@ -2337,6 +2386,10 @@ impl Shell {
         .into_iter()
         .filter_map(|(changed, panel)| changed.then_some(panel))
         .collect();
+        if panels_due {
+            self.refresh_docks(cx);
+        }
+        // On a due frame too: those docks leave these panels to it.
         self.refresh_panels(&changed, cx);
         self.viewport
             .update(cx, |viewport, cx| viewport.repaint(cx));
@@ -2505,12 +2558,10 @@ mod tests {
         use crate::shell::ribbon::{test_tile_order, TestTile};
         assert!(!crate::beta::enabled("local-run"));
 
+        let modes = crate::shell::play_bar::TestMode::ALL;
+        assert_eq!(modes.len(), 4, "Play, Play Here, Run, Server & Clients");
         let tiles = test_tile_order();
         for tile in [
-            TestTile::Play,
-            TestTile::Stop,
-            TestTile::PlayHere,
-            TestTile::ServerClients,
             TestTile::Replay,
             TestTile::Players,
             TestTile::Data,
@@ -2617,7 +2668,7 @@ mod tests {
             Err("no users here".into())
         }
 
-        fn character(&self, _: &WeakDom) -> Result<WeakDom, String> {
+        fn character(&self, _: &WeakDom, _: bool) -> Result<WeakDom, String> {
             let mut dom = WeakDom::new();
             let model = dom.new_instance("Model", "Built", None);
             dom.new_instance("Humanoid", "Humanoid", Some(model));
@@ -2647,9 +2698,13 @@ mod tests {
         place.take_changes();
         let mut session = rbx_sim::Session::new(place).expect("the place runs");
         super::start_with_avatars(&mut session, Builder);
-        // The build yields a frame, as Roblox's does.
+        // Built on a thread of its own, however long this machine takes.
         let mut lines: Vec<String> = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..1000 {
+            if !lines.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
             lines.extend(
                 session
                     .take_output()

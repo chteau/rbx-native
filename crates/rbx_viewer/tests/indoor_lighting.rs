@@ -264,3 +264,53 @@ fn the_faces_of_a_box_turned_away_from_the_lamp_still_take_its_light() {
         }
     }
 }
+
+/// A street lamp at night lights the ground as much with the lean shaders of
+/// the lowest levels as with the full ones, under it and to the side.
+#[test]
+fn a_spot_light_lights_the_ground_the_same_at_the_lowest_levels() {
+    let mut dom = room_with(false, 0.0, |place| {
+        let lamp = place.part([100.0, 28.0, 0.0], [1.0, 1.0, 1.0], [255, 255, 255], 272);
+        let light = rbx_dom::Properties::from([
+            ("Range".into(), Variant::Float32(60.0)),
+            ("Angle".into(), Variant::Float32(90.0)),
+            ("Brightness".into(), Variant::Float32(10.0)),
+            (
+                "Color".into(),
+                Variant::Color3(Color3Data {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 0.0,
+                }),
+            ),
+            // Bottom.
+            ("Face".into(), Variant::Enum(4)),
+        ]);
+        place.add("SpotLight", Some(lamp), light);
+    });
+    let lighting = dom.root_refs().iter().copied().find(|&id| {
+        dom.get(id)
+            .is_some_and(|instance| instance.class() == "Lighting")
+    });
+    dom.set_property(lighting.unwrap(), "ClockTime", Variant::Float32(0.0))
+        .unwrap();
+    dom.take_changes();
+
+    let (eye, look_at) = ([100.0, 20.0, 30.0], [100.0, 0.0, 0.0]);
+    let grounds = [[100.0, 0.0, 0.0], [110.0, 0.0, 0.0], [160.0, 0.0, -20.0]];
+    let mut seen = Vec::new();
+    for level in [1, 3, 4] {
+        let Some(pixels) = render_from(&dom, level, eye, look_at) else {
+            return;
+        };
+        seen.push(grounds.map(|at| patch(&pixels, project(eye, look_at, at))[0]));
+    }
+    let full = seen[2];
+    assert!(full[0] > 60.0 && full[0] > full[2] + 40.0, "{full:?}");
+    // Level 1 draws at half size, which smears the lamp's own shadow.
+    for (lean, slack) in seen.iter().zip([12.0, 3.0]) {
+        for (lean, full) in lean.iter().zip(full) {
+            assert!((lean - full).abs() < slack, "{seen:?}");
+        }
+    }
+}

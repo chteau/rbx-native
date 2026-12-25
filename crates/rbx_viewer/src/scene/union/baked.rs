@@ -167,16 +167,20 @@ fn solid_mesh(mesh: rbx_csg::solidmesh::Decoded) -> Decoded {
         colors: Vec::new(),
         indices: Vec::new(),
     };
-    for (triangle, [r, g, b]) in mesh.triangles.iter().zip(mesh.colors) {
+    let corners = mesh.triangles.iter().zip(mesh.normals);
+    for ((triangle, normals), colors) in corners.zip(mesh.corner_colors) {
         let corners = triangle.map(|i| Vec3::from(mesh.positions[i as usize]));
         let normal = (corners[1] - corners[0])
             .cross(corners[2] - corners[0])
             .normalize_or_zero()
             .to_array();
-        for corner in corners {
+        for ((corner, own), [r, g, b]) in corners.into_iter().zip(normals).zip(colors) {
+            // The blob's own where it has one: a union smoothed over its
+            // edges, or a model made in the editor.
+            let own = Vec3::from(own).normalize_or(Vec3::from(normal));
             decoded.indices.push(decoded.positions.len() as u32);
             decoded.positions.push(corner.to_array());
-            decoded.normals.push(normal);
+            decoded.normals.push(own.to_array());
             decoded.colors.push([r, g, b, 255]);
         }
     }
@@ -258,7 +262,7 @@ fn finish(decoded: Decoded) -> Result<Baked, Error> {
 pub(super) fn mesh_data(properties: &rbx_dom::Properties) -> Option<&[u8]> {
     ["SolidMeshHolder", "MeshData2", "MeshData"]
         .iter()
-        .find_map(|key| match properties.get(*key) {
+        .find_map(|key| match properties.get(key) {
             // Never valid UTF-8, so always `Unknown`: see `tree::child_data`.
             Some(rbx_dom::Variant::Unknown { raw, .. }) if !raw.is_empty() => Some(raw.as_slice()),
             _ => None,

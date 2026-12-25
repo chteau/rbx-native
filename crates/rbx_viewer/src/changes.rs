@@ -10,8 +10,7 @@
 
 mod role;
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use rbx_dom::{Change, Ref};
 
 pub(crate) use role::{holds_gui, Known, Role, Roles};
@@ -78,7 +77,24 @@ pub(crate) struct Touched {
     /// part a `SpecialMesh` was just taken away from is drawn differently
     /// too, and nothing in the DOM as it stands now still points at it.
     pub(crate) old_parent: Option<Ref>,
+    /// Whether every change was a write to where it stands or how fast it
+    /// goes, nothing the picture reads but its `CFrame`: a game moves
+    /// thousands of parts a step, and those take a shorter road.
+    pub(crate) moved: bool,
+    /// Whether every change was a write to `Transform`, which an animation
+    /// poses a joint with every step: the picture follows the parts the
+    /// joint moves, never the joint.
+    pub(crate) posed: bool,
 }
+
+/// What a running game writes on a part it only moved.
+const MOVES: [&str; 5] = [
+    "CFrame",
+    "AssemblyLinearVelocity",
+    "AssemblyAngularVelocity",
+    "Velocity",
+    "RotVelocity",
+];
 
 /// Folds a change log into the instances it names, each once, in the order
 /// first named. A `Change` is a hint about *which* instance may differ
@@ -93,8 +109,11 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
     let mut touched: Vec<Touched> = Vec::new();
     // Where each referent's entry sits, so a log of a thousand writes folds
     // in a thousand lookups rather than a scan per write.
-    let mut slots: HashMap<Ref, usize> = HashMap::new();
+    let mut slots: FastMap<Ref, usize> = FastMap::default();
     for change in changes {
+        let moved =
+            matches!(change, Change::Property { name, .. } if MOVES.contains(&name.as_str()));
+        let posed = matches!(change, Change::Property { name, .. } if name == "Transform");
         let (referent, structural, old_parent) = match change {
             Change::Property { referent, .. } => (*referent, false, None),
             Change::Parent { referent, old, .. } => (*referent, true, *old),
@@ -109,6 +128,8 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
             Some(&slot) => {
                 let entry = &mut touched[slot];
                 entry.structural |= structural;
+                entry.moved &= moved;
+                entry.posed &= posed;
                 if entry.old_parent.is_none() {
                     entry.old_parent = old_parent;
                 }
@@ -119,6 +140,8 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
                     referent,
                     structural,
                     old_parent,
+                    moved,
+                    posed,
                 });
             }
         }
@@ -147,6 +170,8 @@ mod tests {
                 referent: Ref::new(7),
                 structural: false,
                 old_parent: None,
+                moved: false,
+                posed: false,
             }]
         );
     }
@@ -157,6 +182,33 @@ mod tests {
 
         let order: Vec<u32> = touched.iter().map(|t| t.referent.value()).collect();
         assert_eq!(order, vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn only_moves_fold_to_a_move() {
+        let touched = fold(&[
+            write(1, "CFrame"),
+            write(1, "AssemblyLinearVelocity"),
+            write(2, "CFrame"),
+            write(2, "Color"),
+            Change::Added(Ref::new(3)),
+            write(3, "CFrame"),
+        ]);
+
+        let moved: Vec<bool> = touched.iter().map(|t| t.moved).collect();
+        assert_eq!(moved, vec![true, false, false]);
+    }
+
+    #[test]
+    fn a_joint_an_animation_poses_folds_to_a_pose_alone() {
+        let touched = fold(&[
+            write(1, "Transform"),
+            write(1, "Transform"),
+            write(2, "Transform"),
+            write(2, "C0"),
+        ]);
+        let posed: Vec<bool> = touched.iter().map(|t| t.posed).collect();
+        assert_eq!(posed, vec![true, false]);
     }
 
     // An insert logs `Added` and then every default it sets on the new

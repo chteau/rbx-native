@@ -114,8 +114,14 @@ fn an_image_label_is_loaded_once_its_image_decodes() {
     session.set_services(rbx_lua::server::Services::default());
     session.start();
     session.join("Player1", -1, None).expect("joins");
-    let mut lines = Vec::new();
-    for _ in 0..120 {
+    let mut lines: Vec<String> = Vec::new();
+    // Decoded on a thread of its own, which a busy machine may hold up past
+    // the two seconds.
+    let started = std::time::Instant::now();
+    let last = |lines: &[String]| lines.iter().any(|l| l.starts_with("preloaded"));
+    let mut steps = 0;
+    while steps < 120 || (!last(&lines) && started.elapsed().as_secs() < 30) {
+        steps += 1;
         session.step();
         for (peer, output) in session.take_output() {
             if peer == Peer::Client(0) {

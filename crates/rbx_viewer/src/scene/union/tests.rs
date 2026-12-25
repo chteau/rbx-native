@@ -281,8 +281,6 @@ fn the_real_rock_boolean_is_a_single_positively_oriented_solid() {
 /// by the same 2^3 and the ratio cancels.
 #[test]
 fn a_hand_built_tree_keeps_its_volume_ratio_through_entry_placement() {
-    use std::collections::BTreeMap;
-
     use crate::scene::shape::Geometry;
     use crate::scene::ShapeKind;
 
@@ -295,7 +293,7 @@ fn a_hand_built_tree_keeps_its_volume_ratio_through_entry_placement() {
                 offset: Vec3::ZERO,
             },
             cframe: Mat4::from_translation(at),
-            properties: BTreeMap::new(),
+            properties: rbx_dom::Properties::new(),
         })
     };
     let tree = tree::Node::Operation {
@@ -349,12 +347,10 @@ fn fixture_bytes() -> Vec<u8> {
 /// One additive or negated box leaf of a hand-built operation tree, `at`
 /// studs along X in the union's own frame, painted `color` where it has one.
 fn test_leaf(at: f32, negate: bool, color: Option<[u8; 3]>) -> tree::Node {
-    use std::collections::BTreeMap;
-
     use crate::scene::shape::Geometry;
     use crate::scene::ShapeKind;
 
-    let mut properties = BTreeMap::new();
+    let mut properties = rbx_dom::Properties::new();
     if let Some([r, g, b]) = color {
         properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
     }

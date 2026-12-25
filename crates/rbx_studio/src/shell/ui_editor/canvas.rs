@@ -21,6 +21,9 @@ use crate::ui_canvas::{box_of, Handle, Rect, View};
 const FIT_MARGIN: f32 = 24.0;
 /// A resize handle's side, in panel pixels.
 const HANDLE_SIZE: f32 = 8.0;
+/// How long the pan and zoom have to hold still before the canvas is drawn
+/// again at them: until then the last picture is shown scaled.
+const RASTER_SETTLE: std::time::Duration = std::time::Duration::from_millis(120);
 
 /// One thing the overlay paints, in panel pixels.
 enum Shape {
@@ -43,13 +46,31 @@ impl Shell {
             self.ui.view = View::fit(panel, screen_size, FIT_MARGIN);
         }
         let view = self.ui.view;
+        // Not before the panel has been laid out: a zero-sized panel would
+        // ask for a sliver of the screen.
+        if let Some(raster) = (panel[0] > 0.0 && panel[1] > 0.0)
+            .then(|| view.raster(panel, screen_size, window.scale_factor()))
+            .flatten()
+        {
+            self.want_raster(raster, cx);
+        }
         let request = self.canvas_request();
+        // Placed by the region it shows and the scale it was drawn at, which
+        // lag the view while a zoom settles: the old picture, scaled, until
+        // the sharp one lands.
         let image = self
             .viewport
             .read(cx)
             .canvas()
             .filter(|canvas| Some(canvas.request) == request)
-            .map(|canvas| canvas.image.clone());
+            .map(|canvas| {
+                let [x, y, ..] = canvas.raster.region;
+                let (width, height) = canvas.raster.target();
+                let at = view.to_view([x as f32, y as f32]);
+                let size =
+                    [width, height].map(|side| side as f32 / canvas.raster.scale * view.zoom);
+                (canvas.image.clone(), at, size)
+            });
         let (screen_box, boxes) = match self.canvas_boxes(cx) {
             Some((screen, boxes)) => (Some(screen), boxes),
             None => (None, Vec::new()),
@@ -58,7 +79,6 @@ impl Shell {
         let hint = self.canvas_hint(request.is_some());
         let bar = self.insert_bar(cx);
         let bounds = self.ui.bounds.clone();
-        let origin = view.to_view([0.0, 0.0]);
 
         div()
             .id("ui-canvas")
@@ -137,14 +157,14 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .when_some(image, |this, image| {
+            .when_some(image, |this, (image, at, size)| {
                 this.child(
                     img(image)
                         .absolute()
-                        .left(px(origin[0]))
-                        .top(px(origin[1]))
-                        .w(px(screen_size[0] * view.zoom))
-                        .h(px(screen_size[1] * view.zoom))
+                        .left(px(at[0]))
+                        .top(px(at[1]))
+                        .w(px(size[0]))
+                        .h(px(size[1]))
                         .object_fit(ObjectFit::Fill),
                 )
             })
@@ -161,6 +181,35 @@ impl Shell {
             .children(hint)
             .child(bar)
             .into_any_element()
+    }
+
+    /// Asks for the canvas drawn at `raster` once it has held still for
+    /// [`RASTER_SETTLE`], or at once for the first picture: a zoom or pan
+    /// redraws one sharp picture when it stops, not one per frame of it.
+    fn want_raster(&mut self, raster: rbx_viewer::GuiRaster, cx: &mut Context<Self>) {
+        if self.ui.raster == Some(raster) {
+            return;
+        }
+        let first = self.ui.raster.is_none();
+        self.ui.raster = Some(raster);
+        self.ui.raster_changes += 1;
+        if first {
+            self.viewport
+                .update(cx, |viewport, _| viewport.set_canvas_raster(raster));
+            return;
+        }
+        let change = self.ui.raster_changes;
+        cx.spawn(async move |shell, cx| {
+            cx.background_executor().timer(RASTER_SETTLE).await;
+            let _ = shell.update(cx, |shell, cx| {
+                if shell.ui.raster_changes == change {
+                    shell
+                        .viewport
+                        .update(cx, |viewport, _| viewport.set_canvas_raster(raster));
+                }
+            });
+        })
+        .detach();
     }
 
     /// Everything drawn over the picture, and the distance labels.

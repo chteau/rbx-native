@@ -11,16 +11,40 @@ use crate::ctx::Ctx;
 use crate::instance::{instance_arg, instance_list, tree, LuaInstance};
 use crate::lua_enum::LuaEnumItem;
 
+const GAME: &str = "rbxn.game";
+
 pub(crate) struct LuaGame {
     ctx: Ctx,
 }
 
 impl LuaGame {
-    pub(crate) fn new(ctx: Ctx) -> Self {
-        LuaGame { ctx }
+    /// The one `game` this VM holds. Every route to it gives the same value,
+    /// so `workspace.Parent == game` and a table keyed by `game` work.
+    pub(crate) fn shared(lua: &mlua::Lua, ctx: &Ctx) -> mlua::Result<Value> {
+        let held: Value = lua.named_registry_value(GAME)?;
+        if held.is_userdata() {
+            return Ok(held);
+        }
+        let game = LuaGame { ctx: ctx.clone() }.into_lua(lua)?;
+        lua.set_named_registry_value(GAME, &game)?;
+        Ok(game)
     }
 
-    fn service(dom: &WeakDom, class: &str) -> Option<Ref> {
+    /// Whether `game:IsA(class)`.
+    pub(crate) fn is_a(class: &str) -> bool {
+        matches!(
+            class,
+            "DataModel" | "ServiceProvider" | "Instance" | "Object"
+        )
+    }
+
+    /// The place's `class` service. A copy a script holds is a DOM root too,
+    /// but not a service (`game:GetService("Part")` is nil).
+    fn service(ctx: &Ctx, class: &str) -> Option<Ref> {
+        if !ctx.database().is_service(class) {
+            return None;
+        }
+        let dom = ctx.dom();
         dom.root_refs()
             .iter()
             .copied()
@@ -29,6 +53,9 @@ impl LuaGame {
 
     fn get_service(&self, lua: &mlua::Lua, class: &str) -> mlua::Result<Value> {
         if let Some(hooks) = crate::hooks::hooks(lua) {
+            if hooks.hidden_service(lua, class) {
+                return Ok(Value::Nil);
+            }
             if let Some(service) = hooks.service(lua, &self.ctx, class)? {
                 return Ok(service);
             }
@@ -36,19 +63,31 @@ impl LuaGame {
         if crate::unreleased::switched_off(class) {
             return Ok(Value::Nil);
         }
-        let found = LuaGame::service(&self.ctx.dom(), class);
+        let found = LuaGame::service(&self.ctx, class);
         let referent = match found {
             Some(referent) => referent,
             // As in Roblox, a service the place lacks is created under
             // `game` on first request.
             None if self.ctx.database().is_service(class) => {
-                let referent = self.ctx.dom_mut().new_instance(class, class, None);
+                let referent =
+                    self.ctx
+                        .dom_mut()
+                        .new_instance(class, crate::defaults::name(class), None);
                 crate::defaults::apply(&self.ctx, class, referent);
                 referent
             }
             // A class that exists but isn't a service gives nil; any
             // other name is an error (the ScriptLimits golden).
             None if self.ctx.database().class(class).is_some() => return Ok(Value::Nil),
+            // So does one in the wrong case (`GetService("workspace")`).
+            None if self
+                .ctx
+                .database()
+                .class_names()
+                .any(|name| name.eq_ignore_ascii_case(class)) =>
+            {
+                return Ok(Value::Nil)
+            }
             None => return Err(not_a_service(class)),
         };
         LuaInstance::new(referent, self.ctx.clone()).into_lua(lua)
@@ -192,7 +231,8 @@ impl UserData for LuaGame {
                     return 0.into_lua(lua);
                 }
                 "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
-                "JobId" => return "".into_lua(lua),
+                "JobId" | "PrivateServerId" => return "".into_lua(lua),
+                "PrivateServerOwnerId" => return 0.into_lua(lua),
                 // A live server names the region it runs in, and Local Run is
                 // one (NewApis golden); Studio's edit DataModel answers through
                 // its hooks.
@@ -229,18 +269,18 @@ impl UserData for LuaGame {
                     return Ok(service);
                 }
             }
-            let dom = this.ctx.dom();
             // `game.Workspace` works whether the service was renamed or not, so the
             // name is tried first and the class name second.
-            let found = LuaGame::child(&dom, &key).or_else(|| LuaGame::service(&dom, &key));
-            drop(dom);
+            let named = LuaGame::child(&this.ctx.dom(), &key);
+            let found = named.or_else(|| LuaGame::service(&this.ctx, &key));
             if found.is_none() {
                 if let Some(hooks) = crate::hooks::hooks(lua) {
                     if let Some(member) = hooks.game_member(lua, &key)? {
                         return Ok(member);
                     }
-                    if hooks.implicit_service(&key) && this.ctx.database().is_service(&key) {
-                        return this.get_service(lua, &key);
+                    let class = crate::defaults::service_named(&key).unwrap_or(&key);
+                    if hooks.implicit_service(class) && this.ctx.database().is_service(class) {
+                        return this.get_service(lua, class);
                     }
                 }
                 if let Some(method) = crate::compat::instance_method(lua, &key)? {
@@ -254,7 +294,7 @@ impl UserData for LuaGame {
             match crate::unsimulated::index(lua, this.ctx.database(), "DataModel", &key, signal)? {
                 Some(value) => Ok(value),
                 None => Err(mlua::Error::runtime(format!(
-                    "{key} is not a valid member of DataModel"
+                    "{key} is not a valid member of DataModel \"game\""
                 ))),
             }
         });
@@ -262,24 +302,15 @@ impl UserData for LuaGame {
         // its own name to give.
         either(methods, "GetFullName", |_, _, ()| Ok("game"));
         either(methods, "IsA", |_, _, class: String| {
-            Ok(matches!(
-                class.as_str(),
-                "DataModel" | "ServiceProvider" | "Instance"
-            ))
+            Ok(LuaGame::is_a(&class))
         });
         // Everything in the place is under `game`, and `game` is under
-        // nothing. Services and unparented instances are both DOM roots: an
-        // instance is in the place when its topmost ancestor is a service.
+        // nothing.
         either(methods, "IsAncestorOf", |_, this, other: Value| {
-            let Some(mut top) = instance_arg(&other)? else {
+            let Some(target) = instance_arg(&other)? else {
                 return Ok(false);
             };
-            let dom = this.ctx.dom();
-            while let Some(parent) = tree::parent_of(&dom, top) {
-                top = parent;
-            }
-            let db = this.ctx.database();
-            Ok(dom.get(top).is_some_and(|i| db.is_service(i.class())))
+            Ok(tree::in_place(&this.ctx.dom(), this.ctx.database(), target))
         });
         either(methods, "IsDescendantOf", |_, _, _other: Value| Ok(false));
         // Every service is already there, so nothing is waited for.
@@ -301,9 +332,34 @@ impl UserData for LuaGame {
             if this.ctx.database().class(&class).is_none() {
                 return Err(not_a_service(&class));
             }
-            let found = LuaGame::service(&this.ctx.dom(), &class);
+            let found = LuaGame::service(&this.ctx, &class);
             Ok(found.map(|referent| LuaInstance::new(referent, this.ctx.clone())))
         });
+        methods.add_function(
+            "Clone",
+            |lua, (this, args): (mlua::AnyUserData, mlua::MultiValue)| {
+                if this.is::<LuaGame>() {
+                    return Err(mlua::Error::runtime("game cannot be cloned"));
+                }
+                let _ = lua;
+                mlua::ObjectLike::call_method::<mlua::MultiValue>(&this, "Clone", args)
+            },
+        );
+        methods.add_meta_method(
+            MetaMethod::NewIndex,
+            |_, _, (key, value): (String, Value)| {
+                let new = match &value {
+                    Value::UserData(_) => value.to_string()?,
+                    _ => "NULL".to_owned(),
+                };
+                Err::<(), _>(mlua::Error::runtime(match key.as_str() {
+                    "Parent" => format!(
+                        "The Parent property of game is locked, current parent: NULL, new parent {new}"
+                    ),
+                    _ => format!("Unable to assign property {key}. Property is read only"),
+                }))
+            },
+        );
         methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("game"));
     }
 }

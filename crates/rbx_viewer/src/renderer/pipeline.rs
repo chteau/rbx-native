@@ -6,6 +6,7 @@ use glam::Mat4;
 
 use super::envmap::EnvMap;
 use super::instance::InstanceRaw;
+use super::lean::{self, Lean, Look};
 use super::lighting::LightingRaw;
 use super::mesh::Vertex;
 
@@ -93,6 +94,7 @@ pub(super) const ALPHA_BLENDING: wgpu::BlendState = wgpu::BlendState::ALPHA_BLEN
 pub(super) struct Target {
     pub(super) format: wgpu::TextureFormat,
     pub(super) samples: u32,
+    pub(super) look: Look,
 }
 
 impl Target {
@@ -487,6 +489,9 @@ pub(super) struct Surface<'a> {
     /// (see [`super::scene_depth`]): only a blended surface can, since only its
     /// pass holds the depth buffer read-only.
     pub(super) scene_depth: bool,
+    /// Its own shader at the lean levels, if it has one (see
+    /// [`super::lean`]).
+    pub(super) lean: Option<Lean>,
     /// `TriangleList` for every surface pass, the outline passes included:
     /// their edges are expanded into screen-space quads (see
     /// `renderer::outline`) rather than drawn as one-pixel lines.
@@ -512,6 +517,7 @@ impl Surface<'_> {
             bias: wgpu::DepthBiasState::default(),
             compare: wgpu::CompareFunction::Greater,
             scene_depth: false,
+            lean: None,
             topology: wgpu::PrimitiveTopology::TriangleList,
         }
     }
@@ -522,8 +528,8 @@ pub(super) fn surface(
     target: Target,
     surface: &Surface<'_>,
 ) -> wgpu::RenderPipeline {
-    let source =
-        super::scene_depth::with_source(surface.shader, surface.scene_depth, target.samples);
+    let (source, vertex, fragment) = lean::source(surface.shader, surface.lean, target);
+    let source = super::scene_depth::with_source(&source, surface.scene_depth, target.samples);
     let shader = crate::gpu::shader(device, surface.label, &source);
     let depth_layout = super::scene_depth::layout(device, target.samples);
     let mut layouts = surface.layouts.to_vec();
@@ -544,7 +550,7 @@ pub(super) fn surface(
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(vertex),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: surface.buffers,
         },
@@ -563,7 +569,7 @@ pub(super) fn surface(
         multisample: target.multisample(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target.format,
@@ -597,7 +603,10 @@ pub(super) fn shape_pipelines(
     // drawn right after a textured one sampling garbage lighting and materials.
     let layouts = [Some(frame), Some(materials)];
     let buffers = [Some(Vertex::layout()), Some(InstanceRaw::layout())];
-    let opaque = Surface::new("rbxview shapes", BOX_SHADER, &layouts, &buffers);
+    let opaque = Surface {
+        lean: Some(lean::PARTS),
+        ..Surface::new("rbxview shapes", BOX_SHADER, &layouts, &buffers)
+    };
 
     (
         surface(device, target, &opaque),
@@ -608,6 +617,7 @@ pub(super) fn shape_pipelines(
                 label: "rbxview shapes (blended)",
                 translucent: true,
                 scene_depth,
+                lean: None,
                 ..opaque
             },
         ),

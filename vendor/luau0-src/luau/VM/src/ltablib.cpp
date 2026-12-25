@@ -372,7 +372,9 @@ static int tunpack(lua_State* L)
     if (i > e)
         return 0;                 // empty range
     unsigned n = (unsigned)e - i; // number of elements minus 1 (avoid overflows)
-    if (n >= (unsigned int)INT_MAX || !lua_checkstack(L, (int)(++n)))
+    // rbx-native patch: mlua builds with LUAI_MAXCSTACK 1000000, Roblox
+    // with Luau's own 8000, which is where unpack stops there.
+    if (n >= (unsigned int)INT_MAX || lua_gettop(L) + (int)n + 1 > 8000 || !lua_checkstack(L, (int)(++n)))
         luaL_error(L, "too many results to unpack");
 
     // fast-path: direct array-to-stack copy

@@ -260,7 +260,7 @@ fn half_space(at: DVec3, normal: DVec3, extent: f64) -> Solid {
 }
 
 fn vector_of(value: &Value) -> Option<DVec3> {
-    let v = value.as_userdata()?.borrow::<LuaVector3>().ok()?.0;
+    let v = LuaVector3::of(value)?.0;
     Some(DVec3::new(v.x.into(), v.y.into(), v.z.into()))
 }
 
@@ -532,7 +532,7 @@ fn substitute(ctx: &Ctx, physics: &Rc<dyn Physics>, target: Ref, source: Ref) ->
         };
         let copied: Vec<(String, Variant)> = ["MeshData2", "ChildData2", "InitialSize", "size"]
             .iter()
-            .filter_map(|k| Some((k.to_string(), source.properties().get(*k)?.clone())))
+            .filter_map(|k| Some((k.to_string(), source.properties().get(k)?.clone())))
             .collect();
         (copied, csg::local_mesh(source))
     };

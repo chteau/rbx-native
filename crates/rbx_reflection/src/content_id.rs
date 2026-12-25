@@ -7,7 +7,10 @@
 //! one, like any newer dump, spells them `ContentId`. Whichever spelling the
 //! dump uses is the one matched here.
 
-use rbx_dom::{Content, Variant};
+use std::collections::{BTreeSet, HashMap};
+
+use rbx_dom::twin::{agreed_uri, twin_shaped, twin_uri};
+use rbx_dom::{Content, Instance, PropName, Ref, Variant, WeakDom};
 
 use crate::class::ClassDescriptor;
 use crate::database::ReflectionDatabase;
@@ -108,6 +111,126 @@ impl ReflectionDatabase {
             })
     }
 
+    /// `name` and its twin on `class`, whichever half `name` is: what keeps
+    /// the two agreeing (see [`rbx_dom::twin`]).
+    pub fn twin_pair(&self, class: &str, name: &str) -> Option<TwinPair> {
+        if self.is_content_id(class, name) {
+            let twin = self.content_twin(class, name)?;
+            Some(TwinPair { twin, is_id: true })
+        } else {
+            let twin = self.content_id_of_twin(class, name)?;
+            Some(TwinPair { twin, is_id: false })
+        }
+    }
+
+    /// The other half of `name`'s twin pair on `class`, either way round.
+    pub fn twin_of(&self, class: &str, name: &str) -> Option<String> {
+        self.twin_pair(class, name).map(|pair| pair.twin)
+    }
+
+    /// What `instance`'s `name` is written to a file as, when its twin
+    /// holds a different value: the one both are written with. `None`
+    /// when they agree, or `name` has no twin there.
+    pub fn agreed_twin_value(
+        &self,
+        instance: &Instance,
+        name: &str,
+        value: &Variant,
+    ) -> Option<Variant> {
+        twin_uri(value)?;
+        let pair = self.twin_pair(instance.class(), name)?;
+        pair.agreed(value, instance.properties().get(pair.twin.as_str())?)
+    }
+
+    /// Brings every instance whose ContentId and `Content` twin disagree
+    /// (a file Studio refuses to open) to one value, by
+    /// [`rbx_dom::twin::agreed_uri`]'s rule. Returns each instance fixed
+    /// with the ContentId's name. Unlogged, as a file being read is.
+    pub fn reconcile_content_twins(&self, dom: &mut WeakDom) -> Vec<(Ref, String)> {
+        let mut fixed = Vec::new();
+        let mut stack = dom.root_refs().to_vec();
+        while let Some(referent) = stack.pop() {
+            let Some(instance) = dom.get_mut(referent) else {
+                continue;
+            };
+            stack.extend(instance.children().iter().copied());
+            // Only a `…Content` key can be a twin, and an instance holds a
+            // handful, so this is cheap on a big place.
+            let found: Vec<(String, String, Variant, Variant)> = instance
+                .properties()
+                .iter()
+                .filter(|(key, value)| {
+                    matches!(value, Variant::Content(_)) && key.as_str().ends_with("Content")
+                })
+                .filter_map(|(key, value)| {
+                    let id = self.content_id_of_twin(instance.class(), key.as_str())?;
+                    let held = instance.properties().get(id.as_str())?;
+                    let uri = agreed_uri(held, value)?;
+                    Some((
+                        key.to_string(),
+                        id,
+                        twin_shaped(value, uri),
+                        twin_shaped(held, uri),
+                    ))
+                })
+                .collect();
+            for (content, id, content_value, id_value) in found {
+                let properties = instance.properties_mut();
+                properties.insert(content.as_str().into(), content_value);
+                properties.insert(id.as_str().into(), id_value);
+                fixed.push((referent, id));
+            }
+        }
+        fixed
+    }
+
+    /// Gives every instance that holds only the `Content` half of a pair its
+    /// ContentId too, for a file just read: Studio saves `MeshContent` and
+    /// `AudioContent` alone now, while scripts and most of what draws or
+    /// plays an asset ask for `MeshId` and `SoundId`. Returns each class and
+    /// ContentId it filled in, once. Unlogged, as a file being read is.
+    pub fn fill_content_ids(&self, dom: &mut WeakDom) -> Vec<(String, String)> {
+        // A place holds thousands of instances of a few dozen classes.
+        let mut ids: HashMap<String, HashMap<PropName, Option<PropName>>> = HashMap::new();
+        let mut filled = BTreeSet::new();
+        let mut stack = dom.root_refs().to_vec();
+        while let Some(referent) = stack.pop() {
+            let Some(instance) = dom.get_mut(referent) else {
+                continue;
+            };
+            stack.extend(instance.children().iter().copied());
+            let mut missing: Vec<(PropName, Variant)> = Vec::new();
+            for (key, value) in instance.properties().iter() {
+                if !matches!(value, Variant::Content(_)) || !key.as_str().ends_with("Content") {
+                    continue;
+                }
+                let class = instance.class();
+                if !ids.contains_key(class) {
+                    ids.insert(class.to_owned(), HashMap::new());
+                }
+                let id = ids.get_mut(class).and_then(|of_class| {
+                    *of_class.entry(*key).or_insert_with(|| {
+                        let id = self.content_id_of_twin(class, key.as_str())?;
+                        Some(id.as_str().into())
+                    })
+                });
+                if let (Some(id), Some(uri)) = (id, twin_uri(value)) {
+                    if !instance.properties().contains_key(id.as_str()) {
+                        missing.push((id, Variant::String(uri.to_owned())));
+                    }
+                }
+            }
+            for (id, value) in missing {
+                filled.insert((instance.class().to_owned(), id));
+                instance.properties_mut().insert(id, value);
+            }
+        }
+        filled
+            .into_iter()
+            .map(|(class, id)| (class, id.to_string()))
+            .collect()
+    }
+
     /// Every `Content` property `class` saves to a file, its own and
     /// inherited, with what a fresh instance holds there: its default, or
     /// none. Studio writes each one into a place, set or not.
@@ -135,6 +258,29 @@ impl ReflectionDatabase {
             && self
                 .resolve_property(class, name)
                 .is_some_and(|property| property.value_type == "Content")
+    }
+}
+
+/// A ContentId or `Content` property and its twin (see
+/// [`ReflectionDatabase::twin_pair`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TwinPair {
+    /// The other half's name.
+    pub twin: String,
+    /// Whether the half this was asked about is the ContentId one.
+    is_id: bool,
+}
+
+impl TwinPair {
+    /// What this half should hold, in its own shape, when it is `value`
+    /// and its twin `held`: `None` when the two agree.
+    pub fn agreed(&self, value: &Variant, held: &Variant) -> Option<Variant> {
+        let uri = if self.is_id {
+            agreed_uri(value, held)
+        } else {
+            agreed_uri(held, value)
+        }?;
+        Some(twin_shaped(value, uri))
     }
 }
 
@@ -247,5 +393,114 @@ mod tests {
         assert!(db
             .saved_contents("MeshPart")
             .all(|(_, content)| content == Content::None));
+    }
+
+    /// How Studio 0.751 saves a `Sound` and a `MeshPart`.
+    #[test]
+    fn an_instance_with_only_the_content_half_gets_its_content_id() {
+        let mut dom = WeakDom::new();
+        let uri = |s: &str| Variant::Content(Content::Uri(s.to_owned()));
+        let mut add = |class: &str, pairs: Vec<(&str, Variant)>| {
+            let referent = Ref::new(dom.next_ref());
+            let mut instance = Instance::new(referent, class, class);
+            for (name, value) in pairs {
+                instance.properties_mut().insert(name.into(), value);
+            }
+            dom.insert(instance);
+            referent
+        };
+        let sound = add("Sound", vec![("AudioContent", uri("rbxassetid://1"))]);
+        let mesh = add(
+            "MeshPart",
+            vec![
+                ("MeshContent", uri("rbxassetid://2")),
+                ("TextureContent", Variant::Content(Content::None)),
+            ],
+        );
+        let both = add(
+            "Decal",
+            vec![
+                ("Texture", Variant::String("rbxassetid://3".into())),
+                ("TextureContent", uri("rbxassetid://3")),
+            ],
+        );
+        let filled = ReflectionDatabase::shared().fill_content_ids(&mut dom);
+        let pair = |class: &str, id: &str| (class.to_owned(), id.to_owned());
+        assert_eq!(
+            filled,
+            [
+                pair("MeshPart", "MeshId"),
+                pair("MeshPart", "TextureID"),
+                pair("Sound", "SoundId")
+            ]
+        );
+        let held = |referent, name: &str| dom.get(referent).unwrap().properties()[name].clone();
+        assert_eq!(
+            held(sound, "SoundId"),
+            Variant::String("rbxassetid://1".into())
+        );
+        assert_eq!(
+            held(mesh, "MeshId"),
+            Variant::String("rbxassetid://2".into())
+        );
+        assert_eq!(held(mesh, "TextureID"), Variant::String(String::new()));
+        assert_eq!(
+            held(both, "Texture"),
+            Variant::String("rbxassetid://3".into())
+        );
+    }
+
+    #[test]
+    fn reconciling_brings_each_disagreeing_pair_to_one_value() {
+        let db = ReflectionDatabase::shared();
+        let mut dom = WeakDom::new();
+        let uri = |s: &str| Variant::Content(Content::Uri(s.to_owned()));
+        let string = |s: &str| Variant::String(s.to_owned());
+        let mut add = |class: &str, pairs: Vec<(&str, Variant)>| {
+            let referent = Ref::new(dom.next_ref());
+            let mut instance = Instance::new(referent, class, class);
+            for (name, value) in pairs {
+                instance.properties_mut().insert(name.into(), value);
+            }
+            dom.insert(instance);
+            referent
+        };
+        let trunk = add(
+            "MeshPart",
+            vec![
+                ("TextureID", string("rbxassetid://1")),
+                ("TextureContent", uri("rbxassetid://2")),
+                ("MeshContent", uri("rbxassetid://3")),
+            ],
+        );
+        let decal = add(
+            "Decal",
+            vec![
+                ("Texture", string("rbxassetid://4")),
+                ("TextureContent", Variant::Content(Content::None)),
+            ],
+        );
+        let agreeing = add(
+            "ImageLabel",
+            vec![
+                ("Image", string("rbxassetid://5")),
+                ("ImageContent", uri("rbxassetid://5")),
+            ],
+        );
+
+        let mut fixed = db.reconcile_content_twins(&mut dom);
+        fixed.sort();
+        assert_eq!(
+            fixed,
+            [
+                (trunk, "TextureID".to_owned()),
+                (decal, "Texture".to_owned())
+            ]
+        );
+        let got = |r: Ref, name: &str| dom.get(r).unwrap().properties().get(name).cloned();
+        assert_eq!(got(trunk, "TextureID"), Some(string("rbxassetid://2")));
+        assert_eq!(got(decal, "TextureContent"), Some(uri("rbxassetid://4")));
+        assert_eq!(got(agreeing, "ImageContent"), Some(uri("rbxassetid://5")));
+        assert_eq!(got(trunk, "MeshId"), None);
     }
 }

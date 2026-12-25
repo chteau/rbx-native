@@ -364,17 +364,20 @@ impl Reader<'_> {
 
     fn physical_properties(&mut self) -> Result<Value> {
         if self.u8()? == 0 {
-            return LuaPhysicalProperties(PhysicalProperties::Default).into_lua(self.lua);
+            return LuaPhysicalProperties(PhysicalProperties::Default, 1.0).into_lua(self.lua);
         }
-        // AcousticAbsorption, the sixth, has no field here yet.
-        let [density, friction, elasticity, friction_weight, elasticity_weight, _] = self.f32s()?;
-        LuaPhysicalProperties(clamped([
-            density,
-            friction,
-            elasticity,
-            friction_weight,
-            elasticity_weight,
-        ]))
+        let [density, friction, elasticity, friction_weight, elasticity_weight, acoustic] =
+            self.f32s()?;
+        LuaPhysicalProperties(
+            clamped([
+                density,
+                friction,
+                elasticity,
+                friction_weight,
+                elasticity_weight,
+            ]),
+            acoustic,
+        )
         .into_lua(self.lua)
     }
 

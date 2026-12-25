@@ -13,6 +13,7 @@ pub(crate) mod demo;
 pub(crate) mod draft;
 pub(crate) mod graph_canvas;
 pub(crate) mod keys;
+pub(crate) mod motion;
 pub(crate) mod place;
 mod playback;
 mod rows;

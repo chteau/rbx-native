@@ -110,9 +110,9 @@ fn settle_brick_colors(dom: &mut WeakDom) {
         };
         if let Some(color) = number.and_then(BrickColor::from_number) {
             let [r, g, b] = color.rgb;
-            properties
-                .entry("Color3uint8".into())
-                .or_insert(Variant::Color3uint8 { r, g, b });
+            if !properties.contains_key("Color3uint8") {
+                properties.insert("Color3uint8".into(), Variant::Color3uint8 { r, g, b });
+            }
         }
     }
 }

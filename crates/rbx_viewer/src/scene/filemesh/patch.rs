@@ -44,6 +44,14 @@ impl Entry {
         &self.mesh
     }
 
+    /// Whether this is a layered garment not yet fitted to its body.
+    pub(crate) fn is_unfitted(&self, resolved: &Resolved) -> bool {
+        self.wrap.is_some()
+            && !resolved
+                .meshes
+                .contains_key(&super::wrap::key(self.referent))
+    }
+
     /// Whether a fresh [`super::resolve`] would drop this entry as fully
     /// transparent, told apart from [`Entry::patched`]'s other `None`s, since
     /// an invisible instance is removed in place while the rest need a reload.

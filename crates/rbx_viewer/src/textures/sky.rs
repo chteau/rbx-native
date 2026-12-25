@@ -7,8 +7,6 @@ mod seams;
 pub(super) mod stars;
 
 use glam::Vec3;
-use std::collections::BTreeMap;
-
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, WeakDom};
 
@@ -87,7 +85,7 @@ impl SkyFace {
 /// one, which the real client draws exactly like a `Sky` left at its
 /// defaults: the default panels, sun, moon and stars.
 fn sky_properties(dom: &WeakDom, referent: Option<Ref>) -> Option<&rbx_dom::Properties> {
-    static NONE: rbx_dom::Properties = BTreeMap::new();
+    static NONE: rbx_dom::Properties = rbx_dom::Properties::new();
     match referent {
         Some(referent) => dom.get(referent).map(|instance| instance.properties()),
         None => Some(&NONE),

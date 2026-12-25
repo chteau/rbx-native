@@ -7,6 +7,8 @@ description: UI tweening with TweenService (durations, easing choices, press fee
 
 Part 1 covers UI and property tweens. Part 2 covers character and rig animation.
 
+To make an animation in rbx-native, for a person, an animal or any model with bones, use `animate-with-poses`. To match a clip, add `animate-from-reference`. For ragdolls, hit reactions, IK, head tracking and crowds, `animate-procedural`. For effects, `build-vfx`.
+
 # Part 1: TweenService
 
 ## TweenInfo

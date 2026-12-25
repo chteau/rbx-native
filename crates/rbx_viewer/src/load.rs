@@ -3,9 +3,11 @@
 //! lights. The windowed, offscreen and embedded paths all start here.
 
 mod fetcher;
+mod join;
 mod resident;
 mod resolve;
 
+use crate::hash::{FastMap, FastSet};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -14,14 +16,13 @@ use rbx_assets::AssetRef;
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-pub(crate) use fetcher::Source;
-pub(crate) use resident::{Answered, Resident};
-
 use crate::fonts::{Face, Library};
 use crate::lighting::{self, Lighting, LocalLight};
 use crate::renderer::World;
 use crate::scene::{unknown_part_types, Scene};
 use crate::textures::{self, Decor};
+pub(crate) use fetcher::Source;
+pub(crate) use resident::{Answered, Resident};
 
 /// Part `shape` values already reported this process, so a place that is
 /// reloaded (or a second place with the same stray value) does not repeat the
@@ -51,15 +52,27 @@ fn unknown_part_type_warnings(dom: &WeakDom) -> Vec<String> {
 /// The one shared spot every entry point that opens a place file goes through,
 /// so `rbxview`, `rbxstudio` and their embedders never re-implement the sniff.
 pub fn read_place(path: &Path) -> Result<WeakDom, String> {
+    read_place_repairing(path).map(|(dom, _)| dom)
+}
+
+/// [`read_place`], also saying which instances' ContentIds it brought into
+/// line with their `Content` twins (see
+/// [`ReflectionDatabase::reconcile_content_twins`]), for an editor to warn
+/// about.
+pub fn read_place_repairing(path: &Path) -> Result<(WeakDom, Vec<(Ref, String)>), String> {
     let bytes =
         std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-    parse_place(&bytes, path)
+    parse(&bytes, path)
 }
 
 /// [`read_place`] for bytes already in memory, what a browser, which has a
 /// dropped file's contents but no path to read, starts from. `path` only
 /// names the file in an error.
 pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
+    parse(bytes, path).map(|(dom, _)| dom)
+}
+
+fn parse(bytes: &[u8], path: &Path) -> Result<(WeakDom, Vec<(Ref, String)>), String> {
     let database = ReflectionDatabase::shared();
     // Both parsers keep a property under whatever name the file used, and a
     // hand-written place may say `Color` or `Size` where Studio saves
@@ -85,6 +98,9 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
         );
         dom
     };
+    // Studio refuses a file whose ContentId and `Content` twin disagree,
+    // and the two halves would draw different textures here.
+    let repaired = database.reconcile_content_twins(&mut dom);
     // A parser builds the tree through the same `insert`/`set_parent` an edit
     // uses, so the DOM comes back with a change log of its own construction
     // one entry per instance in the file. The log is what happened *since*
@@ -92,7 +108,7 @@ pub fn parse_place(bytes: &[u8], path: &Path) -> Result<WeakDom, String> {
     // a whole place's worth of "new" instances would be an edit of the whole
     // place; it starts empty here instead.
     dom.take_changes();
-    Ok(dom)
+    Ok((dom, repaired))
 }
 
 /// What a load is allowed to download, the hour its sky is lit at, and the
@@ -151,7 +167,7 @@ pub(crate) struct Loaded {
     lights: Vec<LocalLight>,
     /// The parts the lights hang on, see [`lighting::local_lights_on`].
     light_holders: Vec<rbx_dom::Ref>,
-    holds_lights: std::collections::HashSet<rbx_dom::Ref>,
+    holds_lights: FastSet<rbx_dom::Ref>,
     /// Every image the renderer's own passes fetch for themselves,
     /// `ParticleEmitter`, `Beam` and `Trail` textures and the GUI atlas, as
     /// far as the loader has an answer for them. They are asked for here
@@ -167,9 +183,11 @@ pub(crate) struct Loaded {
     /// `Headless` checks a landing against before re-resolving anything: a
     /// result for an asset the place stopped naming is filed and ignored.
     wanted: std::collections::HashSet<AssetRef>,
+    /// The union assets found named inside others, see `resolve_unions`.
+    nested: std::collections::HashSet<AssetRef>,
     /// What each character was last painted wearing, see
     /// [`Loaded::rewear`].
-    worn: std::collections::HashMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
+    worn: FastMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
     /// Asset-fetch/decode warnings collected while building this `Loaded`,
     /// still empty until [`Loaded::take_warnings`] drains them, see
     /// `Headless`, which accumulates them across reloads for the Output dock.
@@ -240,6 +258,7 @@ impl Loaded {
             fonts: Library::default(),
             toggles,
             wanted: Default::default(),
+            nested: Default::default(),
             worn: Default::default(),
             warnings: Vec::new(),
         };
@@ -305,6 +324,24 @@ impl Loaded {
                     .is_none_or(|entry| !self.fonts.faces.contains_key(&entry.asset))
             })
             .collect()
+    }
+
+    /// [`Loaded::replan_faces`] for a part only moved, to `model`: its faces
+    /// as they now project, none where it held none.
+    pub(crate) fn move_faces(
+        &mut self,
+        part: Ref,
+        model: glam::Mat4,
+    ) -> Vec<(AssetRef, textures::FaceInstance)> {
+        self.decor_plan.move_faces(part, model)
+    }
+
+    /// Forgets the faces of a part that is gone, answering with the cuts of
+    /// clothing among them.
+    pub(crate) fn drop_faces(&mut self, part: Ref) -> Vec<(AssetRef, textures::FaceInstance)> {
+        let cuts = self.decor_plan.cuts_on(part);
+        self.decor_plan.replace_faces(part, Vec::new());
+        cuts
     }
 
     /// Re-reads every `Decal`/`Texture` hanging off `part` into the decor
@@ -393,7 +430,7 @@ impl Loaded {
         &mut self,
         dom: &rbx_dom::WeakDom,
         database: &rbx_reflection::ReflectionDatabase,
-        lit: &std::collections::HashSet<rbx_dom::Ref>,
+        lit: &FastSet<rbx_dom::Ref>,
     ) -> bool {
         for &part in lit {
             let holds = lighting::holds_lights(dom, database, part);

@@ -7,6 +7,7 @@ use mlua::{AnyUserData, Lua, ObjectLike, Result, Value};
 use rbx_dom::{Ref, Variant};
 
 use crate::ctx::Ctx;
+use crate::datatypes::vector3::LuaVector3;
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -51,6 +52,32 @@ pub(super) fn method(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<
                 .map(|seconds| seconds as f64 / 60.0))
             })?
         }
+        "GetSunDirection" | "GetMoonDirection" => {
+            let ctx = ctx.clone();
+            let moon = name == "GetMoonDirection";
+            lua.create_function(move |_, _: AnyUserData| {
+                let dom = ctx.dom();
+                let instance = dom.get(referent);
+                let stored =
+                    |name| instance.and_then(|i| ctx.database().stored_or_default(i, name));
+                let clock = match stored("TimeOfDay") {
+                    Some((_, Variant::String(text))) => seconds_of(text).map(hours).unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                let latitude = match stored("GeographicLatitude") {
+                    Some((_, Variant::Float32(degrees))) => *degrees,
+                    _ => 0.0,
+                };
+                let [x, y, z] = sun_direction(clock, latitude);
+                // The moon stands across the pole from the sun, not opposite it.
+                Ok(match moon {
+                    true => LuaVector3::new(-x, -y, z),
+                    false => LuaVector3::new(x, y, z),
+                })
+            })?
+        }
+        // Always the same moon.
+        "GetMoonPhase" => lua.create_function(|_, _: AnyUserData| Ok(0.75))?,
         "SetMinutesAfterMidnight" => {
             lua.create_function(|_, (this, minutes): (AnyUserData, f64)| {
                 let seconds = (minutes * 60.0).rem_euclid(DAY as f64).floor() as i64;
@@ -102,6 +129,25 @@ pub fn hours_of(text: &str) -> Option<f32> {
 /// The `TimeOfDay` string a `ClockTime` of `hours` comes out as.
 pub fn time_of_day(hours: f64) -> String {
     spelled(seconds_from_hours(hours))
+}
+
+/// The renderer's sun (`rbx_viewer`'s `lighting::sun`): Roblox publishes no
+/// formula, this is the community reproduction of `GetSunDirection`, with
+/// Earth's tilt, 15 degrees an hour and sunrise on +X at 6:00.
+fn sun_direction(clock: f32, latitude_degrees: f32) -> [f32; 3] {
+    let latitude = (latitude_degrees - 23.5).to_radians();
+    let longitude = ((clock.rem_euclid(24.0) - 6.0) * 15.0).to_radians();
+    let v = [
+        latitude.cos() * longitude.cos(),
+        latitude.cos() * longitude.sin(),
+        latitude.sin(),
+    ];
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length > f32::EPSILON {
+        v.map(|axis| axis / length)
+    } else {
+        [0.0, 1.0, 0.0]
+    }
 }
 
 fn hours(seconds: i64) -> f32 {

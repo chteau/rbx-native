@@ -595,6 +595,56 @@ print("condition", query:GetCondition("MinSize").X, query:GetConditions().MinSiz
 }
 
 #[test]
+fn a_displayed_bubble_stands_over_the_head_until_its_time_is_up() {
+    let mut session = playing(
+        r#"
+local TextChatService = game:GetService("TextChatService")
+local config = TextChatService:FindFirstChildOfClass("BubbleChatConfiguration")
+config.BubbleDuration = 2
+config.MaxBubbles = 2
+local character = Instance.new("Model")
+local head = Instance.new("Part")
+head.Name = "Head"
+head.Anchored = true
+head.Parent = character
+character.Parent = workspace
+TextChatService.OnBubbleAdded = function(message)
+	local style = Instance.new("BubbleChatMessageProperties")
+	style.TextColor3 = message.Text == "three" and Color3.new(1, 0, 0) or Color3.new()
+	return style
+end
+for _, text in { "one", "two", "three" } do
+	TextChatService:DisplayBubble(character, text)
+end
+print("in PlayerGui", game.Players.LocalPlayer.PlayerGui:FindFirstChild("BubbleChat", true) ~= nil)
+"#,
+    );
+    session.run_for(1.0);
+    assert_eq!(output(&mut session), ["in PlayerGui false"]);
+    // What each bubble says, off the client's own tree.
+    let words = |session: &Session| -> Vec<String> {
+        let dom = session.sim(rbx_sim::Peer::Client(0)).unwrap().dom();
+        let mut said = Vec::new();
+        let mut open: Vec<_> = dom.root_refs().iter().map(|&r| (r, false)).collect();
+        while let Some((r, inside)) = open.pop() {
+            let instance = dom.get(r).unwrap();
+            let inside = inside || instance.name() == "BubbleChat";
+            if let (true, Some(Variant::String(text))) = (
+                inside && instance.class() == "TextLabel",
+                instance.properties().get("Text"),
+            ) {
+                said.push(text.to_string());
+            }
+            open.extend(instance.children().iter().rev().map(|&c| (c, inside)));
+        }
+        said
+    };
+    assert_eq!(words(&session), ["two", "three"]);
+    session.run_for(2.0);
+    assert!(words(&session).is_empty());
+}
+
+#[test]
 fn chat_commands_follow_match_mode_and_deliver_message() {
     let mut session = playing(
         r#"

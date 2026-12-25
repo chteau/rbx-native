@@ -1,7 +1,8 @@
 //! Unit tests for [`super`]: DOM extraction, CFrame conversion and bounds.
-
 use super::*;
+use crate::hash::FastSet;
 use rbx_dom::Vector3Data;
+use std::collections::HashMap;
 
 fn test_place() -> WeakDom {
     let path =
@@ -178,6 +179,7 @@ fn bounds_wrap_the_corners_of_a_rotated_box() {
         reflectance: 0.0,
         surfaces: 0,
         size: Vec3::splat(2.0),
+        offset: Vec3::ZERO,
         casts_shadow: true,
         id: PartId::whole(Ref::new(0)),
         suppressed: false,
@@ -196,7 +198,7 @@ fn bounds_wrap_the_corners_of_a_rotated_box() {
 // shadowless.
 #[test]
 fn cast_shadow_is_on_unless_a_place_says_otherwise() {
-    let mut properties = std::collections::BTreeMap::new();
+    let mut properties = rbx_dom::Properties::new();
     assert!(casts_shadow(&properties));
 
     properties.insert("CastShadow".into(), Variant::Bool(true));
@@ -224,6 +226,7 @@ fn only_the_invisible_and_the_opted_out_stop_casting() {
         reflectance: 0.0,
         surfaces: 0,
         size: Vec3::ONE,
+        offset: Vec3::ZERO,
         casts_shadow: flag,
         id: PartId::whole(Ref::new(0)),
         suppressed: false,
@@ -258,7 +261,7 @@ fn union_landing(referent: Ref, asset: &str) -> union::Resolution {
     let reference = AssetRef::Native(asset.to_string());
     union::Resolution {
         parts: Vec::new(),
-        hidden: HashSet::from([referent]),
+        hidden: FastSet::from_iter([referent]),
         meshes: HashMap::from([(reference.clone(), Arc::new(carved_mesh()))]),
         instances: vec![ResolvedInstance {
             referent,

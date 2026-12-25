@@ -102,10 +102,11 @@ impl Shell {
             return Kind::Idling;
         }
         match self.document {
-            Document::Viewport => Kind::Building,
+            Document::Viewport | Document::Modeling => Kind::Building,
             Document::UiEditor => Kind::UiDesigning,
             Document::Scripts => Kind::Scripting,
-            Document::Animation => Kind::Animating,
+            // Discord has no picture of its own for effects.
+            Document::Animation | Document::Vfx => Kind::Animating,
         }
     }
 
@@ -118,6 +119,8 @@ impl Shell {
                 "misc5-discord-animation-editor",
                 name = self.anim.editor.clip.name
             ),
+            Document::Modeling => t!("modeling-discord", name = self.modeling.name(&self.dom)),
+            Document::Vfx => t!("vfx-discord", name = self.vfx.effect().name),
             Document::Scripts => {
                 let active = self.scripts.tabs.active();
                 match active.and_then(|r| self.dom.get(r)) {

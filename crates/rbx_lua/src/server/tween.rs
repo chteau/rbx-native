@@ -17,16 +17,34 @@ const KEY: &str = "rbxn.server.tween";
 fn host(lua: &Lua) -> Result<Table> {
     let host = lua.create_table()?;
     host.set(
+        "runsGame",
+        lua.create_function(|lua, ()| {
+            Ok(crate::hooks::hooks(lua).is_some_and(|hooks| hooks.runs_game()))
+        })?,
+    )?;
+    host.set(
+        "playing",
+        lua.create_function(|lua, any: bool| {
+            engine(lua).tweening.set(any);
+            Ok(())
+        })?,
+    )?;
+    host.set(
         "new",
-        lua.create_function(|lua, target: mlua::AnyUserData| {
+        lua.create_function(|lua, target: Option<mlua::AnyUserData>| {
             let ctx = engine(lua).ctx.clone();
-            let target = target.borrow::<LuaInstance>()?.referent();
+            let target = match target {
+                Some(target) => Some(target.borrow::<LuaInstance>()?.referent()),
+                None => None,
+            };
             let tween = {
                 let mut dom = ctx.dom_mut();
                 let tween = dom.new_instance("Tween", "Tween", None);
                 // Parented to nothing, as Instance.new's: not a root of the place.
                 dom.unparent(tween);
-                let _ = dom.set_property(tween, "Instance", Variant::Ref(target));
+                if let Some(target) = target {
+                    let _ = dom.set_property(tween, "Instance", Variant::Ref(target));
+                }
                 let _ = dom.set_property(tween, "PlaybackState", Variant::Enum(0));
                 tween
             };

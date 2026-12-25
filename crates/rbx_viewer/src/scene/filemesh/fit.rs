@@ -46,25 +46,64 @@ pub(crate) enum Fit {
 }
 
 impl Fit {
+    /// The `CFrame` of the part it is on.
+    pub(super) fn frame(&self) -> Mat4 {
+        match self {
+            Fit::Part { cframe, .. } | Fit::Special { cframe, .. } => *cframe,
+        }
+    }
+
+    /// The same fit on a part standing at `frame`.
+    pub(super) fn at(mut self, frame: Mat4) -> Fit {
+        match &mut self {
+            Fit::Part { cframe, .. } | Fit::Special { cframe, .. } => *cframe = frame,
+        }
+        self
+    }
+
+    /// Everything but [`Fit::frame`], into a fingerprint.
+    pub(super) fn hash_shape(&self, into: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        let (kind, a, b) = match self {
+            Fit::Part {
+                size, initial_size, ..
+            } => (initial_size.is_some(), *size, initial_size.unwrap_or(*size)),
+            Fit::Special { scale, offset, .. } => (false, *scale, *offset),
+        };
+        kind.hash(into);
+        for value in a.to_array().into_iter().chain(b.to_array()) {
+            value.to_bits().hash(into);
+        }
+    }
+
     /// The model matrix `mesh`'s native vertices are drawn through.
     pub(crate) fn transform(&self, mesh: &rbx_mesh::Mesh) -> Mat4 {
         match self {
-            Fit::Part {
-                cframe,
-                size,
-                initial_size,
-            } => {
-                let native = initial_size
-                    .filter(|v| v.min_element() > f32::EPSILON)
-                    .unwrap_or_else(|| Vec3::from(mesh.bounds.size()))
-                    .max(Vec3::splat(f32::EPSILON));
-                *cframe * Mat4::from_scale(*size / native)
-            }
+            Fit::Part { cframe, .. } => *cframe * self.local(mesh),
             Fit::Special {
                 cframe,
                 scale,
                 offset,
             } => *cframe * Mat4::from_translation(*offset) * Mat4::from_scale(*scale),
+        }
+    }
+
+    /// `mesh`'s native vertices in the part's own frame: [`Fit::transform`]
+    /// without the part's `CFrame`.
+    pub(crate) fn local(&self, mesh: &rbx_mesh::Mesh) -> Mat4 {
+        match self {
+            Fit::Part {
+                size, initial_size, ..
+            } => {
+                let native = initial_size
+                    .filter(|v| v.min_element() > f32::EPSILON)
+                    .unwrap_or_else(|| Vec3::from(mesh.bounds.size()))
+                    .max(Vec3::splat(f32::EPSILON));
+                Mat4::from_scale(*size / native)
+            }
+            Fit::Special { scale, offset, .. } => {
+                Mat4::from_translation(*offset) * Mat4::from_scale(*scale)
+            }
         }
     }
 }

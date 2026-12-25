@@ -9,7 +9,7 @@ fn close(actual: Vec3, expected: Vec3) -> bool {
 }
 
 /// A DOM holding one `Lighting` with the given properties, optionally with an
-/// `Atmosphere` child.
+/// `Atmosphere` child and the `Sky` it needs.
 fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> WeakDom {
     let mut dom = WeakDom::new();
     let lighting_ref = Ref::new(1);
@@ -30,6 +30,9 @@ fn dom_with(properties: &[(&str, Variant)], atmosphere: &[(&str, Variant)]) -> W
         }
         dom.insert(child);
         dom.set_parent(child_ref, Some(lighting_ref));
+        let sky = Ref::new(3);
+        dom.insert(Instance::new(sky, "Sky", "Sky"));
+        dom.set_parent(sky, Some(lighting_ref));
     }
     dom
 }
@@ -112,10 +115,10 @@ fn a_dom_without_a_lighting_service_still_lights_like_studio() {
     assert!(matches!(lighting.fog, Fog::Linear { end, .. } if end == DEFAULT_FOG_END));
 }
 
-/// What the sun lamp is at `brightness` and `direction` with no colour
-/// shift: the technology's base, the air it crosses.
-fn sun(base: f32, brightness: f32, direction: Vec3) -> Vec3 {
-    Vec3::splat(base * brightness) * sun::transmittance(direction.y)
+/// What the sun lamp is at `brightness` and `clock` hours with no colour
+/// shift: the technology's base, the time of day's own light.
+fn sun(base: f32, brightness: f32, clock: f32) -> Vec3 {
+    base * brightness * sun::light_at(clock, 0.0)
 }
 
 // What a place leaves out is the `Lighting` class default (the real client's
@@ -127,10 +130,7 @@ fn a_missing_property_falls_back_one_at_a_time() {
 
     let lighting = Lighting::from_dom(&dom, &database(), None);
 
-    assert!(close(
-        lighting.sun_color,
-        sun(VOXEL_SUN, 1.0, lighting.sun_direction)
-    ));
+    assert!(close(lighting.sun_color, sun(VOXEL_SUN, 1.0, 14.0)));
     assert!(close(
         lighting.sun_direction,
         sun_direction(14.0, Defaults::class(&database()).latitude)
@@ -187,12 +187,79 @@ fn brightness_scales_the_sun_and_its_fill_together() {
 
     let lighting = Lighting::from_dom(&dom, &database(), None);
 
-    // Straight overhead: no air to lose any of it to.
     assert!(close(lighting.sun_color, Vec3::splat(2.0 * FILMIC_SUN)));
-    assert!(close(
-        lighting.fill_color,
-        Vec3::splat(2.0 * FILMIC_SUN) * FILMIC_FILL_FRACTION * FILL_TINT
-    ));
+    // What faces away from the sun gets nothing but ambient light.
+    assert_eq!(lighting.fill_color, Vec3::ZERO);
+}
+
+/// A ShadowMap place at `clock` hours and `latitude`, `Brightness` 2: its
+/// sun lamp and its moon, over the noon sun.
+fn lamps_at(clock: f32, latitude: f32, environment: f32) -> (Vec3, Vec3) {
+    let properties = [
+        ("Brightness", Variant::Float32(2.0)),
+        ("ClockTime", Variant::Float32(clock)),
+        ("GeographicLatitude", Variant::Float32(latitude)),
+        ("EnvironmentDiffuseScale", Variant::Float32(environment)),
+        ("Technology", Variant::Enum(3)),
+    ];
+    let lighting = Lighting::from_dom(&dom_with(&properties, &[]), &database(), None);
+    let noon = 2.0 * FILMIC_SUN;
+    (lighting.sun_color / noon, lighting.fill_color / noon)
+}
+
+// White plates facing the light in Studio 0.751, over the noon sun's.
+#[test]
+fn the_light_follows_the_hour_as_studio_s_does() {
+    let measured = [
+        (6.1, [0.376, 0.376, 0.0]),
+        (6.2, [0.674, 0.674, 0.031]),
+        (6.3, [0.773, 0.789, 0.189]),
+        (6.4, [0.878, 0.897, 0.502]),
+        (17.0, [1.0, 1.0, 1.0]),
+        (17.5407, [0.714, 0.714, 0.687]),
+        (17.6245, [0.287, 0.291, 0.268]),
+        (17.7081, [0.069, 0.070, 0.055]),
+        (17.7916, [0.015, 0.012, 0.007]),
+        (18.0, [0.015, 0.004, 0.004]),
+        (18.84, [0.017, 0.017, 0.017]),
+    ];
+    for (clock, studio) in measured {
+        let (sun, moon) = lamps_at(clock, 0.0, 0.0);
+        let apart = (sun - Vec3::from(studio)).abs().max_element();
+        assert!(apart < 0.03, "{clock}: {sun} for {studio:?}");
+        assert_eq!(moon, Vec3::ZERO, "{clock}");
+    }
+}
+
+#[test]
+fn a_low_sun_at_noon_shines_whole() {
+    let (sun, _) = lamps_at(12.0, -61.5, 0.0);
+    assert!(close(sun, Vec3::ONE), "{sun}");
+}
+
+// The same plates with the environment lighting them too, less what that adds.
+#[test]
+fn environment_light_keeps_the_night_from_going_dark() {
+    for (environment, studio) in [(0.6, 0.081), (0.8, 0.154), (1.0, 0.247)] {
+        let (_, moon) = lamps_at(0.0, 0.0, environment);
+        assert!((moon.x - studio).abs() < 0.012, "{environment}: {moon}");
+    }
+    let (_, half) = lamps_at(0.0, 0.0, 0.5);
+    assert_eq!(half, lamps_at(0.0, 0.0, 0.0).1);
+    for (clock, studio) in [(18.0, 0.208), (17.6, 0.413), (5.5, 0.215)] {
+        let (sun, _) = lamps_at(clock, 0.0, 1.0);
+        assert!((sun.x - studio).abs() < 0.035, "{clock}: {sun}");
+    }
+}
+
+#[test]
+fn the_moon_takes_the_light_over_well_after_sunset() {
+    assert!(lamps_at(19.25, 0.0, 0.0).0.x > 0.0);
+    for clock in [19.5, 0.0, 4.5] {
+        let (sun, moon) = lamps_at(clock, 0.0, 0.0);
+        assert_eq!(sun, Vec3::ZERO, "{clock}");
+        assert!(moon.x > 0.01 && moon.x < 0.07, "{clock}: {moon}");
+    }
 }
 
 // The real client's tone ramp: a 136-grey top face under an overhead sun at
@@ -288,7 +355,6 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
         &[("FogEnd", Variant::Float32(500.0))],
         &[
             ("Density", Variant::Float32(0.4)),
-            ("Offset", Variant::Float32(0.25)),
             ("StartDistance", Variant::Float32(150.0)),
         ],
     );
@@ -296,18 +362,24 @@ fn an_atmosphere_child_replaces_the_classic_fog() {
     let lighting = Lighting::from_dom(&dom, &database(), None);
 
     match lighting.fog {
-        Fog::Atmosphere {
-            density,
-            offset,
-            start,
-            ..
-        } => {
+        Fog::Atmosphere { density, start, .. } => {
             assert_eq!(density, 0.4);
-            assert_eq!(offset, 0.25);
             assert_eq!(start, 150.0);
         }
         other => panic!("expected an atmosphere, got {other:?}"),
     }
+}
+
+// Studio draws the sky and far parts the same with an Atmosphere as with
+// none until a `Sky` joins it in `Lighting`.
+#[test]
+fn an_atmosphere_without_a_sky_does_nothing() {
+    let mut dom = dom_with(&[], &[("Density", Variant::Float32(0.4))]);
+    dom.remove(Ref::new(3));
+
+    let lighting = Lighting::from_dom(&dom, &database(), None);
+
+    assert!(matches!(lighting.fog, Fog::Linear { .. }));
 }
 
 #[test]
@@ -341,10 +413,7 @@ fn the_test_place_fixture_reads_its_own_lighting() {
     } else {
         VOXEL_SUN
     };
-    assert!(close(
-        lighting.sun_color,
-        sun(base, 3.0, lighting.sun_direction)
-    ));
+    assert!(close(lighting.sun_color, sun(base, 3.0, 14.5)));
     assert!(close(lighting.sun_direction, sun_direction(14.5, 0.0)));
     assert!(lighting.sun_direction.y > 0.7);
     assert!(matches!(lighting.fog, Fog::Atmosphere { density, .. } if density == 0.3));

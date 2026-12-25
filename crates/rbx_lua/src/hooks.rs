@@ -15,7 +15,7 @@ use crate::ctx::Ctx;
 
 pub(crate) trait Hooks {
     /// `require(assetId)`: the asset's `MainModule`, loaded into the game.
-    fn require_asset(&self, _id: f64) -> std::result::Result<Ref, String> {
+    fn require_asset(&self, _id: f64) -> std::result::Result<Option<Ref>, String> {
         Err("Unable to require an asset id here".into())
     }
 
@@ -47,11 +47,36 @@ pub(crate) trait Hooks {
     /// Asked first by `game:GetService(name)`.
     fn service(&self, lua: &Lua, ctx: &Ctx, name: &str) -> Result<Option<Value>>;
 
+    /// Whether `game:GetService(name)` gives the running thread nil, as
+    /// Roblox does a game script asking for `CoreGui`.
+    fn hidden_service(&self, _lua: &Lua, _name: &str) -> bool {
+        false
+    }
+
     /// Whether `game.<name>` is the service `name` even before anything
     /// asked for it: Studio's edit DataModel starts with every service in
     /// it, so the command bar's `game.Selection` works.
     fn implicit_service(&self, _name: &str) -> bool {
         false
+    }
+
+    /// Whether the scripts are a running game's, which Roblox words some
+    /// refusals differently for than the command bar's and a plugin's.
+    fn runs_game(&self) -> bool {
+        false
+    }
+
+    /// Asked for a method nothing else answered, before it counts as one
+    /// that isn't implemented.
+    fn fallback(
+        &self,
+        _lua: &Lua,
+        _ctx: &Ctx,
+        _referent: Ref,
+        _class: &str,
+        _key: &str,
+    ) -> Result<Option<Value>> {
+        Ok(None)
     }
 
     /// Asked by `game`'s `__index` for a member it does not have itself

@@ -101,7 +101,6 @@ impl Hull {
             }
             let lit: HashSet<usize> = visible.iter().copied().collect();
             let mut horizon = Vec::new();
-            let mut orphans = Vec::new();
             for &v in &visible {
                 let corners = faces[v].corners;
                 for k in 0..3 {
@@ -110,9 +109,18 @@ impl Hull {
                         horizon.push(edge);
                     }
                 }
-                orphans.append(&mut faces[v].outside);
             }
+            // On a sliver, rounding can make a face look seen that isn't, and
+            // the horizon touch itself. A fan over that would have the same
+            // edge twice, so the hull does without a point this close to it.
+            if !one_loop(&horizon) {
+                faces[start].outside.retain(|&p| p != apex);
+                todo.push(start);
+                continue;
+            }
+            let mut orphans = Vec::new();
             for &v in &visible {
+                orphans.append(&mut faces[v].outside);
                 faces[v].alive = false;
                 let corners = faces[v].corners;
                 for k in 0..3 {
@@ -167,6 +175,25 @@ impl Hull {
             })
             .sum()
     }
+}
+
+/// Whether `edges` make one ring that passes every corner once.
+fn one_loop(edges: &[(usize, usize)]) -> bool {
+    let next: HashMap<usize, usize> = edges.iter().copied().collect();
+    let Some(&(start, _)) = edges.first() else {
+        return false;
+    };
+    let mut at = start;
+    for walked in 1..=edges.len() {
+        match next.get(&at) {
+            Some(&to) => at = to,
+            None => return false,
+        }
+        if at == start {
+            return walked == edges.len();
+        }
+    }
+    false
 }
 
 fn add_face(faces: &mut Vec<Face>, edges: &mut HashMap<(usize, usize), usize>, face: Face) {

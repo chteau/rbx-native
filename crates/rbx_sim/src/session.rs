@@ -26,19 +26,18 @@
 
 pub mod snapshot;
 
-use std::collections::{HashMap, HashSet};
-
 /// Where an instance keeps its attributes.
 const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, Outgoing, Packet, To, Wire};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet, FxHashSet as HashSet};
 
 use crate::animation::TrackOp;
 use crate::humanoid::State;
 use crate::link::{Meter, Network, Pipe};
 use crate::remote_log::{packet_size, Ends, Fate, RemoteLog};
-use crate::replay::{self, Action, Recording, Trace};
+use crate::replay::{Action, Recording, Trace};
 use crate::sim::{Placed, Simulation};
 use crate::streaming::{self, Integrity, Kind, Settings};
 use crate::{AuthorityStats, Input, Output, FRAME_HZ};
@@ -268,12 +267,16 @@ pub struct Session {
     /// Parts the server moved last frame, to say when they stop.
     moving: HashSet<Ref>,
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
-    avatars: Option<std::rc::Rc<dyn crate::players::Avatars>>,
+    /// Clips scripts registered, for the server and every client.
+    clips: Option<std::sync::Arc<crate::animation::Registered>>,
+    avatars: Option<std::sync::Arc<dyn crate::players::Avatars>>,
     services: Option<rbx_lua::server::Services>,
     /// Teleport GUIs players bring into this run, by user id, placed in
     /// their client's DataModel as they join.
     arriving: std::collections::HashMap<i64, WeakDom>,
     script_timeout: Option<std::time::Duration>,
+    /// See [`Session::warm_storages`].
+    warming: Option<crate::physics::Warming>,
     network: Network,
     /// Recording or replaying.
     pub(crate) trace: Option<Trace>,
@@ -283,6 +286,8 @@ pub struct Session {
     frames: u64,
     /// Server seconds a join waits for, see [`Session::set_join_after`].
     join_after: f64,
+    /// See [`Session::set_stepped_clock`].
+    stepped_clock: Option<u32>,
     /// The Remote inspector's capture, see [`Session::capture_remotes`].
     remote_log: Option<RemoteLog>,
     /// The player's settings a client last had set, for the clients that
@@ -299,6 +304,9 @@ pub struct Session {
     remote_args: Option<HashMap<Ref, Vec<Vec<Wire>>>>,
     /// The last frame's time: the server's part and the clients'.
     step_times: StepTimes,
+    /// How long the last [`Session::step`] took, every peer's step and
+    /// what goes between them.
+    last_step: std::time::Duration,
 }
 
 /// Remote packets (events, invocations and their replies) through the
@@ -429,6 +437,8 @@ impl Session {
         }
         let mut server = Simulation::new(dom)?;
         server.make_server();
+        let clips = std::sync::Arc::default();
+        server.set_registered_clips(Some(std::sync::Arc::clone(&clips)));
         // Clients copy the server's `Stats`, so their own items under it
         // never meet a second one replicated later.
         stats_service(&mut server.dom_mut());
@@ -438,12 +448,14 @@ impl Session {
             kicked: Vec::new(),
             left: Vec::new(),
             relayed: Vec::new(),
-            moving: HashSet::new(),
+            moving: HashSet::default(),
             fetcher: None,
+            clips: Some(clips),
             avatars: None,
             services: None,
-            arriving: std::collections::HashMap::new(),
+            arriving: std::collections::HashMap::default(),
             script_timeout: None,
+            warming: None,
             network: Network::default(),
             trace: None,
             pacing: Default::default(),
@@ -451,12 +463,14 @@ impl Session {
             frames: 0,
             remote_log: None,
             join_after: 0.0,
+            stepped_clock: None,
             user: None,
             pending: Vec::new(),
             join_failures: Vec::new(),
             traffic: Traffic::default(),
             remote_args: None,
             step_times: StepTimes::default(),
+            last_step: std::time::Duration::ZERO,
         })
     }
 
@@ -506,6 +520,13 @@ impl Session {
         self.record_place(seed, crate::replay::held(&place));
     }
 
+    /// Works out, while the run goes on, the collision of what the place
+    /// keeps outside Workspace for scripts to clone in, until the session
+    /// goes. Changes when the work is done, never what it comes to.
+    pub fn warm_storages(&mut self) {
+        self.warming = Some(crate::physics::warm_storages(&self.server.dom()));
+    }
+
     /// [`Session::record`] with the place as [`crate::replay::held`] gave
     /// it for the one this session was made from: a big place takes a
     /// while to write, which can happen on another thread.
@@ -530,6 +551,16 @@ impl Session {
         self.set_avatars(avatars);
     }
 
+    /// From before [`Session::start`]: the clocks scripts read (`os.clock`,
+    /// `tick`, `os.time`) move with the frames and not the wall, and random
+    /// draws come from `seed`, on the server and every client to come. For a
+    /// run stepped faster or slower than real time that has to look the same
+    /// each time.
+    pub fn set_stepped_clock(&mut self, seed: u32) {
+        self.stepped_clock = Some(seed);
+        self.server.set_stepped_clock(seed);
+    }
+
     fn tape_server(&mut self) {
         if let Some(trace) = &mut self.trace {
             let (tape, gate) = trace.next_tape();
@@ -543,6 +574,15 @@ impl Session {
             .as_ref()
             .filter(|t| t.recording())
             .map(Trace::finish)
+    }
+
+    /// The run's recording once it's over, moved out rather than copied:
+    /// what the session records after this is not kept.
+    pub fn take_recording(&mut self) -> Option<Recording> {
+        let trace = self.trace.as_mut().filter(|t| t.recording())?;
+        let recording = trace.take();
+        self.trace = None;
+        Some(recording)
     }
 
     /// Does `action` to `peer` (a client's own actions name it), kept
@@ -715,6 +755,7 @@ impl Session {
         if let Some(timeout) = self.script_timeout {
             sim.set_script_timeout(timeout);
         }
+        sim.set_registered_clips(self.clips.clone());
         if let Some(fetcher) = &self.fetcher {
             sim.set_fetcher(fetcher.clone());
         }
@@ -741,6 +782,8 @@ impl Session {
         if let Some(trace) = &mut self.trace {
             let (tape, gate) = trace.next_tape();
             sim.set_tape(tape, gate);
+        } else if let Some(seed) = self.stepped_clock {
+            sim.set_stepped_clock(seed.wrapping_add(1));
         }
         if let Some(user) = self.user.clone() {
             sim.set_user_settings(user);
@@ -756,7 +799,7 @@ impl Session {
         }
         let stream = settings.map(|settings| Stream {
             settings,
-            have: HashSet::new(),
+            have: HashSet::default(),
             requests: Vec::new(),
             due: 0,
             started: false,
@@ -777,16 +820,16 @@ impl Session {
             up: Pipe::new(2 * index as u64 + 2),
             carry_down: Vec::new(),
             carry_up: Vec::new(),
-            newest_down: HashMap::new(),
-            newest_up: HashMap::new(),
+            newest_down: HashMap::default(),
+            newest_up: HashMap::default(),
             burst: (0, 0),
             meters: Default::default(),
-            moving: HashSet::new(),
+            moving: HashSet::default(),
             overruled: Vec::new(),
             stream,
             inputs: Default::default(),
             predicts: Vec::new(),
-            server_attributes: HashMap::new(),
+            server_attributes: HashMap::default(),
         });
         Ok(index)
     }
@@ -824,18 +867,32 @@ impl Session {
             trace.set_frame(self.server.frame());
         }
         let before = self.server.frame();
+        let started = std::time::Instant::now();
+        // Under wall clock pacing a frame lasts the whole last step, not a
+        // peer's own share of it: each peer is told what the others took,
+        // so a busy client slows the frame rate, not the game's clock.
+        if self.pacing == crate::Pacing::Wall {
+            let last = self.last_step;
+            for sim in
+                std::iter::once(&mut self.server).chain(self.clients.iter_mut().map(|c| &mut c.sim))
+            {
+                sim.others = last.saturating_sub(sim.last_wall);
+            }
+        }
         self.step_peers();
         if let Some(trace) = &mut self.trace {
-            let (hash, last) = replay::hash_frame(&mut self.server, &mut self.clients);
+            let peers = std::iter::once(&mut self.server)
+                .chain(self.clients.iter_mut().map(|c| &mut c.sim))
+                .map(Simulation::trace_frame)
+                .collect();
             // A step after one that overran moves the server several
             // frames on: they all end as it did, so a frame's hash stays
             // at its number.
             let frames = self.server.frame().saturating_sub(before).max(1);
-            for _ in 0..frames {
-                trace.frames.push(hash.clone());
-            }
-            trace.last = last;
+            trace.frame(peers, frames);
+            crate::laps::lap("recording");
         }
+        self.last_step = started.elapsed();
     }
 
     fn step_peers(&mut self) {
@@ -902,6 +959,7 @@ impl Session {
                 self.server.apply_inputs(client.player, &inputs);
             }
         }
+        crate::laps::lap("network in");
         self.server.step();
 
         let sent = self.server.frame();
@@ -919,10 +977,13 @@ impl Session {
         let renamed = renamed_stats(&self.server.dom(), &stream);
         let mut moved = self.server.moved_parts_since(&mut self.moving);
         moved.extend(self.relayed.iter().copied());
-        for stream_state in self.clients.iter_mut().filter_map(|c| c.stream.as_mut()) {
-            stream_state
-                .units
-                .note(&stream, moved.iter().map(|p| p.part));
+        {
+            let sdom = self.server.dom();
+            for stream_state in self.clients.iter_mut().filter_map(|c| c.stream.as_mut()) {
+                stream_state
+                    .units
+                    .note(&sdom, &stream, moved.iter().map(|p| p.part));
+            }
         }
         let ops = frame_ops(stream, packets);
         let states: Vec<(Ref, State)> = self
@@ -964,7 +1025,7 @@ impl Session {
                 let owned = server.ownership_mut().owned_by(client.player);
                 // Paused, the client stops simulating its character.
                 let paused = client.stream.as_ref().is_some_and(|s| s.paused);
-                client.sim.ownership_mut().owned = if paused { HashSet::new() } else { owned };
+                client.sim.ownership_mut().owned = if paused { HashSet::default() } else { owned };
             }
             client.sim.sync_collision_groups(server);
             let mut unreliable = Vec::new();
@@ -1075,15 +1136,20 @@ impl Session {
 
             let client_started = std::time::Instant::now();
             let client_cpu = thread_cpu();
+            crate::laps::lap("replication");
+            crate::laps::of_client(true);
             for frame in client.down.due(sent) {
                 client.apply(frame);
             }
+            crate::laps::lap("replication");
             if authority {
                 client.predict_ahead(sent, &network);
             } else {
                 client.sim.step();
             }
             client.collect(sent, &network, server, log.as_mut(), time);
+            crate::laps::lap("replication");
+            crate::laps::of_client(false);
             clients_time += client_started.elapsed();
             if let (Some(after), Some(before)) = (thread_cpu(), client_cpu) {
                 clients_cpu += after.saturating_sub(before);
@@ -1187,7 +1253,7 @@ impl Session {
     /// Keeps the last few argument lists each remote reaches the server
     /// with, for [`Session::remote_args`].
     pub fn keep_remote_args(&mut self) {
-        self.remote_args.get_or_insert_with(HashMap::new);
+        self.remote_args.get_or_insert_with(HashMap::default);
     }
 
     /// What clients fired `remote` with lately, newest last (empty unless
@@ -1411,6 +1477,13 @@ impl Session {
         self.pacing = pacing;
     }
 
+    /// Refuses what only works in Studio's Play, as a published game's
+    /// server does. Before anybody joins.
+    pub fn outside_studio(&mut self) {
+        self.server.set_registered_clips(None);
+        self.clips = None;
+    }
+
     pub fn set_fetcher(&mut self, fetcher: std::sync::Arc<dyn rbx_assets::AssetFetcher>) {
         let fetcher = match &self.trace {
             Some(trace) => trace.fetcher(Some(fetcher)),
@@ -1429,7 +1502,7 @@ impl Session {
 
     /// Where avatars come from, on the server and every client (a
     /// LocalScript may ask for a description and dress its own dummy).
-    pub fn set_avatars(&mut self, avatars: std::rc::Rc<dyn crate::players::Avatars>) {
+    pub fn set_avatars(&mut self, avatars: std::sync::Arc<dyn crate::players::Avatars>) {
         let avatars = match &self.trace {
             Some(trace) => trace.avatars(Some(avatars)),
             None => avatars,
@@ -1565,22 +1638,30 @@ impl Client {
         let characters = if self.stream.is_some() {
             streaming::characters(sdom)
         } else {
-            HashSet::new()
+            HashSet::default()
         };
         let mut order = Vec::new();
+        if !in_scope(sdom, r, self.player) {
+            return order;
+        }
         let mut stack = vec![r];
         while let Some(at) = stack.pop() {
             let Some(source) = sdom.get(at) else {
                 continue;
             };
-            if !in_scope(sdom, at, self.player)
+            // What holds it is in scope, or it wouldn't be here: only the
+            // instance itself is left to ask about, not the way up from
+            // each of a whole place's.
+            if !in_scope_under(source, sdom.parent(at), self.player)
                 || replicates_not(sdom, at)
                 || self.streamed_out(sdom, server.db(), at, &characters)
             {
                 continue;
             }
             let mut properties = source.properties().clone();
-            properties.retain(|name, _| !face_channel(source.class(), name));
+            if source.class() == "FaceControls" {
+                properties.retain(|name, _| !face_channel(source.class(), name));
+            }
             order.push((
                 at,
                 source.class().to_owned(),
@@ -1631,7 +1712,12 @@ impl Client {
             _ => None,
         };
         let mut kept = std::mem::take(&mut stream.units);
-        let (units, unit_set) = kept.get(&sdom, server.db(), self.player, &characters, &|model| {
+        let streaming::Look {
+            units,
+            index: unit_set,
+            grid,
+            persistent,
+        } = kept.get(&sdom, server.db(), self.player, &characters, &|model| {
             server.persistent_players(model)
         });
         let settings = stream.settings;
@@ -1647,11 +1733,13 @@ impl Client {
             stream.paused = !first
                 && settings.integrity != Integrity::Disabled
                 && streaming::character_root(&sdom, self.player).is_some_and(|f| {
-                    units.iter().any(|u| {
+                    let missing = grid.near(&[(f, settings.min)], |at| {
+                        let u = &units[at];
                         u.kind == Kind::Spatial
                             && !stream.have.contains(&u.root)
                             && u.reach(f) <= settings.min
-                    })
+                    });
+                    !missing.is_empty()
                 });
             stream.recent.retain(|(_, until)| *until > frame);
             for focus in &foci {
@@ -1686,15 +1774,32 @@ impl Client {
             up.reverse();
             up
         };
+        // What the client has only goes when a look finds it beyond the
+        // target radius with Opportunistic stream-out: otherwise it all
+        // stays, and only what it hasn't got is measured.
+        let keep_all = !full || !settings.opportunistic || foci.is_empty();
+        // Only the units near an area, the persistent ones, its own
+        // character and (unless it keeps them all) the ones it has can come
+        // out of the walk below as wanted or going: the rest are left
+        // alone, in the same order (a city's 100k units were measured on
+        // every look).
+        let mut measured = grid.near(&areas, |at| {
+            !keep_all || !stream.have.contains(&units[at].root)
+        });
+        if !keep_all {
+            measured.extend(stream.have.iter().filter_map(|r| unit_set.get(r)));
+        }
+        measured.extend(own.and_then(|r| unit_set.get(&r)));
+        if full {
+            measured.extend(persistent);
+        }
+        measured.sort_unstable();
+        measured.dedup();
         let mut wanted: Vec<(f32, Ref, bool)> = Vec::new();
-        let mut staying = HashSet::new();
-        for unit in units {
+        let mut staying = FxHashSet::default();
+        for unit in measured.into_iter().map(|at| &units[at]) {
             let has = stream.have.contains(&unit.root);
-            // Between looks what the client has stays, whatever its reach:
-            // only what it hasn't got is measured (a city's 100k units were
-            // measured against every area every frame).
-            if has && !full {
-                staying.insert(unit.root);
+            if has && keep_all {
                 continue;
             }
             let persistent = unit.kind == Kind::Persistent;
@@ -1717,12 +1822,7 @@ impl Client {
                     wanted.push((if persistent { -2.0 } else { reach }, unit.root, persistent));
                 }
                 staying.insert(unit.root);
-            } else if has
-                && (!full
-                    || !settings.opportunistic
-                    || persistent
-                    || foci.is_empty()
-                    || foci.iter().any(|f| unit.reach(*f) <= settings.target))
+            } else if has && (persistent || foci.iter().any(|f| unit.reach(*f) <= settings.target))
             {
                 staying.insert(unit.root);
             }
@@ -1742,8 +1842,8 @@ impl Client {
             }
         }
         // Only a look streams anything out: between looks all it has stays.
-        let out: Vec<Ref> = if full {
-            let pinned: HashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
+        let out: Vec<Ref> = if !keep_all {
+            let pinned: FxHashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
             stream
                 .have
                 .iter()
@@ -2262,14 +2362,17 @@ impl Client {
             return;
         }
         self.characters.retain(|x| !ready.contains(x));
+        let dressed = crate::players::dresses(&self.sim.dom(), self.sim.db());
         for (player, character) in ready {
             self.sim
                 .fire_signal(player, "CharacterAdded", vec![Arg::Instance(character)]);
-            self.sim.fire_signal(
-                player,
-                "CharacterAppearanceLoaded",
-                vec![Arg::Instance(character)],
-            );
+            if dressed {
+                self.sim.fire_signal(
+                    player,
+                    "CharacterAppearanceLoaded",
+                    vec![Arg::Instance(character)],
+                );
+            }
         }
     }
 
@@ -2547,7 +2650,7 @@ fn network_items(dom: &mut WeakDom) {
 /// sees the rename arrive after the value, and its player list sorts those
 /// by name.
 fn renamed_stats(dom: &WeakDom, stream: &[(u64, Change)]) -> Vec<Ref> {
-    let mut parented: HashSet<Ref> = HashSet::new();
+    let mut parented: HashSet<Ref> = HashSet::default();
     let mut renamed = Vec::new();
     for (_, change) in stream {
         match change {
@@ -2586,7 +2689,7 @@ fn renamed_stats(dom: &WeakDom, stream: &[(u64, Change)]) -> Vec<Ref> {
 /// then the unreliable ones.
 fn frame_ops(stream: Vec<(u64, Change)>, packets: Vec<Outgoing>) -> Vec<Op> {
     let mut ops = Vec::new();
-    let mut seen: HashSet<(Ref, String)> = HashSet::new();
+    let mut seen: HashSet<(Ref, String)> = HashSet::default();
     let (reliable, unreliable): (Vec<_>, Vec<_>) = packets.into_iter().partition(|o| {
         !matches!(
             o.packet,
@@ -2629,15 +2732,22 @@ fn in_scope(dom: &WeakDom, r: Ref, player: Ref) -> bool {
         let Some(instance) = dom.get(at) else {
             return false;
         };
-        match dom.parent(at) {
-            None => return !SERVER_ONLY.contains(&instance.class()),
-            Some(parent) => {
-                if instance.class() == "PlayerGui" && parent != player {
-                    return false;
-                }
-                at = parent;
-            }
+        let parent = dom.parent(at);
+        if !in_scope_under(instance, parent, player) {
+            return false;
         }
+        match parent {
+            Some(parent) => at = parent,
+            None => return true,
+        }
+    }
+}
+
+/// [`in_scope`] for an instance whose `parent`, when it has one, is.
+fn in_scope_under(instance: &rbx_dom::Instance, parent: Option<Ref>, player: Ref) -> bool {
+    match parent {
+        None => !SERVER_ONLY.contains(&instance.class()),
+        Some(parent) => instance.class() != "PlayerGui" || parent == player,
     }
 }
 
@@ -2711,5 +2821,43 @@ fn keep_area(recent: &mut Vec<([f32; 3], u64)>, at: [f32; 3], until: u64) {
     match recent.iter_mut().find(|(p, _)| *p == at) {
         Some((_, kept)) => *kept = (*kept).max(until),
         None => recent.push((at, until)),
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    /// A join asks this of a whole place, going down it.
+    #[test]
+    fn what_a_client_gets_is_the_same_asked_from_the_top_or_from_each() {
+        let mut dom = WeakDom::new();
+        let players = dom.new_instance("Players", "Players", None);
+        let me = dom.new_instance("Player", "Me", Some(players));
+        let other = dom.new_instance("Player", "Other", Some(players));
+        let mut tops = vec![players];
+        for class in ["Workspace", "ServerStorage", "ServerScriptService"] {
+            tops.push(dom.new_instance(class, class, None));
+        }
+        for under in [me, other, tops[1], tops[2], tops[3]] {
+            let gui = dom.new_instance("PlayerGui", "PlayerGui", Some(under));
+            let folder = dom.new_instance("Folder", "Folder", Some(gui));
+            dom.new_instance("Part", "Part", Some(folder));
+        }
+        let mut all = tops.clone();
+        let mut down = HashSet::default();
+        let mut at = 0;
+        while let Some(&r) = all.get(at) {
+            let instance = dom.get(r).unwrap();
+            let parent = dom.parent(r);
+            if parent.is_none_or(|p| down.contains(&p)) && in_scope_under(instance, parent, me) {
+                down.insert(r);
+            }
+            all.extend(instance.children());
+            at += 1;
+        }
+        for r in all {
+            assert_eq!(in_scope(&dom, r, me), down.contains(&r), "{r:?}");
+        }
     }
 }

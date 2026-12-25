@@ -6,12 +6,15 @@
 //! also what the layout measures text with (see `scene::gui::TextMeasure`),
 //! so `TextScaled` settles on the size the glyphs really take.
 
+mod ask;
 mod atlas;
 mod edit;
 mod em;
 mod script;
 
+use crate::hash::FastMap;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use cosmic_text::{
     fontdb, Align, Angle, Attrs, Buffer, CacheKey, CacheKeyFlags, Color, Ellipsize, FontSystem,
@@ -22,13 +25,12 @@ use rbx_assets::AssetRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Format, Vector};
 
+use crate::fonts::{Entry, Face, Family, Library};
+use crate::scene::{gui_span_face, GuiAlign, GuiText, GuiTextMeasure, GuiTextSpan};
 pub(super) use atlas::{Glyph, GlyphAtlas};
 pub(super) use edit::{scroll_to, SELECTED_TEXT, SELECTION};
 pub use edit::{GuiTextEdit, GuiTextLine, GuiTextMap};
 pub use script::{text_faces_generation, text_fit};
-
-use crate::fonts::{Entry, Face, Family, Library};
-use crate::scene::{gui_span_face, GuiAlign, GuiText, GuiTextMeasure, GuiTextSpan};
 
 /// `Enum.FontWeight.SemiBold`: from here up a face is bold, Roblox's docs on
 /// `Font.Bold` say it "becomes `true` if the weight is `SemiBold` or thicker"
@@ -71,28 +73,40 @@ pub(super) struct Typesetter {
     /// canvas drag through a text-heavy screen was spent re-shaping labels
     /// nothing had changed. Dropped whenever a face lands, which is the one
     /// thing that changes a measurement without changing the text.
-    measured: HashMap<String, [f32; 2]>,
+    measured: FastMap<u64, [f32; 2]>,
     /// Buffers already shaped for drawing, by the whole text (colours
     /// included: a decoration takes its colour from the shaping) and what
     /// it was shaped to. Dropped with [`Typesetter::measured`].
-    shaped: HashMap<String, Buffer>,
+    shaped: FastMap<u64, Arc<Buffer>>,
     /// A face's kerning between two characters, in ems, for the pairs
     /// cosmic-text shapes apart (see [`Typesetter::glyph_xs`]).
     kerns: HashMap<(fontdb::ID, char, char), f32>,
+    /// A glyph's advance and its face's em in font units, off the face's
+    /// `hmtx` and `head`: read for every glyph of every line a GUI draws,
+    /// and the face's tables are parsed again on each read.
+    advances: HashMap<(fontdb::ID, u16), (f32, f32)>,
     /// The `TextBox` being typed in, drawn with its selection (see
     /// [`edit`]), and where the last draw put its characters.
     pub(super) edit: Option<GuiTextEdit>,
     pub(super) edit_map: Option<GuiTextMap>,
+    /// Target pixels per layout pixel the glyphs are rasterized at: above 1
+    /// for a zoomed editor canvas, so text is drawn at the size it shows at
+    /// rather than blown up. The layout itself never sees it.
+    pub(super) raster: f32,
 }
 
 /// More measurements than any one screen holds; past it the cache starts
 /// over rather than growing without end across edits that change the text.
 const MEASURED_CAP: usize = 16_384;
 
+/// The glyph atlas side (16 MB of RGBA) past which a change of raster scale
+/// starts it over rather than packing the new scale's glyphs beside the old.
+const FORGET_GLYPHS_FROM: u32 = 2048;
+
 /// Everything a measurement depends on, the runs and the face, the size
 /// the spans scale from, the spacing, the wrapping, and the size and width
 /// asked for, and nothing it does not (colour, alignment, the stroke).
-fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> String {
+fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> u64 {
     let spans: Vec<_> = text
         .spans
         .iter()
@@ -107,10 +121,26 @@ fn measure_key(text: &GuiText, size: f32, max_width: Option<f32>) -> String {
             )
         })
         .collect();
-    format!(
+    hashed(format_args!(
         "{spans:?}|{:?}|{}|{}|{}|{}|{size}|{max_width:?}",
         text.face, text.size, text.line_height, text.wrapped, text.scaled
-    )
+    ))
+}
+
+/// What `args` would print, hashed as it is printed: a key is looked up for
+/// every label on every layout, and spelled out it was a string allocated
+/// and grown each time.
+fn hashed(args: std::fmt::Arguments) -> u64 {
+    struct Hashing(std::hash::DefaultHasher);
+    impl std::fmt::Write for Hashing {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            std::hash::Hasher::write(&mut self.0, text.as_bytes());
+            Ok(())
+        }
+    }
+    let mut hashing = Hashing(Default::default());
+    let _ = std::fmt::Write::write_fmt(&mut hashing, args);
+    std::hash::Hasher::finish(&hashing.0)
 }
 
 impl Typesetter {
@@ -126,11 +156,13 @@ impl Typesetter {
             families: HashMap::new(),
             ems: HashMap::new(),
             loaded: HashMap::new(),
-            measured: HashMap::new(),
-            shaped: HashMap::new(),
+            measured: FastMap::default(),
+            shaped: FastMap::default(),
             kerns: HashMap::new(),
+            advances: HashMap::new(),
             edit: None,
             edit_map: None,
+            raster: 1.0,
         }
     }
 
@@ -245,6 +277,7 @@ impl Typesetter {
             system,
             families,
             ems,
+            loaded,
             ..
         } = self;
         let metrics_of = |face: &Face, size: f32| {
@@ -268,7 +301,7 @@ impl Typesetter {
         let mut buffer = Buffer::new(system, metrics_of(&text.face, size));
         buffer.set_size(width, None);
         // Not cosmic-text's own hinting, which rounds an advance plainly:
-        // `glyph_xs` rounds each the way Studio does (see `em`).
+        // `glyph_xs` rounds each the way Studio does.
         buffer.set_hinting(Hinting::Disabled);
         // `TextScaled` never breaks inside a word: the real client shrinks
         // the text until its longest word fits ("Scaled" over "text" in a
@@ -283,14 +316,14 @@ impl Typesetter {
             buffer.set_ellipsize(ellipsize);
         }
 
-        let base = attrs(families, &text.face);
+        let base = attrs(families, loaded, &text.face);
         let spans: Vec<(&str, Attrs)> = text
             .spans
             .iter()
             .enumerate()
             .map(|(index, span)| {
                 let face = gui_span_face(&text.face, span);
-                let mut attrs = attrs(families, &face).metadata(index);
+                let mut attrs = attrs(families, loaded, &face).metadata(index);
                 // A span in another face, or at a `<font size>`, takes that
                 // face's own em at its own line box.
                 if span.size.is_some() || face != text.face {
@@ -324,17 +357,27 @@ impl Typesetter {
         size: f32,
         width: Option<f32>,
         ellipsize: Option<Ellipsize>,
-    ) -> Buffer {
-        let key = format!("{text:?}|{size}|{width:?}|{ellipsize:?}");
+    ) -> Arc<Buffer> {
+        let key = hashed(format_args!("{text:?}|{size}|{width:?}|{ellipsize:?}"));
         if let Some(buffer) = self.shaped.get(&key) {
-            return buffer.clone();
+            return Arc::clone(buffer);
         }
-        let buffer = self.shape(text, size, width, ellipsize);
+        let buffer = Arc::new(self.shape(text, size, width, ellipsize));
         if self.shaped.len() >= MEASURED_CAP {
             self.shaped.clear();
         }
-        self.shaped.insert(key, buffer.clone());
+        self.shaped.insert(key, Arc::clone(&buffer));
         buffer
+    }
+
+    /// Drops every rasterized glyph once the atlas has grown big, see
+    /// [`GlyphAtlas::shrink_from`], along with the swash cache's copies:
+    /// called when the raster scale changes, which owes every glyph a new
+    /// bitmap anyway.
+    pub(super) fn forget_glyphs(&mut self) {
+        if self.atlas.shrink_from(FORGET_GLYPHS_FROM) {
+            self.cache.image_cache.clear();
+        }
     }
 
     /// The glyph's place in the atlas, rasterising it on first sight; `None`
@@ -402,18 +445,24 @@ pub(super) fn share_faces(library: &Library, wanted: &[Face]) {
     }
 }
 
-/// `text` at `size` pixels in the family `family` (a `Font.Family` asset
-/// reference), wrapping at `width`, as the GUI layout would size it.
-pub fn measure_text(text: &str, size: f32, family: &str, width: Option<f32>) -> [f32; 2] {
+/// `text` at `size` pixels in a family (a `Font.Family` asset reference),
+/// weight and slant, wrapping at `width`, as the GUI layout would size it.
+pub fn measure_text(
+    text: &str,
+    size: f32,
+    (family, weight, italic): (&str, u16, bool),
+    width: Option<f32>,
+) -> [f32; 2] {
     let face = AssetRef::parse(family)
         .ok()
         .filter(|f| *f != AssetRef::Empty)
         .map(|family| Face {
             family,
-            weight: 400,
-            italic: false,
+            weight,
+            italic,
         })
         .unwrap_or_default();
+    ask::ask(&face);
     let text = GuiText {
         spans: vec![GuiTextSpan::plain(text)],
         color: [1.0; 3],
@@ -454,27 +503,27 @@ impl GuiTextMeasure for Typesetter {
     }
 }
 
+/// The steps of a pixel an advance rounds to.
+const STEPS: f32 = 128.0;
+
 impl Typesetter {
-    /// The widest line and the height of every line.
+    /// The widest line, in whole pixels as Studio's `TextBounds` has it (up
+    /// from a quarter of one: 28.19 is 28 and 29.25 is 30), and the height of every line.
     pub(super) fn bounds(&mut self, buffer: &Buffer) -> [f32; 2] {
         buffer.layout_runs().fold([0.0f32, 0.0], |bounds, run| {
             [
-                bounds[0].max(self.line_width(&run)),
+                bounds[0].max((self.line_width(&run) + 0.75).floor()),
                 bounds[1] + run.line_height,
             ]
         })
     }
 
     /// Where each of `run`'s glyphs lands, in its order, and how wide the
-    /// line is, advanced the way Studio advances them (measured against
-    /// `TextService:GetTextSize` over 7 fonts, 14,700 glyph pairs and 728
-    /// strings):
+    /// line is, advanced the way Studio 0.751 advances them (its
+    /// `TextService:GetTextSize`, letters repeated by the hundred at 19
+    /// sizes): every advance rounds to a 128th of a pixel and only the line
+    /// as a whole to a pixel. Older Studios rounded each letter to one.
     ///
-    /// - a glyph's own advance rounds to a 64th first, as FreeType's 26.6
-    ///   fixed point does, so x.493 already rounds up;
-    /// - a pair's kerning is floored to a 64th and added before the
-    ///   advance rounds to a whole pixel, so a kern of -0.08 px can cost a
-    ///   pixel and one of +0.13 px often costs nothing;
     /// - the punctuation or digits a line starts with are their own run and
     ///   never kern into the first letter (`.T` is two glyph widths at the
     ///   start of a string, `x.T` is kerned).
@@ -511,10 +560,10 @@ impl Typesetter {
                 next.and_then(|next| self.spaced_kern(run, glyph, next)),
             ) {
                 (true, _) => 0.0,
-                (false, Some(kern)) => (kern * 64.0 + 1e-3).floor(),
-                (false, None) => ((glyph.w - own) * 64.0 + 1e-3).floor(),
+                (false, Some(kern)) => kern,
+                (false, None) => glyph.w - own,
             };
-            x += (((own * 64.0).round() + kern) / 64.0).round();
+            x += ((own + kern) * STEPS).round() / STEPS;
         }
         (xs, x - start)
     }
@@ -529,13 +578,20 @@ impl Typesetter {
 
     /// The glyph's advance in pixels before kerning, off its face's `hmtx`.
     fn advance(&mut self, glyph: &LayoutGlyph) -> Option<f32> {
-        let font = self.system.get_font(glyph.font_id, glyph.font_weight)?;
-        let units = f32::from(font.metrics().units_per_em);
-        let advance = font
-            .as_swash()
-            .glyph_metrics(&[])
-            .advance_width(glyph.glyph_id);
-        (units > 0.0).then(|| advance * glyph.font_size / units)
+        let key = (glyph.font_id, glyph.glyph_id);
+        let (advance, units) = match self.advances.get(&key) {
+            Some(&known) => known,
+            None => {
+                let font = self.system.get_font(glyph.font_id, glyph.font_weight)?;
+                let units = f32::from(font.metrics().units_per_em);
+                let advance = font
+                    .as_swash()
+                    .glyph_metrics(&[])
+                    .advance_width(glyph.glyph_id);
+                *self.advances.entry(key).or_insert((advance, units))
+            }
+        };
+        (units > 0.0).then_some(advance * glyph.font_size / units)
     }
 
     /// The kerning in pixels between `glyph` and `next` when one of them is
@@ -590,13 +646,25 @@ impl Typesetter {
 /// that has no italic of its own), and a bold weight on a face short of
 /// [`SEMI_BOLD`] asks for [`FAKE_BOLD`]. The sans-serif fallback, at the
 /// requested weight, while the family is unknown.
-fn attrs<'a>(families: &'a HashMap<AssetRef, Family>, face: &Face) -> Attrs<'a> {
+fn attrs<'a>(
+    families: &'a HashMap<AssetRef, Family>,
+    loaded: &'a HashMap<AssetRef, Option<String>>,
+    face: &Face,
+) -> Attrs<'a> {
     let landed = families
         .get(&face.family)
         .and_then(|family| Some((family, family.closest(face.weight, face.italic)?)));
     let (family, weight, flags) = match landed {
         Some((family, entry)) => (
-            cosmic_text::Family::Name(&family.name),
+            // The landed file's own name: `Montserrat-Medium.ttf` calls its
+            // family "Montserrat Medium", so under the first file's name
+            // the family's other weights came out in a system font.
+            cosmic_text::Family::Name(
+                loaded
+                    .get(&entry.asset)
+                    .and_then(Option::as_deref)
+                    .unwrap_or(&family.name),
+            ),
             entry.weight,
             match face.weight >= SEMI_BOLD && entry.weight < SEMI_BOLD {
                 true => FAKE_BOLD,

@@ -48,7 +48,8 @@ impl Fetcher {
 
 async fn resolve(base: &str, want: Want, reference: AssetRef) -> Landed {
     match want {
-        Want::Image => {
+        // Nothing is prepared: there is one thread, the one that draws.
+        Want::Image | Want::MaterialMap => {
             let image = image(base, &reference).await.map(Arc::new);
             Landed::Image(reference, image)
         }

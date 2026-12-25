@@ -23,11 +23,12 @@ use super::{FRAME_HZ, MAX_FRAMES_PER_TICK};
 use crate::workspace_view::PlayPose;
 
 /// Frames the editor may have waiting to be shown before the session
-/// holds its clock: an editor that can't keep up slows the game down
-/// rather than have its frames pile up in memory.
+/// folds the next ones into one (see `Frame::absorb`) until it catches
+/// up: the game keeps its clock whatever the editor does, as Roblox's does
+/// whatever its window does, and frames don't pile up in memory.
 pub(super) const MOST_WAITING: usize = 8;
-/// How long the session waits before looking again while the editor is
-/// that far behind.
+/// How often the session looks again whether an editor that was that far
+/// behind took its frames.
 const HELD: Duration = Duration::from_millis(2);
 
 /// What the editor wants of every step until it says otherwise.
@@ -102,11 +103,6 @@ impl Clock {
 
     pub(super) fn halt(&mut self) {
         self.halted = true;
-    }
-
-    /// Time the session spent unable to step doesn't count.
-    pub(super) fn hold(&mut self, now: Instant) {
-        self.last = now;
     }
 
     /// The step due at `now` for a session on `frame`, if one is. Frames
@@ -235,10 +231,11 @@ impl Side {
     pub(super) fn wait(&self, now: Instant) -> Option<Duration> {
         self.order.as_ref()?;
         self.frames.as_ref()?;
-        if self.held() {
-            return Some(HELD);
+        let wait = self.clock.wait(now, self.session.server.frame());
+        if self.behind.is_some() {
+            return Some(wait.map_or(HELD, |wait| wait.min(HELD)));
         }
-        self.clock.wait(now, self.session.server.frame())
+        wait
     }
 
     /// Steps the frame due, if one is: the editor gets its [`Frame`], the
@@ -248,11 +245,10 @@ impl Side {
         let Some(order) = self.order.as_mut() else {
             return;
         };
-        if held {
-            self.clock.hold(now);
-            return;
-        }
         let Some(due) = self.clock.due(now, self.session.server.frame()) else {
+            if !held {
+                self.flush();
+            }
             return;
         };
         let step = Step {
@@ -266,7 +262,10 @@ impl Side {
             ask.reset = false;
             ask.clear_authority = false;
         }
+        let began = Instant::now();
+        rbx_sim::laps::start();
         let mut frame = self.step(step);
+        crate::workspace_view::game_stepped(self.session.time(), began.elapsed());
         let now_on = self.session.server.frame();
         self.clock.stepped(&frame, now_on);
         frame.sought = self.clock.sought;
@@ -280,7 +279,21 @@ impl Side {
                 reset: pose.reset,
             });
         }
-        let Some(frames) = self.frames.as_ref() else {
+        self.behind = Some(match self.behind.take() {
+            Some(mut behind) => {
+                behind.absorb(frame);
+                behind
+            }
+            None => frame,
+        });
+        if !held {
+            self.flush();
+        }
+    }
+
+    /// Hands the editor the frame waiting for it, if one is.
+    fn flush(&mut self) {
+        let (Some(frames), Some(frame)) = (self.frames.as_ref(), self.behind.take()) else {
             return;
         };
         frames.waiting.fetch_add(1, Ordering::Relaxed);

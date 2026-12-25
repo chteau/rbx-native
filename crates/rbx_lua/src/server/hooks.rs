@@ -4,7 +4,6 @@
 //! `WorldRoot`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use mlua::{Function, IntoLua, Lua, MultiValue, ObjectLike, Result, Value};
@@ -12,7 +11,6 @@ use rbx_dom::Ref;
 
 use super::{fire_fresh, Physics};
 use crate::ctx::Ctx;
-use crate::datatypes::vector3::LuaVector3;
 use crate::engine::events::{self, instance_key};
 use crate::engine::signal;
 use crate::engine::signal::{deferred_signals, LuaSignal, Owner, SignalKey};
@@ -62,7 +60,7 @@ const RUN_SERVICE_SIGNALS: &[&str] = &[
 ];
 
 /// The collision group calls `WorldRoot` shares with `PhysicsService`.
-const WORLD_ROOT_GROUPS: &[&str] = &[
+pub(super) const WORLD_ROOT_GROUPS: &[&str] = &[
     "RegisterCollisionGroup",
     "UnregisterCollisionGroup",
     "RenameCollisionGroup",
@@ -82,7 +80,9 @@ const DEFAULT_GROUP: &str = "Default";
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollisionGroups {
     names: Vec<String>,
-    apart: HashSet<(String, String)>,
+    /// The pairs that don't collide, sorted: a query asks for every part
+    /// near it, so finding one must not build the two names.
+    apart: Vec<(String, String)>,
 }
 
 /// What Roblox says to a script that removes or renames `Default`.
@@ -92,7 +92,7 @@ impl Default for CollisionGroups {
     fn default() -> Self {
         CollisionGroups {
             names: vec![DEFAULT_GROUP.to_owned()],
-            apart: HashSet::new(),
+            apart: Vec::new(),
         }
     }
 }
@@ -113,14 +113,21 @@ impl CollisionGroups {
     /// Whether parts in `a` and `b` collide. An unregistered name counts as
     /// `Default`, which is what a part in a removed group falls back to.
     pub fn collides(&self, a: &str, b: &str) -> bool {
-        let known = |n: &str| {
+        let known = |n| {
             if self.is_registered(n) {
-                n.to_owned()
+                n
             } else {
-                DEFAULT_GROUP.to_owned()
+                DEFAULT_GROUP
             }
         };
-        !self.apart.contains(&Self::pair(&known(a), &known(b)))
+        self.apart.is_empty() || self.find(known(a), known(b)).is_err()
+    }
+
+    /// Where the pair is in `apart`, or would be.
+    fn find(&self, a: &str, b: &str) -> std::result::Result<usize, usize> {
+        let pair = (a.min(b), a.max(b));
+        self.apart
+            .binary_search_by(|(a, b)| (a.as_str(), b.as_str()).cmp(&pair))
     }
 
     /// The index of a group, for the physics engine's bit masks.
@@ -133,6 +140,12 @@ impl CollisionGroups {
     }
 
     fn register(&mut self, name: &str) -> std::result::Result<(), String> {
+        if name.is_empty() {
+            return Err("Collision group requires a valid name.".to_owned());
+        }
+        if name == DEFAULT_GROUP {
+            return Err(DEFAULT_LOCKED.to_owned());
+        }
         if self.is_registered(name) {
             return Ok(());
         }
@@ -187,12 +200,13 @@ impl CollisionGroups {
         }
         self.apart = self
             .apart
-            .drain()
+            .drain(..)
             .map(|(a, b)| {
                 let swap = |n: String| if n == from { to.to_owned() } else { n };
                 Self::pair(&swap(a), &swap(b))
             })
             .collect();
+        self.apart.sort_unstable();
         Ok(())
     }
 
@@ -202,11 +216,12 @@ impl CollisionGroups {
                 return Err(format!("Collision group does not exist: {name}"));
             }
         }
-        let pair = Self::pair(a, b);
-        if on {
-            self.apart.remove(&pair);
-        } else {
-            self.apart.insert(pair);
+        match self.find(a, b) {
+            Ok(at) if on => {
+                self.apart.remove(at);
+            }
+            Err(at) if !on => self.apart.insert(at, Self::pair(a, b)),
+            _ => {}
         }
         Ok(())
     }
@@ -318,10 +333,7 @@ fn flag(lua: &Lua, on: bool) -> Result<Option<Value>> {
 
 fn vector(value: &Value) -> Result<[f64; 3]> {
     match value {
-        Value::UserData(data) if data.is::<LuaVector3>() => {
-            let v = data.borrow::<LuaVector3>()?.0;
-            Ok([v.x as f64, v.y as f64, v.z as f64])
-        }
+        Value::Vector(v) => Ok([v.x().into(), v.y().into(), v.z().into()]),
         other => Err(mlua::Error::runtime(format!(
             "Unable to cast {} to Vector3",
             other.type_name()
@@ -601,13 +613,36 @@ impl ServerHooks {
                     lua,
                     move |_, (this, other): (mlua::AnyUserData, mlua::AnyUserData)| {
                         let group = |p: &mlua::AnyUserData| p.get::<String>("CollisionGroup");
-                        Ok(this.get::<bool>("CanCollide")?
+                        Ok(this != other
+                            && this.get::<bool>("CanCollide")?
                             && other.get::<bool>("CanCollide")?
                             && groups.borrow().collides(&group(&this)?, &group(&other)?))
                     },
                 )
             }
             _ => Ok(None),
+        }
+    }
+
+    /// A member the simulation answers in Edit too (see `server::edit`).
+    pub(super) fn simulated(
+        &self,
+        lua: &Lua,
+        ctx: &Ctx,
+        referent: Ref,
+        class: &str,
+        key: &str,
+    ) -> Result<Option<Value>> {
+        if let Some(value) = self.engine_member(lua, ctx, referent, class, key)? {
+            return Ok(Some(value));
+        }
+        if class == "Workspace" {
+            let physics = self.physics.clone();
+            return method(lua, move |_, _: MultiValue| Ok(physics.awake_parts()));
+        }
+        match self.model(lua, ctx, referent, key)? {
+            Some(value) if ctx.database().is_subclass_of(class, "Model") => Ok(Some(value)),
+            _ => self.base_part(lua, referent, key),
         }
     }
 
@@ -637,7 +672,7 @@ impl ServerHooks {
         })
     }
 
-    fn physics_service(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
+    pub(super) fn physics_service(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
         let groups = self.groups.clone();
         let fail = |e: String| mlua::Error::runtime(e);
         match key {
@@ -659,14 +694,9 @@ impl ServerHooks {
                 },
             ),
             "CollisionGroupsAreCollidable" => {
+                // An unknown group collides with everything (Studio: true).
                 method(lua, move |_, (_s, a, b): (Value, String, String)| {
-                    let groups = groups.borrow();
-                    for name in [&a, &b] {
-                        if !groups.is_registered(name) {
-                            return Err(fail(format!("Collision group does not exist: {name}")));
-                        }
-                    }
-                    Ok(groups.collides(&a, &b))
+                    Ok(groups.borrow().collides(&a, &b))
                 })
             }
             "IsCollisionGroupRegistered" => method(lua, move |_, (_s, name): (Value, String)| {
@@ -861,6 +891,9 @@ return function(self, name, timeout)
 	if found then
 		return found
 	end
+	if timeout and timeout <= 0 then
+		error("illegal argument #2 (timeOut must be greater than 0)", 0)
+	end
 	local thread = coroutine.running()
 	local done = false
 	local conn
@@ -901,16 +934,22 @@ pub(crate) fn wait_for_child(lua: &Lua) -> Result<Function> {
 }
 
 impl Hooks for ServerHooks {
+    fn runs_game(&self) -> bool {
+        true
+    }
+
     fn simulates_touches(&self) -> bool {
         true
     }
 
-    fn require_asset(&self, id: f64) -> std::result::Result<Ref, String> {
+    fn require_asset(&self, id: f64) -> std::result::Result<Option<Ref>, String> {
         let reply =
             self.physics
                 .call(Ref::new(0), "require", "LoadModule", vec![Arg::Number(id)])?;
         match reply.values.first() {
-            Some(Arg::Instance(module)) => Ok(*module),
+            Some(Arg::Instance(module)) => Ok(Some(*module)),
+            // Still on its way down.
+            Some(Arg::Nil) => Ok(None),
             _ => Err(format!("Unable to load module asset {id}")),
         }
     }
@@ -937,6 +976,11 @@ impl Hooks for ServerHooks {
             return method(lua, move |_, _: MultiValue| -> Result<()> {
                 Err(mlua::Error::runtime(message.clone()))
             });
+        }
+        if class == "ReflectionService" {
+            if let Some(value) = super::reflection::member(lua, ctx, key)? {
+                return Ok(Some(value));
+            }
         }
         if let Some(value) = super::remote::member(
             lua,
@@ -1038,7 +1082,10 @@ impl Hooks for ServerHooks {
                 self.physics_service(lua, key)
             }
             "HttpService" => json::member(lua, key),
-            "AssetService" => crate::editable::member(lua, &self.editables(ctx), key),
+            "AssetService" => {
+                let background = super::services::Background::of(&self.services);
+                crate::editable::member(lua, &self.editables(ctx), Some(&background), key)
+            }
             "MeshPart" if key == "ApplyMesh" => {
                 crate::editable::mesh_part_member(lua, &self.editables(ctx), referent, key)
             }
@@ -1070,6 +1117,7 @@ impl Hooks for ServerHooks {
         key: &str,
         value: &Value,
     ) -> Result<bool> {
+        crate::property::refuse_read_only(ctx, class, key)?;
         if super::chat::set(lua, &self.chat, referent, class, key, value)? {
             return Ok(true);
         }
@@ -1126,10 +1174,17 @@ impl Hooks for ServerHooks {
         Ok(None)
     }
 
-    /// Studio puts `Selection` in a test's DataModels too, so the command
-    /// bar's `game.Selection` works during Play as it does in Edit.
+    /// Roblox's core and Studio services are out of a game script's reach
+    /// (`GetService` gives nil); the Command Bar and the engine keep them.
+    fn hidden_service(&self, lua: &Lua, name: &str) -> bool {
+        matches!(name, "CoreGui" | "StudioService") && running(lua, true) == Running::Game
+    }
+
+    /// A game starts with its services in it, `game.RunService` as much as
+    /// `game.Workspace`, and Studio puts its own (`game.Selection`) in a
+    /// test's DataModels too.
     fn implicit_service(&self, name: &str) -> bool {
-        name == "Selection"
+        crate::runtime::STUDIO_EDIT_SERVICES.contains(&name)
     }
 
     fn game_member(&self, lua: &Lua, key: &str) -> Result<Option<Value>> {
@@ -1182,13 +1237,80 @@ impl Hooks for ServerHooks {
         // already its own when `ChildAdded` runs).
         let binding = crate::engine::simulation::active(lua)
             && crate::engine::simulation::server_authority(lua);
+        let hat = self.moved_accessory(lua);
         if !deferred_signals(lua) || (reparented() && !binding) {
             fire_fresh(lua, &self.fired)?;
+        }
+        // A character has its hat on by the time `hat.Parent = character`
+        // returns, after `ChildAdded` ran (Studio 0.751).
+        if let Some((accessory, old)) = hat {
+            let args = old.map(Arg::Instance).into_iter().collect();
+            let _ = self
+                .physics
+                .call(accessory, "Accoutrement", "Accoutrement#moved", args);
         }
         Ok(())
     }
 }
 
+impl ServerHooks {
+    /// The accessory the write that just went through moved, and where from.
+    fn moved_accessory(&self, lua: &Lua) -> Option<(Ref, Option<Ref>)> {
+        let ctx = engine_ctx(lua);
+        let dom = ctx.dom();
+        let changes = dom.changes();
+        if changes.len() <= self.fired.get() {
+            return None;
+        }
+        let Some(rbx_dom::Change::Parent { referent, old, .. }) = changes.last() else {
+            return None;
+        };
+        let class = dom.get(*referent)?.class();
+        ctx.database()
+            .is_subclass_of(class, "Accoutrement")
+            .then_some((*referent, *old))
+    }
+}
+
 fn engine_ctx(lua: &Lua) -> Ctx {
     crate::engine::engine(lua).ctx.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CollisionGroups;
+
+    #[test]
+    fn collision_groups_say_what_a_set_of_pairs_does() {
+        let mut groups = CollisionGroups::default();
+        let names = ["B", "A", "Default", "D", "C"];
+        for name in names.iter().filter(|n| **n != "Default") {
+            groups.register(name).unwrap();
+        }
+        let mut apart = std::collections::BTreeSet::new();
+        let mut dice = 3usize;
+        for _ in 0..400 {
+            dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            let (a, b, on) = (
+                names[dice / 64 % 5],
+                names[dice / 1024 % 5],
+                dice / 16384 % 2 == 0,
+            );
+            groups.set_collidable(a, b, on).unwrap();
+            for pair in [(a, b), (b, a)] {
+                if on {
+                    apart.remove(&pair);
+                } else {
+                    apart.insert(pair);
+                }
+            }
+            for a in names {
+                for b in names {
+                    assert_eq!(groups.collides(a, b), !apart.contains(&(a, b)));
+                }
+                // One nobody registered counts as Default.
+                assert_eq!(groups.collides(a, "Gone"), groups.collides("Default", a));
+            }
+        }
+    }
 }

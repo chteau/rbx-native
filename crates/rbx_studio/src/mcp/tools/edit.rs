@@ -36,13 +36,6 @@ pub(crate) enum Target {
     },
 }
 
-impl ScriptEdit {
-    /// Whether applying it adds an instance, which the Explorer has to show.
-    pub(crate) fn creates(&self) -> bool {
-        matches!(self.target, Target::New { .. })
-    }
-}
-
 /// Writes `edit` into `dom`, creating its script first when it is new. The
 /// script written to, or `None` when what it names is gone or `Source`
 /// already held the text.

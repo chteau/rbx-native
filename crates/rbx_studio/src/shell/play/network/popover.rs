@@ -10,7 +10,6 @@ use gpui_kit::*;
 
 use super::{Choice, Field, Way};
 use crate::launcher::ui::{self, Weight};
-use crate::shell::ribbon::{tile_with_badge, unavailable_tile};
 use crate::shell::Shell;
 use crate::tokens;
 
@@ -163,28 +162,34 @@ impl Shell {
         cx.notify();
     }
 
-    /// The Test ribbon's Network tile, with the popover under it when open.
-    pub(in crate::shell) fn network_tile(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The viewport strip's network pill, with the popover under it when
+    /// open.
+    pub(in crate::shell) fn network_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(reason) = super::unsupported() {
-            return unavailable_tile(
-                "ribbon-network",
+            let label = t!("play2-net-tile");
+            return crate::shell::viewport_strip::pill(
+                "viewport-network",
                 IconName::Wifi,
-                t!("play2-net-tile"),
-                reason,
+                label,
+                false,
             )
+            .cursor_not_allowed()
+            .text_color(tokens::text_disabled())
+            .tooltip(move |window, cx| {
+                let text = t!("ribbon-unavailable", label = label, reason = reason);
+                crate::shell::tooltip::text(text, window, cx)
+            })
             .into_any_element();
         }
         let network = &self.play.network;
         let shown = network.shown();
-        let pill = shown.pill();
-        tile_with_badge(
-            &self.ribbon_nav,
-            "ribbon-network",
+        crate::shell::viewport_strip::pill(
+            "viewport-network",
             IconName::Wifi,
-            t!("play2-net-tile"),
-            ui::pill(pill, None, shown.choice != Choice::Off),
-            cx,
+            shown.pill(),
+            shown.choice != Choice::Off,
         )
+        .track_focus(&self.tab_order.claim(cx))
         .tooltip({
             let name = network.shown().name();
             let running = network.helper_running();
@@ -197,9 +202,9 @@ impl Shell {
             }
         })
         .on_click(cx.listener(|shell, _, window, cx| {
-            // A click on the tile while open first reaches the
-            // popover's click-outside, which has just closed it; that
-            // click means "close", not "open again".
+            // A click on the pill while open first reaches the popover's
+            // click-outside, which has just closed it; that click means
+            // "close", not "open again".
             let just_closed = shell
                 .play
                 .network
@@ -212,9 +217,13 @@ impl Shell {
             }
         }))
         .when_some(network.popover.as_ref(), |this, popover| {
-            this.child(div().absolute().left_0().top_full().child(deferred(
-                anchored().child(self.network_popover(popover, cx)),
-            )))
+            this.child(
+                div().absolute().right_0().top_full().child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .child(self.network_popover(popover, cx)),
+                )),
+            )
         })
         .into_any_element()
     }

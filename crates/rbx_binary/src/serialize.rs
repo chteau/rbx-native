@@ -140,13 +140,20 @@ pub fn serialize_with_defaults(
 /// the header's instance count ("Invalid id 415/404"), and a DOM that has
 /// had instances removed holds exactly such gaps. A reference to an instance
 /// that is not in the tree is dropped, as it would be written as null anyway.
+/// An `Instance` attribute has no null to write: one naming a destroyed
+/// instance takes this path even when the numbering has no gap, so its entry
+/// goes instead of an id the file does not hold.
 fn densified(dom: &WeakDom) -> Option<WeakDom> {
     let order = plan::build(dom).order;
-    if order
-        .iter()
-        .enumerate()
-        .all(|(index, referent)| referent.value() as usize == index)
-    {
+    let attribute_refs_exist = |referent: Ref| {
+        let blob = dom
+            .get(referent)
+            .and_then(|i| i.properties().get("AttributesSerialize"));
+        rbx_dom::attributes::refs(blob).all(|target| (target.value() as usize) < order.len())
+    };
+    if order.iter().enumerate().all(|(index, &referent)| {
+        referent.value() as usize == index && attribute_refs_exist(referent)
+    }) {
         return None;
     }
     let map: HashMap<Ref, Ref> = order
@@ -334,12 +341,39 @@ fn collect_values(
             }
         })
         .collect();
+    agree_with_twins(dom, class, name, &mut values);
     unify_content_ids(&class.class_name, name, &mut values);
     prop::null_dangling_objects(dom, &mut values);
     if values.iter().any(Option::is_none) {
         fill_missing(&mut values, default(&class.class_name, name));
     }
     values
+}
+
+// Studio refuses a file whose ContentId and `Content` twin (`TextureID`,
+// `TextureContent`) hold different values, so where an instance's two
+// disagree, both columns get the one value `rbx_dom::twin::agreed_uri` picks.
+fn agree_with_twins(
+    dom: &WeakDom,
+    class: &plan::ClassPlan,
+    name: &str,
+    values: &mut [Option<Variant>],
+) {
+    let Some(pair) =
+        rbx_reflection::ReflectionDatabase::shared().twin_pair(&class.class_name, name)
+    else {
+        return;
+    };
+    for (value, &referent) in values.iter_mut().zip(&class.referents) {
+        let held = dom
+            .get(referent)
+            .and_then(|instance| instance.properties().get(pair.twin.as_str()));
+        if let (Some(current), Some(held)) = (value.as_ref(), held) {
+            if let Some(agreed) = pair.agreed(current, held) {
+                *value = Some(agreed);
+            }
+        }
+    }
 }
 
 // A file stores a legacy ContentId property (`Decal.Texture`, `MeshPart.MeshId`)
@@ -453,6 +487,10 @@ fn neutral_for(sample: &Variant) -> Option<Variant> {
             },
         })),
         Variant::Enum(_) => Some(Variant::Enum(0)),
+        // Old asset files (a hat's `Handle`) still save a part's legacy
+        // `BrickColor`; parts made since carry only `Color`, which is what
+        // the engine reads. Roblox's default brick colour, Medium stone grey.
+        Variant::BrickColor(_) => Some(Variant::BrickColor(rbx_dom::DEFAULT_BRICK_COLOR)),
         Variant::Content(_) => Some(Variant::Content(Content::None)),
         // A bitset of engine capabilities, same shape as an enum ordinal: 0 means
         // none granted, which is what an instance with no value implies anyway.
@@ -510,6 +548,35 @@ mod tests {
             panic!("Value lost");
         };
         assert_eq!(back.get(*target).unwrap().name(), "Kept");
+    }
+
+    /// `B` is the last instance made, so without it the numbering has no
+    /// gap and only the attribute says the file needs rewriting.
+    #[test]
+    fn an_instance_attribute_is_saved_until_its_target_is_gone() {
+        use rbx_dom::attributes;
+
+        let mut dom = WeakDom::new();
+        let a = dom.new_instance("Part", "A", None);
+        let b = dom.new_instance("Part", "B", None);
+        let blob = attributes::set_attribute(None, "Target", Some(&Variant::Ref(b)), None);
+        let blob =
+            attributes::set_attribute(blob.as_ref(), "Speed", Some(&Variant::Float64(2.0)), None);
+        dom.set_property(a, "AttributesSerialize", blob.unwrap())
+            .unwrap();
+        let saved = |dom: &WeakDom| {
+            let back = deserialize(&serialize(dom).unwrap()).unwrap();
+            let read = back.get(back.root_refs()[0]).unwrap().attributes();
+            let target = match read.get("Target") {
+                Some(Variant::Ref(r)) => Some(back.get(*r).unwrap().name().to_owned()),
+                _ => None,
+            };
+            (read["Speed"].clone(), target)
+        };
+
+        assert_eq!(saved(&dom), (Variant::Float64(2.0), Some("B".to_owned())));
+        dom.remove(b);
+        assert_eq!(saved(&dom), (Variant::Float64(2.0), None));
     }
 
     #[test]
@@ -747,7 +814,7 @@ mod tests {
         // A true Content property keeps its own shape.
         dom.set_property(set, "TextureContent", uri.clone())
             .unwrap();
-        dom.set_property(cleared, "TextureContent", uri.clone())
+        dom.set_property(cleared, "TextureContent", Variant::Content(Content::None))
             .unwrap();
 
         let reloaded = deserialize(&serialize(&dom).unwrap()).unwrap();
@@ -757,6 +824,33 @@ mod tests {
         assert_eq!(got(set, "Texture"), string("rbxassetid://2"));
         assert_eq!(got(cleared, "Texture"), string(""));
         assert_eq!(got(set, "TextureContent"), Some(uri));
+    }
+
+    /// A hat's handle from an old asset file keeps a legacy `BrickColor`
+    /// that the character's own parts don't have.
+    #[test]
+    fn a_legacy_brick_color_on_some_parts_only_still_saves() {
+        let mut dom = WeakDom::new();
+        let handle = dom.new_instance("Part", "Handle", None);
+        let head = dom.new_instance("Part", "Head", None);
+        dom.set_property(handle, "BrickColor", Variant::BrickColor(21))
+            .unwrap();
+
+        let reloaded = deserialize(&serialize(&dom).unwrap()).unwrap();
+
+        let got = |r: Ref| {
+            reloaded
+                .get(r)
+                .unwrap()
+                .properties()
+                .get("BrickColor")
+                .cloned()
+        };
+        assert_eq!(got(handle), Some(Variant::BrickColor(21)));
+        assert_eq!(
+            got(head),
+            Some(Variant::BrickColor(rbx_dom::DEFAULT_BRICK_COLOR))
+        );
     }
 
     #[test]
@@ -775,5 +869,57 @@ mod tests {
 
         let err = serialize(&dom).unwrap_err();
         assert!(matches!(err, SerializeError::InconsistentProperty { .. }));
+    }
+
+    /// Studio refuses a file whose `TextureID` and `TextureContent` hold
+    /// different values: each pair is written agreeing, the `Content` half
+    /// winning, or the ContentId when the `Content` half is unset.
+    #[test]
+    fn disagreeing_twins_are_written_agreeing() {
+        use rbx_dom::{Content, Instance};
+
+        let mut dom = WeakDom::new();
+        let uri = |s: &str| Variant::Content(Content::Uri(s.to_owned()));
+        let string = |s: &str| Variant::String(s.to_owned());
+        // Straight into the property map, as a file read leaves them.
+        let mut add = |class: &str, pairs: [(&str, Variant); 2]| {
+            let referent = Ref::new(dom.next_ref());
+            let mut instance = Instance::new(referent, class, class);
+            for (name, value) in pairs {
+                instance.properties_mut().insert(name.into(), value);
+            }
+            dom.insert(instance);
+            referent
+        };
+        let stale = add(
+            "MeshPart",
+            [
+                ("TextureID", string("rbxassetid://1")),
+                ("TextureContent", uri("rbxassetid://2")),
+            ],
+        );
+        let unset = add(
+            "MeshPart",
+            [
+                ("TextureID", string("rbxassetid://3")),
+                ("TextureContent", Variant::Content(Content::None)),
+            ],
+        );
+        let sound = add(
+            "Sound",
+            [
+                ("SoundId", string("rbxassetid://4")),
+                ("AudioContent", uri("rbxassetid://5")),
+            ],
+        );
+
+        let reloaded = deserialize(&serialize(&dom).unwrap()).unwrap();
+        let got = |r: Ref, name: &str| reloaded.get(r).unwrap().properties().get(name).cloned();
+        assert_eq!(got(stale, "TextureID"), Some(string("rbxassetid://2")));
+        assert_eq!(got(stale, "TextureContent"), Some(uri("rbxassetid://2")));
+        assert_eq!(got(unset, "TextureID"), Some(string("rbxassetid://3")));
+        assert_eq!(got(unset, "TextureContent"), Some(uri("rbxassetid://3")));
+        assert_eq!(got(sound, "SoundId"), Some(string("rbxassetid://5")));
+        assert_eq!(got(sound, "AudioContent"), Some(uri("rbxassetid://5")));
     }
 }

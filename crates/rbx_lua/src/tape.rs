@@ -59,6 +59,8 @@ struct State {
     local: BTreeMap<u32, Result<serde_json::Value, String>>,
     /// Recording with [`Tape::seeded`]: the generator draws come from.
     rng: Option<u64>,
+    /// With [`Tape::stepped`]: what every clock reads.
+    now: Option<f64>,
 }
 
 /// One VM's tape, shared with its background requests.
@@ -85,6 +87,23 @@ impl Tape {
         tape
     }
 
+    /// A tape whose clocks only move when the host says ([`Tape::advance`])
+    /// and whose random draws come from `seed`: a run stepped as fast as the
+    /// machine manages still looks like real time to its scripts, and comes
+    /// out the same every time.
+    pub fn stepped(seed: u32) -> Tape {
+        let tape = Tape::seeded(seed);
+        tape.state().now = Some(epoch().floor());
+        tape
+    }
+
+    /// Moves a [`Tape::stepped`] tape's clocks on by `seconds`.
+    pub fn advance(&self, seconds: f64) {
+        if let Some(now) = &mut self.state().now {
+            *now += seconds;
+        }
+    }
+
     /// A tape handing back what `reel` kept.
     pub fn replay(reel: Reel) -> Tape {
         Tape::new(Mode::Replay, reel)
@@ -102,6 +121,7 @@ impl Tape {
             overrun: 0,
             local: BTreeMap::new(),
             rng: None,
+            now: None,
         })))
     }
 
@@ -126,6 +146,9 @@ impl Tape {
     /// again once they run out).
     pub fn clock(&self, real: impl FnOnce() -> f64) -> f64 {
         let mut s = self.state();
+        if let Some(now) = s.now {
+            return now;
+        }
         match s.mode {
             Mode::Record => {
                 let value = real();

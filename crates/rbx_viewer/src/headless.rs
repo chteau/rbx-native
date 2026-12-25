@@ -29,21 +29,31 @@ mod assets;
 mod gl_tests;
 #[cfg(test)]
 mod gui_tests;
+mod join;
+#[cfg(test)]
+mod join_tests;
 mod park;
+#[cfg(test)]
+mod posed_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vram_tests;
+mod warm;
 
 pub use park::Parked;
 
 /// One [`Headless::render_gui`] frame.
 pub struct GuiCanvas {
-    /// Tightly packed RGBA8 (sRGB) rows, `size.0 * size.1 * 4` bytes long.
+    /// Tightly packed RGBA8 (sRGB) rows of `raster.target()` pixels, which is
+    /// `size` for a whole canvas at 1:1.
     pub pixels: Vec<u8>,
-    /// What was drawn: the size asked for, or a `BillboardGui`/`SurfaceGui`'s
-    /// own canvas size, which is not the caller's to choose.
+    /// What was laid out: the size asked for, or a `BillboardGui`/
+    /// `SurfaceGui`'s own canvas size, which is not the caller's to choose.
     pub size: (u32, u32),
+    /// Which part of it the pixels show, and at what scale, see
+    /// [`Headless::render_gui_raster`].
+    pub raster: crate::GuiRaster,
     /// The screen's own frame, what its top-level children resolve
     /// against, below any top-bar inset, then every element as laid out,
     /// in paint order: what the canvas is hit-tested against.
@@ -69,6 +79,15 @@ pub struct Headless {
     /// the rebuild waits for the next draw, so a burst of patches between
     /// two frames (every pose step moving a billboard) costs one.
     gui_owed: bool,
+    /// Patches applied since the GPU last heard from them, see
+    /// `Headless::patched`.
+    unsent: u32,
+    /// The clothing a patch left to join again, spaced like an asset
+    /// swap-in (see `Headless::redress`) instead of run on every batch.
+    dressing: join::Dressing,
+    /// How many meshes the last whole swap-in or sweep left, see
+    /// `Headless::join`.
+    meshes_kept: usize,
     /// The level the host asked for; what is drawn is capped by `rung`.
     quality: QualityLevel,
     /// What the place fit in GPU memory at: its level caps every
@@ -77,6 +96,9 @@ pub struct Headless {
     rung: gpu::Rung,
     /// [`gpu::ooms`] as of the last build or step down.
     ooms: u32,
+    /// Whether [`Headless::warm_levels`] has seen to the switch between the
+    /// lean shaders and the full ones.
+    look_warmed: bool,
     /// What [`Headless::set_calibration`] last set, kept for its band ends.
     calibration: crate::lighting::Calibration,
     /// What the embedder asked the renderer to show that the place itself does
@@ -406,12 +428,16 @@ impl Headless {
         });
         let mut headless = Headless {
             gui_owed: false,
+            unsent: 0,
+            dressing: Default::default(),
+            meshes_kept: 0,
             offscreen,
             quality: QualityLevel::Level(built.level),
             rung: gpu::Rung {
                 level: ceiling,
                 ..built
             },
+            look_warmed: false,
             ooms: gpu::ooms(),
             calibration: crate::lighting::Calibration::default(),
             view,
@@ -442,6 +468,9 @@ impl Headless {
             unavailable,
         };
         headless.sync_skinning();
+        if headless.unavailable.is_none() && headless.resident.in_flight() > 0 {
+            headless.offscreen.expect_sky();
+        }
         Ok(headless)
     }
 
@@ -658,6 +687,9 @@ impl Headless {
         self.offscreen.drop_targets();
         self.offscreen.set_quality(&self.profile());
         self.offscreen.release();
+        // Edits and joins since the last whole swap-in painted their faces
+        // on the GPU alone.
+        self.loaded.resolve_decor(&mut self.resident);
         self.offscreen.reload(self.loaded.world(), &self.view);
         self.offscreen.release();
         self.sync_skinning();
@@ -676,6 +708,12 @@ impl Headless {
         if bands_changed {
             self.offscreen.set_quality(&self.profile());
         }
+    }
+
+    /// The level Automatic quality opens at on a machine it knows nothing
+    /// about but the GPU: the top one, but on a GPU sure to be weak.
+    pub fn opening_level(&self) -> u8 {
+        gpu::opening_level()
     }
 
     /// The level drawn: what [`Headless::set_quality`] last set, or lower
@@ -1056,8 +1094,26 @@ impl Headless {
         (width, height): (u32, u32),
         backdrop: [f32; 3],
     ) -> Result<GuiCanvas, String> {
+        self.render_gui_raster(screen, (width, height), backdrop, None)
+    }
+
+    /// [`Headless::render_gui`] for an editor zoomed into the canvas: the
+    /// layout is the same `width`×`height` one, but only `raster`'s region of
+    /// it is drawn, `raster.scale` pixels per GUI pixel, so text, corners and
+    /// strokes come out sharp at the zoom instead of a 1:1 picture blown up.
+    /// The region is kept inside the canvas and the scale capped so no side
+    /// of the picture passes 8192 pixels; `GuiCanvas::raster` says what came
+    /// of it. `None` draws the whole canvas at 1:1.
+    pub fn render_gui_raster(
+        &mut self,
+        screen: Ref,
+        (width, height): (u32, u32),
+        backdrop: [f32; 3],
+        raster: Option<crate::GuiRaster>,
+    ) -> Result<GuiCanvas, String> {
         self.settle_gui();
-        self.offscreen.gui_canvas((width, height), screen, backdrop)
+        self.offscreen
+            .gui_canvas((width, height), screen, backdrop, raster)
     }
 
     /// Whether a `ParticleEmitter2D` is moving: a [`Headless::render_gui`]

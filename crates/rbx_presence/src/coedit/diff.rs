@@ -149,7 +149,7 @@ pub fn local_ops(
         let blobs_changed = old.is_none_or(|old| {
             [attrs::ATTRIBUTES, attrs::TAGS]
                 .iter()
-                .any(|k| old.properties().get(*k) != inst.properties().get(*k))
+                .any(|k| old.properties().get(k) != inst.properties().get(k))
         });
         let entries = if blobs_changed {
             attrs::wire_entries(inst)

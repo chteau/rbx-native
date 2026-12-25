@@ -210,7 +210,8 @@ impl WorkspaceView {
     /// a no-op while nothing is summoned.
     pub(super) fn refresh_gizmo(&self) {
         let (summon, pivot, snapped) = (self.summoned(), self.targets.pivot(), self.snapped);
-        self.pump.gizmo(self.summon.shown.map(|gizmo| Gizmo {
+        let shown = self.summon.shown.filter(|_| !self.modeling);
+        self.pump.gizmo(shown.map(|gizmo| Gizmo {
             summon,
             pivot,
             snapped,
@@ -328,6 +329,7 @@ impl WorkspaceView {
             | Drag::Ball { .. }
             | Drag::Sun
             | Drag::Terrain
+            | Drag::Model
             | Drag::Joint { .. } => Vec3::ZERO,
         };
         let ray = self.measured(ray);

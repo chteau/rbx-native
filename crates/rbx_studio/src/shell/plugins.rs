@@ -150,13 +150,6 @@ impl Shell {
         let settings_dir =
             crate::settings::default_config_dir().map(|dir| dir.join("plugin-settings"));
         let mut host = PluginHost::new(self.database.clone(), settings_dir);
-        rbx_lua::set_asset_source(rbx_sim::asset_source(std::sync::Arc::new(
-            super::local_run::EditFetcher,
-        )));
-        rbx_lua::set_asset_owners(
-            super::local_run::owners::shared(),
-            super::local_run::owners::cache_dir(),
-        );
         host.set_permissions(self.permissions.clone());
         host.set_log_history(self.output.log_history());
         let mut wasm = Vec::new();
@@ -262,6 +255,12 @@ impl Shell {
             // A plugin reading a `ScriptDocument` reads the text as typed.
             self.flush_script_edits(cx);
         }
+        // What the rows are still owed is read before the log below is
+        // dropped; in a run, that is not the DOM they show.
+        let on_show = self.play.live.local.stash().is_none();
+        if on_show {
+            self.sync_explorer(&[], cx);
+        }
         let context = self.plugin_context();
         // Everything logged so far was already reflected; the host reports
         // its own edits in the outcome.
@@ -288,6 +287,9 @@ impl Shell {
             if let Some(selection) = outcome.selection.take() {
                 stash.selection = selection;
             }
+        }
+        if on_show {
+            self.trust_explorer_log(&outcome.changes);
         }
         self.apply_plugin_outcome(outcome, cx);
         self.reflect_editables(cx);

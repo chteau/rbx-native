@@ -115,6 +115,16 @@ pub(crate) const FEATURES: &[Feature] = &[
         name: key!("beta-if-local-name"),
         description: key!("beta-if-local-describe"),
     },
+    Feature {
+        id: crate::shell::MODELING_BETA_ID,
+        name: key!("beta-modeling-name"),
+        description: key!("beta-modeling-describe"),
+    },
+    Feature {
+        id: crate::shell::VFX_BETA_ID,
+        name: key!("beta-vfx-name"),
+        description: key!("beta-vfx-describe"),
+    },
 ];
 
 /// Studio's "If Local/Const Bindings" beta, see `rbx_lua::set_if_local`.

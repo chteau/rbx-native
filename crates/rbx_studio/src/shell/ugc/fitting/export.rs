@@ -79,7 +79,7 @@ const PNG: &[u8] = b"\x89PNG";
 
 fn uri_of(dom: &WeakDom, node: Ref, keys: &[&str]) -> Option<String> {
     let props = dom.get(node)?.properties();
-    keys.iter().find_map(|k| match props.get(*k) {
+    keys.iter().find_map(|k| match props.get(k) {
         Some(Variant::Content(Content::Uri(u))) if !u.is_empty() => Some(u.clone()),
         Some(Variant::String(u)) if !u.is_empty() => Some(u.clone()),
         _ => None,
@@ -152,7 +152,7 @@ impl FittingWindow {
             shell.push_history();
             let accessory = generate::generate(&mut shell.dom, source.part, ws, &out);
             let changes = shell.dom.take_changes();
-            shell.rebuild_explorer(cx);
+            shell.sync_explorer(&changes, cx);
             shell.reselect(vec![accessory], cx);
             shell.reflect_changes(&changes, cx);
             shell.record_history_change(changes);

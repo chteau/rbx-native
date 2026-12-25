@@ -1,3 +1,4 @@
+use crate::hash::FastMap;
 use glam::Mat3;
 use rbx_dom::WeakDom;
 use rbx_reflection::ReflectionDatabase;
@@ -46,7 +47,7 @@ fn model_holding(parts: usize) -> Selected {
 fn a_referent_with_no_placement_draws_nothing() {
     // A part the scene never built: one outside `Workspace`, or a `MeshPart`
     // whose real mesh replaced its box (see `Scene::placements`).
-    let placements = HashMap::new();
+    let placements = FastMap::default();
     let vertices = outline::box_edges(&placements, &[part(1)]);
     assert!(vertices.is_empty());
 }
@@ -55,7 +56,7 @@ fn a_referent_with_no_placement_draws_nothing() {
 /// A part is cued by its own silhouette (see `renderer::cue`), so the box
 /// pass draws nothing for one.
 fn a_part_referent_is_left_to_its_own_silhouette() {
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(Ref::new(1), placement(Mat4::IDENTITY));
 
     assert!(outline::box_edges(&placements, &[part(1)]).is_empty());
@@ -63,7 +64,7 @@ fn a_part_referent_is_left_to_its_own_silhouette() {
 
 #[test]
 fn an_empty_selection_draws_nothing() {
-    let placements = HashMap::new();
+    let placements = FastMap::default();
     let vertices = outline::box_edges(&placements, &[]);
     assert!(vertices.is_empty());
 }
@@ -75,7 +76,7 @@ fn an_empty_selection_draws_nothing() {
 fn a_model_is_outlined_by_one_box_around_every_part_beneath_it() {
     let selected = model_holding(2);
     let [first, second] = [selected.parts()[0], selected.parts()[1]];
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(first, cube(Vec3::new(-2.0, 0.0, 0.0)));
     placements.insert(second, cube(Vec3::new(4.0, 0.0, 0.0)));
 
@@ -99,7 +100,7 @@ fn a_model_with_no_parts_beneath_it_draws_nothing() {
     let selected = model_holding(0);
     assert!(selected.parts().is_empty());
 
-    let placements = HashMap::new();
+    let placements = FastMap::default();
     assert!(outline::box_edges(&placements, std::slice::from_ref(&selected)).is_empty());
     assert_eq!(anchor_of(&placements, &[selected]), None);
 }
@@ -109,7 +110,7 @@ fn a_model_with_no_parts_beneath_it_draws_nothing() {
 #[test]
 fn a_models_outline_is_centred_where_its_gizmo_stands() {
     let selected = model_holding(3);
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     for (index, &referent) in selected.parts().iter().enumerate() {
         placements.insert(referent, cube(Vec3::splat(index as f32 * 7.0)));
     }
@@ -124,14 +125,14 @@ fn a_models_outline_is_centred_where_its_gizmo_stands() {
 
 #[test]
 fn nothing_selected_anchors_nothing() {
-    let placements = HashMap::new();
+    let placements = FastMap::default();
     assert_eq!(anchor_of(&placements, &[]), None);
 }
 
 #[test]
 fn a_single_parts_anchor_is_its_own_centre_and_rotation() {
     let model = Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(Ref::new(1), placement(model));
 
     let anchor = anchor_of(&placements, &[part(1)]).unwrap();
@@ -143,7 +144,7 @@ fn a_single_parts_anchor_is_its_own_centre_and_rotation() {
 /// still get exactly one gizmo, at the first one in selection order.
 #[test]
 fn several_parts_anchor_at_the_first_one_in_selection_order() {
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(Ref::new(1), placement(Mat4::from_translation(Vec3::X)));
     placements.insert(Ref::new(2), placement(Mat4::from_translation(Vec3::Y)));
     placements.insert(Ref::new(3), placement(Mat4::from_translation(Vec3::Z)));
@@ -159,7 +160,7 @@ fn several_parts_anchor_at_the_first_one_in_selection_order() {
 #[test]
 fn a_model_anchors_on_the_first_part_beneath_it() {
     let selected = model_holding(2);
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(
         selected.parts()[0],
         placement(Mat4::from_translation(Vec3::X)),
@@ -177,7 +178,7 @@ fn a_model_anchors_on_the_first_part_beneath_it() {
 /// search skips it for the next one that does have something.
 #[test]
 fn a_referent_with_no_placement_is_skipped_rather_than_hiding_the_gizmo() {
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(Ref::new(2), placement(Mat4::from_translation(Vec3::X)));
 
     let anchor = anchor_of(&placements, &[part(1), part(2)]).unwrap();
@@ -186,7 +187,7 @@ fn a_referent_with_no_placement_is_skipped_rather_than_hiding_the_gizmo() {
 
 #[test]
 fn a_selection_with_no_placement_at_all_anchors_nothing() {
-    let placements = HashMap::new();
+    let placements = FastMap::default();
     assert_eq!(anchor_of(&placements, &[part(1), part(2)]), None);
 }
 
@@ -212,7 +213,7 @@ fn a_part_with_parts_under_it_keeps_its_own_oriented_box() {
     // Turned an eighth of a turn: a box around the two of them would be both
     // wider than the part and square to the world rather than to the part.
     let turned = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_4);
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(handle, placement(turned));
     placements.insert(sight, cube(Vec3::new(9.0, 0.0, 0.0)));
 
@@ -234,7 +235,7 @@ fn a_model_and_a_part_inside_it_draw_one_box() {
     let inside: Vec<Ref> = crate::pick::parts_of(&dom, &database, model).collect();
 
     let selected = crate::pick::selection(&dom, &database, &[model, inside[0]]);
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     for (index, &referent) in inside.iter().enumerate() {
         placements.insert(referent, cube(Vec3::new(index as f32 * 6.0, 0.0, 0.0)));
     }
@@ -347,7 +348,7 @@ fn a_model_nested_in_a_model_is_spanned_by_the_outer_ones_box() {
     let deep = dom.new_instance("Part", "Handle", Some(inner));
     let database = ReflectionDatabase::embedded();
 
-    let mut placements = HashMap::new();
+    let mut placements = FastMap::default();
     placements.insert(near, cube(Vec3::new(-3.0, 0.0, 0.0)));
     placements.insert(deep, cube(Vec3::new(9.0, 0.0, 0.0)));
 

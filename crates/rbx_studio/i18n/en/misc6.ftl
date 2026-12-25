@@ -78,3 +78,4 @@ misc6-pivot-snap-off-tooltip = Snap (off) — the pivot jumps to corners, edges 
 misc6-pivot-reset = Reset
 misc6-pivot-nothing = select a part or a model
 misc6-pivot-reset-tooltip = Reset — the pivot back to the centre of the bounding box
+misc6-twins-repaired = Fixed { $count } asset ids that disagreed with their Content twin (Studio won't open a place like that), first { $first }. Save or publish to keep the fix.

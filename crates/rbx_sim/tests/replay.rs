@@ -254,3 +254,23 @@ fn a_run_with_slow_frames_replays() {
     let replay = replay_all(recording);
     assert_eq!(replay.frame(), frames);
 }
+
+/// Stop takes the recording out of the session rather than copying it:
+/// it replays like a copy would, and the session keeps no second one.
+#[test]
+fn a_taken_recording_replays_and_leaves_none_behind() {
+    let mut session = Session::new(fixture("combat.rbxlx")).unwrap();
+    session.record(7);
+    session.start();
+    session.join("Builder", 1, Some(uneven_avatar())).unwrap();
+    for _ in 0..60 {
+        session.step();
+    }
+    let copied = session.recording().expect("recorded");
+    let taken = session.take_recording().expect("recorded");
+    assert_eq!(taken.blobs, copied.blobs);
+    assert_eq!(taken.frames.len(), copied.frames.len());
+    assert!(session.recording().is_none());
+    session.shutdown();
+    replay_all(taken);
+}

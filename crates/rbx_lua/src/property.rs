@@ -4,13 +4,17 @@
 mod aliases;
 pub mod clock;
 pub(crate) mod from_lua;
+mod limits;
 pub(crate) mod pseudo;
 pub(crate) mod to_lua;
+mod unset;
 
 use mlua::{Lua, Result, Value};
 use rbx_dom::{Content, Ref, Variant};
 
 use crate::ctx::Ctx;
+use crate::description;
+use unset::{engine_default, zero_of};
 
 pub(crate) fn missing_instance() -> mlua::Error {
     mlua::Error::runtime("instance has been destroyed")
@@ -68,64 +72,21 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
             .enum_name(&value_type, 0)
             .map(|_| Variant::Enum(0))
     };
+    // A model whose `PrimaryPart` was moved out of it has none.
+    if name == "PrimaryPart" {
+        if let Some(Variant::Ref(part)) = &stored {
+            if !crate::instance::tree::is_ancestor_of(&ctx.dom(), referent, *part) {
+                return Ok(Some(Value::Nil));
+            }
+        }
+    }
+    if stored.is_none() && ctx.holds_game(referent, name) {
+        return crate::game::LuaGame::shared(lua, ctx).map(Some);
+    }
     let Some(stored) = stored.or_else(|| zero_of(&value_type)).or_else(enum_zero) else {
         return Ok(Some(Value::Nil));
     };
     to_lua::variant_to_lua(lua, ctx, name, &value_type, &stored).map(Some)
-}
-
-/// What real Studio 0.749 reads for a property a fresh instance has no
-/// recorded default for, where that isn't its type's zero or its enum's
-/// item 0 (measured in its Command Bar).
-fn engine_default(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
-    use rbx_dom::UDim;
-    let database = ctx.database();
-    let is = |base: &str| database.is_subclass_of(class, base);
-    let item =
-        |enum_name: &str, item: &str| database.enum_value(enum_name, item).map(Variant::Enum);
-    match name {
-        // BrickColor 1, "White": a player on no team.
-        "TeamColor" if is("Player") => Some(Variant::BrickColor(1)),
-        "CollisionFidelity" if is("TriangleMeshPart") => item("CollisionFidelity", "Box"),
-        "FloorMaterial" if is("Humanoid") => item("Material", "Air"),
-        "CornerRadius" if is("UICorner") => Some(Variant::UDim(UDim {
-            scale: 0.0,
-            offset: 8,
-        })),
-        "SortType" if is("AudioSearchParams") => item("AudioSortType", "Relevance"),
-        "AudioSubType" if is("AudioSearchParams") => item("AudioSubType", "Music"),
-        "AvatarType" if is("AvatarBodyRules") => item("GameAvatarType", "R15"),
-        "AdShape" if is("AdGui") => item("AdShape", "HorizontalRectangle"),
-        "PreferredTextSize" if is("GuiService") => item("PreferredTextSize", "Medium"),
-        _ => None,
-    }
-}
-
-/// The zero value of a property type, where it has an obvious one.
-fn zero_of(value_type: &str) -> Option<Variant> {
-    use rbx_dom::{CFrameData, Vector2Data, Vector3Data};
-    let origin = Vector3Data {
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    };
-    Some(match value_type {
-        "Vector2" => Variant::Vector2(Vector2Data { x: 0.0, y: 0.0 }),
-        "Vector3" => Variant::Vector3(origin),
-        "CFrame" => Variant::CFrame(CFrameData {
-            position: origin,
-            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        }),
-        "float" => Variant::Float32(0.0),
-        "double" => Variant::Float64(0.0),
-        "int" => Variant::Int32(0),
-        "int64" => Variant::Int64(0),
-        "bool" => Variant::Bool(false),
-        "string" => Variant::String(String::new()),
-        // An asset nothing set (`Decal.ColorMapContent`): `Content.none`.
-        "Content" => Variant::Content(rbx_dom::Content::None),
-        _ => return None,
-    })
 }
 
 /// `Instance:ResetPropertyToDefault`: drops what the instance stores for
@@ -157,9 +118,43 @@ pub(crate) fn reset(ctx: &Ctx, referent: Ref, name: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// Refuses a script's write to a property the dump tags `ReadOnly`
+/// (`part.Mass = 5`), in Roblox's words. The engine's own writes don't come
+/// through here.
+pub(crate) fn refuse_read_only(ctx: &Ctx, class: &str, name: &str) -> Result<()> {
+    match ctx.database().resolve_property(class, name) {
+        Some(found) if found.tags.iter().any(|tag| tag == "ReadOnly") => {
+            Err(mlua::Error::runtime(format!(
+                "Unable to assign property {}. Property is read only",
+                found.name
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Writes a property, returning `Ok(false)` when the class has no such member.
 pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
-    ctx.script_write(referent, || write(ctx, referent, name, value))
+    let (before, piece) = {
+        let dom = ctx.dom();
+        let piece = description::property(&dom, referent, name);
+        (description::link(&dom, referent), piece)
+    };
+    let done = ctx.script_write(referent, name, || write(ctx, referent, name, value))?;
+    if let Some(piece) = piece {
+        let mut dom = ctx.dom_mut();
+        description::property_wrote(&mut dom, piece, &mut |dom, r| ctx.remove(dom, r));
+    }
+    if let Some(before) = before {
+        let mut dom = ctx.dom_mut();
+        // Its `BodyPart` may be another now: both follow.
+        let after = description::link(&dom, referent);
+        description::child_changed(&mut dom, before);
+        if let Some(after) = after.filter(|after| *after != before) {
+            description::child_changed(&mut dom, after);
+        }
+    }
+    Ok(done)
 }
 
 fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
@@ -208,9 +203,19 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
         (descriptor.value_type.clone(), key, existing)
     };
 
+    // `game` is no DOM node a `Variant` could name (`ObjectValue.Value =
+    // game`): the context remembers who points at it.
+    let is_class = ctx.database().class(&value_type).is_some();
+    let to_game = value_type == "Instance"
+        && matches!(value, Value::UserData(data) if data.is::<crate::game::LuaGame>());
+    if is_class {
+        ctx.point_at_game(referent, name, to_game);
+    }
+    let cleared = to_game || value.is_nil();
+
     // `Variant` has no null reference: clearing an object property (`Adornee
     // = nil`, `PrimaryPart = nil`) erases the entry, which reads back as nil.
-    if value.is_nil() && ctx.database().class(&value_type).is_some() {
+    if cleared && is_class {
         if existing.is_some() {
             ctx.dom_mut()
                 .remove_property(referent, &key)
@@ -219,7 +224,11 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
         return Ok(true);
     }
     let variant = from_lua::lua_to_variant(ctx, name, &value_type, value)?;
-    let variant = keep_representation(existing.as_ref(), clamp_size(ctx, referent, name, variant));
+    limits::refuse(ctx, referent, name, &variant)?;
+    let variant = keep_representation(
+        existing.as_ref(),
+        limits::settle(ctx, referent, name, variant),
+    );
     // Writing the default an instance doesn't store (`part.Anchored =
     // part.Anchored` on a fresh part) changes nothing either, but storing it
     // would log a change and mark the place unsaved.
@@ -236,27 +245,6 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
             .map_err(|error| mlua::Error::runtime(error.to_string()))?;
     }
     Ok(true)
-}
-
-/// A part's `Size` as Roblox stores it: each axis within [0.001, 2048].
-fn clamp_size(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> Variant {
-    let Variant::Vector3(size) = variant else {
-        return variant;
-    };
-    let part = matches!(name, "Size" | "size")
-        && ctx
-            .dom()
-            .get_or_destroyed(referent)
-            .is_some_and(|i| ctx.database().is_subclass_of(i.class(), "BasePart"));
-    if !part {
-        return variant;
-    }
-    let axis = |v: f32| v.clamp(0.001, 2048.0);
-    Variant::Vector3(rbx_dom::Vector3Data {
-        x: axis(size.x),
-        y: axis(size.y),
-        z: axis(size.z),
-    })
 }
 
 /// A ContentId and its `Content` twin (`TextureID` and `TextureContent`)
@@ -298,12 +286,8 @@ fn twin_write(
 fn keep_representation(existing: Option<&Variant>, value: Variant) -> Variant {
     match (existing, &value) {
         (Some(Variant::Color3uint8 { .. }), Variant::Color3(color)) => {
-            let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            Variant::Color3uint8 {
-                r: channel(color.r),
-                g: channel(color.g),
-                b: channel(color.b),
-            }
+            let [r, g, b] = limits::part_color(color);
+            Variant::Color3uint8 { r, g, b }
         }
         (Some(Variant::Float64(_)), Variant::Float32(v)) => Variant::Float64(*v as f64),
         (Some(Variant::Float32(_)), Variant::Float64(v)) => Variant::Float32(*v as f32),

@@ -12,19 +12,25 @@
 //! [`Rebuild`] end in a reload.
 
 mod pending;
+mod posed;
 
 use rbx_assets::AssetRef;
 use rbx_dom::{Change, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+use super::join::{undress, Dressing, Painter};
 use super::Headless;
 use crate::capture::Offscreen;
 use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touched};
 use crate::load::{Loaded, Resident, Toggles};
 use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
-use crate::view::View;
 use pending::Pending;
+
+/// How many patches may wait for a frame to carry them. The buffer each write
+/// went through is only let go by a submission after it, and a game running
+/// behind a hidden window is patched sixty times a second with no frame drawn.
+const PATCHES_PER_SUBMIT: u32 = 30;
 
 impl Headless {
     /// Brings the picture in line with `dom` for every instance `changes`
@@ -45,8 +51,15 @@ impl Headless {
     /// before hitting such a change is simply overtaken by the rebuild.
     pub fn apply_changes(&mut self, dom: &WeakDom, changes: &[Change]) -> Result<Applied, String> {
         let touched = fold(changes);
-        let known_layers = self.loaded.scene().materials().layers();
-        let mut patcher = Patcher {
+        let ran = self.patcher(dom).run(&touched);
+        self.patched(dom, ran)
+    }
+
+    fn patcher<'a>(&'a mut self, dom: &'a WeakDom) -> Patcher<'a> {
+        let known_layers = self
+            .offscreen
+            .with_renderer(|renderer, _, _| renderer.material_layers());
+        Patcher {
             dom,
             database: &self.database,
             roles: &mut self.roles,
@@ -55,13 +68,29 @@ impl Headless {
             landed: &mut self.landed,
             offscreen: &mut self.offscreen,
             toggles: self.toggles,
-            view: &self.view,
             known_layers,
             gui_owed: &mut self.gui_owed,
+            dressing: &mut self.dressing,
             pending: Pending::default(),
-        };
-        match patcher.run(&touched) {
+            above: None,
+        }
+    }
+
+    /// What a patch that ran (`ran`) leaves to do: the new extent taken
+    /// up, or the reload it could not do without.
+    fn patched(
+        &mut self,
+        dom: &WeakDom,
+        ran: Result<Option<Bounds>, Rebuild>,
+    ) -> Result<Applied, String> {
+        match ran {
             Ok(bounds) => {
+                self.redress();
+                self.unsent += 1;
+                if self.unsent >= PATCHES_PER_SUBMIT {
+                    self.unsent = 0;
+                    self.offscreen.with_renderer(|_, _, queue| queue.submit([]));
+                }
                 if let Some(bounds) = bounds {
                     // The controller reads these every tick; unlike a reload,
                     // nothing about the camera is started over for them.
@@ -91,7 +120,6 @@ struct Patcher<'a> {
     resident: &'a mut Resident,
     offscreen: &'a mut Offscreen,
     toggles: Toggles,
-    view: &'a View,
     /// Assets the next swap-in folds into the picture: where an edit names
     /// one the session already holds, it is filed here as if it had just
     /// landed, since no fetch will ever land it.
@@ -103,7 +131,11 @@ struct Patcher<'a> {
     known_layers: usize,
     /// Set where the GUI passes are owed a rebuild, see `Headless::gui_owed`.
     gui_owed: &'a mut bool,
+    /// Filled where clothing is owed a join, see `Headless::dressing`.
+    dressing: &'a mut Dressing,
     pending: Pending,
+    /// What `posed::Patcher::above` last answered, and for which parent.
+    above: Option<(Option<Ref>, bool)>,
 }
 
 impl Patcher<'_> {
@@ -130,12 +162,41 @@ impl Patcher<'_> {
         if let Some(frame) = parents
             .into_iter()
             .flatten()
-            .find(|&parent| in_viewport_frame(dom, self.database, parent))
+            .find_map(|parent| viewport_frame(dom, self.database, parent))
         {
-            self.gui_changed(Some(frame), !touched.structural);
+            // A game animating what a frame shows only moves its parts and
+            // writes its joints and humanoids: the parts are put where they
+            // stand, the rest draws nothing, the way it doesn't in the
+            // workspace either. Nothing in a frame is in the workspace.
+            match dom.get(referent).filter(|_| !touched.structural) {
+                Some(instance) => match Role::of(self.database, instance.class()) {
+                    Role::Part if touched.moved => {
+                        self.pending.reposed.push((frame, referent));
+                        return Ok(());
+                    }
+                    Role::Inert if instance.class() == "Camera" => {
+                        self.pending.reposed.push((frame, referent));
+                        return Ok(());
+                    }
+                    Role::Inert if instance.class() != "FaceControls" => return Ok(()),
+                    _ => self.gui_changed(Some(frame), true),
+                },
+                None => self.gui_changed(Some(frame), !touched.structural),
+            }
         }
         if dom.get(referent).is_none() {
             return self.forget(referent);
+        }
+        if touched.posed
+            && self
+                .roles
+                .get(referent)
+                .is_some_and(|k| k.role == Role::Inert)
+        {
+            return Ok(());
+        }
+        if touched.moved && self.still_a_part(referent) {
+            return self.move_part(referent);
         }
         if !touched.structural {
             return self.present(referent, true);
@@ -232,7 +293,20 @@ impl Patcher<'_> {
             },
         );
         match role {
-            Role::Part => self.sync_part(referent, with_children),
+            Role::Part => {
+                // A limb new to a model that already wears something: the
+                // garments were joined to the limbs it had then, and the
+                // template may have landed while nothing was drawn with it,
+                // so nothing else would ever dress this one.
+                let dressed = dom.parent(referent).filter(|&model| {
+                    reshaped && crate::textures::clothing::Wardrobe::of(dom, model).is_some()
+                });
+                if let Some(model) = dressed {
+                    self.dressing.models.insert(model);
+                    self.dressing.limbs.insert(referent);
+                }
+                self.sync_part(referent, with_children)
+            }
             Role::Face => self.sync_face(referent),
             Role::Light => {
                 let holder = self.light_holder(dom.parent(referent));
@@ -290,9 +364,9 @@ impl Patcher<'_> {
             // A rig joint whose `C0`/`C1` moved moves the rest its skinned
             // meshes bind against.
             Role::Inert => {
-                let scene = self.loaded.scene_mut();
-                if scene.resync_joint(self.dom, self.database, referent) {
-                    self.pending.parts = true;
+                let scene = self.loaded.scene();
+                if let Some(model) = scene.rig_of(self.dom, self.database, referent) {
+                    self.pending.rigs.insert(model);
                 }
                 if instance.class() == "FaceControls" {
                     if let Some(part) = dom.parent(referent) {
@@ -330,6 +404,10 @@ impl Patcher<'_> {
         };
         match known.role {
             Role::Part => {
+                if !self.loaded.drop_faces(referent).is_empty() {
+                    undress(self.offscreen, referent);
+                }
+                self.dressing.limbs.remove(&referent);
                 let dropped = self.loaded.scene_mut().remove_part(referent);
                 self.render_part(referent, &PartSync::gone(dropped));
                 self.pending.parts = true;
@@ -337,7 +415,7 @@ impl Patcher<'_> {
             }
             Role::Face => {
                 self.offscreen
-                    .with_renderer(|renderer, _, _| renderer.remove_face(referent));
+                    .with_renderer(|renderer, _, _| renderer.remove_face((referent, 0)));
                 if let Some(parent) = known.parent {
                     self.loaded.replan_faces(self.dom, self.database, parent);
                 }
@@ -398,13 +476,19 @@ impl Patcher<'_> {
     /// Re-derives one part and rewrites its records; with `with_children`,
     /// re-reads everything drawn on, at or from it as well.
     fn sync_part(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
-        let sync = self.loaded.scene_mut().resync_part(
-            self.dom,
-            self.database,
-            referent,
-            self.known_layers,
-            &self.resident.unions,
-        )?;
+        let sync = match self.resync_part(referent) {
+            // A material the place had not used yet: the arrays take one
+            // more layer, rather than the whole scene being rebuilt for it.
+            Err(Rebuild::Asset) if self.loaded.scene().materials().layers() > self.known_layers => {
+                let catalog = self.loaded.scene().materials();
+                self.known_layers = self.offscreen.with_renderer(|renderer, device, queue| {
+                    renderer.hold_materials(device, queue, catalog);
+                    renderer.material_layers()
+                });
+                self.resync_part(referent)?
+            }
+            sync => sync?,
+        };
         if !self.render_part(referent, &sync) {
             return Err(Rebuild::Asset);
         }
@@ -414,17 +498,69 @@ impl Patcher<'_> {
         // draws right away, but only this keeps it from staying a box
         // forever.
         self.request_assets_of(referent);
+        self.placed(referent, with_children)
+    }
+
+    /// Whether `referent` was a part last time and still hangs where it
+    /// did: only then is a move nothing but a move.
+    fn still_a_part(&self, referent: Ref) -> bool {
+        self.roles.get(referent).is_some_and(|known| {
+            known.role == Role::Part && known.parent == self.dom.parent(referent)
+        })
+    }
+
+    /// A part the batch only moved: put where it stands now, with what
+    /// hangs off it, and no more. Anything but a plain box takes the full
+    /// [`Patcher::present`].
+    fn move_part(&mut self, referent: Ref) -> Result<(), Rebuild> {
+        let moved = self
+            .loaded
+            .scene_mut()
+            .move_part(self.dom, self.database, referent);
+        let Some(sync) = moved else {
+            return self.present(referent, true);
+        };
+        if !self.render_part(referent, &sync) {
+            return Err(Rebuild::Asset);
+        }
+        self.placed(referent, true)
+    }
+
+    /// What follows a part to where it stands now.
+    fn placed(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
         // Keeps the decor plan's idea of where this part's own `Decal`s
         // project in step with where it actually stands now, the way
         // `render_part` just kept the GPU in step, without it, a decal
         // image landing later would re-assemble at the placement this
         // part had when the file was read.
         self.loaded.replan_faces(self.dom, self.database, referent);
+        self.follow(referent, with_children, None)
+    }
+
+    /// What follows a part to where it stands now, its own faces' plan
+    /// aside. `faces` are its faces as they now project, where the caller
+    /// already has them.
+    fn follow(
+        &mut self,
+        referent: Ref,
+        with_children: bool,
+        faces: Option<MovedFaces>,
+    ) -> Result<(), Rebuild> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
-        for canvas in self.loaded.scene().adorning(self.dom, referent) {
-            self.pending.spaces.root(canvas);
+        let scene = self.loaded.scene();
+        if faces.is_some() {
+            // Those hung off what the part is in, `Patcher::above` saw to.
+            (self.pending.hung).extend(scene.hanging_off(referent));
+        } else {
+            for canvas in scene.adorning(self.dom, referent) {
+                if with_children {
+                    self.pending.hung.insert(canvas);
+                } else {
+                    self.pending.spaces.root(canvas);
+                }
+            }
         }
         // A 3D adornment is placed against the part it adorns in the same
         // way, and its geometry is worked out once at plan time rather than
@@ -433,7 +569,7 @@ impl Patcher<'_> {
             self.pending.effect(crate::scene::EffectKind::Adornments);
         }
         if with_children {
-            self.sync_children(referent)?;
+            self.sync_children(referent, faces)?;
         }
         Ok(())
     }
@@ -468,7 +604,7 @@ impl Patcher<'_> {
                     .is_some_and(|part| Role::of(self.database, part.class()) == Role::Part)
             })
             .collect();
-        for part in wearers {
+        for &part in &wearers {
             self.sync_part(part, false)?;
         }
         // The garments' images belong to no part's own plan, so no part's
@@ -482,7 +618,9 @@ impl Patcher<'_> {
             self.loaded.also_wants(&images);
             self.resident.images(&images);
         }
-        self.pending.clothing = true;
+        // By now their old cuts are out of the plan the join paints from.
+        self.dressing.models.insert(model);
+        self.dressing.limbs.extend(wearers);
         Ok(())
     }
 
@@ -518,17 +656,49 @@ impl Patcher<'_> {
         }
     }
 
-    fn sync_children(&mut self, referent: Ref) -> Result<(), Rebuild> {
+    fn sync_children(&mut self, referent: Ref, faces: Option<MovedFaces>) -> Result<(), Rebuild> {
         let dom = self.dom;
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
+        // Clothing cut onto a limb hangs off no child of it.
+        let moved = faces.is_some();
+        if self.toggles.textures {
+            match &faces {
+                Some(moved) => {
+                    for (reference, face) in &moved.cuts {
+                        self.painter().repaint(reference, face);
+                    }
+                }
+                None => {
+                    for (reference, face) in self.loaded.cuts_on(referent) {
+                        self.painter().paint(&reference, &face);
+                    }
+                }
+            }
+        }
+        let mut faces = faces.map(|moved| moved.own);
+        // `sync_part` has just replanned this part's faces, so its decals
+        // only need projecting again, from one reading of the lot.
         for &child in instance.children() {
-            let Some(instance) = dom.get(child) else {
-                continue;
+            // What it was when the picture last had it, which its class
+            // settles for good: next to every child of a moving part is a
+            // joint or an attachment, told apart by one look.
+            let role = match self.roles.get(child) {
+                Some(known) => known.role,
+                None => match dom.get(child) {
+                    Some(instance) => Role::of(self.database, instance.class()),
+                    None => continue,
+                },
             };
-            match Role::of(self.database, instance.class()) {
-                Role::Face => self.sync_face(child)?,
+            match role {
+                Role::Face => {
+                    let faces = faces.get_or_insert_with(|| match self.toggles.textures {
+                        true => self.faces_of(referent),
+                        false => Vec::new(),
+                    });
+                    self.project_face(child, faces, moved)?
+                }
                 // A part that held lights moved: they're read off the parts
                 // that hold lights alone, not the whole workspace.
                 Role::Light if self.loaded.holds_lights(referent) => {
@@ -540,7 +710,9 @@ impl Patcher<'_> {
                     self.pending.attachment();
                     self.attachment_moved(child, referent);
                 }
-                Role::Gui => self.pending.spaces.root(child),
+                Role::Gui => {
+                    self.pending.hung.insert(child);
+                }
                 _ => {}
             }
         }
@@ -574,7 +746,7 @@ impl Patcher<'_> {
                         .filter(|image| !resolved.images.contains_key(image)),
                 ),
         );
-        self.resident.images(&wanted.maps);
+        self.resident.material_maps(&wanted.maps);
         self.resident.bytes(&wanted.unions);
         for references in [wanted.meshes, wanted.unions, wanted.images, wanted.maps] {
             self.loaded.also_wants(&references);
@@ -586,6 +758,16 @@ impl Patcher<'_> {
         self.offscreen.with_renderer(|renderer, device, queue| {
             renderer.sync_part(device, queue, resolved, referent, sync)
         })
+    }
+
+    fn resync_part(&mut self, referent: Ref) -> Result<PartSync, Rebuild> {
+        self.loaded.scene_mut().resync_part(
+            self.dom,
+            self.database,
+            referent,
+            self.known_layers,
+            &self.resident.unions,
+        )
     }
 
     /// Re-projects one `Decal`/`Texture` onto its part as the scene now
@@ -610,45 +792,75 @@ impl Patcher<'_> {
         if let Some(parent) = painted {
             self.loaded.replan_faces(dom, self.database, parent);
         }
-        let face = painted.and_then(|parent| {
-            let scene = self.loaded.scene();
-            let (placement, mesh) = match scene.placement_of(parent) {
-                Some(placement) => (placement, None),
-                None => scene.decal_mesh(parent).map(|(p, mesh)| (p, Some(mesh)))?,
-            };
-            textures::faces(dom, self.database, parent, &placement)
-                .into_iter()
-                .find(|(_, face)| face.referent == referent)
-                .map(|(reference, face)| (reference, textures::FaceInstance { mesh, ..face }))
-        });
+        let faces = painted.map_or_else(Vec::new, |parent| self.faces_of(parent));
+        self.project_face(referent, &faces, false)
+    }
+
+    /// Every face `part` projects, where the scene now draws it: what
+    /// [`Patcher::project_face`] picks each of its decals out of, worked
+    /// out once for a part whose decals all moved with it.
+    fn faces_of(&self, part: Ref) -> Vec<(AssetRef, textures::FaceInstance)> {
+        let scene = self.loaded.scene();
+        let standing = match scene.placement_of(part) {
+            Some(placement) => Some((placement, None)),
+            None => scene.decal_mesh(part).map(|(p, mesh)| (p, Some(mesh))),
+        };
+        let Some((placement, mesh)) = standing else {
+            return Vec::new();
+        };
+        textures::faces(self.dom, self.database, part, &placement)
+            .into_iter()
+            .map(|(reference, face)| (reference, textures::FaceInstance { mesh, ..face }))
+            .collect()
+    }
+
+    fn painter(&mut self) -> Painter<'_> {
+        Painter {
+            loaded: self.loaded,
+            resident: self.resident,
+            offscreen: self.offscreen,
+        }
+    }
+
+    /// Puts `referent`'s entry of `faces` on the GPU, or takes its
+    /// projection out when it has none. `moved` where going along with the
+    /// part is all it did.
+    fn project_face(
+        &mut self,
+        referent: Ref,
+        faces: &[(AssetRef, textures::FaceInstance)],
+        moved: bool,
+    ) -> Result<(), Rebuild> {
+        let face = (faces.iter()).find(|(_, face)| face.id() == (referent, 0));
         let Some((reference, face)) = face else {
             self.offscreen
-                .with_renderer(|renderer, _, _| renderer.remove_face(referent));
+                .with_renderer(|renderer, _, _| renderer.remove_face((referent, 0)));
             return Ok(());
         };
-        let resolved = self.loaded.scene().resolved_file_meshes();
-        let synced = self.offscreen.with_renderer(|renderer, device, _| {
-            renderer.sync_face(device, &reference, &face, resolved)
-        });
-        if !synced && !self.resident.image_failed(&reference) {
-            self.loaded.also_wants(std::slice::from_ref(&reference));
-            self.resident.images(std::slice::from_ref(&reference));
+        match moved {
+            true => self.painter().repaint(reference, face),
+            false => self.painter().paint(reference, face),
         }
         Ok(())
     }
 }
 
+/// The faces of a part that only moved, as they project now.
+struct MovedFaces {
+    /// Its own decals, on the mesh it is drawn as, if it is.
+    own: Vec<(AssetRef, textures::FaceInstance)>,
+    /// The clothing cut onto it.
+    cuts: Vec<(AssetRef, textures::FaceInstance)>,
+}
+
 /// Whether `referent` is a `ViewportFrame` or sits somewhere under one.
-fn in_viewport_frame(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool {
+fn viewport_frame(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> Option<Ref> {
     let mut current = Some(referent);
     while let Some(at) = current {
-        let Some(instance) = dom.get(at) else {
-            return false;
-        };
-        if database.is_subclass_of(instance.class(), "ViewportFrame") {
-            return true;
+        if database.is_subclass_of(dom.get(at)?.class(), "ViewportFrame") {
+            return Some(at);
         }
         current = dom.parent(at);
     }
-    false
+    None
 }

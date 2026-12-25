@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use gpui_kit::RenderImage;
 
-pub(crate) use import::{import, translate, Prepared};
+pub(crate) use import::{bounds, import, translate, Prepared};
 pub(crate) use local::add_pack;
 
 /// Every request names the app, as Poly Haven's API terms ask, and nothing

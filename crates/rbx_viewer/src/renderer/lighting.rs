@@ -1,9 +1,12 @@
 //! The lighting uniform: [`crate::lighting::Lighting`] plus the moving camera,
 //! packed the way `lighting.wgsl` reads it.
 
+mod lean;
 mod local;
 
-pub(super) use local::{buffer as local_lights_buffer, nearest, write as local_lights_write};
+pub(super) use local::{
+    buffer as local_lights_buffer, nearest, reaching, write as local_lights_write,
+};
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -83,8 +86,8 @@ pub(super) struct LightingRaw {
     /// over. The buffer itself is never empty (see [`local`]), so the count is
     /// the only thing that tells an unlit scene apart from a lit one.
     locals: [f32; 4],
-    /// The quality knobs the shading itself reads. x: spare, the render
-    /// distance culls on the CPU alone. y: 1 where the environment terms sample the probe, 0 where they fall back
+    /// The quality knobs the shading itself reads. x: 1 at the lean levels,
+    /// one projection a material and no normal map. y: 1 where the environment terms sample the probe, 0 where they fall back
     /// to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
     /// reflects the scene (see `water.wgsl`).
     quality: [f32; 4],
@@ -107,6 +110,8 @@ pub(super) struct LightingRaw {
     /// is in use, 0 where every surface counts as open to the sky; then one
     /// over its extent.
     sky_grid: [[f32; 4]; 2],
+    /// What is the same for a whole frame, for the lean levels' shaders.
+    lean: lean::LeanRaw,
 }
 
 impl LightingRaw {
@@ -163,7 +168,7 @@ impl LightingRaw {
                 0.0,
             ],
             quality: [
-                f32::from(u8::from(quality.low_end)),
+                f32::from(u8::from(quality.lean)),
                 f32::from(u8::from(quality.env_reflections)),
                 f32::from(u8::from(quality.water_waves)),
                 f32::from(u8::from(quality.water_reflections)),
@@ -179,7 +184,9 @@ impl LightingRaw {
             env_specular: [quality.env_specular, 0.0, 0.0, 0.0],
             indoor_ambient: vec4(lighting.indoor_ambient, 0.0),
             sky_grid: [[0.0; 4]; 2],
+            lean: lean::LeanRaw::zeroed(),
         }
+        .with_lean(lighting)
     }
 
     /// The same uniform, reading the sky grid `SkyGrid::update` placed.
@@ -203,16 +210,26 @@ fn fog(fog: &Fog) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
             color,
             decay,
             density,
-            offset,
             start,
             ..
         } => (
             [0.0, 0.0, 0.0, 1.0],
-            [start, 0.0, density, offset],
+            [start, 0.0, density, 0.0],
             vec4(color, 0.0),
-            vec4(decay, 0.0),
+            vec4(glare_falloff(decay), 0.0),
         ),
     }
+}
+
+/// How fast `Glare` falls off round the sun for a (linear) `Decay`, as the
+/// power of `(1 + cos) / 2` it follows: fitted in Studio 0.751 to nine greys
+/// at every angle to the sun.
+fn glare_falloff(decay: Vec3) -> Vec3 {
+    let falloff = |channel: f32| {
+        let encoded = crate::scene::linear_to_srgb(channel.clamp(0.0, 1.0));
+        0.633 * (50.0_f32.powf(1.0 - encoded) - 1.0)
+    };
+    Vec3::new(falloff(decay.x), falloff(decay.y), falloff(decay.z))
 }
 
 fn vec4(value: Vec3, w: f32) -> [f32; 4] {

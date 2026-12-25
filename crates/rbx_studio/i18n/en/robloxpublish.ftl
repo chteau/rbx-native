@@ -90,3 +90,5 @@ robloxpublish-tag-latest = LATEST
 robloxpublish-rename-label = Rename label
 robloxpublish-open = Open
 robloxpublish-restore-ellipsis = Restore…
+robloxpublish-new-command = Publish as New Experience
+robloxpublish-new-signed-out = Sign in with Roblox first (Settings › Account): only a signed-in account can create an experience.

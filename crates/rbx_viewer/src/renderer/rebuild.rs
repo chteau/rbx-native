@@ -30,7 +30,59 @@ use super::sun::Bodies;
 use super::translucent::Translucent;
 use super::{highlight, lighting, shadow, Renderer, World};
 
+/// The sky's pipelines while its images are still on their way.
+#[derive(Default)]
+pub(super) struct SkyReady {
+    sky: Option<wgpu::RenderPipeline>,
+    bodies: Option<wgpu::RenderPipeline>,
+}
+
 impl Renderer {
+    /// Compiles what will draw the sky, sun and moon whose images are still
+    /// downloading: compiled when they landed, it froze a frame of a view
+    /// already moving.
+    pub(crate) fn expect_sky(&mut self, device: &wgpu::Device) {
+        let (target, layout) = (self.target, &self.frame_layout);
+        self.sky_ready = SkyReady {
+            sky: (self.sky.is_none()).then(|| Skybox::pipeline(device, target, layout)),
+            bodies: (self.bodies.is_none()).then(|| Bodies::pipeline(device, target, layout)),
+        };
+    }
+
+    /// [`Renderer::expect_sky`] again for a new target, if it still waits.
+    pub(super) fn expect_sky_again(&mut self, device: &wgpu::Device) {
+        if self.sky_ready.sky.is_some() || self.sky_ready.bodies.is_some() {
+            self.expect_sky(device);
+        }
+    }
+
+    /// How many material layers the texture arrays hold: an instance on a
+    /// layer past this samples nothing.
+    pub(crate) fn material_layers(&self) -> usize {
+        self.materials.layers()
+    }
+
+    /// Brings the material arrays in line with `catalog` alone, for an edit
+    /// that named a material the place had not used: every layer already
+    /// held is copied across on the GPU, so this costs one layer's upload,
+    /// not the rebuild of the whole scene.
+    pub(crate) fn hold_materials(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        catalog: &crate::scene::Catalog,
+    ) {
+        if !self.materials.holds(catalog) {
+            self.materials = self.materials.rebuilt(
+                device,
+                queue,
+                &self.material_layout,
+                catalog,
+                &self.quality,
+            );
+        }
+    }
+
     /// Rebuilds every scene-derived piece of GPU state from `world`, at the
     /// quality level already set, keeping everything [`Renderer::new`] would
     /// have built identically, see the module doc for which is which. Mirrors
@@ -111,13 +163,13 @@ impl Renderer {
                 Some(sky)
             }
             (None, Some(panels)) => Some(Skybox::new(
-                device,
-                queue,
+                (device, queue),
                 self.target,
                 &self.frame_layout,
                 shared,
                 panels,
                 &quality,
+                self.sky_ready.sky.take(),
             )),
             (_, None) => None,
         };
@@ -128,13 +180,13 @@ impl Renderer {
                 Some(bodies)
             }
             (_, discs) => Bodies::new(
-                device,
-                queue,
+                (device, queue),
                 self.target,
                 &self.frame_layout,
                 shared,
                 discs,
                 &quality,
+                self.sky_ready.bodies.take(),
             ),
         };
         self.stars = match (self.stars.take(), &decor.stars[..]) {
@@ -153,6 +205,7 @@ impl Renderer {
         // with. Without this a full rebuild (an asset streaming in, a beam or
         // particle resolving) stripped every mesh part's outline and gizmo.
         self.refracting = scene.reads_behind();
+        self.cutouts = scene.cuts_out();
         self.selection.rebuild(device, scene.all_placements());
         // The same instances, but new `Part` records and new mesh uploads,
         // so the cue masks are rebuilt around them rather than kept.

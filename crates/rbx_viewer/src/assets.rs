@@ -23,7 +23,7 @@ use crate::load::Source;
 /// The ceiling it has to respect is the Open Cloud one, which the keyed asset
 /// route reports as `x-ratelimit-limit: 1000, 1000;w=60`: a thousand requests
 /// a minute, shared across every key an owner holds. A private asset costs one
-/// of those (the anonymous 401 and the CDN download are other hosts), and six
+/// of those (the CDN download is another host), and six
 /// workers turning them around in a few hundred milliseconds each sit just
 /// under that rate, so only a place with more than about a thousand private
 /// assets, or a second tool on the same key, crosses it. Roblox publishes no
@@ -57,12 +57,7 @@ impl AssetFetcher for CloudFetcher {
     fn fetch_id(&self, id: u64) -> Result<Vec<u8>, FetchError> {
         self.0
             .asset(id)
-            .map(|content| {
-                if content.signed {
-                    eprintln!("rbxview: asset {id} served signed in");
-                }
-                content.bytes
-            })
+            .map(|content| content.bytes)
             .map_err(|err| fetch_error(id, err))
     }
 

@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use rbx_terrain::mesh::Blend;
 use rbx_terrain::Material;
 
+use super::super::lean;
 use super::super::pipeline::{self, Surface, Target, TERRAIN_SHADER};
 use crate::scene::Slot;
 
@@ -93,7 +94,10 @@ pub(super) fn build(
     pipeline::surface(
         device,
         target,
-        &Surface::new("rbxview terrain", TERRAIN_SHADER, &layouts, &buffers),
+        &Surface {
+            lean: Some(lean::TERRAIN),
+            ..Surface::new("rbxview terrain", TERRAIN_SHADER, &layouts, &buffers)
+        },
     )
 }
 

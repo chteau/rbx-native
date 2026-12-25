@@ -18,7 +18,6 @@ misc4-reset = Restablecer
 
 # Ventana del editor
 misc4-assets-offline = { $count } activo(s) no están en caché y no se pueden obtener sin conexión. { $reason }.
-misc4-search = Buscar
 misc4-search-wally = Buscar en Wally
 misc4-layout-name-placeholder = Nombre del nuevo diseño
 misc4-rig-user-placeholder = UserId, p. ej. 156

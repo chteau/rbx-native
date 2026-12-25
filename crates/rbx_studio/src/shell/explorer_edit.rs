@@ -182,7 +182,9 @@ impl Shell {
         };
         if self.explorer_edit.hovered != next {
             self.explorer_edit.hovered = next;
-            cx.notify();
+            // Only the rows show it: notifying the shell rebuilt every dock
+            // and bar for each row the pointer crossed.
+            self.refresh_panels(&[super::layout::Panel::Explorer], cx);
         }
     }
 

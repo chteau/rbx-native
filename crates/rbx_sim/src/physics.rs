@@ -12,6 +12,7 @@
 //!   the `PhysicalProperties` docs give, done in a contact hook;
 //! - constraints and movers are in `constraints.rs`.
 
+mod bounce;
 mod character;
 mod constraints;
 pub(crate) mod mesh;
@@ -29,10 +30,11 @@ mod tests;
 mod union;
 mod warm;
 
-pub use warm::warm;
+pub(crate) use mesh::warm_mesh;
+pub(crate) use warm::warm_model;
+pub use warm::{warm, warm_storages, Warming};
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -42,6 +44,7 @@ use rbx_lua::server::{
     CollisionGroups, Physics, QueryFilter, QueryHit, QueryShape, TerrainOp, TerrainReply,
 };
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
@@ -192,6 +195,8 @@ pub struct Shared {
     pub(crate) gui: crate::gui::Gui,
     pub(crate) tools: crate::tools::Tools,
     pub(crate) teams: crate::teams::Teams,
+    /// What each `ViewportFrame` looks through, see [`crate::viewport_camera`].
+    pub(crate) viewport_cameras: crate::viewport_camera::ViewportCameras,
     /// `ParticleEmitter:Emit`/`Clear` calls not yet handed to a renderer.
     pub(crate) bursts: Vec<(Ref, crate::Burst)>,
     /// `ParticleEmitter2D:Emit`/`Clear` calls not yet taken.
@@ -202,8 +207,16 @@ pub struct Shared {
     /// `require(assetId)`'s modules, by asset id: a second require of the
     /// same id gets the same module (and so its cached result).
     pub(crate) modules: HashMap<u64, Ref>,
+    /// The assets scripts wait on whole: `require(assetId)`'s and the
+    /// animation providers'.
+    pub(crate) fetches: crate::jobs::Jobs,
     pub(crate) audio: crate::audio_api::Audio,
     pub(crate) terrain: crate::terrain::Terrain,
+    /// The fired `RocketPropulsion`s, each with whether it has reached its
+    /// target since.
+    pub(crate) rockets: HashMap<Ref, bool>,
+    /// Rockets that reached their target this frame, for `ReachedTarget`.
+    pub(crate) reached: Vec<Ref>,
 }
 
 /// What spatial queries read: the live DOM, the groups, the index.
@@ -231,10 +244,22 @@ impl Shared {
         });
     }
 
+    /// Reads the terrain again if an edit changed it (an edited place's,
+    /// where nothing hands this the changes as a run does).
+    pub(crate) fn sync_terrain(&mut self, dom: &WeakDom) {
+        match self.terrain.referent.filter(|t| dom.get(*t).is_some()) {
+            Some(terrain) => {
+                self.terrain.changed(dom, terrain);
+            }
+            None => self.terrain.load(dom),
+        }
+    }
+
     /// Takes note of `changes`, drained from the DOM's log (numbered from
     /// `first`), for the indexes kept up from its edits.
     pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[rbx_dom::Change]) {
         self.humanoids.note(dom, first, changes);
+        self.gui.note(dom, first, changes);
         if let Some(q) = &self.queries {
             q.spatial.borrow_mut().note(dom, q.db, first, changes);
         }
@@ -250,9 +275,44 @@ impl Shared {
     fn unbuilt_mass(&self, part: Ref) -> Option<f64> {
         let queries = self.queries.as_ref()?;
         let dom = queries.dom.try_borrow().ok()?;
-        let data = PartData::read(queries.db, dom.get(part)?)?;
-        Some(data.volume() * f64::from(data.physics[0]))
+        part_mass(&dom, queries.db, part)
     }
+}
+
+/// A part's volume times its density, read from the DOM.
+fn part_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f64> {
+    let data = PartData::read_in(dom, db, part)?;
+    if data.worn {
+        return Some(0.0);
+    }
+    Some(data.volume() * f64::from(data.physics[0]))
+}
+
+/// The mass of the assembly the DOM's joints put `part` in. An anchored
+/// assembly is immovable: its mass reads as inf. A massless part weighs
+/// nothing unless it is the root.
+fn assembly_mass(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Option<f64> {
+    let (parts, _) = crate::ownership::assembly_in_dom(dom, db, part);
+    let root = crate::joints::root_of(dom, db, &parts);
+    parts.iter().try_fold(0.0, |sum, &p| {
+        let data = PartData::read_in(dom, db, p)?;
+        if data.anchored {
+            return Some(f64::INFINITY);
+        }
+        if data.massless && Some(p) != root {
+            return Some(sum);
+        }
+        Some(sum + data.volume() * f64::from(data.physics[0]))
+    })
+}
+
+/// Gives scripts in Edit the masses a run works out before its world is
+/// built.
+pub fn serve_edit_masses() {
+    rbx_lua::set_edit_masses(rbx_lua::EditMasses {
+        part: |dom, db, part| mesh::unremembered(|| part_mass(dom, db, part)),
+        assembly: |dom, db, part| mesh::unremembered(|| assembly_mass(dom, db, part)),
+    });
 }
 
 /// An assembly's mass, centre of mass and inertia tensor about that
@@ -273,7 +333,7 @@ pub(crate) fn mass_props(
 ) -> Option<MassProps> {
     let data: Vec<PartData> = parts
         .iter()
-        .filter_map(|p| PartData::read(db, dom.get(*p)?))
+        .filter_map(|p| PartData::read_in(dom, db, *p))
         .collect();
     // All massless, the root alone weighs.
     let all_massless = data.iter().all(|d| d.massless);
@@ -316,7 +376,7 @@ pub(crate) fn mass_props(
 pub struct Bridge(pub Rc<RefCell<Shared>>);
 
 impl Bridge {
-    fn query<R>(&self, f: impl FnOnce(&Spatial, &CollisionGroups) -> R) -> Option<R> {
+    fn query<R>(&self, f: impl FnOnce(&Spatial, &WeakDom, &CollisionGroups) -> R) -> Option<R> {
         let (dom, db, groups, spatial, moved) = {
             let mut shared = self.0.borrow_mut();
             let moved = std::mem::take(&mut shared.moved);
@@ -333,18 +393,23 @@ impl Bridge {
         let mut spatial = spatial.borrow_mut();
         spatial.refresh(&dom, db, moved);
         let groups = groups.borrow();
-        Some(f(&spatial, &groups))
+        Some(f(&spatial, &dom, &groups))
     }
 }
 
 impl Bridge {
     /// Whether a query's filter lets it hit terrain.
     fn terrain_allowed(&self, filter: &QueryFilter) -> bool {
-        let shared = self.0.borrow();
-        shared
-            .terrain
-            .referent
-            .is_some_and(|t| filter.parts.contains(&t) == filter.include)
+        let (terrain, dom) = {
+            let shared = self.0.borrow();
+            let dom = shared.queries.as_ref().map(|q| q.dom.clone());
+            match (shared.terrain.referent, dom) {
+                (Some(terrain), Some(dom)) => (terrain, dom),
+                _ => return false,
+            }
+        };
+        let named = filter.names(&dom.borrow(), terrain);
+        named == filter.include
     }
 }
 
@@ -362,7 +427,7 @@ impl Physics for Bridge {
         direction: [f64; 3],
         filter: &QueryFilter,
     ) -> Option<QueryHit> {
-        let part = self.query(|s, g| s.raycast(origin, direction, filter, g))?;
+        let part = self.query(|s, d, g| s.raycast(origin, direction, filter, d, g))?;
         let terrain = self
             .terrain_allowed(filter)
             .then(|| {
@@ -383,7 +448,7 @@ impl Physics for Bridge {
         direction: [f64; 3],
         filter: &QueryFilter,
     ) -> Option<QueryHit> {
-        let part = self.query(|s, g| s.shapecast(shape, from, direction, filter, g))?;
+        let part = self.query(|s, d, g| s.shapecast(shape, from, direction, filter, d, g))?;
         let terrain = self
             .terrain_allowed(filter)
             .then(|| {
@@ -402,7 +467,7 @@ impl Physics for Bridge {
         exact: bool,
         filter: &QueryFilter,
     ) -> Vec<Ref> {
-        self.query(|s, g| s.overlap(shape, at, exact, filter, g))
+        self.query(|s, d, g| s.overlap(shape, at, exact, filter, d, g))
             .unwrap_or_default()
     }
 
@@ -437,20 +502,7 @@ impl Physics for Bridge {
         let built = shared.masses.get(&part).map(|m| m.1);
         let fresh = shared.queries.as_ref().and_then(|queries| {
             let dom = queries.dom.try_borrow().ok()?;
-            let (parts, _) = crate::ownership::assembly_in_dom(&dom, queries.db, part);
-            let root = crate::joints::root_of(&dom, queries.db, &parts);
-            // An anchored assembly is immovable: its mass reads as inf. A
-            // massless part weighs nothing unless it is the root.
-            parts.iter().try_fold(0.0, |sum, &p| {
-                let data = PartData::read(queries.db, dom.get(p)?)?;
-                if data.anchored {
-                    return Some(f64::INFINITY);
-                }
-                if data.massless && Some(p) != root {
-                    return Some(sum);
-                }
-                Some(sum + data.volume() * f64::from(data.physics[0]))
-            })
+            assembly_mass(&dom, queries.db, part)
         });
         fresh.or(built).or_else(|| shared.unbuilt_mass(part))
     }
@@ -631,6 +683,7 @@ impl Physics for Bridge {
         {
             shared.placed_alone.insert(referent);
         }
+        (shared.viewport_cameras).written(&mut dom, db, referent, class, key);
         if shared.players.client {
             return Vec::new();
         }
@@ -710,12 +763,55 @@ impl EventHandler for Events {
 }
 
 /// The contact hook: surfaces by collider, and the bodies that are free
-/// (on adaptive stepping) this frame.
+/// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
+/// which don't land as a block does, and where hard landings are noted.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
     Option<Quiet<'a>>,
+    Unnoticed<'a>,
+    &'a HashSet<RigidBodyHandle>,
+    &'a bounce::Hits,
+    &'a HashSet<RigidBodyHandle>,
 );
+
+/// What a sleeping assembly doesn't notice: an anchored part a script
+/// moved into it this frame. Roblox fires no `Touched` on either and
+/// leaves the sleeper where it is until something wakes it; Rapier would
+/// wake it on the new contact and push it out. What the moved part
+/// already touched before the move is kept. The pairs left out are noted
+/// (`ghosts`): Roblox does fire `TouchEnded` on both once they part.
+struct Unnoticed<'a> {
+    moved: &'a HashMap<ColliderHandle, bool>,
+    touching: &'a HashSet<(ColliderHandle, RigidBodyHandle)>,
+    ghosts: &'a Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
+}
+
+impl Unnoticed<'_> {
+    fn ignores(&self, context: &PairFilterContext) -> bool {
+        let ignored = [
+            (context.collider1, context.rigid_body2),
+            (context.collider2, context.rigid_body1),
+        ]
+        .into_iter()
+        .any(|(moved, other)| {
+            self.moved.contains_key(&moved)
+                && other.is_some_and(|other| {
+                    !self.touching.contains(&(moved, other))
+                        && context
+                            .bodies
+                            .get(other)
+                            .is_some_and(|b| b.is_sleeping() || b.is_fixed())
+                })
+        });
+        if ignored {
+            if let Ok(mut ghosts) = self.ghosts.lock() {
+                ghosts.insert((context.collider1, context.collider2));
+            }
+        }
+        ignored
+    }
+}
 
 /// On a client, what keeps contacts between two bodies it doesn't simulate
 /// (remote ones and anchored ones) from being worked out: only a touch a
@@ -791,9 +887,35 @@ impl Mixer<'_> {
     }
 }
 
+/// How far from `at`, the middle of a face landing at `points`, its friction
+/// is to act. The one contact standing for the face pushes up at its middle
+/// only, so friction there tips a sliding box over, where the face itself
+/// leans on its front edge: it takes up to half its length of the friction's
+/// torque, and a flat box lands flat whatever its speed, as in Studio 0.751.
+fn steadied(
+    points: &[Vector],
+    at: Vector,
+    center: Vector,
+    normal: Vector,
+    sliding: Vector,
+    friction: Real,
+) -> Vector {
+    let height = (center - at).dot(normal);
+    let along = sliding - normal * normal.dot(sliding);
+    let speed = along.length();
+    if speed < 1.0e-6 || friction <= 0.0 {
+        return Vector::ZERO;
+    }
+    let half = points
+        .iter()
+        .map(|p| (*p - at).dot(along / speed).abs())
+        .fold(0.0, Real::max);
+    normal * height.signum() * height.abs().min(half / friction)
+}
+
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        self.wanted(context)
+        (!self.3.ignores(context) && self.wanted(context))
             .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 
@@ -848,6 +970,22 @@ impl PhysicsHooks for Mixer<'_> {
                 .map_or(Vector::ZERO, |b| b.velocity_at_point(at))
         };
         let (body1, body2) = (context.rigid_body1, context.rigid_body2);
+        let (collider1, collider2) = (context.collider1, context.collider2);
+        let first_moves = body1
+            .and_then(|h| context.bodies.get(h))
+            .is_some_and(|b| b.is_dynamic());
+        // The one body free to tip, when what it meets doesn't move.
+        let landing = {
+            let free = |h: Option<RigidBodyHandle>| {
+                h.and_then(|h| context.bodies.get(h))
+                    .filter(|b| b.is_dynamic())
+                    .map(|b| (b.center_of_mass(), b.linvel()))
+            };
+            match (free(body1), free(body2)) {
+                (Some(b), None) | (None, Some(b)) => Some(b),
+                _ => None,
+            }
+        };
         let Some(rigid) = context.rigid_mut() else {
             return;
         };
@@ -867,7 +1005,9 @@ impl PhysicsHooks for Mixer<'_> {
             b.elasticity_weight,
         ));
         let count = rigid.solver_contacts.len();
-        if *rigid.restitution <= 0.0 || count < 2 {
+        let held_up = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.4.contains(&b));
+        let block = !held_up(body1) && !held_up(body2);
+        if count == 0 || (!block && *rigid.restitution <= 0.0) {
             return;
         }
         let n = count as Real;
@@ -879,18 +1019,65 @@ impl PhysicsHooks for Mixer<'_> {
             dist = dist.min(contact.dist);
         }
         let approach = (velocity(body1, at1) - velocity(body2, at2)).dot(*rigid.normal);
+        let fallen = match (first_moves, body1, body2) {
+            (true, Some(body), _) => Some((body, collider1, -*rigid.normal)),
+            (_, _, Some(body)) => Some((body, collider2, *rigid.normal)),
+            _ => None,
+        };
+        if let (true, Some(_), Some((body, collider, out))) = (block, landing, fallen) {
+            if let (true, Ok(mut hits)) = (self.6.contains(&body), self.5.lock()) {
+                hits.extend(rigid.solver_contacts.iter().map(|contact| bounce::Hit {
+                    body,
+                    collider,
+                    at: contact.anchor1,
+                    out,
+                    approach,
+                    elasticity: *rigid.restitution,
+                    friction: *rigid.friction,
+                }));
+            }
+        }
+        if count < 2 {
+            return;
+        }
         if approach > IMPACT_SPEED {
+            let normal = *rigid.normal;
+            let lift = landing
+                .filter(|_| block)
+                .map(|(center, sliding)| {
+                    let points: Vec<Vector> =
+                        rigid.solver_contacts.iter().map(|c| c.anchor1).collect();
+                    steadied(&points, at1, center, normal, sliding, *rigid.friction)
+                })
+                .unwrap_or(Vector::ZERO);
             rigid.solver_contacts.truncate(1);
             let contact = &mut rigid.solver_contacts[0];
-            contact.anchor1 = at1;
-            contact.anchor2 = at2;
+            contact.anchor1 = at1 + lift;
+            contact.anchor2 = at2 + lift;
             contact.dist = dist;
+            // Friction is solved against the push that stops the body; the
+            // one that throws it back rubs as much (Studio 0.751: a block
+            // sliding into a bounce loses `friction * (1 + elasticity)` of
+            // the speed it lands with).
+            if block {
+                let rub = 1.0 + *rigid.restitution;
+                *rigid.friction *= rub;
+            }
+        } else if let (true, Some((center, sliding))) = (block, landing) {
+            let points: Vec<Vector> = rigid.solver_contacts.iter().map(|c| c.anchor1).collect();
+            let (normal, friction) = (*rigid.normal, *rigid.friction);
+            let lift = bounce::balanced(&points, at1, center, normal, sliding, friction);
+            for contact in rigid.solver_contacts.iter_mut() {
+                contact.anchor1 += lift;
+                contact.anchor2 += lift;
+            }
         }
     }
 }
 
 pub struct World {
     pipeline: PhysicsPipeline,
+    turns: pool::Turns,
     params: IntegrationParameters,
     islands: IslandManager,
     broad: BroadPhaseBvh,
@@ -930,6 +1117,13 @@ pub struct World {
     constraints: Vec<constraints::Constraint>,
     /// Bodies a constraint acts on: always at 240 Hz.
     constrained: HashSet<RigidBodyHandle>,
+    /// Colliders of anchored parts a script moved since the last step,
+    /// each with whether it already asked for the pair filter (see
+    /// [`Unnoticed`]).
+    moved_anchored: HashMap<ColliderHandle, bool>,
+    /// Pairs [`Unnoticed`] left out that still overlap: they end their
+    /// touch once apart.
+    ghosts: Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
     /// A fixed body with no colliders, the world end of the joints that
     /// carry a one-sided drive's torque.
     ground: Option<RigidBodyHandle>,
@@ -967,6 +1161,7 @@ impl World {
         };
         World {
             pipeline: PhysicsPipeline::new(),
+            turns: pool::Turns::default(),
             params,
             islands: IslandManager::new(),
             broad: BroadPhaseBvh::new(),
@@ -978,20 +1173,22 @@ impl World {
             soft: SoftBodySet::new(),
             ccd: CCDSolver::new(),
             surfaces: Vec::new(),
-            parts: HashMap::new(),
-            by_collider: HashMap::new(),
+            parts: HashMap::default(),
+            by_collider: HashMap::default(),
             listened: None,
             assemblies: Vec::new(),
             free: Vec::new(),
-            joints: HashSet::new(),
-            joint_ends: HashMap::new(),
-            jointed: HashSet::new(),
+            joints: HashSet::default(),
+            joint_ends: HashMap::default(),
+            jointed: HashSet::default(),
             joints_by_part: RefCell::new(None),
             shared,
             fresh: true,
             events: Events::default(),
             constraints: Vec::new(),
-            constrained: HashSet::new(),
+            constrained: HashSet::default(),
+            moved_anchored: HashMap::default(),
+            ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
         }
@@ -1295,16 +1492,21 @@ impl World {
         else {
             return;
         };
-        let mut parts = Vec::new();
-        let mut joints = Vec::new();
-        let mut rigging = Vec::new();
+        let mut all = Vec::new();
         let mut stack = vec![workspace];
         while let Some(at) = stack.pop() {
             let Some(instance) = dom.get(at) else {
                 continue;
             };
             stack.extend(instance.children().iter().rev());
-            if let Some(part) = PartData::read(db, instance) {
+            all.push(instance);
+        }
+        let mut parts = Vec::new();
+        let mut joints = Vec::new();
+        let mut rigging = Vec::new();
+        for instance in all {
+            let at = instance.referent();
+            if let Some(part) = PartData::read_in(dom, db, at) {
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
                 joints.push(joint);
@@ -1359,7 +1561,7 @@ impl World {
                 sets.union(a, b);
             }
         }
-        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::default();
         for i in 0..parts.len() {
             groups_of.entry(sets.find(i)).or_default().push(i);
         }
@@ -1372,9 +1574,9 @@ impl World {
     }
 
     /// Builds what is new under `roots` (in Workspace) as new assemblies,
-    /// leaving the rest of the world as it is. `false`, with nothing
-    /// changed, when that isn't enough and the world needs a rebuild: a
-    /// joint to a built part, a part a built joint names, a constraint.
+    /// leaving the rest of the world as it is. The joints between them and
+    /// parts already built go to `later`, for [`World::rejoin`], and the
+    /// constraints to `rig`.
     pub fn add(
         &mut self,
         dom: &WeakDom,
@@ -1383,10 +1585,10 @@ impl World {
         roots: &[Ref],
         later: &mut Vec<Ref>,
         rig: &mut Vec<Ref>,
-    ) -> bool {
+    ) {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         // In the order a whole build meets them (pre-order), so a world
         // built bit by bit steps as one built at once.
         let mut stack: Vec<Ref> = roots.iter().rev().copied().collect();
@@ -1398,10 +1600,12 @@ impl World {
             if self.parts.contains_key(&at) || self.joints.contains(&at) {
                 continue;
             }
-            if let Some(part) = PartData::read(db, instance) {
-                if self.jointed.contains(&at) {
-                    return false;
-                }
+            if let Some(part) = PartData::read_in(dom, db, at) {
+                // A joint that came first and waited for it (a character
+                // streams in piece by piece) is made once it is built.
+                let mut waiting = self.joints_of(at);
+                waiting.sort_unstable();
+                later.extend(waiting);
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
                 // Joined to what's built: its assemblies are built again
@@ -1416,12 +1620,11 @@ impl World {
             }
         }
         if parts.is_empty() && joints.is_empty() {
-            return true;
+            return;
         }
         self.add_assemblies(&parts, &joints, groups);
         self.shared.borrow_mut().generation += 1;
         self.fresh = true;
-        true
     }
 
     /// Takes out the parts and joints in `gone` (no longer in Workspace),
@@ -1429,8 +1632,8 @@ impl World {
     /// of its parts is built again from the ones that stay, grouped by the
     /// joints left between them. A joint between two parts that stay goes
     /// to `later`, for [`World::rejoin`]. `false`, with nothing changed in
-    /// the world, when it needs a rebuild: a joint a constraint's
-    /// attachments hang on, a part that stays but can't be read.
+    /// the world, when it needs a rebuild: a part that stays but can't be
+    /// read.
     #[allow(clippy::too_many_arguments)]
     pub fn remove(
         &mut self,
@@ -1456,11 +1659,7 @@ impl World {
             } else if self.is_rigged(r) {
                 rig.push(r);
             } else if self.joints.contains(&r) {
-                let on = self.rigged_on(r);
-                if on.is_empty() {
-                    return false;
-                }
-                rig.extend(on);
+                rig.extend(self.rigged_on(r));
             }
         }
         let (split, assemblies): (
@@ -1473,7 +1672,7 @@ impl World {
             .iter()
             .flat_map(|&i| self.assemblies[i].parts.iter().copied())
             .filter(|&p| present(p))
-            .map(|p| PartData::read(db, dom.get(p)?))
+            .map(|p| PartData::read_in(dom, db, p))
             .collect::<Option<Vec<_>>>()
         else {
             return false;
@@ -1522,7 +1721,7 @@ impl World {
             let Some(data) = self.assemblies[i]
                 .parts
                 .iter()
-                .map(|p| PartData::read(db, dom.get(*p)?))
+                .map(|p| PartData::read_in(dom, db, *p))
                 .collect::<Option<Vec<_>>>()
             else {
                 return false;
@@ -1567,7 +1766,7 @@ impl World {
             return true;
         }
         // In the order given, so a replay rebuilds the same way.
-        let mut once = HashSet::new();
+        let mut once = HashSet::default();
         let now: Vec<(Ref, Option<Joint>)> = changed
             .iter()
             .filter(|&&r| once.insert(r))
@@ -1579,7 +1778,7 @@ impl World {
                 (r, joint)
             })
             .collect();
-        let mut touched = HashSet::new();
+        let mut touched = HashSet::default();
         for (r, joint) in &now {
             if let Some(&(a, b)) = self.joint_ends.get(r) {
                 touched.extend([a, b]);
@@ -1601,7 +1800,7 @@ impl World {
         let Some(data) = assemblies
             .iter()
             .flat_map(|&i| self.assemblies[i].parts.iter())
-            .map(|p| PartData::read(db, dom.get(*p)?))
+            .map(|p| PartData::read_in(dom, db, *p))
             .collect::<Option<Vec<_>>>()
         else {
             return false;
@@ -1840,11 +2039,12 @@ impl World {
             };
             let assembly = &self.assemblies[placed.assembly];
             // A massless part reads 0 unless it is the root (Studio).
-            let own = if part.massless && assembly.parts.first() != Some(&part.referent) {
-                0.0
-            } else {
-                part.volume() * f64::from(part.physics[0])
-            };
+            let own =
+                if part.worn || part.massless && assembly.parts.first() != Some(&part.referent) {
+                    0.0
+                } else {
+                    part.volume() * f64::from(part.physics[0])
+                };
             let total = if assembly.anchored {
                 f64::INFINITY
             } else {
@@ -1882,6 +2082,10 @@ impl World {
         let was = *body.position();
         body.set_position(pose, true);
         let assembly = &self.assemblies[index];
+        if assembly.anchored {
+            self.note_moved_anchored(handle);
+        }
+        let assembly = &self.assemblies[index];
         if !assembly.anchored || assembly.parts.len() < 2 {
             return Vec::new();
         }
@@ -1901,6 +2105,21 @@ impl World {
             self.set_offset(other, pose.inverse() * at);
         }
         carried
+    }
+
+    /// Has the pair filter look at `handle`'s colliders' new contacts this
+    /// step (see [`Unnoticed`]).
+    fn note_moved_anchored(&mut self, handle: RigidBodyHandle) {
+        let Some(body) = self.bodies.get(handle) else {
+            return;
+        };
+        for &collider in body.colliders() {
+            if let Some(c) = self.colliders.get_mut(collider) {
+                let had = c.active_hooks().contains(ActiveHooks::FILTER_CONTACT_PAIRS);
+                self.moved_anchored.entry(collider).or_insert(had);
+                c.set_active_hooks(c.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS);
+            }
+        }
     }
 
     /// Moves `part` on its own, its assembly left where it is: a script's
@@ -1960,23 +2179,26 @@ impl World {
 
     /// Whether a `WeldConstraint` holds `part`.
     pub fn weld_constrained(&self, dom: &WeakDom, part: Ref) -> bool {
+        self.joints_of(part)
+            .iter()
+            .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
+    }
+
+    /// The joints that name `part`, whether it is built or not.
+    fn joints_of(&self, part: Ref) -> Vec<Ref> {
         if !self.jointed.contains(&part) {
-            return false;
+            return Vec::new();
         }
         let mut index = self.joints_by_part.borrow_mut();
         let index = index.get_or_insert_with(|| {
-            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::new();
+            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::default();
             for (&joint, &(a, b)) in &self.joint_ends {
                 index.entry(a).or_default().push(joint);
                 index.entry(b).or_default().push(joint);
             }
             index
         });
-        index.get(&part).is_some_and(|joints| {
-            joints
-                .iter()
-                .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
-        })
+        index.get(&part).cloned().unwrap_or_default()
     }
 
     /// A script's velocity write.
@@ -2365,6 +2587,44 @@ impl World {
         }
     }
 
+    /// The pairs [`Unnoticed`] left out that are apart now, as the touch
+    /// ends Roblox fires for them. One the solver has taken up since (the
+    /// sleeper woke) is forgotten.
+    fn parted_ghosts(&mut self) -> Vec<CollisionEvent> {
+        let Ok(ghosts) = self.ghosts.get_mut() else {
+            return Vec::new();
+        };
+        let mut ended = Vec::new();
+        ghosts.retain(|&(c1, c2)| {
+            let (Some(a), Some(b)) = (self.colliders.get(c1), self.colliders.get(c2)) else {
+                return false;
+            };
+            if self
+                .narrow
+                .contact_pair(c1, c2)
+                .is_some_and(|pair| pair.has_any_active_contact())
+            {
+                return false;
+            }
+            let overlapping = rapier3d::parry::query::intersection_test(
+                a.position(),
+                a.shape(),
+                b.position(),
+                b.shape(),
+            )
+            .is_ok_and(|hit| hit.intersecting);
+            if !overlapping {
+                ended.push(CollisionEvent::Stopped(
+                    c1,
+                    c2,
+                    CollisionEventFlags::empty(),
+                ));
+            }
+            overlapping
+        });
+        ended
+    }
+
     /// Whether any of `assembly`'s parts is in contact with something.
     fn in_contact(&self, assembly: &Assembly) -> bool {
         let Some(body) = self.bodies.get(assembly.body) else {
@@ -2379,6 +2639,12 @@ impl World {
                         .any(|m| m.points.iter().any(|p| p.dist < 0.0))
             })
         })
+    }
+
+    /// This thread's CPU time in the solver since the last call, see
+    /// [`pool::Turns::take_cpu`].
+    pub(crate) fn take_solver_cpu(&mut self) -> std::time::Duration {
+        self.turns.take_cpu()
     }
 
     /// One frame of physics: `steps` solver steps of 1/240 s under
@@ -2493,6 +2759,24 @@ impl World {
             kicked.push((assembly.body, rate, switched));
         }
         let free_bodies: HashSet<RigidBodyHandle> = kicked.iter().map(|k| k.0).collect();
+        let moved_anchored = std::mem::take(&mut self.moved_anchored);
+        let (narrow, colliders) = (&self.narrow, &self.colliders);
+        let touching: HashSet<(ColliderHandle, RigidBodyHandle)> = moved_anchored
+            .keys()
+            .flat_map(|&c| {
+                narrow
+                    .contact_pairs_with(c)
+                    .filter(|pair| pair.has_any_active_contact())
+                    .filter_map(move |pair| {
+                        let other = if pair.collider1 == c {
+                            pair.collider2
+                        } else {
+                            pair.collider1
+                        };
+                        Some((c, colliders.get(other)?.parent()?))
+                    })
+            })
+            .collect();
         let impulses = std::mem::take(&mut self.shared.borrow_mut().impulses);
         for (part, impulse, angular) in impulses {
             let Some(placed) = self.parts.get(&part) else {
@@ -2527,6 +2811,13 @@ impl World {
             }
         }
 
+        // The bodies with joints, which take a hard landing as a whole.
+        let pinned: HashSet<RigidBodyHandle> = self
+            .impulse_joints
+            .iter()
+            .flat_map(|(_, joint)| [joint.body1(), joint.body2()])
+            .collect();
+        let mut before = Vec::new();
         for substep in 0..steps {
             for &(handle, rate, _) in &kicked {
                 if substep % rate == 0 {
@@ -2545,8 +2836,23 @@ impl World {
                 by_collider: &self.by_collider,
                 listened,
             });
-            let mixer = Mixer(&self.surfaces, &free_bodies, quiet);
-            pool::install(|| {
+            let unnoticed = Unnoticed {
+                moved: &moved_anchored,
+                touching: &touching,
+                ghosts: &self.ghosts,
+            };
+            bounce::note_speeds(&pinned, &self.bodies, &mut before);
+            let hits = bounce::Hits::default();
+            let mixer = Mixer(
+                &self.surfaces,
+                &free_bodies,
+                quiet,
+                unnoticed,
+                &driven,
+                &hits,
+                &pinned,
+            );
+            self.turns.run(|| {
                 self.pipeline.step(
                     g,
                     &self.params,
@@ -2563,16 +2869,24 @@ impl World {
                     &self.events,
                 )
             });
+            let hits = hits.into_inner().unwrap_or_else(|e| e.into_inner());
+            bounce::carry(hits, &before, &mut self.bodies, &self.impulse_joints);
             self.push_water(&wet, -1.0);
+        }
+        for (collider, had) in moved_anchored {
+            if let (Some(c), false) = (self.colliders.get_mut(collider), had) {
+                c.set_active_hooks(c.active_hooks() - ActiveHooks::FILTER_CONTACT_PAIRS);
+            }
         }
         self.push_out_deep(&driven.union(&free_bodies).copied().collect());
         self.freeze_resting(&driven);
-        let events = self
+        let mut events = self
             .events
             .0
             .lock()
             .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default();
+        events.extend(self.parted_ghosts());
         events
             .into_iter()
             .filter_map(|event| {

@@ -1,19 +1,27 @@
 //! Starting a chunk, resuming its threads from the host, cancelling them.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use mlua::{Function, MultiValue, Table, Value, VmState};
+use mlua::{Function, MultiValue, Table, Value};
 use rbx_dom::WeakDom;
 
 use super::{RunState, Runtime, Step};
 use crate::engine::changes::{fire_changes, first_number};
-use crate::engine::scheduler::{self, Scheduler};
-use crate::engine::{engine, signal, Host};
+use crate::engine::scheduler::{self, Deadline, Scheduler};
+use crate::engine::{engine, frame, signal, Host};
 use crate::output::LineKind;
 
 /// How many times one resume fires the changes that event handlers made
 /// in turn, before leaving the rest unheard.
 const ROUNDS: usize = 8;
+
+/// The time between two of `RunService`'s frame events: Studio's 60 a
+/// second.
+const FRAME: f64 = 1.0 / 60.0;
+
+/// A resume this close to the next frame takes it: the host sleeps whole
+/// milliseconds, and one it missed by a hair would only fire a frame later.
+const EARLY: f64 = 0.004;
 
 const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";
 
@@ -83,23 +91,19 @@ impl Runtime {
     }
 
     /// Runs what is due on the runtime's clock, a run's chunk, threads
-    /// whose wait is over, deferred threads, then fires the instance events
+    /// whose wait is over, deferred threads, `RunService`'s frame events
+    /// when a frame has passed, then fires the instance events
     /// the DOM changes they made call for, and says what comes next.
     ///
     /// The run gets a fresh time budget (10 seconds) each resume: time spent
-    /// sleeping between resumes does not count. The DOM's change log is
-    /// read, never drained, so the host still sees every change a run made.
+    /// sleeping between resumes, or waiting on a download, does not count.
+    /// The DOM's change log is read, never drained, so the host still sees
+    /// every change a run made.
     pub fn resume(&mut self) -> Step {
-        let deadline = Instant::now() + self.budget;
-        self.lua.set_interrupt(move |_| {
-            if Instant::now() >= deadline {
-                Err(mlua::Error::runtime(TIMEOUT))
-            } else {
-                Ok(VmState::Continue)
-            }
-        });
+        Deadline::watch(&self.lua, self.budget, TIMEOUT);
         let mut seen = self.dom.borrow().changes().len();
-        let mut ran = scheduler::tick(&self.lua, self.host.now());
+        let now = self.host.now();
+        let mut ran = scheduler::tick(&self.lua, now).and_then(|()| self.frame(now));
         for _ in 0..ROUNDS {
             if ran.is_err() {
                 break;
@@ -116,6 +120,7 @@ impl Runtime {
             }
             ran = fire_changes(&self.lua, &changes, Some(first));
         }
+        let ran = ran.and_then(|()| crate::server::edit::tell(&self.lua));
         engine(&self.lua).signals.borrow_mut().settle();
         self.lua.remove_interrupt();
         super::change_history::set_recording(&self.lua, false);
@@ -123,10 +128,14 @@ impl Runtime {
             self.host.output(LineKind::Error, error.to_string());
         }
         let output = std::mem::take(&mut *self.output.borrow_mut());
-        Step {
-            output,
-            state: self.state(),
-        }
+        let state = self.state();
+        let failure = match &state {
+            RunState::Failed(mlua::Error::RuntimeError(message)) => Some(message.clone()),
+            RunState::Failed(error) => Some(error.to_string()),
+            _ => None,
+        };
+        self.settle_reported(failure, &output);
+        Step { output, state }
     }
 
     /// [`Runtime::resume`] on the host's `dom`, which is the runtime's for
@@ -145,6 +154,35 @@ impl Runtime {
         *engine.scheduler.borrow_mut() = Scheduler::default();
         signal::disconnect_all(&self.lua);
         self.host.mains.borrow_mut().clear();
+        self.last_frame = None;
+    }
+
+    /// Fires `RunService`'s frame events if something listens and a frame
+    /// has passed since they last did, or since the first connection.
+    fn frame(&mut self, now: f64) -> mlua::Result<()> {
+        if !frame::listened(&engine(&self.lua)) {
+            self.last_frame = None;
+            return Ok(());
+        }
+        let dt = now - *self.last_frame.get_or_insert(now);
+        if dt < FRAME - EARLY {
+            return Ok(());
+        }
+        self.last_frame = Some(now);
+        let mut ran = Ok(());
+        frame::fire(&self.lua, now, dt, |fired| {
+            if ran.is_ok() {
+                ran = fired;
+            }
+        });
+        ran.and_then(|()| scheduler::run_deferred(&self.lua))
+    }
+
+    /// When the next frame is due, while something listens. A connection
+    /// made since [`Self::frame`] ran counts its first frame from now.
+    fn next_frame(&mut self, now: f64) -> Option<f64> {
+        let listened = frame::listened(&engine(&self.lua));
+        listened.then(|| *self.last_frame.get_or_insert(now) + FRAME)
     }
 
     fn state(&mut self) -> RunState {
@@ -154,14 +192,28 @@ impl Runtime {
             return RunState::Failed(error);
         }
         let now = self.host.now();
-        let due = engine(&self.lua).scheduler.borrow().next_due(now);
-        match due {
-            Some(due) => RunState::Pending {
-                wake_in: Duration::from_secs_f64((due - now).max(0.0)),
+        let frame = self.next_frame(now);
+        let (due, waiting) = {
+            let engine = engine(&self.lua);
+            let scheduler = engine.scheduler.borrow();
+            (scheduler.next_due(now), scheduler.pending() > 0)
+        };
+        let wake = |due: f64| Duration::from_secs_f64((due - now).max(0.0));
+        match (due, frame) {
+            (Some(due), frame) => RunState::Pending {
+                wake_in: wake(frame.map_or(due, |frame| frame.min(due))),
             },
-            None => {
+            (None, Some(frame)) if waiting => RunState::Pending {
+                wake_in: wake(frame),
+            },
+            (None, frame) => {
                 self.host.mains.borrow_mut().clear();
-                RunState::Finished
+                match frame {
+                    Some(frame) => RunState::Listening {
+                        wake_in: wake(frame),
+                    },
+                    None => RunState::Finished,
+                }
             }
         }
     }

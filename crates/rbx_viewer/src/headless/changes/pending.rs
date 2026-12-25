@@ -3,8 +3,7 @@
 //! member of, each once per batch, however many members changed, and the
 //! extent, the lighting and the local lights the same way.
 
-use std::collections::HashSet;
-
+use crate::hash::FastSet;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
@@ -26,7 +25,7 @@ pub(super) struct Pending {
     pub(super) lights_moved: bool,
     /// The parts a light was made, changed or dropped on: each is looked
     /// at alone for whether it holds lights now, see [`Pending::lit`].
-    pub(super) lit: HashSet<Ref>,
+    pub(super) lit: FastSet<Ref>,
     /// By `EffectKind`: see [`Pending::effect`].
     pub(super) effects: [bool; 5],
     /// The GUI trees (every `ScreenGui`, and every `BillboardGui`/
@@ -35,13 +34,19 @@ pub(super) struct Pending {
     /// only have carried a canvas.
     pub(super) screens: Screens,
     pub(super) spaces: Screens,
+    /// Canvases whose part was written to, not the canvas: what they show
+    /// is as it was, and most likely only where they hang changed (a game
+    /// moving a part with a name tag every step). Hung again where they
+    /// can be, which leaves what each canvas painted alone, see
+    /// `Scene::rehang_gui_spaces`.
+    pub(super) hung: FastSet<Ref>,
     /// The GUI trees among those whose own place in the tree may not be
     /// what it was: made, moved, or under something that moved. Re-planned
     /// like the rest, then put where tree order has them now.
-    pub(super) placed: HashSet<Ref>,
+    pub(super) placed: FastSet<Ref>,
     /// The GUI trees and canvases the scene lists as the batch began, read
     /// once, by the first GUI instance the batch finds gone.
-    pub(super) listed: Option<HashSet<Ref>>,
+    pub(super) listed: Option<FastSet<Ref>>,
     /// An `Attachment` moved, came or went. What hangs off one, a `Beam`
     /// or `Trail` end, a `Light`: is re-planned only if the scene has any
     /// of that kind at all (see [`Pending::attachment_due`]): attachments
@@ -50,9 +55,13 @@ pub(super) struct Pending {
     /// after is what made dragging any model cost a full-place walk per
     /// mouse move.
     pub(super) attachments: bool,
-    /// A garment was worn, edited or taken off: what every limb is painted
-    /// with has to be joined to the images again.
-    pub(super) clothing: bool,
+    /// Models with a rig joint written to: their rests are read again once
+    /// each, however many of their joints a pose wrote.
+    pub(super) rigs: FastSet<Ref>,
+    /// What a game only moved inside a `ViewportFrame`, by frame: drawn
+    /// where it stands now without planning the tree again, see
+    /// `Scene::repose_viewport`.
+    pub(super) reposed: Vec<(Ref, Ref)>,
 }
 
 /// Which GUI trees a batch re-plans.
@@ -145,8 +154,9 @@ impl Patcher<'_> {
     /// once it is gone. A `ScreenGui` is an overlay, a `BillboardGui`/
     /// `SurfaceGui` a canvas (and a tree for an editor's canvas, planned
     /// with the screens, see `scene::gui::plan`), and a `Frame` whichever
-    /// holds it. The outermost container counts: one nested in another is
-    /// part of that one's tree and no tree of its own.
+    /// holds it. The outermost of each counts: one nested in another is
+    /// part of that one's tree and no tree of its own, but for a canvas kept
+    /// in a `ScreenGui`, which draws in the world either way.
     ///
     /// Only that tree is re-planned, whatever happened in it (see
     /// [`Screens`]). `written` is a property write on a live instance, which
@@ -157,7 +167,8 @@ impl Patcher<'_> {
     /// writes to is no tree.
     pub(super) fn gui_changed(&mut self, start: Option<Ref>, written: bool) {
         let dom = self.dom;
-        let mut found = None;
+        let mut outer = None;
+        let mut canvas = None;
         let mut current = start;
         while let Some(referent) = current {
             let Some(instance) = dom.get(referent) else {
@@ -166,20 +177,23 @@ impl Patcher<'_> {
             let chain = self.database.superclasses(instance.class());
             let is = |class: &str| chain.iter().any(|name| &**name == class);
             let space = is("BillboardGui") || is("SurfaceGui");
+            if space {
+                canvas = Some(referent);
+            }
             if space || is("ScreenGui") {
-                found = Some((referent, space));
+                outer = Some(referent);
             }
             current = dom.parent(referent);
         }
-        let Some((container, space)) = found else {
+        let Some(container) = outer else {
             return;
         };
         self.pending.screens.root(container);
-        if space {
-            self.pending.spaces.root(container);
+        if let Some(canvas) = canvas {
+            self.pending.spaces.root(canvas);
         }
-        if !written && start == Some(container) {
-            self.pending.placed.insert(container);
+        if !written && (start == outer || start == canvas) {
+            self.pending.placed.extend(start);
         }
     }
 
@@ -212,6 +226,10 @@ impl Patcher<'_> {
         let dom = self.dom;
         let database = self.database;
         let mut moved = None;
+        for model in std::mem::take(&mut self.pending.rigs) {
+            let scene = self.loaded.scene_mut();
+            self.pending.parts |= scene.resync_joints(dom, database, model);
+        }
         // A rig's model gained, lost or renamed a part in this batch: every
         // skinned mesh part there that the batch did not itself re-patch
         // binds again. A few rounds at most, a re-patch can only start
@@ -314,6 +332,20 @@ impl Patcher<'_> {
             });
             self.request_effect_textures(kind);
         }
+        let reposed = std::mem::take(&mut self.pending.reposed);
+        let mut rejoin = false;
+        for &(frame, referent) in &reposed {
+            match (self.loaded.scene_mut()).repose_viewport(dom, database, frame, referent) {
+                Some(again) => rejoin |= again,
+                None => self.gui_changed(Some(frame), true),
+            }
+        }
+        if rejoin {
+            self.loaded.resolve_gui_images(self.resident);
+        }
+        if !reposed.is_empty() {
+            *self.gui_owed = true;
+        }
         let screens = std::mem::take(&mut self.pending.screens);
         match &screens {
             Screens::None => {}
@@ -332,11 +364,25 @@ impl Patcher<'_> {
                 }
             }
         }
+        let hung = std::mem::take(&mut self.pending.hung);
+        let mut rehung = false;
+        if let Screens::None | Screens::Roots(_) = &self.pending.spaces {
+            let spaces = &self.pending.spaces;
+            let hung = (hung.into_iter()).filter(
+                |canvas| !matches!(spaces, Screens::Roots(roots) if roots.contains(canvas)),
+            );
+            let scene = self.loaded.scene_mut();
+            let (any, again) = scene.rehang_gui_spaces(dom, database, hung);
+            rehung = any;
+            for canvas in again {
+                self.pending.spaces.root(canvas);
+            }
+        }
         let spaces = std::mem::take(&mut self.pending.spaces);
-        let whole = match &spaces {
-            Screens::None => false,
-            Screens::All => true,
-            Screens::Roots(roots) => !self.loaded.scene_mut().replan_gui_space_roots(
+        let patched = match &spaces {
+            Screens::None => Some(false),
+            Screens::All => None,
+            Screens::Roots(roots) => self.loaded.scene_mut().replan_gui_space_roots(
                 dom,
                 database,
                 roots,
@@ -344,10 +390,11 @@ impl Patcher<'_> {
                 self.roles.any_styling(),
             ),
         };
-        if whole {
+        let spaces_changed = patched.unwrap_or_else(|| {
             self.loaded.scene_mut().replan_gui_spaces(dom, database);
-        }
-        if screens.owed() || spaces.owed() {
+            true
+        });
+        if screens.owed() || spaces_changed {
             // An `ImageLabel` the edit pointed at an image this session has
             // never seen, and a text object it gave a family this session has
             // never seen, both draw their fallback until the asset lands;
@@ -356,13 +403,13 @@ impl Patcher<'_> {
             self.loaded.resolve_fonts(self.resident);
             *self.gui_owed = true;
         }
-        if self.pending.clothing {
-            // The decals and the composites are joined from the plan and the
-            // images already resident, and a template this session has not
-            // seen is asked for by `sync_part` and lands the way any asset
-            // does. Nothing is read from the file again.
-            let _ = self.loaded.resolve(self.resident);
-            self.offscreen.reload(self.loaded.world(), self.view);
+        // Nothing painted changed: the canvases already drawn only hang
+        // somewhere else. A rebuild still owed draws them from the scene.
+        if rehung && !*self.gui_owed {
+            let spaces = self.loaded.scene().drawn_gui_spaces();
+            *self.gui_owed = !self
+                .offscreen
+                .with_renderer(|renderer, _, _| renderer.rehang_gui_spaces(&spaces));
         }
         Ok(moved)
     }

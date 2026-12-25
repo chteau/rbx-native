@@ -79,3 +79,4 @@ misc6-pivot-reset = Reset ’er
 misc6-pivot-nothing = pick a part or a model
 misc6-pivot-reset-tooltip = Reset — the pivot back to the centre o’ the boundin’ box
 
+misc6-twins-repaired = Patched { $count } asset ids that squabbled with their Content twin (Studio won't open such a place), first { $first }. Save or publish to keep the patch.

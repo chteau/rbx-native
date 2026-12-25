@@ -127,10 +127,7 @@ impl Painter {
         queue.write_buffer(
             &self.viewport_buffer,
             0,
-            bytemuck::bytes_of(&ViewportRaw {
-                size: [size.0 as f32, size.1 as f32],
-                padding: [0.0, 0.0],
-            }),
+            bytemuck::bytes_of(&ViewportRaw::whole(size)),
         );
 
         let (vertices, runs, rows) = quads::build(elements, slot_of, size, fonts);
@@ -152,6 +149,28 @@ impl Painter {
         if let Some(buffer) = &self.vertices {
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
         }
+    }
+
+    /// Points the next draw at `raster`'s region of a `layout`-pixel layout,
+    /// shaded `raster.scale` target pixels per layout pixel, in place of the
+    /// whole layout [`Painter::prepare`] set. Outside any render pass.
+    pub(super) fn set_view(
+        &self,
+        queue: &wgpu::Queue,
+        raster: &super::GuiRaster,
+        layout: (u32, u32),
+    ) {
+        let [x, y, w, h] = raster.region;
+        let viewport = match (x, y, w, h) == (0, 0, layout.0, layout.1) && raster.scale == 1.0 {
+            true => ViewportRaw::whole(layout),
+            false => ViewportRaw {
+                size: [w as f32, h as f32],
+                origin: [x as f32, y as f32],
+                scale: raster.scale,
+                padding: [0.0; 3],
+            },
+        };
+        queue.write_buffer(&self.viewport_buffer, 0, bytemuck::bytes_of(&viewport));
     }
 
     /// Lets this painter draw `UIBlur`s, which the screen overlay and the UI
@@ -188,17 +207,19 @@ impl Painter {
         target: &wgpu::TextureView,
         load: wgpu::LoadOp<wgpu::Color>,
         textures: &[wgpu::BindGroup],
-        sizes: ((u32, u32), (u32, u32)),
+        (layout, size): ((u32, u32), (u32, u32)),
     ) {
-        self.paint(encoder, (target, None), load, textures, sizes);
+        let mapping = Mapping::stretch(layout, size);
+        self.paint(encoder, (target, None), load, textures, &mapping);
     }
 
     /// [`Painter::draw`] onto the texture itself, which a `UIBlur` has to
-    /// copy from, for a layout made at `layout` pixels onto a target `size`
-    /// pixels across, a screen emulated in a smaller view. The vertices need
-    /// nothing: [`Painter::prepare`]'s viewport maps `layout` onto the whole
-    /// target whatever its size. The clip rectangles are in the layout's
-    /// pixels, and are taken to the target's here.
+    /// copy from, through `mapping`: a layout drawn whole onto a target of
+    /// another size (a screen emulated in a smaller view), or a canvas's
+    /// region at its zoom. The vertices need nothing: the viewport uniform
+    /// ([`Painter::prepare`], [`Painter::set_view`]) maps the layout onto the
+    /// target. The clip rectangles are in the layout's pixels, and are taken
+    /// to the target's here.
     pub(super) fn draw_over(
         &mut self,
         device: &wgpu::Device,
@@ -206,17 +227,17 @@ impl Painter {
         target: &wgpu::Texture,
         load: wgpu::LoadOp<wgpu::Color>,
         textures: &[wgpu::BindGroup],
-        sizes: ((u32, u32), (u32, u32)),
+        mapping: Mapping,
     ) {
         let readable = match &mut self.blurs {
             Some(blurs) if blurs.can_read(target) => {
-                blurs.fit(device, sizes.1);
+                blurs.fit(device, mapping.target);
                 Some(target)
             }
             _ => None,
         };
         let view = encoded_view(target);
-        self.paint(encoder, (&view, readable), load, textures, sizes);
+        self.paint(encoder, (&view, readable), load, textures, &mapping);
     }
 
     /// One pass over the runs, ended and begun again around each `UIBlur`,
@@ -228,8 +249,9 @@ impl Painter {
         (target, readable): (&wgpu::TextureView, Option<&wgpu::Texture>),
         mut load: wgpu::LoadOp<wgpu::Color>,
         textures: &[wgpu::BindGroup],
-        (layout, size): ((u32, u32), (u32, u32)),
+        mapping: &Mapping,
     ) {
+        let size = mapping.target;
         let mut runs = self.runs.iter().peekable();
         let mut emitter = 0;
         let mut backdrop = None;
@@ -255,9 +277,15 @@ impl Painter {
                         None => continue,
                     },
                 };
-                match run.scissor.map(|scissor| scissor_on(scissor, layout, size)) {
-                    Some(scissor) => {
+                match run.scissor.map(|scissor| mapping.scissor(scissor)) {
+                    Some(Some(scissor)) => {
                         pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height)
+                    }
+                    // Clipped to outside the region drawn: nothing of it shows,
+                    // but an emitter still counts towards the next one's index.
+                    Some(None) => {
+                        emitter += usize::from(run.particles.is_some());
+                        continue;
                     }
                     // Back to the whole target: a scissor set for one run would
                     // otherwise still be in force for the next.
@@ -289,8 +317,13 @@ impl Painter {
             };
             let blurred = match (&self.blurs, readable, run.backdrop) {
                 (Some(blurs), Some(texture), Some(mut wanted)) => {
-                    wanted.region = scissor_on(wanted.region, layout, size);
-                    blurs.blur(encoder, texture, wanted)
+                    match mapping.scissor(wanted.region) {
+                        Some(region) => {
+                            wanted.region = region;
+                            blurs.blur(encoder, texture, wanted)
+                        }
+                        None => None,
+                    }
                 }
                 _ => None,
             };
@@ -327,23 +360,55 @@ fn begin<'a>(
     })
 }
 
-/// `scissor`, cut in a `layout`-pixel layout, on a `target`-pixel target:
-/// scaled, widened outwards to whole pixels so no clipped edge loses a row,
-/// and kept inside the target, which wgpu requires of a scissor.
-fn scissor_on(scissor: Scissor, layout: (u32, u32), target: (u32, u32)) -> Scissor {
-    if layout == target {
-        return scissor;
+/// How a layout's pixels land on the target: layout pixel `p` is target
+/// pixel `(p - origin) * scale`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Mapping {
+    origin: [f64; 2],
+    scale: [f64; 2],
+    pub(super) target: (u32, u32),
+}
+
+impl Mapping {
+    /// A whole `layout` stretched over a `target`-pixel target.
+    pub(super) fn stretch(layout: (u32, u32), target: (u32, u32)) -> Self {
+        let scale = |to: u32, from: u32| to as f64 / from.max(1) as f64;
+        Mapping {
+            origin: [0.0; 2],
+            scale: [scale(target.0, layout.0), scale(target.1, layout.1)],
+            target,
+        }
     }
-    let scale = |value: u32, from: u32, to: u32| value as f64 * to as f64 / from.max(1) as f64;
-    let x0 = scale(scissor.x, layout.0, target.0).floor() as u32;
-    let y0 = scale(scissor.y, layout.1, target.1).floor() as u32;
-    let x1 = (scale(scissor.x + scissor.width, layout.0, target.0).ceil() as u32).min(target.0);
-    let y1 = (scale(scissor.y + scissor.height, layout.1, target.1).ceil() as u32).min(target.1);
-    Scissor {
-        x: x0.min(x1),
-        y: y0.min(y1),
-        width: x1.saturating_sub(x0),
-        height: y1.saturating_sub(y0),
+
+    /// A canvas's `raster` region, see [`super::GuiRaster`].
+    pub(super) fn raster(raster: &super::GuiRaster) -> Self {
+        let [x, y, ..] = raster.region;
+        let scale = f64::from(raster.scale);
+        Mapping {
+            origin: [f64::from(x), f64::from(y)],
+            scale: [scale; 2],
+            target: raster.target(),
+        }
+    }
+
+    /// `scissor`, cut in the layout's pixels, on the target: moved and
+    /// scaled, widened outwards to whole pixels so no clipped edge loses a
+    /// row, and kept inside the target, which wgpu requires of a scissor.
+    /// `None` when none of it is on the target.
+    pub(super) fn scissor(&self, scissor: Scissor) -> Option<Scissor> {
+        let on =
+            |value: u32, axis: usize| (f64::from(value) - self.origin[axis]) * self.scale[axis];
+        let (width, height) = self.target;
+        let x0 = (on(scissor.x, 0).floor().max(0.0) as u32).min(width);
+        let y0 = (on(scissor.y, 1).floor().max(0.0) as u32).min(height);
+        let x1 = (on(scissor.x + scissor.width, 0).ceil().max(0.0) as u32).min(width);
+        let y1 = (on(scissor.y + scissor.height, 1).ceil().max(0.0) as u32).min(height);
+        (x1 > x0 && y1 > y0).then(|| Scissor {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        })
     }
 }
 

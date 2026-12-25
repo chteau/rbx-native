@@ -17,7 +17,7 @@ pub fn stored_name(instance: &Instance, wire: &str) -> String {
     let names = ReflectionDatabase::shared().stored_names(instance.class(), wire);
     names
         .iter()
-        .find(|n| instance.properties().contains_key(**n))
+        .find(|n| instance.properties().contains_key(n))
         .or(names.first())
         .map_or_else(|| wire.to_string(), |n| (*n).to_string())
 }

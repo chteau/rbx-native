@@ -28,12 +28,24 @@ impl UserData for LuaEnums {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Index, |_, this, name: String| {
             if this.ctx.database().enum_items(&name).is_none() {
-                return Err(mlua::Error::runtime(format!("{name} is not a valid Enum")));
+                return Err(mlua::Error::runtime(format!(
+                    "{name} is not a valid member of \"Enum\""
+                )));
             }
             Ok(LuaEnum {
                 name,
                 ctx: this.ctx.clone(),
             })
+        });
+        methods.add_method("GetEnums", |lua, this, ()| {
+            let list = lua.create_table()?;
+            for name in this.ctx.database().enum_names() {
+                list.push(LuaEnum {
+                    name: name.to_owned(),
+                    ctx: this.ctx.clone(),
+                })?;
+            }
+            Ok(list)
         });
         // As Roblox prints them: `Enums`, and an enum by its bare name.
         methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("Enums"));
@@ -117,6 +129,11 @@ impl UserData for LuaEnum {
             let item = db.enum_name(&this.name, value).map_or(item, str::to_owned);
             LuaEnumItem::new(this.name.clone(), item, value, this.ctx.clone()).interned(lua)
         });
+        methods.add_meta_method(MetaMethod::NewIndex, |_, _, (key, _): (String, Value)| {
+            Err::<(), _>(mlua::Error::runtime(format!(
+                "{key} is not a valid member of Enum"
+            )))
+        });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(this.name.clone()));
     }
 }
@@ -191,6 +208,12 @@ impl UserData for LuaEnumItem {
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |_, this, key: String| {
+            Err::<Value, _>(mlua::Error::runtime(format!(
+                "{key} is not a valid member of \"Enum.{}.{}\"",
+                this.enum_name, this.name
+            )))
+        });
         methods.add_method("IsA", |_, this, enum_name: String| {
             Ok(this.enum_name == enum_name)
         });

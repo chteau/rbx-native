@@ -65,15 +65,16 @@ curl -fsSL "$URL" | jq -r --arg rev "$RBX_DOM_REV" '
   def seq($v): {keypoints: [{time: 0.0, value: $v, envelope: 0.0}, {time: 1.0, value: $v, envelope: 0.0}]};
   # The warp and detail layers both particle emitters gained in Studio 0.749
   # (version-7f4fdf0456f844a4), as a fresh one reads them back there. The
-  # two textures are the defaults Roblox ships, named by asset id.
+  # two textures are the defaults Roblox ships, named by asset id, as Studio
+  # 0.751 reads them.
   def warp_and_detail: {
     AlphaErosion: {NumberSequence: seq(0.0)}, BaseWarpStrength: {NumberSequence: seq(1.0)},
-    DetailContent: {Content: {Uri: "rbxassetid://122825750317644"}}, DetailEnabled: {Bool: false},
+    DetailContent: {Content: {Uri: "rbxassetid://114817445425875"}}, DetailEnabled: {Bool: false},
     DetailRotSpeed: {NumberRange: [0.0, 0.0]}, DetailRotation: {NumberRange: [0.0, 0.0]},
     DetailScrollSpeedX: {NumberSequence: seq(0.0)}, DetailScrollSpeedY: {NumberSequence: seq(0.0)},
     DetailSize: {NumberSequence: seq(1.0)}, DetailSquash: {NumberSequence: seq(0.0)},
     DetailWarpStrength: {NumberSequence: seq(1.0)},
-    WarpContent: {Content: {Uri: "rbxassetid://109051681185542"}}, WarpEnabled: {Bool: false},
+    WarpContent: {Content: {Uri: "rbxassetid://136564188360271"}}, WarpEnabled: {Bool: false},
     WarpRotSpeed: {NumberRange: [0.0, 0.0]}, WarpRotation: {NumberRange: [0.0, 0.0]},
     WarpScrollSpeedX: {NumberSequence: seq(0.0)}, WarpScrollSpeedY: {NumberSequence: seq(0.0)},
     WarpSize: {NumberSequence: seq(1.0)}, WarpSquash: {NumberSequence: seq(0.0)}
@@ -115,6 +116,11 @@ curl -fsSL "$URL" | jq -r --arg rev "$RBX_DOM_REV" '
     AudioRecorder: {Layout: {Enum: 1}},
     ParticleEmitter: warp_and_detail,
     StarterGui: {InteractionMode: {Enum: 0}},
+    # Read from a game script in Studio 0.751; rbx-dom leaves them out.
+    AlignOrientation: {PrimaryAxis: {Vector3: [1.0, 0.0, 0.0]}, SecondaryAxis: {Vector3: [0.0, 1.0, 0.0]}},
+    Lighting: {AmbientOcclusionIntensity: {Float32: 1.0}},
+    ProximityPrompt: {CollisionGroup: {String: "Default"}},
+    TextBox: {CursorPosition: {Int32: 1}, SelectionStart: {Int32: -1}},
     TextChatCommand: {DeliverMessage: {Bool: false}, MatchMode: {Enum: 0}},
     # Body colours rbx-dom leaves out: a fresh one reads (0, 0, 0), as
     # GetAppliedDescription on a bare rig does live.

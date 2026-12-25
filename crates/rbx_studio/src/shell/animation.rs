@@ -22,13 +22,15 @@ mod graph;
 mod import;
 mod panel;
 mod pose;
+mod posed;
 mod publish;
 pub(in crate::shell) mod published;
 mod seams;
 mod sheet;
-mod skeleton;
+pub(super) mod skeleton;
 mod split;
 mod stage;
+pub(super) use stage::grid as stage_grid;
 pub(super) mod toast;
 mod view;
 mod widgets;
@@ -310,7 +312,7 @@ impl Shell {
             viewport.set_isolation(Some(vec![model]));
         });
         self.anim.staged = Some(model);
-        self.sync_snap_neighbours(cx);
+        self.forget_snap_neighbours();
     }
 
     /// Sends the skeleton view for the rig as `world` lays it out (nothing
@@ -416,7 +418,7 @@ impl Shell {
                 viewport.set_joint_markers(Vec::new(), None);
                 viewport.set_isolation(None);
             });
-            self.sync_snap_neighbours(cx);
+            self.forget_snap_neighbours();
         }
     }
 
@@ -681,7 +683,6 @@ impl Shell {
         let changes = self.dom.take_changes();
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        self.rebuild_explorer(cx);
         self.keep_draft(true);
         self.anim
             .say(t!("animation-saved", name = clip.name, class = class));

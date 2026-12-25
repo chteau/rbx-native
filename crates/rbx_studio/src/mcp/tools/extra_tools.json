@@ -323,5 +323,394 @@
       "idempotentHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "publish_new_experience",
+    "title": "Publish as New Experience",
+    "description": "rbx-native's own tool, not one of Studio's (Studio's MCP cannot publish). Does File > Publish as New Experience: Roblox makes a new private experience owned by the signed-in user or one of their groups, it is named and described, the place is uploaded over its start place, and the open file is linked to it so later publishes (File > Publish) go there. Needs the editor signed in to Roblox. This creates something on the user's Roblox account: only call it when the user asked for a new experience, never to retry a publish, and never twice for one place (a file that is already linked should be published with File > Publish instead). If a step after creating fails, the answer says so and the experience still exists and is linked. Answers with universeId, placeId, the uploaded version, the Creator Hub dashboard link and any warnings.",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "description": "The experience's name, 1 to 50 characters.",
+          "type": "string"
+        },
+        "description": {
+          "description": "The experience's description, up to 1000 characters.",
+          "type": "string"
+        },
+        "groupId": {
+          "description": "Create it in this group, where the user's role may create experiences. Leave out (with groupName) for the user's own.",
+          "type": "integer"
+        },
+        "groupName": {
+          "description": "Create it in the group of this name, instead of groupId. An unknown name is refused with the groups the user may create in.",
+          "type": "string"
+        },
+        "devices": {
+          "description": "Where it can be played. Leave out for Roblox's default.",
+          "items": {
+            "enum": [
+              "Computer",
+              "Phone",
+              "Tablet",
+              "Console",
+              "VR"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "\"publish\" (default) makes the upload the live version, as Studio's Publish to Roblox As does; \"save\" saves it without publishing. The experience stays private either way.",
+          "enum": [
+            "publish",
+            "save"
+          ],
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Publish as New Experience",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "render_effect",
+    "title": "Render Effect",
+    "description": "rbx-native's own tool, not one of Studio's. Runs Luau on the client of a scratch copy of the place and answers one sheet of pictures, one for each moment in `times`, plus what the code printed. Use it to judge an effect, a tween or a cinematic: one still can't show timing. The game steps by exactly 1/60 s, so a moment is never missed and the same call gives the same pictures. The place itself is not changed and its own Scripts and LocalScripts don't run; ModuleScripts are kept, so the code can require them. The code runs like a LocalScript once the player's character stands: game.Players.LocalPlayer, RunService, TweenService, Emit and a Scriptable camera all work. Without camera_position the pictures come from the player's camera, wherever the code puts it.",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "description": "Luau that builds and plays the effect. Second 0 is when it starts.",
+          "type": "string"
+        },
+        "times": {
+          "description": "When to take the pictures, in seconds from the start: 1 to 12 numbers from 0 to 30.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "camera_position": {
+          "description": "Where the camera stands, in studs. Leave out to use the player's own camera.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "look_at_position": {
+          "description": "The point the camera faces, in studs. Goes with camera_position.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "empty_stage": {
+          "description": "true films on a plain grey floor (its top at height 0) instead of the place's Workspace: quicker, and nothing gets in the way.",
+          "type": "boolean"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "times",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Render Effect",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "render_sheet",
+    "title": "Render Sheet",
+    "description": "rbx-native's own tool, not one of Studio's. One model or part alone on a plain backdrop in neutral light, from six sides on one sheet (front, right side, back, top, three-quarter from above, three-quarter from below), with its size in studs. Use it after every change to a model: a shape that looks right from the front is often wrong from the side. Works on anything holding parts, in Workspace or in storage.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "description": "The full path of the instance, such as Workspace.Tavern.Door or ServerStorage.Car.",
+          "type": "string"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Render Sheet",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_model",
+    "title": "Edit Model",
+    "description": "rbx-native's own tool, not one of Studio's. Makes or changes a 3D model from a JSON recipe of modeling steps, and answers pictures of it from six sides, its size and triangle count. Saved, it is an ordinary UnionOperation that Studio draws and the game uses as it is, nothing uploaded, and it opens again here and in the 3D Modeling tab. With bones it is a Model, a piece and a Motor6D for each, that edit_animation, the Animation Editor and an Animator move. Read the build-model-in-steps skill first.\n\nSteps run in order; lengths are studs, turns degrees, Y is up, -Z is front, colors [r, g, b] 0-255. Shapes, each with optional name, at [x,y,z], turn [x,y,z], color and mirror (\"x\": a twin across the middle): box {size}; cylinder {radius, height, top (radius there, 0 for a cone), sides}; ball {size, detail}; lathe {profile [[radius, height]...] bottom to top, sides}; outline {points [[x,y]...], depth}; tube {path [[x,y,z]...], radius (one or one per point), sides}; hull {points [[x,y,z]...]} the smallest solid round them; loft {sections [[x,y,z,wide,tall,roll?]...], sides} a skin over cross-sections, for bodies, necks, tails and legs; spike {length, width, thick, base, belly, bend, cuts, tip (color it fades to)} stands up from its own 0,0,0, for horns, claws, feathers, leaves; sheet {points [[x,y,z]...], thick} for wings and sails. On faces: push {faces, by, scale}; inset {faces, by, each}; move {faces, by}; turn {faces, by, about}; scale {faces, by, about}; bevel {faces, width, rounds, sharper_than}; slice {faces, axis, at [..]}; paint {faces, color, to (fade), along (axis), vary (0-1, each face a little different), seed}. On a named shape (part) or everything: smooth {times}; mirror {axis, at}; repeat {count, by, turn, about}; bend {degrees, axis}; twist {degrees}; taper {top}; rough {by, size, seed}; remove {part}. Bones, so it can be animated: bone {name, faces, at (the joint it turns about), parent, cut, mirror} gives faces to a bone; the first one takes the whole model, later ones take parts out of it. Left out, at is where the piece meets the rest and parent what it hangs on; mirror \"x\" makes the other side's too, Left and Right swapped in its name. cut true splits one skin at the joint and caps both ends. Between shapes: carve {tool, from} cuts a named shape away; cover {faces, with (a named shape), spacing, rows, along, lift, vary, seed} lays copies of it over faces, for scales, feathers, tiles; join {} makes one skin.\n\nfaces narrows down which faces: {part, parts [names], facing [x,y,z], within (degrees), min, max (a box their middles are in), last (what the step before made), ids}. Left out it is every face.",
+    "inputSchema": {
+      "properties": {
+        "model": {
+          "description": "The model to change: its name in Workspace or its full path. With a recipe, the name to make it under, over the model of that name if there is one. Leave out to change the one the 3D Modeling tab shows.",
+          "type": "string"
+        },
+        "recipe": {
+          "description": "The whole model: {\"steps\": [{\"do\": \"box\", \"size\": [4, 1, 2]}, ...], \"smooth\": 40}. Edges bent less than smooth degrees are shaded round; \"shade\": 0.6 bakes soft shadows into the colors.",
+          "type": "object"
+        },
+        "add_steps": {
+          "description": "Steps put after the ones there are.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "step_changes": {
+          "description": "Changes to steps there are, each found by its place: {\"step\": 3, \"by\": 0.5} lays fields over it, null takes one away, \"remove\": true drops it, a new \"do\" replaces it.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "smooth": {
+          "description": "Degrees under which an edge is shaded round, for the whole model: 0 leaves every edge sharp, about 40 suits low poly.",
+          "type": "number"
+        },
+        "shade": {
+          "description": "Soft shadows baked into the colors, 0 to 1: about 0.5 makes a model read from afar.",
+          "type": "number"
+        },
+        "position": {
+          "description": "Where the recipe's 0, 0, 0 goes for a new model, in studs. Leave out to rest it on height 0 at the middle of the place. A model there is stays where it is.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "save": {
+          "description": "true writes it into the place as one undo step. Leave out to only look.",
+          "type": "boolean"
+        },
+        "show_recipe": {
+          "description": "true answers the whole recipe with its step numbers too, to read a model somebody else made.",
+          "type": "boolean"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Edit Model",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_effect",
+    "title": "Edit Effect",
+    "description": "rbx-native's own tool, not one of Studio's. Makes or changes a visual effect from a JSON recipe of layers on a timeline, and answers a sheet of pictures of it at the moments in `times`. The kinds of layer are particles, part, beam, trail, light, sound, camera, lighting and figure (a blocky body that poses and runs). With save true it goes in the place as ReplicatedStorage.Effects.<name>: ordinary instances to clone and one ModuleScript, Play, that plays them with play(cframe), so the game needs nothing else. Start from a starter or a recipe of your own, look at the pictures, then send only what changes in `layer_changes`. A wrong recipe changes nothing and every mistake is listed with the settings that layer takes. The build-vfx skill explains the recipe and what makes an effect look good. Works with the VFX Editor beta on or off; when its tab is open it shows the result.",
+    "inputSchema": {
+      "properties": {
+        "effect": {
+          "description": "The effect to change: its name in ReplicatedStorage.Effects or its full path. With a recipe or starter, the name to make it under. Leave out to change the one the VFX Editor's tab shows.",
+          "type": "string"
+        },
+        "recipe": {
+          "description": "The whole effect: {\"name\", \"length\" (seconds), \"looped\", \"layers\": [{\"name\", \"kind\", \"start\", \"length\", ...the kind's settings}]}. A setting that moves is a list of keys [when, value, ease], when from 0 to 1 over the layer.",
+          "type": "object"
+        },
+        "starter": {
+          "description": "Start from a ready effect instead of a recipe. supernova, eclipse and smear-run are whole cutscenes with their own camera.",
+          "enum": [
+            "supernova",
+            "eclipse",
+            "black-hole",
+            "meteor",
+            "explosion",
+            "dragon-breath",
+            "lightning",
+            "slash-combo",
+            "impact",
+            "muzzle-flash",
+            "magic-circle",
+            "healing-aura",
+            "teleport",
+            "charge-up",
+            "portal",
+            "fire",
+            "smear-run"
+          ],
+          "type": "string"
+        },
+        "layer_changes": {
+          "description": "Changes laid over the effect, one object per layer, found by its \"name\": settings given replace the old ones, null takes one away, \"remove\": true deletes the layer, and a new name with a \"kind\" adds one. Properties under \"props\" are merged, so name only the ones that change.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "save": {
+          "description": "true writes it into the place as one undo step, over the effect of that name if there is one. Leave out to only look.",
+          "type": "boolean"
+        },
+        "times": {
+          "description": "When to take the pictures, in seconds from the start: 1 to 12 numbers from 0 to 30. Leave out for six moments over its length.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "camera_position": {
+          "description": "Where the camera stands, in studs; the effect plays at 0, 5, 0 on a grey floor at height 0. Leave out for a view that fits it, or for the effect's own camera layer.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "look_at_position": {
+          "description": "The point the camera faces, in studs. Goes with camera_position.",
+          "items": {
+            "description": "x, y and z.",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "show_recipe": {
+          "description": "true answers the whole recipe too, to read an effect somebody else made.",
+          "type": "boolean"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Edit Effect",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "edit_animation",
+    "title": "Edit Animation",
+    "description": "rbx-native's own tool, not one of Studio's. Makes or changes an animation for any rig (R15, R6, or a model made with bones in edit_model) from a few poses, and answers pictures of it at the moments in `times`. What you leave to it: a smooth curve through the poses, legs and arms bent so feet and hands are exactly where `reach` puts them on every frame, the second half of a walk mirrored from the first, and tails, ears and hair dragging behind. It says what pictures don't show: feet that slide, sink into the ground or can't get there, a loop that jumps, and the walking speed the feet are right for. Called with only `rig` it lists the bones, where they turn and which can reach, and the animations saved for it: do that first. Read the animate-with-poses skill for how to make one look good.\n\nThe motion: {length (seconds), loop, priority (Core, Idle, Movement, Action, Action2, Action3, Action4), mirror_half (the second half is the first with left and right swapped), loose {bone: 0-1, how much it drags behind}, poses [...]}. A pose: {at (seconds), ease, bones {bone: [x, y, z] degrees, or {turn, move}}, reach {foot or hand: [x, y, z] studs from where it is at rest}, marker (an event name)}. A bone a pose leaves out goes on from the one before to the one after. ease is how it goes over to the next pose: smooth (one curve through all, the usual), linear, hold, in, out, in_out, bounce, elastic.\n\nTurns are about the model's own axes as it stands at rest, whatever way its joints point: X to its right, Y up, -Z ahead. So +X lifts what points ahead (a head, a snout) and lowers what points back (a tail), and swings what hangs down (an arm, a leg) forward; +Y turns ahead to the left; +Z tips the top to the left. `reach` is by the same axes: [0, 0, -1] is a step ahead, [0, 0.5, 0] a lifted foot, [0, 0, 0] planted however the body moves; leave the bones between out.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "studio_id"
+      ],
+      "properties": {
+        "rig": {
+          "type": "string",
+          "description": "The rig: its name in Workspace or its full path. Leave out for the one the Animation Editor shows."
+        },
+        "name": {
+          "type": "string",
+          "description": "The animation's name. One saved for this rig is changed or looked at, or replaced when `motion` is given too."
+        },
+        "motion": {
+          "type": "object",
+          "description": "The whole animation, for example a trot's half: {\"length\": 0.6, \"loop\": true, \"priority\": \"Movement\", \"mirror_half\": true, \"loose\": {\"Tail\": 0.6}, \"poses\": [{\"at\": 0, \"bones\": {\"Body\": {\"move\": [0, -0.1, 0]}}, \"reach\": {\"LeftFoot\": [0, 0, -0.8], \"RightFoot\": [0, 0, 0.8]}}, {\"at\": 0.15, \"reach\": {\"RightFoot\": [0, 0.4, 0]}}]}."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Changes to what goes for all of it: length, loop, priority, mirror_half, loose. null takes one away."
+        },
+        "pose_changes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "Changes to poses, each found by its `at`: {\"at\": 0.15, \"bones\": {\"Head\": [10, 0, 0], \"Tail\": null}} lays bones over it and lets go of null ones, \"remove\": true drops it, and a new `at` adds a pose."
+        },
+        "save": {
+          "type": "boolean",
+          "description": "true writes it into the place as one undo step, as a KeyframeSequence where Roblox's Animation Editor keeps them (ServerStorage.RBX_ANIMSAVES). Leave out to only look."
+        },
+        "playable": {
+          "type": "boolean",
+          "description": "With save: also puts a copy and a small player in ReplicatedStorage.Animations, so a LocalScript plays it at once with nothing uploaded. A published animation, from the Animation Editor's Publish button, is what the finished game should use: it shows for everyone and blends."
+        },
+        "times": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "When to take the pictures, in seconds: 1 to 12 numbers. Leave out for six moments over its length."
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "side",
+            "front",
+            "back",
+            "top",
+            "three-quarter"
+          ],
+          "description": "Where the pictures are taken from. Leave out for side and three-quarter both."
+        },
+        "show_motion": {
+          "type": "boolean",
+          "description": "true answers the whole motion too, to read or change one somebody else made, by hand as well."
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "title": "Edit Animation",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
   }
 ]

@@ -38,7 +38,7 @@ fn grid_axis_z_color() -> [f32; 4] {
 /// The floor grid under a rig whose root stands over `centre` and whose
 /// lowest point is at height `floor`. The two axis lines cross at the
 /// rig's own feet, so a clip's root motion reads against them.
-pub(super) fn grid(centre: Vec3, floor: f32) -> Vec<Segment> {
+pub(in crate::shell) fn grid(centre: Vec3, floor: f32) -> Vec<Segment> {
     let origin = Vec3::new(centre.x, floor, centre.z);
     let reach = REACH as f32 * STEP;
     let mut out = Vec::new();

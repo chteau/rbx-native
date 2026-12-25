@@ -185,7 +185,7 @@ fn model_plugin(tag: &str, scripts: &[(&str, &str, &str)]) -> (Host, Vec<String>
     let (mut h, _) = run(tag, "");
     h.host.add(PluginSource {
         name: "Model".to_string(),
-        body: SourceBody::Model(model),
+        body: SourceBody::Model(Box::new(model)),
         origin: Origin::Roblox {
             path: PathBuf::from("Model.rbxm"),
         },
@@ -315,12 +315,12 @@ fn stand_in_services_and_web_free_members() {
         game:GetService("ContentProvider"):PreloadAsync({})
         local cas = game:GetService("ContextActionService")
         cas:BindAction("x", function() end, false, Enum.KeyCode.E)
-        print(cas:GetBoundActionInfo("x").callback ~= nil)
+        print(cas:GetBoundActionInfo("x").priorityLevel)
         print(game:GetService("Players"):GetUserThumbnailAsync(1, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150))
         "#,
     );
     assert_eq!(out[0], "print(1)");
-    assert_eq!(out[1], "true");
+    assert_eq!(out[1], "2000");
     assert_eq!(
         out[2],
         "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150 true"

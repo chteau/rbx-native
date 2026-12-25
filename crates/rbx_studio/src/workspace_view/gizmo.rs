@@ -14,10 +14,11 @@
 //! button (see `WorkspaceView::begin_look`), so a left-button drag never
 //! competes with them.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use glam::{Mat3, Mat4, Vec2, Vec3};
-use gpui_kit::{Modifiers, Pixels, Point};
+use gpui_kit::{App, Modifiers, Pixels, Point};
 use rbx_viewer::gizmo::{self, Axis, End, Faces, Gizmo, Handles};
 use rbx_viewer::pick::{self, Ray};
 use rbx_viewer::snap;
@@ -30,6 +31,7 @@ use crate::dragger::{free, tilt};
 use crate::settle::{Settle, Settled};
 use crate::transform::{Slope, Target, Targets, Tool};
 
+use super::modeling::{ModelInput, ModelPhase};
 use super::{readout, ViewportAction, WorkspaceView};
 
 mod next_gen;
@@ -175,6 +177,9 @@ pub(super) enum Drag {
     /// held: each step goes to `Shell` as the cursor's ray (see
     /// `super::sun`), and the selection is never touched.
     Sun,
+    /// A face of the model being shaped is held: `Shell` gets every step as
+    /// a ray (see `super::modeling`).
+    Model,
     /// The Terrain Editor's gesture: `Shell` gets every step as a ray (see
     /// `ViewportAction::Terrain`).
     Terrain,
@@ -256,6 +261,11 @@ impl WorkspaceView {
         cx: &mut gpui_kit::Context<Self>,
     ) {
         let ray = self.cursor_ray(position, scale);
+        // No handle to light: the tab outlines the face under the cursor.
+        if self.modeling {
+            cx.emit(ViewportAction::Hover { ray, alt: false });
+            return;
+        }
         // The Terrain Editor's brush follows the cursor instead of a part
         // outline.
         if self.transform.tool == Tool::Terrain {
@@ -420,6 +430,11 @@ impl WorkspaceView {
             }
             return;
         }
+        if self.modeling {
+            self.begin(Drag::Model, cx);
+            self.model_input(ray, ModelPhase::Press, modifiers, cx);
+            return;
+        }
         // The Sun tool aims at the scene rather than selecting out of it.
         if self.transform.tool == Tool::Sun {
             self.begin(Drag::Sun, cx);
@@ -460,7 +475,7 @@ impl WorkspaceView {
                 self.hold_handle(ray);
                 // Studio's handle drag shows its guides from the press on,
                 // the label reading 0, not from the first step that moves.
-                self.grab_guides(drag, ray);
+                self.grab_guides(drag, ray, cx);
                 self.step_guides(drag, self.measured(ray), modifiers.shift, scale);
                 return;
             }
@@ -766,6 +781,12 @@ impl WorkspaceView {
             self.sun_step(position, scale, false, cx);
             return;
         }
+        if self.drag == Some(Drag::Model) {
+            if let Some(ray) = self.cursor_ray(position, scale) {
+                self.model_input(ray, ModelPhase::Drag, modifiers, cx);
+            }
+            return;
+        }
         if self.drag == Some(Drag::Terrain) {
             if let Some(ray) = self.cursor_ray(position, scale) {
                 self.terrain_input(ray, TerrainPhase::Drag, modifiers, cx);
@@ -1004,6 +1025,13 @@ impl WorkspaceView {
         if self.drag == Some(Drag::Terrain) {
             self.terrain_release(cx);
         }
+        if self.drag == Some(Drag::Model) {
+            cx.emit(ViewportAction::Model(ModelInput {
+                ray: None,
+                phase: ModelPhase::Release,
+                shift: false,
+            }));
+        }
         if let Some(Drag::Joint { index, to, .. }) = self.drag {
             cx.emit(ViewportAction::Joint {
                 index,
@@ -1137,11 +1165,12 @@ impl WorkspaceView {
         &self.held
     }
 
-    /// The boxes a free drag can soft-snap onto: every drawn part in the
-    /// workspace but the selected one, pushed down from `Shell`, which is the
-    /// only side with a DOM to read them out of.
-    pub(crate) fn set_neighbours(&mut self, neighbours: Vec<Mat4>) {
-        self.neighbours = neighbours;
+    /// Where to ask for the boxes a handle drag can soft-snap onto: every
+    /// drawn part in the workspace but the selected ones. A question for
+    /// `Shell` rather than a list from it: only it has a DOM to read them out
+    /// of, and reading them walks the place, which nothing but a press needs.
+    pub(crate) fn set_neighbours(&mut self, read: impl Fn(&App) -> Rc<Vec<Mat4>> + 'static) {
+        self.neighbours = Rc::new(read);
     }
 }
 
@@ -1213,7 +1242,7 @@ pub(super) fn advance(drag: Drag, ray: Ray, landing: Landing) -> Option<(Drag, C
             ))
         }
         // Moves no part: `Shell` answers each of its steps instead.
-        Drag::Sun | Drag::Terrain | Drag::Joint { .. } => None,
+        Drag::Sun | Drag::Terrain | Drag::Model | Drag::Joint { .. } => None,
     }
 }
 

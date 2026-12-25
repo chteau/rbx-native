@@ -7,8 +7,7 @@
 //! each, which is how a single sorted sequence can still be instanced across six
 //! different unit meshes.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::Vec3;
 
 use super::cull::MainCull;
@@ -46,7 +45,7 @@ pub(super) struct Translucent {
     /// shape (unlike `renderer::shaped::Shaped`), since [`Translucent::prepare`]
     /// already re-sorts and re-uploads the whole buffer every frame; an edit
     /// here only has to update the CPU-side item, not write the GPU directly.
-    part_index: HashMap<PartId, usize>,
+    part_index: FastMap<PartId, usize>,
     /// Rebuilt every frame; kept around so the sort allocates nothing.
     order: Vec<usize>,
     uploaded: Vec<InstanceRaw>,

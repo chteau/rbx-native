@@ -1,11 +1,12 @@
-//! World-facing services (`TextService`, `TweenService`,
-//! `MarketplaceService`) and the spatial queries on `Workspace`.
+//! World-facing services (`MarketplaceService`, stand-ins) and the spatial queries on `Workspace`.
 
 mod assets;
 #[cfg(test)]
 pub(crate) use assets::mock_models;
 pub(crate) use assets::{game_member as asset_game_member, member as asset_member};
-pub use assets::{set_model_loader, ModelLoader};
+pub use assets::{
+    set_avatar_builder, set_model_loader, set_model_reader, AvatarBuilder, ModelLoader, ModelReader,
+};
 mod legacy;
 mod members;
 pub(crate) mod raycast;
@@ -14,7 +15,6 @@ mod standin;
 mod tests;
 mod text;
 pub(crate) use text::text_size;
-mod tween;
 
 use mlua::{Lua, MetaMethod, Result, UserData, UserDataFields, UserDataMethods, Value};
 use rbx_dom::Ref;
@@ -50,18 +50,14 @@ impl UserData for Marketplace {
 /// Services the plugin host implements itself; the names it returns `None`
 /// for are real instances of the place.
 pub(crate) fn service(lua: &Lua, name: &str) -> Result<Option<Value>> {
-    if !matches!(name, "TextService" | "TweenService" | "MarketplaceService") {
+    if name != "MarketplaceService" {
         return standin::service(lua, name);
     }
     let key = format!("rbxn.service.{name}");
     if let Some(cached) = lua.named_registry_value::<Option<Value>>(&key)? {
         return Ok(Some(cached));
     }
-    let value = match name {
-        "TextService" => Value::UserData(lua.create_userdata(text::TextService)?),
-        "TweenService" => Value::UserData(lua.create_userdata(tween::TweenService)?),
-        _ => Value::UserData(lua.create_userdata(Marketplace)?),
-    };
+    let value = Value::UserData(lua.create_userdata(Marketplace)?);
     lua.set_named_registry_value(&key, value.clone())?;
     Ok(Some(value))
 }
@@ -110,10 +106,16 @@ pub(crate) fn class_member(
     if let Some(value) = crate::studio::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
+    if let Some(value) = crate::server::edit::member(lua, ctx, referent, class, key)? {
+        return Ok(Some(value));
+    }
     if let Some(value) = legacy::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
     if let Some(value) = standin::member(lua, ctx, referent, class, key)? {
+        return Ok(Some(value));
+    }
+    if let Some(value) = crate::engine::edit_physics::member(lua, ctx, referent, class, key)? {
         return Ok(Some(value));
     }
     if let Some(value) = members::member(lua, ctx, referent, class, key)? {

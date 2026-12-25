@@ -1,7 +1,7 @@
 //! Offscreen path: renders frames into a texture the GPU reads straight back,
 //! either written out as a PNG or handed to an embedder (see [`crate::headless`]).
 
-mod readback;
+pub(crate) mod readback;
 mod upscale;
 
 use std::path::Path;
@@ -53,6 +53,10 @@ pub(crate) struct Offscreen {
     pending: Option<Pending>,
     /// Whether a frame is waited for in the call that queued it instead.
     pace: readback::Pace,
+    /// When [`Offscreen::queue_frame`] last handed a frame back: from there
+    /// to the next frame queued is the CPU's share of it. `None` once the
+    /// view came to rest, a time that is nobody's share.
+    returned: Option<Instant>,
     /// What the frames of [`Offscreen::queue_frame`] come back in.
     stream: Stream,
     /// What [`Offscreen::gui_canvas`] draws into: a size of its own, so an
@@ -176,6 +180,7 @@ impl Offscreen {
             target: None,
             pending: None,
             pace: readback::Pace::default(),
+            returned: None,
             stream: Stream::default(),
             canvas: None,
             frame: None,
@@ -199,6 +204,16 @@ impl Offscreen {
         offscreen.set_fullbright(view.fullbright);
         offscreen.set_stage(world.scene.stage_bounds());
         offscreen
+    }
+
+    /// The device it draws on, for work that prepares it elsewhere.
+    pub(crate) fn device(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
+    }
+
+    /// See [`Renderer::expect_sky`].
+    pub(crate) fn expect_sky(&mut self) {
+        self.renderer.expect_sky(&self.device);
     }
 
     /// Rebuilds the renderer around `world` on the device it already has,
@@ -442,6 +457,8 @@ impl Offscreen {
                 });
         }
         let pending = target.copy(&self.device, &self.queue);
+        self.renderer.mark(&self.device, &self.queue, "readback");
+        self.renderer.finish_marks(&self.device, &self.queue);
         let render = queued.elapsed();
 
         // Counted from here, once the frame is queued: what queuing it took
@@ -450,18 +467,18 @@ impl Offscreen {
         let patience = wait_until
             .map(|until| until.saturating_duration_since(waiting))
             .filter(|patience| *patience >= SHORTEST_WAIT);
-        let fresh = patience.is_some_and(|patience| {
+        let in_time = patience.is_some_and(|patience| {
             self.pace.tries() && {
-                let ready = target.ready(&self.device, &pending, patience);
+                let ready = target.ready(&self.device, &pending, Some(patience));
                 self.pace.came(ready);
                 ready
             }
         });
-        let awaited = if fresh {
-            waiting.elapsed()
-        } else {
-            Duration::ZERO
-        };
+        let tried = waiting.elapsed();
+        // Only for a host with a clock to keep: any other counts on getting
+        // the frame before.
+        let alone = !in_time && wait_until.is_some() && self.pace.alone();
+        let fresh = in_time || (alone && target.ready(&self.device, &pending, None));
         let previous = self.pending.take();
         let handed = if fresh {
             // Overtaken: a picture older than the one about to be shown.
@@ -476,15 +493,24 @@ impl Offscreen {
                 None => return Ok(None),
             }
         };
-        let collecting = Instant::now();
+        target.ready(&self.device, &handed, None);
+        if let Some(returned) = self.returned {
+            self.pace
+                .waited(waiting.duration_since(returned), waiting.elapsed());
+        }
         let mut pixels = self.stream.buffer();
         target.collect_into(&self.device, handed, &mut pixels, self.stream.bgra)?;
+        self.returned = Some(Instant::now());
 
         Ok(Some(Rendered {
             pixels,
             render,
-            readback: collecting.elapsed(),
-            awaited,
+            // A try that missed took spare time too, unless the frame was
+            // then waited for to the end: all of that is what it costs.
+            readback: waiting
+                .elapsed()
+                .saturating_sub(if alone { Duration::ZERO } else { tried }),
+            awaited: if in_time { tried } else { Duration::ZERO },
         }))
     }
 
@@ -512,6 +538,7 @@ impl Offscreen {
     }
 
     fn take_frame_in(&mut self, bgra: bool) -> Result<Option<Rendered>, String> {
+        self.returned = None;
         let (Some(pending), Some(target)) = (self.pending.take(), &self.target) else {
             return Ok(None);
         };
@@ -530,23 +557,32 @@ impl Offscreen {
     /// Draws `screen` alone over `backdrop` (see `Renderer::draw_gui_canvas`)
     /// and waits for it: a canvas is redrawn only when something on it
     /// changed, so there is no stream of frames to overlap the readback with.
-    /// The size drawn is `size`, unless the tree has a canvas size of its
-    /// own (see `Renderer::gui_canvas_size`).
+    /// The size laid out is `size`, unless the tree has a canvas size of its
+    /// own (see `Renderer::gui_canvas_size`); what is drawn of it, and how
+    /// sharp, is `raster` (the whole canvas at 1:1 with `None`).
     pub(crate) fn gui_canvas(
         &mut self,
         size: (u32, u32),
         screen: rbx_dom::Ref,
         backdrop: [f32; 3],
+        raster: Option<crate::GuiRaster>,
     ) -> Result<crate::headless::GuiCanvas, String> {
         let size = self.renderer.gui_canvas_size(screen, size);
         if size.0 == 0 || size.1 == 0 {
             return Err(format!("cannot render a {}x{} canvas", size.0, size.1));
         }
+        let raster = raster
+            .unwrap_or_else(|| crate::GuiRaster::whole(size))
+            .within(size)
+            .ok_or_else(|| "the canvas region is off the canvas".to_string())?;
+        let drawn = raster.target();
+        // One target, reused while the size holds: a pan at the same zoom
+        // draws into the same texture.
         let target = match &mut self.canvas {
-            Some(target) if target.size() == size => target,
+            Some(target) if target.size() == drawn => target,
             canvas => canvas.insert(Target::new(
                 &self.device,
-                size,
+                drawn,
                 readback::format(&self.device),
             )),
         };
@@ -555,7 +591,7 @@ impl Offscreen {
             &self.device,
             &self.queue,
             target.texture(),
-            (size, screen),
+            (size, screen, raster),
             wgpu::Color { r, g, b, a: 1.0 },
         );
         let pending = target.copy(&self.device, &self.queue);
@@ -563,6 +599,7 @@ impl Offscreen {
         Ok(crate::headless::GuiCanvas {
             pixels,
             size,
+            raster,
             boxes: self.renderer.gui_boxes().to_vec(),
             overflows: self.renderer.gui_overflows(true).to_vec(),
             scrolls: self.renderer.gui_scrolls(),

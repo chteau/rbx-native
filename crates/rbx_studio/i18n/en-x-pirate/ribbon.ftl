@@ -29,9 +29,7 @@ ribbon-stats-waiting = Waitin’ fer the first report.
 # Test › play controls
 ribbon-play = Set Sail
 ribbon-play-offline-tooltip = Ye’re offline, and the old Sober / Roséline client needs Roblox’s servers. Turn Settings › Scrolls & salvage › Play client back to Local Run to sail offline.
-ribbon-leave = Jump Ship
 ribbon-leave-tooltip = Leave this here session; only its host can end it.
-ribbon-end-session = End Voyage
 ribbon-end-session-tooltip = Close the server an’ all client windows, arr.
 ribbon-stop = Avast
 ribbon-invite = Recruit

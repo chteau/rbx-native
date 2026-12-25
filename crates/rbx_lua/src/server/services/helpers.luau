@@ -78,11 +78,16 @@ end
 local DEBRIS = {}
 
 function DEBRIS.AddItem(_, item, lifetime)
+	if item == nil then
+		return
+	end
 	if typeof(item) ~= "Instance" then
 		fail("Argument 1 missing or nil")
 	end
 	lifetime = tonumber(lifetime) or 10
-	task.delay(math.max(lifetime, 0), function()
+	-- Debris sweeps on its own clock: an item given 0 is still there after
+	-- one task.wait() and gone within a tenth of a second, as in Roblox.
+	task.delay(math.max(lifetime, 1 / 30), function()
 		pcall(item.Destroy, item)
 	end)
 end
@@ -154,11 +159,19 @@ function PLAYERS.GetFriendsAsync(self, id)
 end
 
 -- A web call on Roblox: it yields, so a script that fetches one inside a
--- RemoteEvent handler sees what arrived alongside the event first.
+-- RemoteEvent handler sees what arrived alongside the event first. The app
+-- looks avatars up on the side; `method` answers nil until it has.
+local function awaited(self, method, ...)
+	local found
+	repeat
+		task.wait()
+		found = self[method](self, ...)
+	until found
+	return found
+end
+
 function PLAYERS.GetHumanoidDescriptionFromUserId(self, id)
-	id = userId(id)
-	task.wait()
-	return self["GetHumanoidDescriptionFromUserId#fetch"](self, id)
+	return awaited(self, "GetHumanoidDescriptionFromUserId#fetch", userId(id))
 end
 
 function PLAYERS.GetHumanoidDescriptionFromUserIdAsync(self, id)
@@ -166,9 +179,8 @@ function PLAYERS.GetHumanoidDescriptionFromUserIdAsync(self, id)
 end
 
 -- Yields, as Roblox's does: the build is a web call there.
-function PLAYERS.CreateHumanoidModelFromDescription(self, description, rigType, assetTypeVerification)
-	task.wait()
-	return self["CreateHumanoidModelFromDescription#build"](self, description, rigType, assetTypeVerification)
+function PLAYERS.CreateHumanoidModelFromDescription(self, description, rigType)
+	return awaited(self, "CreateHumanoidModelFromDescription#build", description, rigType == Enum.HumanoidRigType.R6)
 end
 
 function PLAYERS.CreateHumanoidModelFromDescriptionAsync(self, description, rigType, assetTypeVerification)
@@ -177,6 +189,10 @@ end
 
 function PLAYERS.CreateHumanoidModelFromUserIdAsync(self, id)
 	return self:CreateHumanoidModelFromDescription(self:GetHumanoidDescriptionFromUserId(userId(id)))
+end
+
+function PLAYERS.CreateHumanoidModelFromUserId(self, id)
+	return self:CreateHumanoidModelFromUserIdAsync(id)
 end
 
 function PLAYERS.GetCharacterAppearanceInfoAsync(_, id)
@@ -413,7 +429,10 @@ function CONTENT.PreloadAsync(self, list, callback)
 	end
 	setQueue(self, #contents)
 	for _, content in contents do
-		local ok = fetched[content] == Enum.AssetFetchStatus.Success or pcall(host.preload_asset, content)
+		-- A failed asset stays failed for the run: warned again, not asked again.
+		local known = fetched[content]
+		local ok = known == Enum.AssetFetchStatus.Success
+			or (known ~= Enum.AssetFetchStatus.Failure and pcall(host.preload_asset, content))
 		setQueue(self, -1)
 		local status = if ok then Enum.AssetFetchStatus.Success else Enum.AssetFetchStatus.Failure
 		fetched[content] = status
@@ -533,7 +552,115 @@ for _, kind in MODE_KINDS do
 	end
 end
 
+local ENCODING = {}
+
+local SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+local function bytes(input)
+	if type(input) ~= "buffer" then
+		fail(if input == nil then "Argument 1 missing or nil" else "Unable to cast value to buffer")
+	end
+	return input
+end
+
+function ENCODING.Base64Encode(_, input)
+	local size = buffer.len(bytes(input))
+	local out = buffer.create(math.ceil(size / 3) * 4)
+	for at = 0, size - 1, 3 do
+		local group = 0
+		for i = 0, 2 do
+			group = group * 256 + (if at + i < size then buffer.readu8(input, at + i) else 0)
+		end
+		for i = 0, 3 do
+			local symbol = 61 -- "=", past the end of the input
+			if at + i <= size then
+				symbol = string.byte(SYMBOLS, bit32.extract(group, (3 - i) * 6, 6) + 1)
+			end
+			buffer.writeu8(out, at // 3 * 4 + i, symbol)
+		end
+	end
+	return out
+end
+
+local VALUES = {}
+for i = 1, 64 do
+	VALUES[string.byte(SYMBOLS, i)] = i - 1
+end
+
+function ENCODING.Base64Decode(_, input)
+	local size = buffer.len(bytes(input))
+	while size > 0 and buffer.readu8(input, size - 1) == 61 do
+		size -= 1
+	end
+	local out = buffer.create(size * 3 // 4)
+	local group, bits, at = 0, 0, 0
+	for i = 0, size - 1 do
+		local value = VALUES[buffer.readu8(input, i)]
+		if not value then
+			fail("Failed to decode base64")
+		end
+		group = group % 65536 * 64 + value
+		bits += 6
+		if bits >= 8 then
+			bits -= 8
+			buffer.writeu8(out, at, group // 2 ^ bits % 256)
+			at += 1
+		end
+	end
+	return out
+end
+
+local function algorithm(value, enum)
+	if value == nil then
+		fail("Argument 2 missing or nil")
+	end
+	if typeof(value) ~= "EnumItem" or value.EnumType ~= enum then
+		fail(`Unable to cast {typeof(value)} to {tostring(enum)}`)
+	end
+	return value.Name
+end
+
+function ENCODING.ComputeStringHash(_, input, kind)
+	if input == nil then
+		fail("Argument 1 missing or nil")
+	end
+	return host.hash(algorithm(kind, Enum.HashAlgorithm), tostring(input))
+end
+
+function ENCODING.ComputeBufferHash(_, input, kind)
+	if type(input) ~= "buffer" then
+		fail("Argument 1 missing or nil")
+	end
+	return buffer.fromstring(host.hash(algorithm(kind, Enum.HashAlgorithm), buffer.tostring(input)))
+end
+
+local function packed(input, kind)
+	if type(input) ~= "buffer" then
+		fail("Argument 1 missing or nil")
+	end
+	algorithm(kind, Enum.CompressionAlgorithm)
+	return buffer.tostring(input)
+end
+
+-- One level only: our encoder has no slower, tighter one.
+function ENCODING.CompressBuffer(_, input, kind)
+	return buffer.fromstring(host.pack(packed(input, kind)))
+end
+
+function ENCODING.DecompressBuffer(_, input, kind)
+	local out = host.unpack(packed(input, kind))
+	if not out then
+		fail("DecompressBuffer: decompression failed - Unspecified error code")
+	end
+	return buffer.fromstring(out)
+end
+
+function ENCODING.GetDecompressedBufferSize(_, input, kind)
+	return host.unpacked_size(packed(input, kind))
+end
+
 local TABLES = {
+	EncodingService = ENCODING,
 	Debris = DEBRIS,
 	ScriptContext = {},
 	UserGameSettings = GAME_SETTINGS,

@@ -251,7 +251,7 @@ fn only_a_uniform_rescale_counts_as_the_same_shape() {
 
 #[test]
 fn the_mesh_asset_id_is_read_from_either_spelling() {
-    let mut properties = std::collections::BTreeMap::new();
+    let mut properties = rbx_dom::Properties::new();
     assert_eq!(mesh_asset_id(&properties), None);
     properties.insert("MeshId".into(), Variant::String("rbxassetid://77".into()));
     assert_eq!(mesh_asset_id(&properties), Some(77));

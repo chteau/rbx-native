@@ -6,9 +6,10 @@ members = ["crates/*"]
 # through rbx_wasm) asks for 1.96, so cargo says so up front instead of
 # failing deep in a dependency.
 [workspace.package]
-# The app's release version: the editor and rbx_net (whose User-Agent every
-# HTTP request sends) both take it from here.
-version = "0.4.3"
+# The app's release version: the editor, rbx_net (whose User-Agent every HTTP
+# request sends) and rbx_lua (whose `version()` tells it to scripts) all take
+# it from here.
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.96"
 license = "MIT"
@@ -76,6 +77,27 @@ font-types = { opt-level = 3 }
 fontdb = { opt-level = 3 }
 zeno = { opt-level = 3 }
 unicode-linebreak = { opt-level = 3 }
+# What a run spends its time in: physics, the Luau VM, and the DataModel both
+# work on. The tests simulate minutes of play, most of the suite's time when
+# these were unoptimised. The dependencies rarely rebuild; the workspace's own
+# crates stay at 2: a crowded fight steps twice as fast as at 1, where nothing
+# small gets inlined, and as fast as at 3. Rapier goes without its debug
+# assertions, which walk every body and contact of the world each substep and
+# were two thirds of its time there.
+rapier3d-f64 = { opt-level = 3, debug-assertions = false }
+parry3d-f64 = { opt-level = 3, debug-assertions = false }
+glamx = { opt-level = 3 }
+simba = { opt-level = 3 }
+nalgebra = { opt-level = 3 }
+wide = { opt-level = 3 }
+mlua = { opt-level = 3 }
+mlua-sys = { opt-level = 3 }
+luau0-src = { opt-level = 3 }
+rbx_dom = { opt-level = 2 }
+rbx_reflection = { opt-level = 2 }
+rbx_animation = { opt-level = 2 }
+rbx_lua = { opt-level = 2 }
+rbx_sim = { opt-level = 2 }
 # A playing video decodes every frame (a 720p VP9 frame takes ~3 ms
 # optimised, far longer without), and speech is synthesised on load.
 vp8-decoder = { opt-level = 3 }

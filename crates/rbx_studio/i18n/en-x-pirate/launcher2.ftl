@@ -61,3 +61,5 @@ launcher2-link-no-access = Yer account can’t open this place. It ain’t yers,
 launcher2-link-unreachable = Couldn’t reach Roblox. Check yer connection and have another go.
 launcher2-resolving = Huntin’…
 launcher2-add = Add
+launcher2-field-devices = Contraptions
+launcher2-devices-none = Pick at least one contraption.

@@ -11,17 +11,23 @@ mod authority;
 mod chat;
 mod csg;
 mod curves;
+pub(crate) mod edit;
+mod encoding;
 mod faults;
+pub use edit::{set_edit_world, EditWorld};
 pub use faults::install as install_test_api;
 mod hooks;
 pub(crate) use hooks::wait_for_child;
 mod input;
+pub(crate) mod log_out;
 mod pathfinding;
 pub use pathfinding::{PathRequest, Waypoint};
 mod query;
+mod reflection;
 mod remote;
 mod report;
 mod services;
+pub(crate) use services::Background;
 mod styles;
 pub(crate) mod terrain;
 #[cfg(test)]
@@ -33,8 +39,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::chunk::Compiler;
-use mlua::{Function, IntoLua, Lua, MultiValue, Table, VmState};
+use mlua::{Function, IntoLua, Lua, MultiValue, Table};
 use rbx_dom::{CFrameData, Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -46,7 +51,7 @@ use crate::engine::{self, engine, scheduler, Engine, Host};
 use crate::hooks::HookSlot;
 use crate::instance::tree::full_name;
 use crate::instance::LuaInstance;
-use crate::log_history::{LogHistory, MessageType};
+use crate::log_history::LogHistory;
 use crate::output::{LineKind, Output};
 pub use crate::plugin::api::Arg;
 use crate::runtime::{install_globals, install_require, install_shared};
@@ -326,60 +331,9 @@ struct ServerHost {
 }
 
 impl ServerHost {
-    /// Fires `LogService.MessageOut` (message, `Enum.MessageType`, context)
-    /// for each line output since the last call; nothing when no script
-    /// asked for `LogService`. What the handlers print is not fired again.
+    /// Fires `LogService.MessageOut` for what was output since the last call.
     fn fire_logs(&self, lua: &Lua) -> mlua::Result<()> {
-        let lines = self.history.since(self.fired.get());
-        if lines.is_empty() {
-            return Ok(());
-        }
-        let log = {
-            let ctx = engine(lua).ctx.clone();
-            let dom = ctx.dom();
-            dom.root_refs()
-                .iter()
-                .copied()
-                .find(|r| dom.get(*r).is_some_and(|i| i.class() == "LogService"))
-        };
-        let mut fired = Ok(());
-        if let Some(log) = log {
-            let key = instance_key(log, "MessageOut");
-            // A script error's stack comes as lines of its own, each a
-            // `MessageInfo`, after the message alone (Studio 0.751). An
-            // engine error keeps its stack in the message (the
-            // ScriptLimits golden's `defer_logs`).
-            let split = lines.into_iter().flat_map(|line| {
-                if line.kind != MessageType::Error || line.message.contains("\n    Stack Begin") {
-                    return vec![(line.message, line.kind)];
-                }
-                let (message, frames) = engine::thread_error::split(&line.message);
-                if frames.is_empty() {
-                    return vec![(line.message, line.kind)];
-                }
-                let info = |text: String| (text, MessageType::Info);
-                let mut out = vec![(message.to_owned(), line.kind), info("Stack Begin".into())];
-                out.extend(frames.iter().map(|(script, at, name)| {
-                    info(match name {
-                        Some(name) => format!("Script '{script}', Line {at} - function {name}"),
-                        None => format!("Script '{script}', Line {at}"),
-                    })
-                }));
-                out.push(info("Stack End".into()));
-                out
-            });
-            for (message, kind) in split {
-                // Studio passes a third argument, the line's structured-log
-                // context: an empty table for a plain line.
-                let args = [Arg::String(message), kind.arg(), Arg::Table(Vec::new())];
-                fired = signal::fire(lua, &key, &args);
-                if fired.is_err() {
-                    break;
-                }
-            }
-        }
-        self.fired.set(self.history.pushed());
-        fired
+        log_out::fire(lua, &self.history, &self.fired)
     }
 }
 
@@ -393,12 +347,6 @@ impl Host for ServerHost {
     }
 
     fn frame_clock(&self) -> bool {
-        true
-    }
-
-    /// The SignalBehavior golden: A, B connected, then a `Wait` W, then C,
-    /// fire as `C W B A`.
-    fn newest_first(&self) -> bool {
         true
     }
 
@@ -466,23 +414,10 @@ impl ServerVm {
         ctx.record_log(host.history.clone());
         let groups = Rc::new(RefCell::new(CollisionGroups::default()));
         let lua = crate::luau::new_vm();
-        // See `Runtime::build`: DOM-backed globals and `pcall`/`xpcall` must
-        // not be import-cached. Local names are kept (debug level 2) so the
-        // leak finder can read a waiting thread's locals; nothing a script
-        // can see changes with them.
-        lua.set_compiler(
-            Compiler::new()
-                .set_debug_level(2)
-                .set_mutable_globals([
-                    "game",
-                    "workspace",
-                    "Workspace",
-                    "script",
-                    "pcall",
-                    "xpcall",
-                ])
-                .set_disabled_builtins(crate::datatypes::BUFFER_VECTOR_BUILTINS),
-        );
+        // Local names are kept (debug level 2) so the leak finder can read
+        // a waiting thread's locals; nothing a script can see changes with
+        // them.
+        lua.set_compiler(crate::luau::script_compiler().set_debug_level(2));
         let fired = Rc::new(Cell::new(0));
         let client = Rc::new(Cell::new(false));
         let remotes = remote::Shared::default();
@@ -1216,7 +1151,9 @@ impl ServerVm {
     }
 
     /// The parts something listens to the `Touched` or `TouchEnded` of.
-    pub fn touch_listeners(&self) -> std::collections::HashSet<Ref> {
+    pub fn touch_listeners<S: std::hash::BuildHasher + Default>(
+        &self,
+    ) -> std::collections::HashSet<Ref, S> {
         let engine = engine(&self.lua);
         let signals = engine.signals.borrow();
         signals
@@ -1296,14 +1233,7 @@ impl ServerVm {
         from: usize,
         f: impl FnOnce(&Lua) -> mlua::Result<()>,
     ) -> Vec<Change> {
-        let deadline = crate::engine::scheduler::Deadline::arm(&self.lua, self.budget);
-        self.lua.set_interrupt(move |_| {
-            if Instant::now() >= deadline.get() {
-                Err(mlua::Error::runtime(TIMEOUT))
-            } else {
-                Ok(VmState::Continue)
-            }
-        });
+        crate::engine::scheduler::Deadline::watch(&self.lua, self.budget, TIMEOUT);
         crate::profiler::arm(&self.lua);
         let profiler = crate::profiler::of(&self.lua);
         let started = Instant::now();

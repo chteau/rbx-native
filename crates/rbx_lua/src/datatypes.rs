@@ -1,4 +1,5 @@
-//! Roblox datatypes exposed to Luau as userdata.
+//! Roblox datatypes exposed to Luau: userdata, but for `Vector3`, which is
+//! Luau's native vector as in Roblox.
 //!
 //! Each one maps onto the matching `rbx_dom::Variant` payload, so a value read
 //! from the DOM, passed through a script and written back keeps its exact
@@ -19,7 +20,7 @@ pub(crate) mod sequence;
 pub(crate) mod udim;
 pub(crate) mod vector3;
 
-use mlua::{IntoLua, Lua, Result, Value};
+use mlua::{Lua, Result, Value};
 
 /// Accepts both Luau number representations, since integers and floats are
 /// distinct `Value` variants but interchangeable as datatype components.
@@ -28,6 +29,20 @@ pub(crate) fn number_arg(value: &Value) -> Option<f32> {
         Value::Number(n) => Some(*n as f32),
         Value::Integer(i) => Some(*i as f32),
         _ => None,
+    }
+}
+
+/// `typeof(value)`: a datatype's `__type`, `number` for any number.
+pub(crate) fn typeof_name(value: &Value) -> String {
+    match value {
+        Value::Integer(_) | Value::Number(_) => "number".into(),
+        Value::Vector(_) => "Vector3".into(),
+        Value::UserData(data) => data
+            .metatable()
+            .ok()
+            .and_then(|meta| meta.get::<Option<String>>("__type").ok().flatten())
+            .unwrap_or_else(|| "userdata".into()),
+        other => other.type_name().into(),
     }
 }
 
@@ -93,12 +108,40 @@ pub(crate) fn from_userdata<T: Copy + 'static>(value: &Value, expected: &str) ->
     }
     Err(mlua::Error::runtime(format!(
         "{expected} expected, got {}",
-        value.type_name()
+        typeof_name(value)
     )))
+}
+
+/// A datatype's `__newindex`: they are values, nothing in one can be set.
+pub(crate) fn read_only<T: mlua::UserData, M: mlua::UserDataMethods<T>>(methods: &mut M) {
+    methods.add_meta_function(
+        mlua::MetaMethod::NewIndex,
+        |_, (_, key, _): (Value, Value, Value)| {
+            Err::<(), _>(mlua::Error::runtime(format!(
+                "{} cannot be assigned to",
+                key.to_string()?
+            )))
+        },
+    );
+}
+
+/// The member a script asked a datatype for: names only (`cf[1]` raises).
+pub(crate) fn member_name(lua: &Lua, key: &Value) -> Result<String> {
+    match key {
+        Value::String(name) => Ok(name.to_str()?.to_string()),
+        other => Err(located(
+            lua,
+            &format!(
+                "invalid argument #2 (string expected, got {})",
+                typeof_name(other)
+            ),
+        )),
+    }
 }
 
 pub(crate) fn register(lua: &Lua) -> Result<()> {
     let globals = lua.globals();
+    vector3::install(lua)?;
     globals.set("Vector3", vector3::constructors(lua)?)?;
     globals.set("CFrame", cframe::constructors(lua)?)?;
     globals.set("Color3", color3::constructors(lua)?)?;
@@ -128,66 +171,31 @@ pub(crate) fn register(lua: &Lua) -> Result<()> {
     params::register(lua)?;
     udim::register(lua)?;
     int16::register(lua)?;
-    buffer_vectors(lua)?;
     lowercase_constructors(lua)
 }
 
-/// The buffer vector functions `buffer_vectors` wraps: every VM's compiler
-/// turns their fastcalls off, which in a safe environment would call
-/// Luau's originals and skip the wrappers.
-pub(crate) const BUFFER_VECTOR_BUILTINS: [&str; 4] = [
-    "buffer.readvectorf32x2",
-    "buffer.readvectorf32x3",
-    "buffer.writevectorf32x2",
-    "buffer.writevectorf32x3",
-];
-
-/// `buffer.readvectorf32x2/x3` and `writevectorf32x2/x3` on our `Vector3`:
-/// Roblox's `Vector3` is Luau's native vector, ours is userdata, so reads
-/// hand back a `Vector3` (z 0 for x2) and writes take one too, besides a
-/// native vector. The originals still do the checks, so bad arguments and
-/// out-of-bounds offsets get Luau's own messages, positioned the same.
-fn buffer_vectors(lua: &Lua) -> Result<()> {
-    let buffer: mlua::Table = lua.globals().get("buffer")?;
-    for name in ["readvectorf32x2", "readvectorf32x3"] {
-        let raw: mlua::Function = buffer.get(name)?;
-        let read = lua.create_function(move |lua, args: mlua::MultiValue| {
-            match raw.call::<Value>(args).map_err(|e| raised(lua, e))? {
-                Value::Vector(v) => vector3::LuaVector3::new(v.x(), v.y(), v.z()).into_lua(lua),
-                other => Ok(other),
-            }
-        })?;
-        buffer.set(name, read)?;
-    }
-    for name in ["writevectorf32x2", "writevectorf32x3"] {
-        let raw: mlua::Function = buffer.get(name)?;
-        let write = lua.create_function(move |lua, mut args: mlua::MultiValue| {
-            if let Some(value) = args.get_mut(2) {
-                if let Ok(v) = from_userdata::<vector3::LuaVector3>(value, "Vector3") {
-                    *value = Value::Vector(mlua::Vector::new(v.0.x, v.0.y, v.0.z));
-                }
-            }
-            raw.call::<()>(args).map_err(|e| raised(lua, e))
-        })?;
-        buffer.set(name, write)?;
-    }
-    Ok(())
-}
-
-/// An error the original raised, as if the script had called it directly:
-/// no mlua traceback, and `luaL_error`'s position of the calling line.
-fn raised(lua: &Lua, error: mlua::Error) -> mlua::Error {
-    let where_ = lua
-        .inspect_stack(1, |debug| {
+/// `message` with `luaL_error`'s position of the calling line in front
+/// (`Server:74: invalid argument #2 (Vector3 expected, got number)`).
+pub(crate) fn located(lua: &Lua, message: &str) -> mlua::Error {
+    let at = |level| {
+        lua.inspect_stack(level, |debug| {
             let line = debug.current_line()?;
             Some(format!("{}:{line}: ", debug.source().short_src?))
         })
         .flatten()
-        .unwrap_or_default();
-    match crate::instance::untraced(error) {
-        mlua::Error::RuntimeError(message) => mlua::Error::RuntimeError(where_ + &message),
-        other => other,
+    };
+    // mlua reads a userdata's fields through a small chunk of its own, and
+    // what yields goes through one of ours.
+    let internal = |line: &str| {
+        let chunk = line.split(':').next().unwrap_or_default();
+        crate::engine::scheduler::internal_chunk(chunk)
+    };
+    let where_ = match at(1) {
+        Some(line) if internal(&line) => at(2),
+        line => line,
     }
+    .unwrap_or_default();
+    mlua::Error::RuntimeError(where_ + message)
 }
 
 /// `Vector3.fromNormalId`, `CFrame.fromAxisAngle`…: Roblox answers to the

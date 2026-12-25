@@ -1,6 +1,7 @@
 //! Weak reference-based instance tree.
 
 mod destroyed;
+mod joints;
 mod mirror;
 mod version;
 
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use crate::change::Change;
 use crate::error::DomError;
 use crate::instance::Instance;
+use crate::ref_map::RefMap;
 use crate::reference::Ref;
 use crate::variant::Variant;
 
@@ -26,7 +28,7 @@ pub struct WeakDom {
     // Shared, copy-on-write: a clone of the whole DOM (an undo snapshot, the
     // render thread's copy, an autosave) copies one pointer per instance, and
     // only the instances written afterwards are ever duplicated.
-    instances: HashMap<Ref, Arc<Instance>>,
+    instances: RefMap<Arc<Instance>>,
     root_refs: Vec<Ref>,
     // Instances a script parented to nil. Alive and reachable by `Ref`, but in
     // no tree: a root would be written to the place file and listed in the
@@ -35,7 +37,7 @@ pub struct WeakDom {
     // Reverse lookup of the tree edges: Instance itself only stores children,
     // so this is what lets set_parent detach a child from its current parent
     // (or from root_refs) before reattaching it.
-    parents: HashMap<Ref, Ref>,
+    parents: RefMap<Ref>,
     // High-water mark for `new_instance`'s allocator. Bumped by `insert` too, so a
     // Ref freshly allocated here never collides with one loaded from a file: every
     // referent that ever entered the DOM, however it got in, raises this floor.
@@ -51,6 +53,8 @@ pub struct WeakDom {
     tree_version: u64,
     // See [`WeakDom::remove_keeping`].
     destroyed: HashMap<Ref, Arc<Instance>>,
+    // See [`WeakDom::joints`].
+    joints: joints::Joints,
 }
 
 impl WeakDom {
@@ -61,6 +65,7 @@ impl WeakDom {
     pub fn insert(&mut self, instance: Instance) {
         let referent = instance.referent();
         self.next_ref = self.next_ref.max(referent.value().saturating_add(1));
+        self.joints.came(referent, instance.class());
         self.instances.insert(referent, Arc::new(instance));
         self.root_refs.push(referent);
         self.log(Change::Added(referent));
@@ -113,7 +118,33 @@ impl WeakDom {
                 name: name.to_string(),
             });
         }
+        self.sync_twin(referent, name);
         Ok(old)
+    }
+
+    /// Carries a write to one half of a ContentId twin pair over to the
+    /// other half `referent` holds (see [`crate::twin`]), so no edit path
+    /// can leave the two disagreeing. A half it doesn't hold stays out.
+    fn sync_twin(&mut self, referent: Ref, name: &str) {
+        let Some(instance) =
+            (self.instances.get(&referent)).or_else(|| self.destroyed.get(&referent))
+        else {
+            return;
+        };
+        let properties = instance.properties();
+        let Some(uri) = properties.get(name).and_then(crate::twin::twin_uri) else {
+            return;
+        };
+        let Some(twin) = crate::twin::twin_of(instance.class(), name) else {
+            return;
+        };
+        let Some(held) = properties.get(twin.as_str()) else {
+            return;
+        };
+        if crate::twin::twin_uri(held).is_some_and(|other| other != uri) {
+            let value = crate::twin::twin_shaped(held, uri);
+            let _ = self.set_property(referent, &twin, value);
+        }
     }
 
     /// Deletes a single property, returning the value it held (if any). An absent
@@ -171,6 +202,7 @@ impl WeakDom {
             .ok_or(DomError::UnknownInstance(referent))?;
         let old = instance.class().to_string();
         instance.set_class(class);
+        self.joints.came(referent, class);
         self.log(Change::Class(referent));
         Ok(old)
     }
@@ -207,6 +239,8 @@ impl WeakDom {
             for referent in subtree {
                 if let Some(instance) = self.instances.remove(&referent) {
                     into.next_ref = into.next_ref.max(referent.value().saturating_add(1));
+                    self.joints.went(referent);
+                    into.joints.came(referent, instance.class());
                     into.instances.insert(referent, instance);
                 }
                 if let Some(parent) = self.parents.remove(&referent) {

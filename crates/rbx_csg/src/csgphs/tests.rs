@@ -87,6 +87,21 @@ fn coding_studio_hulls_again_gives_studio_bytes() {
 }
 
 #[test]
+fn a_hull_that_is_not_closed_goes_in_as_a_box() {
+    let decoded = decode(L_HULL).unwrap();
+    for broken in 0..decoded.hulls[0].triangles.len() {
+        let mut shape = decoded.hulls[0].clone();
+        // One face folded onto the next: an edge twice, another open.
+        shape.triangles[broken] = shape.triangles[(broken + 1) % shape.triangles.len()];
+        let blob = encode_shapes(&[shape.clone(), shape], Fidelity::Hull);
+        let back = decode(&blob).unwrap();
+        assert_eq!(back.hulls.len(), 2);
+        back.hulls.iter().for_each(assert_convex);
+        assert_eq!(back.hulls[0].vertices.len(), 8);
+    }
+}
+
+#[test]
 fn box_is_the_block_marker() {
     let solid = Solid::from_mesh(&shapes::block(), glam::Mat4::IDENTITY);
     assert_eq!(encode(&solid, Fidelity::Box), BOX);

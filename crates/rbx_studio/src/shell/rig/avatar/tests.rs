@@ -139,19 +139,32 @@ fn a_cap_is_welded_to_the_head_attachment_and_clothing_is_copied() {
     let weld = all
         .iter()
         .copied()
-        .find(|&r| dom.get(r).is_some_and(|i| i.name() == "AccessoryWeld"))
+        .find(|&r| {
+            dom.get(r)
+                .is_some_and(|i| i.name() == "AccessoryRigidConstraint")
+        })
         .unwrap();
-    let Some(Variant::Ref(part1)) = dom.get(weld).unwrap().properties().get("Part1") else {
-        panic!("weld has no Part1");
-    };
-    assert_eq!(dom.get(*part1).unwrap().name(), "Head");
+    let part1 = held_to(&dom, weld);
+    assert_eq!(dom.get(part1).unwrap().name(), "Head");
     let handle = dom.parent(weld).unwrap();
+    assert_eq!(
+        dom.get(handle).unwrap().properties().get("CanCollide"),
+        Some(&Variant::Bool(false))
+    );
     assert_eq!(dom.get(handle).unwrap().name(), "Handle");
     // The cap's attachment sits 0.5 under its handle's centre, on the head's
     // HatAttachment: the handle centre is half a stud above that.
-    let head = cframe_of(&dom, *part1);
-    let hat_at = child_named(&dom, *part1, "HatAttachment").unwrap();
-    let wanted = head.mul(&cframe_of(&dom, hat_at)).p[1] + 0.5;
+    let head = cframe_of(&dom, part1);
+    let hat_at = child_named(&dom, part1, "HatAttachment").unwrap();
+    // The cap grows with the head, and so does that half stud.
+    let vector = |node: Ref, key: &str| match dom.get(node).unwrap().properties().get(key) {
+        Some(Variant::Vector3(v)) => v.y,
+        _ => panic!("no {key}"),
+    };
+    let original = child_named(&dom, part1, "OriginalSize").unwrap();
+    let grown = vector(part1, "size") / vector(original, "Value");
+    assert!((grown - 1.).abs() > 1e-3);
+    let wanted = head.mul(&cframe_of(&dom, hat_at)).p[1] + 0.5 * grown;
     assert!((cframe_of(&dom, handle).p[1] - wanted).abs() < 1e-3);
     // build_rig makes no Shirt, so the worn one is created.
     let shirts = children_of(&dom, rig, "Shirt");
@@ -165,6 +178,41 @@ fn a_cap_is_welded_to_the_head_attachment_and_clothing_is_copied() {
     );
 }
 
+/// The body part an accessory's `RigidConstraint` holds it to.
+fn held_to(dom: &WeakDom, rigid: Ref) -> Ref {
+    let Some(Variant::Ref(on)) = dom.get(rigid).unwrap().properties().get("Attachment1") else {
+        panic!("held to nothing");
+    };
+    dom.parent(*on).unwrap()
+}
+
+/// Two hats are both on the head: the second was hung on the first, whose
+/// handle has a `HatAttachment` too. An R6 rig welds them.
+#[test]
+fn a_second_hat_sits_on_the_head_and_not_on_the_first() {
+    for (kind, joint) in [("R15", "AccessoryRigidConstraint"), ("R6", "AccessoryWeld")] {
+        let avatar = Avatar::from_json(&avatar_json(kind, "")).unwrap();
+        let (mut dom, rig, _) = rig_of(&avatar);
+        dress(
+            &mut dom,
+            rig,
+            &[worn_asset(1, 8, cap()), worn_asset(2, 8, cap())],
+        );
+        let head = child_named(&dom, rig, "Head").unwrap();
+        let hats = children_of(&dom, rig, "Accessory");
+        assert_eq!(hats.len(), 2);
+        for hat in hats {
+            let handle = child_named(&dom, hat, "Handle").unwrap();
+            let held = child_named(&dom, handle, joint).unwrap();
+            let on = match dom.get(held).unwrap().properties().get("Part1") {
+                Some(Variant::Ref(part)) => *part,
+                _ => held_to(&dom, held),
+            };
+            assert_eq!(on, head, "{kind}");
+        }
+    }
+}
+
 fn children_of(dom: &WeakDom, parent: Ref, class: &str) -> Vec<Ref> {
     dom.get(parent)
         .unwrap()
@@ -173,6 +221,40 @@ fn children_of(dom: &WeakDom, parent: Ref, class: &str) -> Vec<Ref> {
         .copied()
         .filter(|&c| dom.get(c).is_some_and(|i| i.class() == class))
         .collect()
+}
+
+/// Each accessory built is typed by its asset type, as Roblox's are: a
+/// hat (8) is Hat, hair (41) is Hair, a layered sweater (68) is Sweater.
+#[test]
+fn a_built_accessory_has_its_asset_types_accessory_type() {
+    let avatar = avatar_r15();
+    let (mut dom, rig, _) = rig_of(&avatar);
+    let jacket = {
+        let mut jacket = WeakDom::new();
+        let accessory = jacket.new_instance("Accessory", "Jacket", None);
+        let handle = jacket.new_instance("MeshPart", "Handle", Some(accessory));
+        attach(&mut jacket, handle, "BodyFrontAttachment", [0.; 3]);
+        jacket.new_instance("WrapLayer", "WrapLayer", Some(handle));
+        jacket
+    };
+    dress(
+        &mut dom,
+        rig,
+        &[
+            worn_asset(1, 8, cap()),
+            worn_asset(2, 41, cap()),
+            worn_asset(3, 68, jacket),
+        ],
+    );
+    let mut types: Vec<u32> = children_of(&dom, rig, "Accessory")
+        .into_iter()
+        .filter_map(|a| match dom.get(a)?.properties().get("AccessoryType")? {
+            Variant::Enum(kind) => Some(*kind),
+            _ => None,
+        })
+        .collect();
+    types.sort_unstable();
+    assert_eq!(types, [1, 2, 13]);
 }
 
 #[test]
@@ -192,11 +274,8 @@ fn a_layered_accessory_keeps_its_wrap_layer_and_sits_on_its_attachment() {
         .find(|&r| dom.get(r).is_some_and(|i| i.name() == "Handle"))
         .unwrap();
     assert_eq!(children_of(&dom, handle, "WrapLayer").len(), 1);
-    let weld = child_named(&dom, handle, "AccessoryWeld").unwrap();
-    let Some(Variant::Ref(part)) = dom.get(weld).unwrap().properties().get("Part1") else {
-        panic!("weld has no Part1");
-    };
-    assert_eq!(dom.get(*part).unwrap().name(), "UpperTorso");
+    let held = child_named(&dom, handle, "AccessoryRigidConstraint").unwrap();
+    assert_eq!(dom.get(held_to(&dom, held)).unwrap().name(), "UpperTorso");
 }
 
 #[test]
@@ -443,6 +522,31 @@ fn a_dynamic_head_swaps_the_head_mesh_and_texture() {
     );
     assert_eq!(options.pieces["Head"].mesh, 888);
     assert_eq!(options.pieces["Head"].texture, Some(999));
+}
+
+/// Most of the Dynamic Heads store's heads are textured by a
+/// `SurfaceAppearance`: its maps come along, the missing ones left out.
+#[test]
+fn a_dynamic_head_brings_its_surface_appearance() {
+    let avatar = avatar_r15();
+    let (_, _, mut options) = rig_of(&avatar);
+    let mut source = WeakDom::new();
+    let mesh = source.new_instance("MeshPart", "Head", None);
+    set(&mut source, mesh, "MeshId", uri("rbxassetid://888"));
+    let maps = source.new_instance("SurfaceAppearance", "SurfaceAppearance", Some(mesh));
+    set(&mut source, maps, "ColorMap", uri("rbxassetid://41"));
+    set(&mut source, maps, "NormalMap", uri("rbxassetid://43"));
+    let worn = [worn_asset(12, DYNAMIC_HEAD, source)];
+    assert_eq!(used(&apply_packages(&mut options, &worn)), 1);
+    assert_eq!(options.pieces["Head"].surface, Some([41, 0, 43, 0, 0]));
+    let mut dom = WeakDom::new();
+    let root = dom.new_instance("DataModel", "Game", None);
+    let rig = build_rig(&mut dom, &options, root);
+    let head = child_named(&dom, rig, "Head").unwrap();
+    let built = child_named(&dom, head, "SurfaceAppearance").unwrap();
+    let props = dom.get(built).unwrap().properties();
+    assert_eq!(content_id(&dom, built, "ColorMap"), Some(41));
+    assert!(props.get("MetalnessMap").is_none());
 }
 
 #[test]
@@ -835,11 +939,8 @@ fn a_dynamic_head_keeps_a_neutral_face_controls_takes_face_accessories_and_recor
         Some(&Variant::String("rbxassetid://13".into()))
     );
     let handle = child_named(&dom, child_named(&dom, rig, "Glasses").unwrap(), "Handle").unwrap();
-    let weld = child_named(&dom, handle, "AccessoryWeld").unwrap();
-    assert_eq!(
-        dom.get(weld).unwrap().properties().get("Part1"),
-        Some(&Variant::Ref(head))
-    );
+    let held = child_named(&dom, handle, "AccessoryRigidConstraint").unwrap();
+    assert_eq!(held_to(&dom, held), head);
 }
 
 #[test]
@@ -1020,4 +1121,53 @@ fn a_dynamic_head_wears_its_own_face_not_a_classic_one() {
         dom.get(face).unwrap().properties().get("Texture"),
         Some(&uri("rbxassetid://144080495"))
     );
+}
+
+/// Body parts an avatar leaves unset are the block body at every body
+/// scale, sized as Studio's `CreateHumanoidModelFromDescription` sizes them.
+#[test]
+fn unset_parts_are_the_block_body_at_studios_sizes() {
+    // Body type, proportion, height, width, then Studio's `HipHeight` and
+    // the UpperTorso, LeftHand and LeftLowerLeg sizes.
+    #[rustfmt::skip]
+    let cases: [([f64; 4], f32, [V3; 3]); 5] = [
+        ([0., 0., 1., 1.], 2.0, [[2., 1.6, 1.], [1., 0.3001, 1.], [1., 1.1931, 1.]]),
+        ([0.3, 1., 1., 1.], 2.1924, [[1.9432, 1.698, 1.004], [0.9843, 0.3158, 1.0283], [0.9928, 1.3007, 0.9728]]),
+        ([0.6, 0., 1., 1.], 2.5711, [[2.0396, 1.8966, 1.084], [1.0396, 0.3314, 1.1386], [1.0138, 1.5553, 1.0138]]),
+        ([1., 1., 1., 1.], 2.6414, [[1.8107, 1.9268, 1.0133], [0.9476, 0.3523, 1.0942], [0.9761, 1.5516, 0.9093]]),
+        ([0., 0., 1.05, 0.9], 2.1, [[1.8, 1.68, 1.], [0.9, 0.3151, 1.], [0.9, 1.2528, 1.]]),
+    ];
+    for ([body_type, proportion, height, width], hip, sizes) in cases {
+        let mut avatar = avatar_r15();
+        avatar.assets.clear();
+        avatar.scales.body_type = body_type;
+        avatar.scales.proportion = proportion;
+        avatar.scales.height = height;
+        avatar.scales.width = width;
+        avatar.scales.depth = 1.;
+        avatar.scales.head = 1.;
+        let (dom, rig, _) = rig_of(&avatar);
+        for (name, want) in ["UpperTorso", "LeftHand", "LeftLowerLeg"].iter().zip(sizes) {
+            let part = child_named(&dom, rig, name).unwrap();
+            let Some(Variant::Vector3(got)) = dom.get(part).unwrap().properties().get("size")
+            else {
+                panic!("{name} has no size");
+            };
+            for (got, want) in [got.x, got.y, got.z].iter().zip(want) {
+                assert!(
+                    (got - want).abs() < 5e-4,
+                    "{name} at {body_type}: {got} for {want}"
+                );
+            }
+        }
+        let humanoid = child_named(&dom, rig, "Humanoid").unwrap();
+        let Some(Variant::Float32(got)) = dom.get(humanoid).unwrap().properties().get("HipHeight")
+        else {
+            panic!("no HipHeight");
+        };
+        assert!(
+            (got - hip).abs() < 2e-3,
+            "HipHeight at {body_type}: {got} for {hip}"
+        );
+    }
 }

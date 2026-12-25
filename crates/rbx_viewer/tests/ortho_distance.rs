@@ -62,10 +62,12 @@ fn frame(headless: &mut Headless) -> Vec<u8> {
         .pixels
 }
 
+/// Whether a pixel shows the block, half covered ones on its edge included:
+/// those are 40 or more redder than they are green, the ground at most 25.
 fn red(pixels: &[u8], x: u32, y: u32) -> bool {
     let at = ((y * SIZE.0 + x) * 4) as usize;
     let [r, g, b] = [pixels[at], pixels[at + 1], pixels[at + 2]].map(i16::from);
-    r > 100 && r > g + 60 && r > b + 60
+    r > 100 && r > g + 32 && r > b + 32
 }
 
 /// How many pixels are the red block's, and their bounding box.

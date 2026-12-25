@@ -30,13 +30,13 @@ mod publish_result;
 mod r15;
 mod r6;
 
-use rbx_dom::{Variant, WeakDom};
+use rbx_dom::WeakDom;
 
 pub(crate) use animate::r15_animation;
 pub(crate) use autorig::{has_local_meshes, AutoRig};
 pub(crate) use avatar::{
-    apply_packages, describe_avatar, dress, fetch as fetch_avatar, gather, options_for, Fetched,
-    Worn,
+    apply_packages, describe_avatar, dress, fetch as fetch_avatar, gather, options_for, own_type,
+    Fetched, Worn,
 };
 pub(crate) use build::build_rig;
 pub(crate) use cage_templates::mannequin as mannequin_cages;
@@ -55,26 +55,14 @@ pub(crate) enum JointStyle {
     Motor6D,
 }
 
-const JOINT_UPGRADE: &str = "AvatarJointUpgrade_SerializedRollout";
-const JOINT_UPGRADE_DISABLED: u32 = 1;
-
 impl JointStyle {
     /// The place's setting; `Default` counts as enabled, as it does in
     /// Studio's current rollout.
     pub(crate) fn of_place(dom: &WeakDom) -> JointStyle {
-        let disabled = dom
-            .root_refs()
-            .iter()
-            .filter_map(|&root| dom.get(root))
-            .filter(|instance| instance.class() == "StarterPlayer")
-            .any(|player| {
-                player.properties().get(JOINT_UPGRADE)
-                    == Some(&Variant::Enum(JOINT_UPGRADE_DISABLED))
-            });
-        if disabled {
-            JointStyle::Motor6D
-        } else {
+        if rbx_sim::joints_upgraded(dom) {
             JointStyle::AnimationConstraint
+        } else {
+            JointStyle::Motor6D
         }
     }
 }
@@ -121,6 +109,9 @@ pub(crate) struct RigOptions {
     pub(crate) colors: BodyColors,
     /// The R15 body meshes; a player's own packages replace stock entries.
     pieces: bundle::Pieces,
+    /// Unset body parts are Roblox's block body whatever the body scale, as
+    /// on a player's avatar or a `HumanoidDescription`, not the preset's.
+    block: bool,
     /// Where the soles of the feet stand.
     pub(crate) feet: V3,
 }
@@ -142,6 +133,7 @@ impl RigOptions {
             scales: None,
             colors: BodyColors::default(),
             pieces: bundle::stock(family, shape),
+            block: false,
             feet: [0.; 3],
         }
     }
@@ -156,7 +148,7 @@ impl RigOptions {
             BodyScale::Classic,
             JointStyle::Motor6D,
         );
-        options.pieces = bundle::stock(bundle::Family::Block, BodyShape::Masculine);
+        options.wear_block_body();
         options.colors = BodyColors {
             head: RIG_BUILDER_GREY,
             torso: RIG_BUILDER_GREY,
@@ -186,7 +178,17 @@ impl RigOptions {
     /// Sets the scales and swaps the stock parts for the family they call for.
     pub(crate) fn set_scales(&mut self, scales: Scales) {
         self.scales = Some(scales);
-        self.pieces = bundle::stock(self.family(), self.shape);
+        self.pieces = if self.block {
+            bundle::stock(bundle::Family::Block, self.shape)
+        } else {
+            bundle::stock(self.family(), self.shape)
+        };
+    }
+
+    /// Dresses the rig in the block body, and keeps it across scales.
+    pub(crate) fn wear_block_body(&mut self) {
+        self.block = true;
+        self.pieces = bundle::stock(bundle::Family::Block, self.shape);
     }
 
     fn family(&self) -> bundle::Family {

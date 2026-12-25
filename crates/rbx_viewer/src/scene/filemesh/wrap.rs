@@ -36,6 +36,7 @@
 //! same at `Puffiness` -1, 0.5 and 1 and `ShrinkFactor` -1, 0.5 and 1, alone
 //! on the body or over a second layer. Studio clamps both to -1..1.
 
+use crate::hash::FastMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -48,6 +49,7 @@ use self::cage_map::{CageMap, Key, Surface, WorldCage};
 pub(crate) use self::hsr::{cull, Hsr};
 use self::nearest::deform;
 use super::fit::{self, Fit};
+use super::skinned::Poses;
 use super::{parsed_asset_ref, Entry};
 use crate::scene::cframe_matrix;
 
@@ -70,15 +72,29 @@ pub(super) struct Wrap {
     /// `AutoSkin` is `EnabledOverride`: the body's skin replaces the
     /// garment's own.
     reskin: bool,
-    /// `BindOffset` as a world transform about the character's root part,
-    /// `None` when it is the identity.
-    bind: Option<Mat4>,
+    /// `BindOffset`, `None` when it is the identity.
+    bind: Option<Bind>,
     targets: Vec<Target>,
     /// The layer's hidden surface data, see [`hsr`].
     hsr: Option<HsrSource>,
     /// The character the garment is worn on: the handle's accessory's parent,
     /// whose parts the wrapped garment is skinned to.
     pub(super) character: Ref,
+}
+
+/// `BindOffset` and the character's root part, which it is about.
+#[derive(Clone, Copy)]
+struct Bind {
+    root: Ref,
+    frame: Mat4,
+    offset: Mat4,
+}
+
+impl Bind {
+    /// The offset as a world transform.
+    fn world(&self) -> Mat4 {
+        self.frame * self.offset * self.frame.inverse()
+    }
 }
 
 #[derive(Clone)]
@@ -173,12 +189,15 @@ pub(super) fn of(dom: &WeakDom, database: &ReflectionDatabase, handle: Ref) -> O
                 .filter_map(|&c| dom.get(c))
                 .find(|c| c.name() == "HumanoidRootPart")
                 .or_else(|| dom.get(handle))
-                .and_then(|p| match p.properties().get("CFrame") {
-                    Some(Variant::CFrame(c)) => Some(cframe_matrix(c)),
-                    _ => None,
-                })
-                .unwrap_or(Mat4::IDENTITY);
-            Some(root * cframe_matrix(c) * root.inverse())
+                .map(|part| match part.properties().get("CFrame") {
+                    Some(Variant::CFrame(c)) => (part.referent(), cframe_matrix(c)),
+                    _ => (part.referent(), Mat4::IDENTITY),
+                });
+            root.map(|(root, frame)| Bind {
+                root,
+                frame,
+                offset: cframe_matrix(c),
+            })
         }
         _ => None,
     };
@@ -223,6 +242,11 @@ pub(super) fn of(dom: &WeakDom, database: &ReflectionDatabase, handle: Ref) -> O
 }
 
 impl Wrap {
+    /// The parts of the body it is worn over.
+    pub(super) fn bodies(&self) -> impl Iterator<Item = Ref> + '_ {
+        self.targets.iter().map(|target| target.referent)
+    }
+
     /// The meshes the wrap needs besides the garment's own.
     pub(super) fn meshes(&self) -> impl Iterator<Item = &AssetRef> {
         std::iter::once(&self.reference)
@@ -266,8 +290,8 @@ pub(super) fn hidden_key(referent: Ref) -> AssetRef {
 /// that has any.
 #[derive(Default)]
 pub(super) struct Wrapped {
-    pub(super) garments: HashMap<Ref, (AssetRef, Arc<rbx_mesh::SkinnedMesh>)>,
-    pub(super) hidden: HashMap<Ref, Vec<bool>>,
+    pub(super) garments: FastMap<Ref, (AssetRef, Arc<rbx_mesh::SkinnedMesh>)>,
+    pub(super) hidden: FastMap<Ref, Vec<bool>>,
 }
 
 /// Every wrapped garment's deformed mesh, by referent, for those whose cages
@@ -277,20 +301,83 @@ pub(super) struct Wrapped {
 /// body parts it wraps, otherwise through one lent by the body (see
 /// [`lent_skin`]). Faces under a higher layer are left out of each garment,
 /// and of the body under all of them, by the HSR data in `surfaces` or
-/// inline.
+/// inline. With `poses` each character is fitted at rest, for its skin to
+/// pose; without, as it stands.
 pub(super) fn derive(
     entries: &[Entry],
     meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     surfaces: &HashMap<AssetRef, Arc<Hsr>>,
+    kept: &kept::Kept,
+    poses: Option<&Poses>,
 ) -> Wrapped {
     let mut worn: Vec<&Entry> = entries.iter().filter(|e| e.wrap.is_some()).collect();
     worn.sort_by(|a, b| {
         let order = |e: &Entry| e.wrap.as_ref().map_or(0.0, |w| w.order);
         order(a).total_cmp(&order(b))
     });
-    let mut surface_of: HashMap<Ref, Surface> = HashMap::new();
+    let mut characters: Vec<(Ref, Vec<&Entry>)> = Vec::new();
+    for entry in worn {
+        let Some(wrap) = entry.wrap.as_ref() else {
+            continue;
+        };
+        match characters.iter_mut().find(|(c, _)| *c == wrap.character) {
+            Some((_, layers)) => layers.push(entry),
+            None => characters.push((wrap.character, vec![entry])),
+        }
+    }
     let mut out = Wrapped::default();
-    for entry in &worn {
+    for (_, worn) in characters {
+        let rested: Option<Vec<Entry>> =
+            poses.and_then(|poses| worn.iter().map(|entry| at_rest(entry, poses)).collect());
+        let worn = match &rested {
+            Some(rested) => rested.iter().collect(),
+            None => worn,
+        };
+        let print = kept::print(&worn, meshes, surfaces);
+        let fitted = kept.get_or(print, || fit_character(&worn, meshes, surfaces));
+        out.garments.extend(
+            fitted
+                .garments
+                .iter()
+                .map(|(referent, garment)| (*referent, garment.clone())),
+        );
+        out.hidden.extend(
+            fitted
+                .hidden
+                .iter()
+                .map(|(referent, hidden)| (*referent, hidden.clone())),
+        );
+    }
+    out
+}
+
+/// `entry` with its garment and the body it is worn on standing at rest, what
+/// its skin is bound to: fitted to a body caught mid-stride, it would be bent
+/// by the stride once here and once more by its skin. `None` where some part
+/// has no rest.
+fn at_rest(entry: &Entry, poses: &Poses) -> Option<Entry> {
+    let mut entry = entry.clone();
+    entry.fit = entry.fit.at(poses.rest(entry.referent)?);
+    let wrap = entry.wrap.as_mut()?;
+    for target in &mut wrap.targets {
+        target.fit = target.fit.at(poses.rest(target.referent)?);
+    }
+    if let Some(bind) = &mut wrap.bind {
+        bind.frame = poses.rest(bind.root)?;
+    }
+    Some(entry)
+}
+
+/// The garments of one character, `worn` lowest `Order` first, and what they
+/// hide of its body.
+fn fit_character(
+    worn: &[&Entry],
+    meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
+    surfaces: &HashMap<AssetRef, Arc<Hsr>>,
+) -> Wrapped {
+    let mut surface: Option<Surface> = None;
+    let mut out = Wrapped::default();
+    for entry in worn {
         let Some(wrap) = entry.wrap.as_ref() else {
             continue;
         };
@@ -298,17 +385,12 @@ pub(super) fn derive(
             continue;
         };
         let model = entry.fit.transform(garment);
-        let surface = match surface_of.entry(wrap.character) {
-            std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(body_surface(wrap, meshes))
-            }
-        };
+        let surface = surface.get_or_insert_with(|| body_surface(wrap, meshes));
         let Some(mut deformed) = deform_over(wrap, model, garment, meshes, surface) else {
             continue;
         };
         if let Some(bind) = wrap.bind {
-            deformed = rebound(&deformed, model.inverse() * bind * model);
+            deformed = rebound(&deformed, model.inverse() * bind.world() * model);
         }
         let own = garment
             .skin
@@ -324,7 +406,7 @@ pub(super) fn derive(
             mesh: deformed,
             skin,
         };
-        let above = covered(&worn, wrap.character, Some(wrap.order), meshes, surfaces);
+        let above = covered(worn, wrap.character, Some(wrap.order), meshes, surfaces);
         let outer = wrap.outer.as_ref().and_then(|(cage, _)| meshes.get(cage));
         if let (Some(hsr), Some(outer)) = (wrap.hsr.as_ref().and_then(|h| h.get(surfaces)), outer) {
             fitted = hsr::cull(&fitted, &hsr.hidden(outer, &above));
@@ -332,13 +414,9 @@ pub(super) fn derive(
         out.garments
             .insert(entry.referent, (key(entry.referent), Arc::new(fitted)));
     }
-    // The body, under every layer of its character.
-    let mut seen = HashSet::new();
-    for wrap in worn.iter().filter_map(|e| e.wrap.as_ref()) {
-        if !seen.insert(wrap.character) {
-            continue;
-        }
-        let all = covered(&worn, wrap.character, None, meshes, surfaces);
+    // The body, under every layer.
+    if let Some(wrap) = worn.iter().find_map(|e| e.wrap.as_ref()) {
+        let all = covered(worn, wrap.character, None, meshes, surfaces);
         for target in &wrap.targets {
             let (Some(hsr), Some(cage)) = (
                 target.hsr.as_ref().and_then(|h| h.get(surfaces)),
@@ -799,6 +877,7 @@ fn lent_skin(
 
 mod cage_map;
 mod hsr;
+pub(super) mod kept;
 mod nearest;
 
 #[cfg(test)]

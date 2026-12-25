@@ -614,7 +614,9 @@ impl Shell {
             return;
         };
         let host_name = announced.name.clone();
-        let fetcher = super::Fetcher(rbx_cloud::Client::signed_in());
+        // The host's place, whose id this editor isn't told, not the one in
+        // front here.
+        let fetcher = super::Fetcher(rbx_cloud::Client::signed_in().with_place(None));
         self.play.live.local.remote.guest = Some(Guest {
             host,
             host_name: host_name.clone(),
@@ -636,11 +638,12 @@ impl Shell {
         });
         let (own_name, own_id) = (self.presence_name(), self.presence_user_id().unwrap_or(0));
         cx.notify();
+        let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         cx.spawn(async move |this, cx| {
             let ask = cx
                 .background_executor()
                 .spawn(async move {
-                    let (player, _) = avatars::resolve();
+                    let (player, _) = avatars::resolve(joints);
                     let template = player
                         .character
                         .as_ref()

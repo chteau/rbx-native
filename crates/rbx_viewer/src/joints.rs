@@ -14,12 +14,13 @@
 //!
 //! Dormant, at no cost per batch, until a `Transform` is first written.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-
-use glam::{Mat4, Vec4};
-use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
+use crate::hash::FastMap;
+use std::collections::HashSet;
+use std::collections::VecDeque;
 
 use crate::scene::{cframe_matrix, descendants};
+use glam::{Mat4, Vec4};
+use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 
 /// Below this, a matrix entry is the same one: well under what a pose moves.
 const SAME: f32 = 1e-5;
@@ -49,7 +50,7 @@ pub struct JointSolver {
     /// Every joint in the mirror, read while anything is posed.
     links: Option<Vec<Link>>,
     /// Each part moved off its rest: the rest, and what was written.
-    moved: HashMap<Ref, (CFrameData, CFrameData)>,
+    moved: FastMap<Ref, (CFrameData, CFrameData)>,
 }
 
 impl JointSolver {
@@ -223,16 +224,16 @@ fn animated(dom: &WeakDom, link: &Link) -> bool {
 fn layout(
     dom: &WeakDom,
     links: &[Link],
-    moved: &HashMap<Ref, (CFrameData, CFrameData)>,
-) -> HashMap<Ref, Mat4> {
+    moved: &FastMap<Ref, (CFrameData, CFrameData)>,
+) -> FastMap<Ref, Mat4> {
     let rest = |part: Ref| -> Option<Mat4> {
         match moved.get(&part) {
             Some((rest, _)) => Some(cframe_matrix(rest)),
             None => matrix(dom, part, "CFrame"),
         }
     };
-    let mut touching: HashMap<Ref, Vec<usize>> = HashMap::new();
-    let mut driver: HashMap<Ref, usize> = HashMap::new();
+    let mut touching: FastMap<Ref, Vec<usize>> = FastMap::default();
+    let mut driver: FastMap<Ref, usize> = FastMap::default();
     for (i, link) in links.iter().enumerate() {
         touching.entry(link.part0).or_default().push(i);
         touching.entry(link.part1).or_default().push(i);
@@ -258,7 +259,7 @@ fn layout(
         }
     }
 
-    let mut posed: HashMap<Ref, Mat4> = HashMap::new();
+    let mut posed: FastMap<Ref, Mat4> = FastMap::default();
     let mut queue = VecDeque::new();
     for root in roots {
         if posed.contains_key(&root) {

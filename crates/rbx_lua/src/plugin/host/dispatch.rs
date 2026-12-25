@@ -452,36 +452,10 @@ fn tick(host: &mut PluginHost) {
     let now = host.shared.borrow().context.now;
     let dt = host.last_tick.map_or(0.0, |last| (now - last).max(0.0));
     host.last_tick = Some(now);
-    let run_service = |event: &str| SignalKey::new(Owner::Service("RunService"), event);
     for (lua, env) in all {
         fresh_budget(&env);
         report(&env, scheduler::tick(&lua, now));
-        // The newer names fire beside the old ones they stand for:
-        // PostSimulation is Heartbeat, PreSimulation is Stepped and
-        // PreRender is RenderStepped.
-        let dt_only = |events: &[&str]| {
-            for event in events {
-                report(
-                    &env,
-                    signal::fire(&lua, &run_service(event), &[Arg::Number(dt)]),
-                );
-            }
-        };
-        dt_only(&["Heartbeat", "PostSimulation"]);
-        report(
-            &env,
-            signal::fire(
-                &lua,
-                &run_service("Stepped"),
-                &[Arg::Number(now), Arg::Number(dt)],
-            ),
-        );
-        dt_only(&[
-            "PreSimulation",
-            "PreAnimation",
-            "RenderStepped",
-            "PreRender",
-        ]);
+        crate::engine::frame::fire(&lua, now, dt, |fired| report(&env, fired));
     }
 }
 

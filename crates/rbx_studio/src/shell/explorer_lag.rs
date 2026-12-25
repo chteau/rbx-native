@@ -1,4 +1,5 @@
-//! The Explorer while a game runs.
+//! Keeping the Explorer's rows in line with the DataModel: at once for an
+//! edit ([`Shell::sync_explorer`]), a little later for a running game.
 //!
 //! A game adds and removes instances constantly, and the rows were built
 //! again, every one of them, for each frame that did: the editor's whole
@@ -11,7 +12,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use rbx_dom::{Change, Snapshot};
+use rbx_dom::{Change, Ref, Snapshot};
 
 use super::layout::Panel;
 use super::Shell;
@@ -78,9 +79,9 @@ impl Shell {
         snapshots: &mut [Snapshot],
         cx: &mut Context<Self>,
     ) {
-        self.explorer_lag.stale.note(&self.dom, changes);
         super::local_run::mirror_shown(&mut self.dom, snapshots);
-        self.explorer_lag.stale.note(&self.dom, changes);
+        // A mirror logs nothing in this copy: what it did is in `changes`.
+        self.trust_explorer_log(changes);
         if self.explorer_lag.stale.is_empty() || self.explorer_lag.waiting.is_some() {
             return;
         }
@@ -102,6 +103,91 @@ impl Shell {
         }));
     }
 
+    /// Brings the Explorer's rows in line with `self.dom` after an edit whose
+    /// log is `changes`, at the cost of what it changed: nothing at all for
+    /// one no row shows. The log may have been drained from the DOM already
+    /// or still be in it, or be the one an undo takes back; one that does not
+    /// account for everything since the rows were last right is not trusted
+    /// (see `Explorer::catch_up`), so no caller can leave a row behind.
+    ///
+    /// What is shown afterwards is what [`Shell::rebuild_explorer`] would
+    /// show, but that the keyboard cursor stays on its row.
+    pub(super) fn sync_explorer(&mut self, changes: &[Change], cx: &mut Context<Self>) {
+        self.note_explorer(changes);
+        let stale = &mut self.explorer_lag.stale;
+        stale.retain_listed(&self.explorer, &self.dom);
+        if stale.whole() {
+            self.rebuild_explorer(cx);
+            return;
+        }
+        if !stale.is_empty() {
+            let stale = std::mem::take(stale);
+            self.refresh_rows(&stale, cx);
+            self.reselect_row(cx);
+        }
+        #[cfg(test)]
+        self.explorer
+            .assert_as_rebuilt(&self.dom, &self.folder_colors, &self.path);
+    }
+
+    /// The first half of [`Shell::sync_explorer`], for a write that drains
+    /// its log and shows itself nowhere: kept for the next edit's refresh,
+    /// which would otherwise go looking for what it was not told of.
+    pub(super) fn note_explorer(&mut self, changes: &[Change]) {
+        self.explorer
+            .catch_up(&self.dom, changes, &mut self.explorer_lag.stale);
+    }
+
+    /// Takes `changes` as all that has reached `self.dom` since the rows were
+    /// last in line with it, where the DOM's own log cannot say so: a run's
+    /// mirror writes none, and a plugin's dispatch logs what it did to its
+    /// own windows too. The rows follow at the next refresh.
+    pub(super) fn trust_explorer_log(&mut self, changes: &[Change]) {
+        self.explorer_lag.stale.note(changes);
+        self.explorer.accept(&self.dom);
+    }
+
+    /// Rebuilds the rows `stale` names and hands the tree the result.
+    fn refresh_rows(&mut self, stale: &Stale, cx: &mut Context<Self>) {
+        self.explorer
+            .refresh(&self.dom, stale, &self.folder_colors, &self.path);
+        self.refresh_explorer_icons(cx);
+        let items = self.explorer_items();
+        self.tree
+            .update(cx, |tree, cx| tree.refresh_items(items, cx));
+    }
+
+    /// Puts the tree's one selected row back on the selection's anchor after
+    /// its rows changed, opening the way to it, or on nothing if the anchor
+    /// is gone.
+    pub(super) fn reselect_row(&mut self, cx: &mut Context<Self>) {
+        let anchor = self
+            .selected()
+            .filter(|reference| self.dom.get(*reference).is_some());
+        self.point_tree_at(anchor, cx);
+    }
+
+    /// Makes `reference`'s row the tree's selected one, expanding whatever
+    /// hides it; `None`, or an instance with no row, selects none.
+    pub(super) fn point_tree_at(&mut self, reference: Option<Ref>, cx: &mut Context<Self>) {
+        let item = reference.and_then(|reference| self.explorer.item(reference));
+        if item.is_some() {
+            self.open_way_to(reference, cx);
+        }
+        self.tree
+            .update(cx, |tree, cx| tree.set_selected_item(item.as_ref(), cx));
+    }
+
+    /// Expands the rows above `reference`'s, so the tree lists it. By the
+    /// path the Explorer knows: left to look for the row itself, the tree
+    /// goes through every instance in the place.
+    pub(super) fn open_way_to(&mut self, reference: Option<Ref>, cx: &mut Context<Self>) {
+        let Some(path) = reference.and_then(|reference| self.explorer.path(reference)) else {
+            return;
+        };
+        self.tree.update(cx, |tree, cx| tree.open_path(&path, cx));
+    }
+
     /// Brings the Explorer's rows up to the run, if they are behind and a
     /// refresh is due.
     fn refresh_explorer(&mut self, cx: &mut Context<Self>) {
@@ -113,12 +199,7 @@ impl Shell {
         if stale.whole() {
             self.rebuild_explorer(cx);
         } else {
-            self.explorer
-                .refresh(&self.dom, &stale, &self.folder_colors, &self.path);
-            self.refresh_explorer_icons(cx);
-            let items = self.explorer_items();
-            self.tree
-                .update(cx, |tree, cx| tree.refresh_items(items, cx));
+            self.refresh_rows(&stale, cx);
         }
         self.refresh_panels(&[Panel::Explorer], cx);
         self.explorer_lag.spent(began, Instant::now());
@@ -138,7 +219,7 @@ mod tests {
         let added = dom.new_instance("Part", "Part", None);
         let mut lag = ExplorerLag::default();
         let changes = dom.take_changes();
-        lag.stale.note(&dom, &changes);
+        lag.stale.note(&changes);
         assert!(!lag.stale.is_empty(), "{added:?} was noted");
         lag
     }
@@ -167,7 +248,7 @@ mod tests {
             let mut dom = WeakDom::new();
             dom.new_instance("Part", "Part", None);
             let changes = dom.take_changes();
-            lag.stale.note(&dom, &changes);
+            lag.stale.note(&changes);
             if lag
                 .take(true, start + Duration::from_secs(1) * frame / 60)
                 .is_some()
@@ -195,7 +276,7 @@ mod tests {
         let mut dom = WeakDom::new();
         dom.new_instance("Part", "Part", None);
         let changes = dom.take_changes();
-        lag.stale.note(&dom, &changes);
+        lag.stale.note(&changes);
         assert!(lag.take(true, start + Duration::from_millis(900)).is_none());
         assert!(lag
             .take(true, start + Duration::from_millis(1100))

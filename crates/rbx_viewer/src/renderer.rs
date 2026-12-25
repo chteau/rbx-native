@@ -6,16 +6,21 @@ mod beam;
 mod cue;
 mod cull;
 mod editor;
+mod effect_clock;
+pub use effect_clock::hold_effects;
 mod envmap;
 mod filemesh;
 pub(crate) use filemesh::mesh_tangents;
 mod geometry;
 mod gizmo;
+pub(crate) mod gpu_times;
 mod gui;
 mod highlight;
 mod hover;
 mod instance;
 mod isolation;
+mod join;
+mod lean;
 mod lighting;
 mod lines;
 mod material;
@@ -43,6 +48,7 @@ mod sun;
 mod switch;
 mod terrain;
 mod texture;
+pub(crate) use texture::prepare as prepare_upload;
 mod textured;
 mod trail;
 mod translucent;
@@ -70,6 +76,7 @@ use geometry::Meshes;
 use gizmo::Draggers;
 use gui::Gui;
 use hover::Hover;
+use lean::Look;
 use lighting::LightingRaw;
 use lines::Lines;
 use material::Materials;
@@ -87,8 +94,8 @@ use translucent::Translucent;
 
 pub use cue::OverlayColors;
 pub use gui::{
-    gui_particle_burst, measure_text, text_faces_generation, text_fit, GuiBox, GuiTextEdit,
-    GuiTextLine, GuiTextMap,
+    gui_particle_burst, measure_text, text_faces_generation, text_fit, GuiBox, GuiRaster,
+    GuiTextEdit, GuiTextLine, GuiTextMap,
 };
 use isolation::Surroundings;
 pub use isolation::ISOLATION_BACKDROP;
@@ -128,6 +135,8 @@ pub(crate) struct World<'a> {
 /// projected decals, the sky, the lighting uniform and the depth buffer. The same
 /// Renderer is shared between windowed and offscreen paths.
 pub(crate) struct Renderer {
+    /// What the edits since the last frame owe the instance buffers.
+    owed: slots::Gather,
     opaque: wgpu::RenderPipeline,
     blended: wgpu::RenderPipeline,
     /// See [`pipeline::inside_pipeline`].
@@ -152,7 +161,8 @@ pub(crate) struct Renderer {
     lights_buffer: wgpu::Buffer,
     /// How many entries of the local light buffer the shader has to read.
     lights: usize,
-    /// The lights the buffer holds, in its order: the first `lights` of
+    /// The lights the level shows, of which each view uploads the ones it can
+    /// see (see `lighting::reaching`): the first `lights` of
     /// `all_lights`, or once there are more than the level allows, the ones
     /// nearest the camera (see `lighting::nearest`).
     shown: Vec<LocalLight>,
@@ -175,6 +185,8 @@ pub(crate) struct Renderer {
     sky: Option<skybox::Skybox>,
     stars: Option<Stars>,
     bodies: Option<sun::Bodies>,
+    /// See [`Renderer::expect_sky`].
+    sky_ready: rebuild::SkyReady,
     shadows: Shadows,
     /// How much sky and sun the air around the camera sees, see
     /// `crate::lighting::skylight`.
@@ -249,6 +261,13 @@ pub(crate) struct Renderer {
     /// reads, see `post::Targets::capture_refraction`. An edit can only turn
     /// it on; the next rebuild works out whether it is still needed.
     refracting: bool,
+    /// Whether any material in the scene is cut out by its colour map (see
+    /// `scene::Slot::cuts_out`), kept the way `refracting` is. The next
+    /// frame's surface pipelines follow it.
+    cutouts: bool,
+    /// The surface pipelines the last change of look left, for the change
+    /// back, see `switch`.
+    other_look: Option<switch::Surfaces>,
     /// Whether the frame is drawn as an isolated view (see
     /// [`Renderer::set_isolated`]): no environment, neutral light, a flat
     /// backdrop. Which *parts* are drawn is the scene's to say, not this.
@@ -259,6 +278,8 @@ pub(crate) struct Renderer {
     /// isolated: the drawn rig and the stage floor around it, see
     /// `Scene::stage_bounds`.
     stage: Option<Bounds>,
+    /// `Some` only while the GPU's time is asked for, see `gpu_times`.
+    times: Option<gpu_times::GpuTimes>,
 }
 
 impl Renderer {
@@ -293,6 +314,7 @@ impl Renderer {
         let target = Target {
             format: post::HDR_FORMAT,
             samples: post.samples(),
+            look: Look::new(quality.lean, scene.cuts_out()),
         };
         let layout = pipeline::frame_layout(device);
         let lighting_buffer = pipeline::lighting_buffer(device);
@@ -334,16 +356,24 @@ impl Renderer {
         };
         let frame = Frame::new(device, &layout, shared);
         let sky = decor.sky.as_ref().map(|panels| {
-            skybox::Skybox::new(device, queue, target, &layout, shared, panels, quality)
+            skybox::Skybox::new(
+                (device, queue),
+                target,
+                &layout,
+                shared,
+                panels,
+                quality,
+                None,
+            )
         });
         let bodies = sun::Bodies::new(
-            device,
-            queue,
+            (device, queue),
             target,
             &layout,
             shared,
             &decor.bodies,
             quality,
+            None,
         );
         let stars = Stars::new(device, target, &layout, shared, &decor.stars);
         // Read once here rather than kept as a whole `Scene`: an edit keeps
@@ -373,6 +403,7 @@ impl Renderer {
             lights: allowed,
             env,
             meshes,
+            owed: slots::Gather::default(),
             shaped: Shaped::new(device, scene.parts()),
             translucent: Translucent::new(device, scene.parts()),
             filemesh: filemesh::FileMeshes::new(
@@ -402,6 +433,7 @@ impl Renderer {
             sky,
             stars,
             bodies,
+            sky_ready: Default::default(),
             shadows,
             sky_grid,
             beams: Beams::new(device, queue, target, &scene.drawn_beams(), images, quality),
@@ -477,9 +509,29 @@ impl Renderer {
             calibration: Default::default(),
             target,
             refracting: scene.reads_behind(),
+            cutouts: scene.cuts_out(),
+            other_look: None,
             isolated: false,
             fullbright: false,
             stage: None,
+            times: gpu_times::GpuTimes::new(device, queue),
+        }
+    }
+
+    /// Ends a stretch of the frame for `RBXVIEW_GPU_TIMES`, submitted on its
+    /// own: for what is encoded out of [`Renderer::draw_frame`]'s reach.
+    pub(crate) fn mark(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, label: &'static str) {
+        if let Some(times) = &mut self.times {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            times.mark(&mut encoder, label);
+            queue.submit(std::iter::once(encoder.finish()));
+        }
+    }
+
+    /// Every submission of the frame is in, see [`Renderer::mark`].
+    pub(crate) fn finish_marks(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some(times) = &mut self.times {
+            times.finish(device, queue);
         }
     }
 
@@ -615,7 +667,7 @@ impl Renderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::Texture,
-        canvas: ((u32, u32), rbx_dom::Ref),
+        canvas: ((u32, u32), rbx_dom::Ref, GuiRaster),
         backdrop: wgpu::Color,
     ) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -764,9 +816,9 @@ impl Renderer {
     }
 
     /// The share of the viewport's width and height the scene is drawn at,
-    /// see `QualityProfile::low_end`.
+    /// see `QualityProfile::render_scale`.
     pub(crate) fn render_scale(&self) -> f32 {
-        self.quality.render_scale()
+        self.quality.render_scale
     }
 
     /// Whether the next [`Renderer::draw`] would differ from the last one
@@ -860,6 +912,7 @@ impl Renderer {
         }
         let owed = self.draw_frame(device, queue, scaled, inner, size.1 as f32, from, false);
         blit();
+        self.mark(device, queue, "upscale");
         if owed {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rbx_viewer screen gui"),
@@ -873,6 +926,7 @@ impl Renderer {
                 &self.materials.bind_group,
             );
             queue.submit(std::iter::once(encoder.finish()));
+            self.mark(device, queue, "screen gui");
         }
     }
 
@@ -898,8 +952,9 @@ impl Renderer {
         // Before any pass, the sun map's included: an edit since the last
         // frame left its instance records owed to the batch buffers (see
         // `Renderer::flush_writes`).
-        self.flush_writes(queue);
+        self.flush_writes(device, queue);
         self.skin(device, queue);
+        self.follow_look(device);
 
         // Bounded so a place with many `Decal`/`Texture` images spreads their
         // GPU upload across the frames after load instead of stalling this
@@ -954,6 +1009,18 @@ impl Renderer {
         } else {
             0
         };
+        if self.all_lights.len() > self.lights {
+            let shown = lighting::nearest(&self.all_lights, eye, self.lights);
+            if shown != self.shown {
+                self.shown = shown;
+                self.shadows.forget_points();
+            }
+        }
+        // Every fragment loops over the lights uploaded, so a view gets only
+        // the ones reaching into it.
+        let seen = lighting::reaching(&self.shown[..lights], &frustum);
+        let uploaded: Vec<LocalLight> = seen.iter().map(|&index| self.shown[index]).collect();
+        lighting::local_lights_write(queue, &self.lights_buffer, &uploaded);
         let (lamp, fit) = self.sun_shadow(&lighting, from, aspect);
         // An isolated or fullbright view is open to the sky everywhere: the
         // grid stays where it is, unread. The low-end level still reads it, a
@@ -962,7 +1029,7 @@ impl Renderer {
         let sky_grid = if fullbright || self.isolated {
             [[0.0; 4]; 2]
         } else {
-            let toward = if lighting.sun_direction.y >= 0.0 {
+            let toward = if !lighting.moonlit {
                 lighting.sun_direction
             } else {
                 lighting.fill_direction()
@@ -984,7 +1051,7 @@ impl Renderer {
                     eye,
                     &probe,
                     (lamp, &fit),
-                    lights,
+                    seen.len(),
                     &lit_quality,
                     &self.calibration,
                 )
@@ -996,24 +1063,20 @@ impl Renderer {
         // it is the lights nearest *it* that earn a map (see
         // `shadow::local::select`). Written whether or not any light was
         // selected, so a level whose cap just dropped clears out last frame's.
-        if self.all_lights.len() > self.lights {
-            let shown = lighting::nearest(&self.all_lights, eye, self.lights);
-            if shown != self.shown {
-                lighting::local_lights_write(queue, &self.lights_buffer, &shown);
-                self.shown = shown;
-                self.shadows.forget_points();
-            }
-        }
         // Voxel-lit lights cast no map of their own (see `lights.wgsl`).
         let casting = if lighting.voxel_locals { 0 } else { lights };
         let selected = shadow::local::select(&self.shown[..casting], eye, self.shadows.local_cap());
         // A `PointLight` has no axis to point one map down, so it takes six
         // see `renderer::shadow::point`.
         let points = shadow::point::select(&self.shown[..casting], eye, self.shadows.point_cap());
+        // Chosen by a light's place in `shown`, which the maps are kept by, and
+        // written by its place in what this view uploaded.
+        let records = shadow::local::pack(self.lights, &selected, &points);
+        let records: Vec<_> = seen.iter().map(|&index| records[index]).collect();
         queue.write_buffer(
             &self.light_shadows_buffer,
             0,
-            bytemuck::cast_slice(&shadow::local::pack(self.lights, &selected, &points)),
+            bytemuck::cast_slice(&records),
         );
 
         let rotation_only = self.camera.view_rotation_projection(from, aspect);
@@ -1080,6 +1143,9 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rbxview frame"),
         });
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "start");
+        }
         // Terrain is not drawn in an isolated view, so it casts nothing
         // onto the rig either.
         let terrain = drawn.terrain.then_some(&self.terrain);
@@ -1098,15 +1164,30 @@ impl Renderer {
         // still camera over a still scene.
         self.shadows
             .render_points(queue, &mut encoder, (&self.meshes, terrain), &points);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "shadows");
+        }
         self.scene_pass(&mut encoder, targets, &cull);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "opaque");
+        }
         self.post.seed_bloom(&mut encoder);
         // Between the two halves, never inside either: the copy's source is
         // a colour attachment of both. A no-op in a place with no glass,
         // which has no copy to take.
         targets.capture_refraction(&mut encoder);
         targets.capture_depth(&mut encoder);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "copies");
+        }
         self.translucent_pass(&mut encoder, targets, &cull);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "translucent");
+        }
         self.overlay_pass(&mut encoder, targets);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "overlay");
+        }
         // Everything from here to the highlights is the place's ribbons,
         // particles and in-world canvases, none of which an isolated view
         // draws (see `Renderer::set_isolated`).
@@ -1114,7 +1195,7 @@ impl Renderer {
             // Before particles: sorting the two passes against each other is out
             // of scope for v1 (see `renderer::beam`'s docs), so beams simply go
             // first, both depth-tested against the opaque pass above.
-            // What a `LightInfluence`-1 beam is tinted by: a normal-less ribbon
+            // What a `LightInfluence`-1 beam or particle is tinted by: a normal-less ribbon
             // has no face to catch the sun, so the flat, average-orientation
             // illumination, the ambient hemisphere plus half of each directional
             // lamp, stands in for "the light in the scene", dimming a beam at
@@ -1140,8 +1221,19 @@ impl Renderer {
                 .draw(queue, device, &mut encoder, targets, eye, view_projection);
             // After opaque geometry, depth-tested against it and re-sorted every
             // frame, see `renderer::particles`.
-            self.particles
-                .draw(queue, device, &mut encoder, targets, eye, view_projection);
+            // Studio lights a particle by the brighter ambient and about a
+            // quarter of what the sun gives a wall facing it.
+            let particle_light = 1.4 * l.ambient
+                + (l.sun_color + l.fill_color) * self.calibration.lamp_scale() / 3.0;
+            self.particles.draw(
+                queue,
+                device,
+                &mut encoder,
+                targets,
+                eye,
+                view_projection,
+                particle_light,
+            );
 
             // Last of the scene passes, so a canvas blends over the ribbons and
             // particles as well as over opaque geometry, unlike a `ScreenGui`, a
@@ -1158,6 +1250,9 @@ impl Renderer {
             );
         }
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "effects");
+        }
         // After every pass that draws scene content, so the silhouette is
         // never cut into by a ribbon or a canvas drawn later, and before the
         // resolve so it tone maps with the frame, see `renderer::highlight`.
@@ -1199,6 +1294,9 @@ impl Renderer {
             self.draggers.triangles(),
         );
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "cues");
+        }
         // The scene is HDR and unclamped until here: the bloom, the grade and
         // the tone map all live in the resolve.
         let view = target.create_view(&wgpu::TextureViewDescriptor {
@@ -1206,6 +1304,9 @@ impl Renderer {
             ..Default::default()
         });
         self.post.resolve(&mut encoder, &view);
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "resolve");
+        }
         // Onto the finished frame, over the depth-tested adornments and
         // under the `AlwaysOnTop` ones, which is where Studio draws its
         // selection and hover outlines.
@@ -1247,6 +1348,9 @@ impl Renderer {
             );
         }
 
+        if let Some(times) = &mut self.times {
+            times.mark(&mut encoder, "on top");
+        }
         queue.submit(std::iter::once(encoder.finish()));
         overlay && !screen_gui
     }
@@ -1274,7 +1378,7 @@ impl Renderer {
             return (Lamp::None, Fit::unfitted());
         }
 
-        let (light, lamp) = if lighting.sun_direction.y >= 0.0 {
+        let (light, lamp) = if !lighting.moonlit {
             (lighting.sun_direction, Lamp::Sun)
         } else {
             (lighting.fill_direction(), Lamp::Fill)

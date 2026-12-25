@@ -13,19 +13,21 @@
 //! `RBX_STUDIO_LOCAL_PLAYER=noob` plays as the noob whatever the key, for a
 //! capture of the signed-out look.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use rbx_assets::AssetRef;
-use rbx_cloud::{AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client};
+use rbx_cloud::{
+    AssetType, Avatar, AvatarAsset, AvatarBodyColors, AvatarScales, Client, CloudError,
+};
 use rbx_dom::{Ref, Variant, WeakDom};
 use serde::{Deserialize, Serialize};
 
 use crate::shell::rig::{
-    apply_packages, build_rig, describe_avatar, dress, gather, options_for, BodyColors, Fetched,
-    JointStyle, RigOptions,
+    apply_packages, build_rig, describe_avatar, dress, gather, options_for, own_type, BodyColors,
+    Fetched, JointStyle, RigOptions, RigType,
 };
 
 /// The player a run is played as.
@@ -49,11 +51,11 @@ fn root() -> Option<PathBuf> {
     rbx_assets::cache_root().map(|root| root.join("avatars"))
 }
 
-fn noob(note: String) -> Player {
+fn noob(joints: JointStyle, note: String) -> Player {
     Player {
         user_id: -1,
         name: "Player1".to_owned(),
-        character: rig_builder_noob(),
+        character: rig_builder_noob(joints),
         note,
     }
 }
@@ -64,9 +66,10 @@ fn noob(note: String) -> Player {
 /// description's R15 head with no `Decal`), when its meshes can be had,
 /// online or all in the asset cache. `None` otherwise, and the simulation's
 /// own blocky noob plays.
-fn rig_builder_noob() -> Option<WeakDom> {
+fn rig_builder_noob(joints: JointStyle) -> Option<WeakDom> {
     let mut options = RigOptions::rig_builder_block();
     options.colors = BodyColors::default();
+    options.joints = joints;
     if rbx_net::is_offline() {
         let cache = rbx_assets::AssetCache::new(None).ok()?;
         if !options
@@ -88,17 +91,53 @@ fn rig_builder_noob() -> Option<WeakDom> {
 /// Works out the player; blocking (network), so off the UI thread.
 /// The avatar lookups for a run that restarts (a teleport), its player
 /// already resolved.
-pub(super) fn lookups() -> StudioAvatars {
-    StudioAvatars::new(Client::signed_in())
+pub(super) fn lookups(joints: JointStyle) -> StudioAvatars {
+    StudioAvatars::new(Client::signed_in(), joints)
 }
 
-pub(super) fn resolve() -> (Player, StudioAvatars) {
-    let avatars = StudioAvatars::new(Client::signed_in());
+/// Edit's avatars for `Players` (the command bar's, a plugin's): looked up
+/// and built as a Local Run does, from the same caches.
+pub(crate) fn edit_builder() -> rbx_lua::AvatarBuilder {
+    use rbx_sim::Avatars as _;
+
+    /// Each call looks up as whoever is signed in by then, so all that is
+    /// kept between two is the asset types an avatar came with, for the
+    /// model built from its description next.
+    fn with<T>(joints: JointStyle, call: impl FnOnce(&StudioAvatars) -> T) -> T {
+        static TYPES: Mutex<BTreeMap<u64, u32>> = Mutex::new(BTreeMap::new());
+        let kept = || TYPES.lock().unwrap_or_else(|e| e.into_inner());
+        let avatars = lookups(joints);
+        if let Ok(mut types) = avatars.types.lock() {
+            types.extend(kept().iter());
+        }
+        let got = call(&avatars);
+        if let Ok(types) = avatars.types.lock() {
+            kept().extend(types.iter());
+        }
+        got
+    }
+
+    rbx_lua::AvatarBuilder {
+        describe: Box::new(|user| {
+            with(JointStyle::AnimationConstraint, |avatars| {
+                avatars.description(user)
+            })
+        }),
+        build: Box::new(|description, place, r6| {
+            with(JointStyle::of_place(place), |avatars| {
+                avatars.character(description, r6)
+            })
+        }),
+    }
+}
+
+pub(super) fn resolve(joints: JointStyle) -> (Player, StudioAvatars) {
+    let avatars = StudioAvatars::new(Client::signed_in(), joints);
     if !avatars.client.is_signed_in()
         || std::env::var("RBX_STUDIO_LOCAL_PLAYER").is_ok_and(|v| v == "noob")
     {
         let note = t!("localrun2-noob-signed-out").to_owned();
-        return (noob(note), avatars);
+        return (noob(joints, note), avatars);
     }
     let player = match avatars.client.whoami() {
         Ok(account) => {
@@ -113,12 +152,12 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
                         &fetched,
                         &t!("localrun2-fetch-failed-cached", why = why, name = "{name}"),
                     ),
-                    None => noob(t!("localrun2-fetch-failed-noob", why = why)),
+                    None => noob(joints, t!("localrun2-fetch-failed-noob", why = why)),
                 },
             }
         }
         Err(err @ (rbx_cloud::CloudError::Http { .. } | rbx_cloud::CloudError::Refused { .. })) => {
-            noob(t!("localrun2-sign-in-refused", err = err))
+            noob(joints, t!("localrun2-sign-in-refused", err = err))
         }
         Err(_) => match last_user().and_then(|user| Some((user, avatars.cached(user)?))) {
             Some((user, fetched)) => avatars.player(
@@ -126,7 +165,7 @@ pub(super) fn resolve() -> (Player, StudioAvatars) {
                 &fetched,
                 &t!("localrun2-offline-cached", name = "{name}"),
             ),
-            None => noob(t!("localrun2-offline-noob").to_owned()),
+            None => noob(joints, t!("localrun2-offline-noob").to_owned()),
         },
     };
     (player, avatars)
@@ -143,7 +182,7 @@ pub(super) fn pack_seeds() -> (Vec<AssetRef>, String) {
         .into_iter()
         .map(AssetRef::Id)
         .collect();
-    let avatars = StudioAvatars::new(Client::signed_in());
+    let avatars = StudioAvatars::new(Client::signed_in(), JointStyle::AnimationConstraint);
     if !avatars.client.is_signed_in() {
         return (seeds, t!("localrun2-pack-not-signed-in").to_owned());
     }
@@ -177,8 +216,10 @@ fn cached_name(user: u64) -> Option<String> {
 
 /// Our rig dressed as `fetched` says: a DOM whose one root is the model,
 /// feet at the origin. `colors` overrides the avatar's body colours.
-fn build(fetched: &Fetched, colors: Option<BodyColors>) -> WeakDom {
-    let mut options = options_for(&fetched.avatar, JointStyle::Motor6D, [0.0; 3], None);
+fn build(fetched: &Fetched, joints: JointStyle, colors: Option<BodyColors>) -> WeakDom {
+    let mut options = options_for(&fetched.avatar, joints, [0.0; 3], None);
+    // What Studio calls a model built from a description, R6 or R15.
+    options.name = "Player".into();
     apply_packages(&mut options, &fetched.worn);
     if let Some(colors) = colors {
         options.colors = colors;
@@ -197,16 +238,24 @@ fn build(fetched: &Fetched, colors: Option<BodyColors>) -> WeakDom {
 /// avatar cache when they can't be reached.
 pub(super) struct StudioAvatars {
     client: Client,
+    /// What the place's R15 characters are joined with.
+    joints: JointStyle,
     /// Asset types seen on fetched avatars, so a description's ids are
     /// dressed as what they are.
     types: Mutex<HashMap<u64, u32>>,
+    /// Assets Roblox won't hand to this account, and what it said: the answer
+    /// stays the same for as long as a run lasts, and a game that dresses a
+    /// crowd asks for the same body part over and over.
+    refused: Mutex<HashMap<u64, String>>,
 }
 
 impl StudioAvatars {
-    fn new(client: Client) -> Self {
+    fn new(client: Client, joints: JointStyle) -> Self {
         StudioAvatars {
             client,
+            joints,
             types: Mutex::new(HashMap::new()),
+            refused: Mutex::new(HashMap::new()),
         }
     }
 
@@ -216,7 +265,7 @@ impl StudioAvatars {
             user_id: user as i64,
             note: note.replace("{name}", &name),
             name,
-            character: Some(build(fetched, None)),
+            character: Some(build(fetched, self.joints, None)),
         }
     }
 
@@ -245,7 +294,8 @@ impl StudioAvatars {
                 let _ = fs::write(root.join("last_user"), user.to_string());
             }
         }
-        Ok(gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        Ok(gather(avatar, |asset| self.download(asset, r15)))
     }
 
     /// The avatar as the cache last saw it.
@@ -253,7 +303,8 @@ impl StudioAvatars {
         let dir = root()?.join(user.to_string());
         let avatar = Avatar::from_json(&fs::read(dir.join("avatar.json")).ok()?).ok()?;
         self.learn(&avatar);
-        Some(gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        Some(gather(avatar, |asset| self.download(asset, r15)))
     }
 
     /// An asset, in the form Studio loads it (see
@@ -261,9 +312,9 @@ impl StudioAvatars {
     /// there (an id's content doesn't change; older builds kept avatar
     /// assets under `avatars/assets/`, still read), else from Roblox, kept
     /// for next time.
-    fn download(&self, asset: &AvatarAsset) -> Result<Vec<u8>, String> {
+    fn download(&self, asset: &AvatarAsset, r15: bool) -> Result<Vec<u8>, String> {
         let id = asset.id;
-        let format = rbx_cloud::avatar_format(asset.asset_type.id);
+        let format = rbx_cloud::avatar_format(asset.asset_type.id, r15);
         let cache = rbx_assets::AssetCache::new(None).ok();
         if let Some(bytes) = cache.as_ref().and_then(|c| c.get_id_as(id, format)) {
             return Ok(bytes);
@@ -273,25 +324,49 @@ impl StudioAvatars {
             .map(|root| root.join("assets").join(format!("{id}.rbxm")));
         let bytes = match legacy.and_then(|file| fs::read(file).ok()) {
             Some(bytes) => bytes,
-            None => match self.client.asset_as(id, format) {
-                Ok(content) => content.bytes,
+            None => match self.ask(id, format) {
+                Ok(bytes) => bytes,
                 // Offline with only the source kept: the head, if not its face.
                 Err(_) if format.is_some() => {
-                    return self.download(&AvatarAsset {
-                        asset_type: AssetType {
-                            id: 0,
-                            name: String::new(),
+                    return self.download(
+                        &AvatarAsset {
+                            asset_type: AssetType {
+                                id: 0,
+                                name: String::new(),
+                            },
+                            ..asset.clone()
                         },
-                        ..asset.clone()
-                    })
+                        r15,
+                    )
                 }
-                Err(err) => return Err(format!("asset {id}: {err}")),
+                Err(err) => return Err(err),
             },
         };
         if let Some(cache) = cache {
             let _ = cache.put_id_as(id, format, &bytes);
         }
         Ok(bytes)
+    }
+
+    /// An asset from Roblox, unless it already refused it.
+    fn ask(&self, id: u64, format: Option<&str>) -> Result<Vec<u8>, String> {
+        let refused = || self.refused.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(why) = refused().get(&id) {
+            return Err(why.clone());
+        }
+        self.client
+            .asset_as(id, format)
+            .map(|content| content.bytes)
+            .map_err(|err| {
+                let why = format!("asset {id}: {err}");
+                if matches!(
+                    err,
+                    CloudError::AuthRequired { .. } | CloudError::AssetRefused { .. }
+                ) {
+                    refused().insert(id, why.clone());
+                }
+                why
+            })
     }
 
     /// What `description` asks for, as the avatar endpoint would say it.
@@ -329,7 +404,9 @@ impl StudioAvatars {
             ("GraphicTShirt", 2),
             ("Shirt", 11),
             ("Pants", 12),
-            ("Head", 17),
+            // An R15 head is a dynamic head (79); the classic head type
+            // (17) has no R15 mesh and would be dropped for the stock one.
+            ("Head", 79),
             ("Torso", 27),
             ("RightArm", 28),
             ("LeftArm", 29),
@@ -406,7 +483,7 @@ impl StudioAvatars {
                 .map(|i| i.class().to_owned())
                 .unwrap_or_default();
             let kind = match class.as_str() {
-                "BodyPartDescription" => [17, 27, 29, 28, 30, 31].get(slot as usize).copied(),
+                "BodyPartDescription" => [79, 27, 29, 28, 30, 31].get(slot as usize).copied(),
                 "AccessoryDescription" => {
                     let kinds = [
                         8, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 70, 71, 72,
@@ -503,21 +580,30 @@ impl rbx_sim::Avatars for StudioAvatars {
         let id = u64::try_from(outfit_id).map_err(|_| format!("Outfit {outfit_id} not found"))?;
         let avatar = self.client.outfit(id).map_err(|err| err.to_string())?;
         self.learn(&avatar);
-        description_of(&gather(avatar, |asset| self.download(asset)))
+        let r15 = own_type(&avatar) == RigType::R15;
+        description_of(&gather(avatar, |asset| self.download(asset, r15)))
     }
 
-    fn character(&self, description: &WeakDom) -> Result<WeakDom, String> {
+    fn character(&self, description: &WeakDom, r6: bool) -> Result<WeakDom, String> {
         let root = *description.root_refs().first().ok_or("no description")?;
-        let avatar = self.avatar_of(description, root);
-        let fetched = gather(avatar, |asset| self.download(asset));
-        Ok(build(&fetched, Some(colors_of(description, root))))
+        let mut avatar = self.avatar_of(description, root);
+        if r6 {
+            avatar.avatar_type = "R6".to_owned();
+        }
+        let r15 = own_type(&avatar) == RigType::R15;
+        let fetched = gather(avatar, |asset| self.download(asset, r15));
+        Ok(build(
+            &fetched,
+            self.joints,
+            Some(colors_of(description, root)),
+        ))
     }
 }
 
 /// The `HumanoidDescription` our rig dressed as `fetched` gets, alone in a
 /// DOM.
 fn description_of(fetched: &Fetched) -> Result<WeakDom, String> {
-    let model = build(fetched, None);
+    let model = build(fetched, JointStyle::Motor6D, None);
     let rig = *model.root_refs().first().ok_or("no rig was built")?;
     let description = find(&model, rig, "Humanoid")
         .and_then(|humanoid| find(&model, humanoid, "HumanoidDescription"))
@@ -553,12 +639,84 @@ mod tests {
                     .into(),
             ),
         );
-        let avatar = StudioAvatars::new(Client::anonymous()).avatar_of(&dom, description);
+        let avatar = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint)
+            .avatar_of(&dom, description);
         let worn: Vec<(u64, u32)> = avatar
             .assets
             .iter()
             .map(|a| (a.id, a.asset_type.id))
             .collect();
         assert_eq!(worn, [(7178736794, 64), (8516609675, 67)]);
+    }
+
+    /// `HumanoidDescription.Head` (or a Head `BodyPartDescription`) asks
+    /// for a dynamic head, which the R15 build swaps in; as the classic
+    /// head type it was dropped and every model got the stock head.
+    #[test]
+    fn description_head_is_a_dynamic_head() {
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let _ = dom.set_property(description, "Head", Variant::Int64(128395669365885));
+        let avatars = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint);
+        let avatar = avatars.avatar_of(&dom, description);
+        let worn: Vec<(u64, u32)> = avatar
+            .assets
+            .iter()
+            .map(|a| (a.id, a.asset_type.id))
+            .collect();
+        assert_eq!(worn, [(128395669365885, 79)]);
+
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let part = dom.new_instance(
+            "BodyPartDescription",
+            "BodyPartDescription",
+            Some(description),
+        );
+        let _ = dom.set_property(part, "BodyPart", Variant::Enum(0));
+        let _ = dom.set_property(part, "AssetId", Variant::Int64(137288379255043));
+        let avatar = avatars.avatar_of(&dom, description);
+        assert_eq!(avatar.assets[0].asset_type.id, 79);
+    }
+
+    /// A game that dresses a crowd asks for the same body part for every NPC:
+    /// one Roblox refuses is asked for once in a run.
+    #[test]
+    fn a_refused_asset_is_asked_for_once() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let root = format!("http://{}/", listener.local_addr().expect("its address"));
+        let (asked, asks) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = asked.send(());
+                let _ = stream
+                    .write_all(b"HTTP/1.1 401 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            }
+        });
+        let client = Client::anonymous().with_asset_delivery_roots(root.clone(), root);
+        let avatars = StudioAvatars::new(client, JointStyle::AnimationConstraint);
+        // An id no cache can hold.
+        let id = 9_000_000_000_000_001;
+        let first = avatars.ask(id, None).expect_err("refused");
+        assert!(first.contains("needs signing in"), "{first}");
+        assert_eq!(avatars.ask(id, None), Err(first));
+        assert_eq!(asks.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_model_built_from_a_description_is_called_player() {
+        let mut dom = WeakDom::new();
+        let description = dom.new_instance("HumanoidDescription", "HumanoidDescription", None);
+        let avatar = StudioAvatars::new(Client::anonymous(), JointStyle::AnimationConstraint)
+            .avatar_of(&dom, description);
+        let model = build(
+            &gather(avatar, |_| Err("offline".into())),
+            JointStyle::AnimationConstraint,
+            None,
+        );
+        let root = model.root_refs()[0];
+        assert_eq!(model.get(root).unwrap().name(), "Player");
     }
 }

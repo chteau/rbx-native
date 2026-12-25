@@ -11,10 +11,15 @@ pub mod csg;
 mod ctx;
 mod editable;
 pub use editable::{set_asset_owners, set_asset_source};
-pub use plugin::world::{set_model_loader, ModelLoader};
+pub use engine::edit_physics::{set_edit_masses, EditMasses};
+pub use engine::variant_physics::variant_physics;
+pub use plugin::world::{
+    set_avatar_builder, set_model_loader, set_model_reader, AvatarBuilder, ModelLoader, ModelReader,
+};
 mod datatypes;
 mod debugger;
 mod defaults;
+pub mod description;
 mod engine;
 mod game;
 mod hooks;
@@ -51,7 +56,7 @@ pub use luau::{
 };
 pub use mlua::Error as LuaError;
 pub use output::{LineKind, Output};
-pub use particles::take_particle_bursts;
+pub use particles::{take_particle_bursts, take_world_particle_bursts};
 pub use printed::{PrintPart, PrintValue, TableDump, TableEntry};
 pub use runtime::{Reported, RunError, RunState, Runtime, Step};
 

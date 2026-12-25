@@ -212,7 +212,7 @@ impl Shell {
             return;
         }
         if tree {
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&changes, cx);
         }
         self.reflect_changes(&changes, cx);
         cx.notify();

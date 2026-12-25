@@ -9,13 +9,14 @@
 //! a new image every rebuild, and keeping them all held on to every
 //! version's texture for the rest of the session.
 
-use std::collections::HashMap;
-
+use crate::hash::FastSet;
 use rbx_assets::AssetRef;
+use std::collections::HashMap;
 
 use super::super::texture::Uploaded;
 use super::pipelines::Skin;
 use super::GroupKey;
+use crate::assets::Image;
 use crate::scene::Resolved;
 
 /// Everything binding one image needs besides the image: they never vary within a
@@ -32,6 +33,8 @@ pub(super) struct Images {
     slots: HashMap<AssetRef, usize>,
     uploads: Vec<Uploaded>,
     pub(super) bind_groups: Vec<wgpu::BindGroup>,
+    /// Slots [`Images::sweep`] emptied, for the next images to take.
+    free: Vec<usize>,
 }
 
 impl Images {
@@ -41,6 +44,7 @@ impl Images {
     /// done is dropped with it.
     pub(super) fn recycle(&mut self) -> HashMap<AssetRef, Uploaded> {
         self.bind_groups.clear();
+        self.free.clear();
         let mut uploads: Vec<Option<Uploaded>> = std::mem::take(&mut self.uploads)
             .into_iter()
             .map(Some)
@@ -74,16 +78,53 @@ impl Images {
             let upload = spare
                 .remove(reference)
                 .unwrap_or_else(|| Uploaded::color(device, queue, image));
-            self.bind_groups.push(upload.bind(
-                device,
-                binding.layout,
-                binding.sampler,
-                binding.max_size,
-            ));
-            self.uploads.push(upload);
-            self.bind_groups.len() - 1
+            let bound = upload.bind(device, binding.layout, binding.sampler, binding.max_size);
+            match self.free.pop() {
+                Some(slot) => {
+                    self.bind_groups[slot] = bound;
+                    self.uploads[slot] = upload;
+                    slot
+                }
+                None => {
+                    self.bind_groups.push(bound);
+                    self.uploads.push(upload);
+                    self.bind_groups.len() - 1
+                }
+            }
         });
         Some(Skin::Image(slot))
+    }
+
+    /// Lets go of the images in no slot of `used`: a blank texel stands in
+    /// for each until another image takes its slot.
+    pub(super) fn sweep(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        binding: Binding<'_>,
+        used: &FastSet<usize>,
+    ) {
+        let gone: Vec<usize> = self
+            .slots
+            .values()
+            .copied()
+            .filter(|slot| !used.contains(slot))
+            .collect();
+        self.slots.retain(|_, slot| used.contains(slot));
+        for slot in gone {
+            let blank = Uploaded::color(
+                device,
+                queue,
+                &Image {
+                    width: 1,
+                    height: 1,
+                    pixels: vec![255; 4],
+                },
+            );
+            self.bind_groups[slot] =
+                blank.bind(device, binding.layout, binding.sampler, binding.max_size);
+            self.uploads[slot] = blank;
+            self.free.push(slot);
+        }
     }
 
     /// Re-views every image at the new cap, behind a sampler rebuilt at the new

@@ -2,7 +2,7 @@
 //! and `Emit`/`Clear` queued for the renderer.
 
 use rbx_dom::{Ref, WeakDom};
-use rbx_lua::{take_particle_bursts, Runtime};
+use rbx_lua::{take_particle_bursts, take_world_particle_bursts, Runtime};
 use rbx_reflection::ReflectionDatabase;
 
 const PLACE: &[u8] = include_bytes!(concat!(
@@ -58,8 +58,30 @@ fn a_new_emitter_reads_studios_defaults_and_queues_its_bursts() {
     );
 }
 
+/// Studio takes `Emit` from the Command Bar too, outside any run.
 #[test]
-fn emit_is_only_a_particle_emitter_2ds() {
+fn an_emitter_in_the_world_bursts_in_edit_on_its_own_queue() {
+    let mut runtime = runtime();
+    runtime
+        .run(
+            r#"
+            local emitter = Instance.new("ParticleEmitter")
+            emitter.Name = "Flash"
+            emitter.Parent = workspace
+            emitter:Emit(5)
+            emitter:Clear()
+            "#,
+        )
+        .expect("script must run");
+    let referent = find_named(&runtime.dom(), "Flash").expect("the emitter exists");
+    assert_eq!(
+        take_world_particle_bursts(),
+        [(referent, Some(5)), (referent, None)]
+    );
+}
+
+#[test]
+fn emit_is_only_a_particle_emitters() {
     let mut runtime = runtime();
     let error = runtime
         .run(r#"Instance.new("Part", workspace):Emit(3)"#)

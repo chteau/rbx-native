@@ -22,24 +22,57 @@ const HOURS_PER_DAY: f32 = 24.0;
 /// outside it might not.
 const MAX_LATITUDE_DEGREES: f32 = 90.0;
 
-/// What is left of the sunlight after the air between it and the ground,
-/// for a sun `height` (the y of [`sun_direction`]) above the horizon: white
-/// at the zenith, a little dimmer as it sinks (0.033 per extra air mass, the
-/// Kasten-Young approximation of how much air the light crosses), and
-/// yellow in the last ten degrees, blue lost first.
+/// Colour (sRGB) of the light by `ClockTime`, a straight line in sRGB from
+/// one to the next: whole from 6:30 to 17:30, yellow through dawn, gone in a
+/// quarter of an hour at dusk with a dim red left behind, and a dim grey
+/// moonlight at night.
 ///
-/// Measured on the real client with the `tone_sun_*` fidelity scenes, a
-/// grey ramp lit from 90, 60, 30, 15 and 5 degrees up: 0.91 of the zenith's
-/// light at 15 degrees, still neutral, and (0.77, 0.77, 0.28) of it at 5.
-pub(crate) fn transmittance(height: f32) -> Vec3 {
-    const PER_AIR_MASS: f32 = 0.033;
-    const HORIZON_BLUE: f32 = 0.25;
-    let elevation = height.clamp(0.0, 1.0).asin().to_degrees();
-    let air_mass = 1.0 / (height.max(0.0) + 0.50572 * (elevation + 6.07995).powf(-1.6364));
-    let gray = (-PER_AIR_MASS * (air_mass - 1.0)).exp();
-    let t = ((height - 0.05) / 0.15).clamp(0.0, 1.0);
-    let blue = HORIZON_BLUE + (1.0 - HORIZON_BLUE) * t * t * (3.0 - 2.0 * t);
-    Vec3::new(gray, gray, gray * blue)
+/// Measured in Studio 0.751 on a white plate facing the light, `Brightness` 2
+/// with no ambient or environment light, at fifty hours. It goes by the hour
+/// alone: a noon sun 2 degrees up at a far latitude shines whole, and the
+/// real client's 5 degrees up at 6:20 (the `tone_sun_5` fidelity scene) falls
+/// on the same line. `Technology` changes nothing.
+const LIGHT_BY_HOUR: [(f32, [f32; 3]); 10] = [
+    (0.0, [71.0, 71.0, 71.0]),
+    (5.0, [32.0, 32.0, 32.0]),
+    (6.0, [0.0, 0.0, 0.0]),
+    (6.125, [203.0, 203.0, 0.0]),
+    (6.5, [255.0, 255.0, 255.0]),
+    (17.5, [255.0, 255.0, 255.0]),
+    (17.75, [33.0, 33.0, 23.0]),
+    (18.0, [32.0, 12.0, 12.0]),
+    (18.5, [33.0, 33.0, 33.0]),
+    (HOURS_PER_DAY, [71.0, 71.0, 71.0]),
+];
+
+/// Below this `sun_direction.y` the light comes from the moon: the sun still
+/// holds it at 19:15 and at 5:00, the moon has it at 19:30 and 4:30.
+pub(crate) const MOONRISE: f32 = -0.32;
+
+/// What the sun, or the moon at night, is multiplied by at `clock` hours, in
+/// linear light.
+///
+/// An `EnvironmentDiffuseScale` over a half keeps it from going dark: at 1 no
+/// channel falls under about 126 of 255, day or night, and the floor rises to
+/// there in a straight line in sRGB.
+pub(crate) fn light_at(clock: f32, environment_diffuse: f32) -> Vec3 {
+    const FLOOR: f32 = 126.0;
+    const FLOOR_SHARE: f32 = 0.14;
+    let clock = clock.rem_euclid(HOURS_PER_DAY);
+    let next = LIGHT_BY_HOUR
+        .iter()
+        .position(|&(hour, _)| hour > clock)
+        .unwrap_or(1)
+        .max(1);
+    let ((from, a), (to, b)) = (LIGHT_BY_HOUR[next - 1], LIGHT_BY_HOUR[next]);
+    let t = (clock - from) / (to - from);
+    let raised = (environment_diffuse * 2.0 - 1.0).clamp(0.0, 1.0);
+    let channel = |i: usize| {
+        let light = a[i] + (b[i] - a[i]) * t;
+        let floor = (FLOOR + FLOOR_SHARE * light).max(light);
+        crate::scene::srgb_to_linear((light + (floor - light) * raised) / 255.0)
+    };
+    Vec3::new(channel(0), channel(1), channel(2))
 }
 
 /// Direction of the sun in Roblox's own axes, as the only known-good community

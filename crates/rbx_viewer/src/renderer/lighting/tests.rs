@@ -29,10 +29,10 @@ fn unshadowed(lighting: &Lighting, camera: Vec3) -> LightingRaw {
 }
 
 #[test]
-fn the_uniform_is_thirty_three_vec4s_and_nothing_else() {
+fn the_uniform_is_forty_five_vec4s_and_nothing_else() {
     // What `LightingUniform` in lighting.wgsl declares. A mismatch here is a
     // silently misread uniform buffer, not a compile error.
-    assert_eq!(LightingRaw::SIZE, 33 * 16);
+    assert_eq!(LightingRaw::SIZE, 45 * 16);
 }
 
 // The render distance never reaches the shader: it culls whole parts on the
@@ -55,7 +55,7 @@ fn the_quality_row_carries_no_render_distance() {
         &Calibration::default(),
     );
 
-    assert_eq!(low.quality[0], 1.0, "the low-end level's cheap materials");
+    assert_eq!(low.quality[0], 1.0, "the lean levels' cheap materials");
     assert_eq!(low.quality[1], 0.0);
     assert_eq!(low.quality[2], 0.0);
     assert_eq!(low.quality[3], 0.0);
@@ -71,7 +71,6 @@ fn linear_fog_and_an_atmosphere_are_told_apart_by_one_marker() {
             color: Vec3::ONE,
             decay: Vec3::ZERO,
             density: 0.3,
-            offset: 0.25,
             start: 120.0,
             glare: 0.0,
             haze: 0.0,
@@ -82,7 +81,6 @@ fn linear_fog_and_an_atmosphere_are_told_apart_by_one_marker() {
 
     assert_eq!(atmosphere.fog_color[3], 1.0);
     assert_eq!(atmosphere.fog_range[2], 0.3);
-    assert_eq!(atmosphere.fog_range[3], 0.25);
     assert_eq!(atmosphere.fog_range[0], 120.0, "StartDistance");
 }
 
@@ -128,7 +126,6 @@ fn glare_and_haze_reach_the_shader_only_from_an_atmosphere() {
             color: Vec3::ONE,
             decay: Vec3::ZERO,
             density: 0.2,
-            offset: 0.0,
             start: 0.0,
             glare: 0.2,
             haze: 1.14,
@@ -209,6 +206,13 @@ fn the_uniform_and_the_shader_declare_the_same_fields_in_the_same_order() {
             "indoor_ambient",
             "sky_grid_min",
             "sky_grid_scale",
+            "lean_sun",
+            "lean_fill",
+            "lean_sky",
+            "lean_env",
+            "lean_far",
+            "lean_far_sun",
+            "lean_fade",
         ]
     );
 
@@ -400,4 +404,16 @@ fn the_calibration_row_carries_the_tuned_constants_and_scales_both_lamps() {
         assert!((raw.sun_color[channel] - tuned.sun_color[channel] * 2.0).abs() < 1e-6);
         assert!((raw.fill_color[channel] - tuned.fill_color[channel] * 2.0).abs() < 1e-6);
     }
+}
+
+#[test]
+fn decay_spreads_the_glare_from_a_tight_glow_to_the_whole_sky() {
+    let falloff =
+        |grey: f32| glare_falloff(Vec3::splat(crate::scene::srgb_to_linear(grey / 255.0))).x;
+    // As fitted to Studio's frames, one grey at a time.
+    for (grey, measured) in [(0.0, 31.0), (64.0, 11.0), (128.0, 3.8), (192.0, 1.1)] {
+        let ours = falloff(grey);
+        assert!((ours / measured - 1.0).abs() < 0.1, "{grey}: {ours}");
+    }
+    assert!(falloff(255.0).abs() < 1e-3);
 }

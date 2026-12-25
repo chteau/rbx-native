@@ -64,6 +64,30 @@ pub const IF_LOCAL_FFLAGS: &[&str] = &[
 
 static ROBLOX: Once = Once::new();
 
+/// The compiler every script VM runs with. Luau's import optimization
+/// resolves and caches `a.b.c` chains rooted at a global once per chunk,
+/// which would make `workspace.Part.Size` return a stale value after a
+/// script wrote to it, so the DOM-backed globals are mutable, which turns
+/// that caching off for them, as Roblox does. `pcall`/`xpcall` too: in a
+/// safe environment a call to the imported builtin skips the global that
+/// hands scripts a binding error's message rather than its error object
+/// (`globals::install_error_strings`). `Vector3.new` is the vector
+/// constructor builtin, as in Roblox, so a constant one is folded and the
+/// rest are fastcalls.
+pub(crate) fn script_compiler() -> mlua::chunk::Compiler {
+    mlua::chunk::Compiler::new()
+        .set_mutable_globals([
+            "game",
+            "workspace",
+            "Workspace",
+            "script",
+            "pcall",
+            "xpcall",
+        ])
+        .set_vector_ctor("Vector3.new")
+        .set_vector_type("Vector3")
+}
+
 /// A Luau VM with Roblox's fast flags set. Every VM that runs place code
 /// starts here, so the flags are in place before anything compiles.
 /// `_VERSION` is Roblox's bare `"Luau"`, not mlua's `"Luau 0.748"`, and
@@ -82,7 +106,51 @@ pub(crate) fn new_vm() -> mlua::Lua {
         .raw_set("_VERSION", "Luau")
         .and_then(|()| globals.raw_set("loadstring", lua.create_function(loadstring)?))
         .expect("a fresh VM's globals are writable");
+    // Roblox locks the string metatable: `getmetatable("")` is a message.
+    lua.load("return getmetatable('')")
+        .eval::<mlua::Table>()
+        .and_then(|meta| meta.raw_set("__metatable", "The metatable is locked"))
+        .expect("a fresh VM's string metatable is writable");
     lua
+}
+
+/// Locks the metatables of Roblox's types: `getmetatable(workspace)` is a
+/// message, as `getmetatable("")` is, where mlua answers `false`. mlua keeps
+/// one metatable a type, so one value of each will do.
+pub(crate) fn lock_metatables(lua: &mlua::Lua) -> mlua::Result<()> {
+    use mlua::ffi;
+    let values: mlua::MultiValue = lua
+        .load(
+            "return game, Enum, Enum.Material, Enum.Material.Plastic, CFrame.new(), Color3.new(),\
+             Vector2.new(), UDim.new(), UDim2.new(), BrickColor.new(1), NumberRange.new(0),\
+             NumberSequence.new(0), ColorSequence.new(Color3.new()), Rect.new(), TweenInfo.new(),\
+             RaycastParams.new(), OverlapParams.new(), PhysicalProperties.new(1, 1, 1), Random.new(1),\
+             Font.fromEnum(Enum.Font.Arial), Ray.new(Vector3.zero, Vector3.one), Region3.new(Vector3.zero, Vector3.one), DateTime.now(),\
+             game.Changed, workspace",
+        )
+        .set_name("=types")
+        .eval()?;
+    for value in values {
+        let mlua::Value::UserData(value) = value else {
+            continue;
+        };
+        // SAFETY: the userdata is the one value on the stack; its metatable
+        // is unlocked for one raw write of a string and locked again, and
+        // the stack is left empty.
+        unsafe {
+            lua.exec_raw::<()>(value, |state| {
+                if ffi::lua_getmetatable(state, 1) != 0 {
+                    let locked = ffi::lua_getreadonly(state, -1);
+                    ffi::lua_setreadonly(state, -1, 0);
+                    ffi::lua_pushstring(state, c"The metatable is locked".as_ptr());
+                    ffi::lua_rawsetfield(state, -2, c"__metatable".as_ptr());
+                    ffi::lua_setreadonly(state, -1, locked);
+                }
+                ffi::lua_settop(state, 0);
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// Compiles a script's `source` to run in `scope`, a "safe" environment as
