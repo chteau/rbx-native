@@ -10,11 +10,12 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Arc, RwLock};
 
-use rbx_dom::Variant;
+use rbx_dom::{PropKey, Variant};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::database::ReflectionDatabase;
+use crate::memo::{Memo, Stored};
 use decode::variant;
 
 #[derive(Debug, Default)]
@@ -24,13 +25,10 @@ pub(crate) struct Defaults {
     /// for: a place holds thousands of instances of a few dozen classes,
     /// and reading one renames each of them.
     renames: RwLock<HashMap<String, Arc<[Rename]>>>,
-    /// [`ReflectionDatabase::stored_names`] per class and property, worked
-    /// out the first time: physics reads every moving part each frame.
-    stored: RwLock<HashMap<String, StoredNames>>,
+    /// [`ReflectionDatabase::stored_names`] and the default, per class and
+    /// property: physics reads every moving part each frame.
+    stored: Memo,
 }
-
-/// A class's stored spellings, by property.
-type StoredNames = HashMap<String, Box<[Box<str>]>>;
 
 /// A spelling a file may use for a property, the name Roblox saves it
 /// under, and the property itself, `("Color", "Color3uint8", "Color")`,
@@ -92,6 +90,8 @@ impl Defaults {
     /// Records `value` as `class`'s default for `property`, unless the file
     /// already has one.
     pub(crate) fn fill(&mut self, class: &str, property: &str, value: Variant) {
+        // It holds the defaults as they were.
+        self.stored = Memo::default();
         self.classes
             .entry(class.to_owned())
             .or_default()
@@ -182,31 +182,26 @@ impl ReflectionDatabase {
             .map(String::as_str)
     }
 
-    /// `f` of [`Self::stored_names`], remembered per class and property.
-    pub(crate) fn with_stored_names<R>(
-        &self,
-        class: &str,
-        name: &str,
-        f: impl FnOnce(&[Box<str>]) -> R,
-    ) -> R {
-        let stored = &self.defaults.stored;
-        if let Ok(memo) = stored.read() {
-            if let Some(names) = memo.get(class).and_then(|names| names.get(name)) {
-                return f(names);
-            }
+    /// [`Self::stored_names`] and the default, remembered per class and
+    /// property.
+    pub(crate) fn stored(&self, class: &str, name: &str) -> Option<&Stored> {
+        let work_out = || self.work_out_stored(class, name);
+        self.defaults.stored.get(class, name, work_out)
+    }
+
+    pub(crate) fn work_out_stored(&self, class: &str, name: &str) -> Stored {
+        // A few defaults are kept only under the hidden property that
+        // saves them (`Humanoid.Health` as `Health_XML`).
+        let canonical = self.canonical_name(class, name);
+        let default = self
+            .default_value(class, canonical)
+            .or_else(|| self.default_value(class, &format!("{canonical}_XML")));
+        Stored {
+            names: (self.stored_names(class, name).into_iter())
+                .map(PropKey::new)
+                .collect(),
+            default: default.map(|value| (self.saved_name(class, name).into(), value.clone())),
         }
-        let names: Box<[Box<str>]> = self
-            .stored_names(class, name)
-            .into_iter()
-            .map(Box::from)
-            .collect();
-        let found = f(&names);
-        if let Ok(mut memo) = stored.write() {
-            memo.entry(class.to_owned())
-                .or_default()
-                .insert(name.to_owned(), names);
-        }
-        found
     }
 
     /// Every spelling a file may use for a property of `class` other than

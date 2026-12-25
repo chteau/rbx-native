@@ -43,6 +43,62 @@ fn tag(name: &str) -> u32 {
     (hash >> 32) as u32
 }
 
+/// Whether two names are the same. They are short, and a call to the
+/// system's compare costs more than reading them does.
+#[inline]
+fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let len = a.len();
+    if len != b.len() {
+        return false;
+    }
+    if len < 8 {
+        return a.iter().zip(b).all(|(a, b)| a == b);
+    }
+    let word = |of: &[u8], at: usize| {
+        let mut word = [0; 8];
+        word.copy_from_slice(&of[at..at + 8]);
+        u64::from_le_bytes(word)
+    };
+    let last = len - 8;
+    let mut at = 0;
+    while at < last {
+        if word(a, at) != word(b, at) {
+            return false;
+        }
+        at += 8;
+    }
+    word(a, last) == word(b, last)
+}
+
+/// A property's name with its tag worked out: for a reader that looks the
+/// same name up on instance after instance ([`Properties::find_key`]).
+#[derive(Clone, Copy, Debug)]
+pub struct PropKey {
+    name: PropName,
+    tag: u32,
+}
+
+impl PropKey {
+    pub fn new(name: &str) -> Self {
+        PropKey {
+            name: name.into(),
+            tag: tag(name),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        self.name.as_str()
+    }
+
+    /// The hash names are told apart by first, for a caller keeping a table
+    /// of its own.
+    #[inline]
+    pub fn tag_of(name: &str) -> u32 {
+        tag(name)
+    }
+}
+
 type Pair = (PropName, Variant);
 /// What [`Properties::iter`] walks.
 pub type Iter<'a> =
@@ -53,6 +109,22 @@ pub type IterMut<'a> = std::iter::Map<
     fn(&'a mut Pair) -> (&'a PropName, &'a mut Variant),
 >;
 
+/// The first `wanted` in `tags`, eight looked at together: an instance's
+/// few dozen are a handful of comparisons.
+#[inline]
+fn position(tags: &[u32], wanted: u32) -> Option<usize> {
+    let mut eights = tags.chunks_exact(8);
+    let mut before = 0;
+    for eight in &mut eights {
+        if eight.iter().fold(false, |any, &tag| any | (tag == wanted)) {
+            break;
+        }
+        before += 8;
+    }
+    let rest = &tags[before..];
+    Some(before + rest.iter().position(|&tag| tag == wanted)?)
+}
+
 impl Properties {
     pub const fn new() -> Self {
         Properties {
@@ -61,13 +133,30 @@ impl Properties {
         }
     }
 
-    #[inline]
+    // Inlined into every reader: most look up a name written in the source,
+    // whose tag is then worked out as it is compiled.
+    #[inline(always)]
     fn find(&self, name: &str) -> Option<usize> {
-        let wanted = tag(name);
+        self.tagged(tag(name), |held| same(held.as_str(), name))
+    }
+
+    /// The entry `key` names: [`Properties::get_key_value`] without reading
+    /// the name.
+    #[inline]
+    pub fn find_key(&self, key: &PropKey) -> Option<(&PropName, &Variant)> {
+        // Every name is kept once, so the same name is the same pointer.
+        let kept = key.as_str().as_ptr();
+        let at = self.tagged(key.tag, |held| held.as_str().as_ptr() == kept)?;
+        let (name, value) = &self.entries[at];
+        Some((name, value))
+    }
+
+    #[inline]
+    fn tagged(&self, wanted: u32, is: impl Fn(&PropName) -> bool) -> Option<usize> {
         let mut from = 0;
         loop {
-            let at = from + self.tags[from..].iter().position(|&tag| tag == wanted)?;
-            if self.entries[at].0.as_str() == name {
+            let at = from + position(&self.tags[from..], wanted)?;
+            if is(&self.entries[at].0) {
                 return Some(at);
             }
             from = at + 1;
@@ -270,6 +359,36 @@ mod tests {
         assert_eq!(walked, theirs.clone().into_iter().collect::<Vec<_>>());
         for name in names {
             assert_eq!(ours.get(name), theirs.get(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_key_finds_what_its_name_does() {
+        let names: Vec<String> = (0..40).map(|n| format!("{}{n}", "P".repeat(n))).collect();
+        let props: Properties = (names.iter().skip(1).enumerate())
+            .map(|(n, name)| (name.into(), Variant::Int32(n as i32)))
+            .collect();
+        for name in &names {
+            assert_eq!(
+                props.find_key(&PropKey::new(name)),
+                props.get_key_value(name)
+            );
+            assert_eq!(props.contains_key(name), *name != names[0]);
+        }
+    }
+
+    #[test]
+    fn names_compare_as_strings_do() {
+        let base = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for len in 0..base.len() {
+            let name = &base[..len];
+            assert!(same(name, &name.to_owned()));
+            assert!(!same(name, &base[..len + 1]));
+            for at in 0..len {
+                let mut other = name.to_owned();
+                other.replace_range(at..at + 1, "_");
+                assert!(!same(name, &other), "{name} {other}");
+            }
         }
     }
 
