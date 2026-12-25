@@ -72,13 +72,12 @@ impl WeakDom {
 
     pub(super) fn writable(&mut self, referent: Ref) -> Result<(&mut Instance, bool), DomError> {
         let live = self.instances.contains_key(&referent);
-        let instances = if live {
-            &mut self.instances
+        let instance = if live {
+            self.instances.get_mut(&referent)
         } else {
-            &mut self.destroyed
+            self.destroyed.get_mut(&referent)
         };
-        instances
-            .get_mut(&referent)
+        instance
             .map(|instance| (Arc::make_mut(instance), live))
             .ok_or(DomError::UnknownInstance(referent))
     }

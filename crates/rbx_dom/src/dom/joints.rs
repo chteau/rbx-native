@@ -70,7 +70,7 @@ mod tests {
     fn walked(dom: &WeakDom) -> Vec<Ref> {
         let mut found: Vec<Ref> = (dom.instances.iter())
             .filter(|(_, i)| WeakDom::is_joint_class(i.class()))
-            .map(|(r, _)| *r)
+            .map(|(r, _)| r)
             .collect();
         found.sort_unstable();
         found

@@ -14,6 +14,7 @@ mod instance;
 pub mod merge;
 mod prop_name;
 mod properties;
+mod ref_map;
 mod reference;
 pub mod rotation;
 pub mod style;

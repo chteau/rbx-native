@@ -13,6 +13,7 @@ use std::sync::Arc;
 use crate::change::Change;
 use crate::error::DomError;
 use crate::instance::Instance;
+use crate::ref_map::RefMap;
 use crate::reference::Ref;
 use crate::variant::Variant;
 
@@ -27,7 +28,7 @@ pub struct WeakDom {
     // Shared, copy-on-write: a clone of the whole DOM (an undo snapshot, the
     // render thread's copy, an autosave) copies one pointer per instance, and
     // only the instances written afterwards are ever duplicated.
-    instances: HashMap<Ref, Arc<Instance>>,
+    instances: RefMap<Arc<Instance>>,
     root_refs: Vec<Ref>,
     // Instances a script parented to nil. Alive and reachable by `Ref`, but in
     // no tree: a root would be written to the place file and listed in the
@@ -36,7 +37,7 @@ pub struct WeakDom {
     // Reverse lookup of the tree edges: Instance itself only stores children,
     // so this is what lets set_parent detach a child from its current parent
     // (or from root_refs) before reattaching it.
-    parents: HashMap<Ref, Ref>,
+    parents: RefMap<Ref>,
     // High-water mark for `new_instance`'s allocator. Bumped by `insert` too, so a
     // Ref freshly allocated here never collides with one loaded from a file: every
     // referent that ever entered the DOM, however it got in, raises this floor.
