@@ -6,6 +6,7 @@
 //! also what the layout measures text with (see `scene::gui::TextMeasure`),
 //! so `TextScaled` settles on the size the glyphs really take.
 
+mod ask;
 mod atlas;
 mod edit;
 mod em;
@@ -276,6 +277,7 @@ impl Typesetter {
             system,
             families,
             ems,
+            loaded,
             ..
         } = self;
         let metrics_of = |face: &Face, size: f32| {
@@ -299,7 +301,7 @@ impl Typesetter {
         let mut buffer = Buffer::new(system, metrics_of(&text.face, size));
         buffer.set_size(width, None);
         // Not cosmic-text's own hinting, which rounds an advance plainly:
-        // `glyph_xs` rounds each the way Studio does (see `em`).
+        // `glyph_xs` rounds each the way Studio does.
         buffer.set_hinting(Hinting::Disabled);
         // `TextScaled` never breaks inside a word: the real client shrinks
         // the text until its longest word fits ("Scaled" over "text" in a
@@ -314,14 +316,14 @@ impl Typesetter {
             buffer.set_ellipsize(ellipsize);
         }
 
-        let base = attrs(families, &text.face);
+        let base = attrs(families, loaded, &text.face);
         let spans: Vec<(&str, Attrs)> = text
             .spans
             .iter()
             .enumerate()
             .map(|(index, span)| {
                 let face = gui_span_face(&text.face, span);
-                let mut attrs = attrs(families, &face).metadata(index);
+                let mut attrs = attrs(families, loaded, &face).metadata(index);
                 // A span in another face, or at a `<font size>`, takes that
                 // face's own em at its own line box.
                 if span.size.is_some() || face != text.face {
@@ -443,18 +445,24 @@ pub(super) fn share_faces(library: &Library, wanted: &[Face]) {
     }
 }
 
-/// `text` at `size` pixels in the family `family` (a `Font.Family` asset
-/// reference), wrapping at `width`, as the GUI layout would size it.
-pub fn measure_text(text: &str, size: f32, family: &str, width: Option<f32>) -> [f32; 2] {
+/// `text` at `size` pixels in a family (a `Font.Family` asset reference),
+/// weight and slant, wrapping at `width`, as the GUI layout would size it.
+pub fn measure_text(
+    text: &str,
+    size: f32,
+    (family, weight, italic): (&str, u16, bool),
+    width: Option<f32>,
+) -> [f32; 2] {
     let face = AssetRef::parse(family)
         .ok()
         .filter(|f| *f != AssetRef::Empty)
         .map(|family| Face {
             family,
-            weight: 400,
-            italic: false,
+            weight,
+            italic,
         })
         .unwrap_or_default();
+    ask::ask(&face);
     let text = GuiText {
         spans: vec![GuiTextSpan::plain(text)],
         color: [1.0; 3],
@@ -495,27 +503,27 @@ impl GuiTextMeasure for Typesetter {
     }
 }
 
+/// The steps of a pixel an advance rounds to.
+const STEPS: f32 = 128.0;
+
 impl Typesetter {
-    /// The widest line and the height of every line.
+    /// The widest line, in whole pixels as Studio's `TextBounds` has it (up
+    /// from a quarter of one: 28.19 is 28 and 29.25 is 30), and the height of every line.
     pub(super) fn bounds(&mut self, buffer: &Buffer) -> [f32; 2] {
         buffer.layout_runs().fold([0.0f32, 0.0], |bounds, run| {
             [
-                bounds[0].max(self.line_width(&run)),
+                bounds[0].max((self.line_width(&run) + 0.75).floor()),
                 bounds[1] + run.line_height,
             ]
         })
     }
 
     /// Where each of `run`'s glyphs lands, in its order, and how wide the
-    /// line is, advanced the way Studio advances them (measured against
-    /// `TextService:GetTextSize` over 7 fonts, 14,700 glyph pairs and 728
-    /// strings):
+    /// line is, advanced the way Studio 0.751 advances them (its
+    /// `TextService:GetTextSize`, letters repeated by the hundred at 19
+    /// sizes): every advance rounds to a 128th of a pixel and only the line
+    /// as a whole to a pixel. Older Studios rounded each letter to one.
     ///
-    /// - a glyph's own advance rounds to a 64th first, as FreeType's 26.6
-    ///   fixed point does, so x.493 already rounds up;
-    /// - a pair's kerning is floored to a 64th and added before the
-    ///   advance rounds to a whole pixel, so a kern of -0.08 px can cost a
-    ///   pixel and one of +0.13 px often costs nothing;
     /// - the punctuation or digits a line starts with are their own run and
     ///   never kern into the first letter (`.T` is two glyph widths at the
     ///   start of a string, `x.T` is kerned).
@@ -552,10 +560,10 @@ impl Typesetter {
                 next.and_then(|next| self.spaced_kern(run, glyph, next)),
             ) {
                 (true, _) => 0.0,
-                (false, Some(kern)) => (kern * 64.0 + 1e-3).floor(),
-                (false, None) => ((glyph.w - own) * 64.0 + 1e-3).floor(),
+                (false, Some(kern)) => kern,
+                (false, None) => glyph.w - own,
             };
-            x += (((own * 64.0).round() + kern) / 64.0).round();
+            x += ((own + kern) * STEPS).round() / STEPS;
         }
         (xs, x - start)
     }
@@ -638,13 +646,25 @@ impl Typesetter {
 /// that has no italic of its own), and a bold weight on a face short of
 /// [`SEMI_BOLD`] asks for [`FAKE_BOLD`]. The sans-serif fallback, at the
 /// requested weight, while the family is unknown.
-fn attrs<'a>(families: &'a HashMap<AssetRef, Family>, face: &Face) -> Attrs<'a> {
+fn attrs<'a>(
+    families: &'a HashMap<AssetRef, Family>,
+    loaded: &'a HashMap<AssetRef, Option<String>>,
+    face: &Face,
+) -> Attrs<'a> {
     let landed = families
         .get(&face.family)
         .and_then(|family| Some((family, family.closest(face.weight, face.italic)?)));
     let (family, weight, flags) = match landed {
         Some((family, entry)) => (
-            cosmic_text::Family::Name(&family.name),
+            // The landed file's own name: `Montserrat-Medium.ttf` calls its
+            // family "Montserrat Medium", so under the first file's name
+            // the family's other weights came out in a system font.
+            cosmic_text::Family::Name(
+                loaded
+                    .get(&entry.asset)
+                    .and_then(Option::as_deref)
+                    .unwrap_or(&family.name),
+            ),
             entry.weight,
             match face.weight >= SEMI_BOLD && entry.weight < SEMI_BOLD {
                 true => FAKE_BOLD,

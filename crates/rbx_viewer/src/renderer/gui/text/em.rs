@@ -2,20 +2,16 @@
 //!
 //! `TextSize` is a line box, not an em (Roblox's docs on `Font`: each font
 //! renders "with the line height equal to the `TextSize` property"), and the
-//! box is the face's own ascent plus descent, its `hhea` ascender less its
-//! descender. Measured in Studio with `TextService:GetTextSize("Click me",
+//! box is the face's own ascent plus descent plus line gap, off its `hhea`
+//! (Arimo and Ubuntu are the ones with a gap). Measured in Studio with `TextService:GetTextSize("Click me",
 //! 100, ...)` against each face's advances, the em comes out at `100 / hhea`
 //! within 1% for Arimo (1.117), Source Sans Pro (1.257), Roboto, Montserrat,
 //! Fredoka One, Builder Sans, Nunito and Merriweather alike.
 //!
-//! Not quite `TextSize / hhea` though: the em is one pixel of `TextSize`
-//! larger. Measured per glyph with `GetTextBoundsAsync` (70 glyphs, sizes 6
-//! to 40, Builder Sans, Montserrat, Source Sans Pro, Arimo and Roboto),
-//! Studio's advances are `round(advance * (TextSize + 1) / hhea)` for 99.4%
-//! of them, against barely half for `TextSize / hhea`; its cap heights in a
-//! capture are that much taller too. At 100 the pixel is the 1% the old
-//! measurement put down to rounding, at 15 it is 7%. Each advance being a
-//! whole pixel is [`super::Typesetter::shape`]'s hinting.
+//! Not quite `TextSize / hhea` though: the em is half a pixel of `TextSize`
+//! larger. A letter repeated by the hundred, at 19 sizes from 8 to 100 in
+//! Source Sans Pro, advances `advance * (TextSize + 0.5) / hhea` to within a
+//! hundredth of a pixel in Studio 0.751. Older ones added a whole pixel.
 
 use std::collections::HashMap;
 
@@ -38,7 +34,7 @@ const LEGACY_FAMILY: &str = "fonts/families/LegacyArial.json";
 /// 127x36 in `Legacy` and in Arimo at 36.
 const LEGACY_SCALE: f32 = 1.5;
 
-/// `(ascender - descender) / unitsPerEm` off the face's `hhea` and `head`
+/// `(ascender - descender + lineGap) / unitsPerEm` off the face's `hhea` and `head`
 /// tables, `None` for bytes that are not a font.
 pub(super) fn line_ems(bytes: &[u8]) -> Option<f32> {
     let font = FontRef::from_index(bytes, 0)?;
@@ -47,7 +43,8 @@ pub(super) fn line_ems(bytes: &[u8]) -> Option<f32> {
     let hhea = font.table(tag_from_bytes(b"hhea"))?;
     let head = font.table(tag_from_bytes(b"head"))?;
     let units = u16::from_be_bytes([*head.get(18)?, *head.get(19)?]);
-    let extent = f32::from(int16(hhea, 4)?) - f32::from(int16(hhea, 6)?);
+    let extent =
+        f32::from(int16(hhea, 4)?) - f32::from(int16(hhea, 6)?) + f32::from(int16(hhea, 8)?);
     (units > 0 && extent > 0.0).then(|| extent / f32::from(units))
 }
 
@@ -69,7 +66,7 @@ pub(super) fn line_em(
 /// The em, in pixels, of a face whose line box is `line` pixels and `ems`
 /// ems tall.
 pub(super) fn em_px(line: f32, ems: f32) -> f32 {
-    (line + 1.0) / ems
+    (line + 0.5) / ems
 }
 
 /// The line box `face` takes at `size`, which only `Legacy` makes larger.

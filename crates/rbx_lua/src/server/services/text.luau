@@ -54,15 +54,16 @@ local function serverOnly(method)
 	end
 end
 
-local function familyOf(font)
+-- A font's family, weight and whether it's italic, as the host measures it.
+local function faceOf(font)
 	if typeof(font) == "EnumItem" then
 		local ok, face = pcall(Font.fromEnum, font)
-		return if ok then face.Family else ""
+		font = if ok then face else nil
 	end
 	if typeof(font) == "Font" then
-		return font.Family
+		return font.Family, font.Weight.Value, font.Style == Enum.FontStyle.Italic
 	end
-	return ""
+	return "", 400, false
 end
 
 local results = {} -- TextFilterResult id -> its text
@@ -77,7 +78,7 @@ function TEXT.GetTextSize(_, value, size, font, frame)
 	if typeof(frame) ~= "Vector2" then
 		fail("Unable to cast " .. typeName(frame) .. " to Vector2")
 	end
-	local w, h = host.text_size(value, size, familyOf(font), frame.X)
+	local w, h = host.text_size(value, size, frame.X, faceOf(font))
 	return Vector2.new(math.ceil(w), math.ceil(h))
 end
 
@@ -86,7 +87,7 @@ function TEXT.GetTextBoundsAsync(_, params)
 		fail("Unable to cast " .. typeName(params) .. " to GetTextBoundsParams")
 	end
 	task.wait()
-	local w, h = host.text_size(params.Text, params.Size, familyOf(params.Font), params.Width)
+	local w, h = host.text_size(params.Text, params.Size, params.Width, faceOf(params.Font))
 	return Vector2.new(math.ceil(w), math.ceil(h))
 end
 

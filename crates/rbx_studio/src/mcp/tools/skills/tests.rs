@@ -186,7 +186,8 @@ fn a_guides_motions_are_good_ones() {
     for (word, model) in [("r15", person), ("fox", fox)] {
         let rig = Rig::read(&dom, model);
         let measured = Body::new(&rig, crate::anim_editor::motion::sizes(&dom, &rig));
-        for block in body.split(&format!("```json {word}\n")).skip(1) {
+        // No `\n` after the word: a Windows checkout has `\r\n` there.
+        for block in body.split(&format!("```json {word}")).skip(1) {
             let block = block.split("```").next().unwrap_or_default();
             let motion = Motion::parse(block).unwrap();
             let made = motion.make("Guide", &measured).unwrap();

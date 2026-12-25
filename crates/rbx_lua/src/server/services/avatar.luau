@@ -365,7 +365,7 @@ end
 local DESCRIPTION = {}
 local DESCRIPTION_SIGNALS = { EmotesChanged = true, EquippedEmotesChanged = true }
 -- Kept as raw properties so a copy (GetAppliedDescription, Clone) keeps them.
-local EMOTES, EQUIPPED, BLOB = "EmotesDataInternal", "EquippedEmotesDataInternal", "AccessoryBlob"
+local EMOTES, EQUIPPED = "EmotesDataInternal", "EquippedEmotesDataInternal"
 
 local function rawTable(self, name)
 	local text = host.raw(host.id(self), name)
@@ -477,78 +477,62 @@ function DESCRIPTION.SetEquippedEmotes(self, equipped)
 	host.fire(host.id(self), "EquippedEmotesChanged", equippedOf(self))
 end
 
--- Rigid accessory types and the property each is kept in, in the order
--- GetAccessories lists them.
-local RIGID = {
-	{ "Hat", "HatAccessory" },
-	{ "Hair", "HairAccessory" },
-	{ "Face", "FaceAccessory" },
-	{ "Neck", "NeckAccessory" },
-	{ "Shoulder", "ShouldersAccessory" },
-	{ "Front", "FrontAccessory" },
-	{ "Back", "BackAccessory" },
-	{ "Waist", "WaistAccessory" },
-}
-local RIGID_PROPERTY = {}
-for _, r in RIGID do
-	RIGID_PROPERTY[r[1]] = r[2]
+-- The accessory types a description has a property for.
+local RIGID = {}
+for _, name in { "Hat", "Hair", "Face", "Neck", "Shoulder", "Front", "Back", "Waist" } do
+	RIGID[name] = true
 end
 
-local function entry(kind, id, layered)
-	return {
-		AssetId = id,
-		AccessoryType = Enum.AccessoryType[kind],
-		IsLayered = layered,
-		Position = Vector3.zero,
-		Rotation = Vector3.zero,
-		Scale = Vector3.one,
-	}
-end
-
+-- One table for each AccessoryDescription, in their order.
 function DESCRIPTION.GetAccessories(self, includeRigid)
 	local out = {}
-	if includeRigid then
-		for _, r in RIGID do
-			local ids = {}
-			for id in string.gmatch(self[r[2]], "%d+") do
-				table.insert(ids, 1, tonumber(id))
+	for _, child in self:GetChildren() do
+		if child:IsA("AccessoryDescription") and (child.IsLayered or includeRigid) then
+			local e = {
+				AssetId = child.AssetId,
+				AccessoryType = child.AccessoryType,
+				IsLayered = child.IsLayered,
+				Position = child.Position,
+				Rotation = child.Rotation,
+				Scale = child.Scale,
+			}
+			if child.IsLayered then
+				e.Order = child.Order
+				e.Puffiness = child.Puffiness
 			end
-			for _, id in ids do
-				table.insert(out, entry(r[1], id, false))
-			end
+			table.insert(out, e)
 		end
-	end
-	for _, l in rawTable(self, BLOB) do
-		local e = entry(l.AccessoryType, l.AssetId, true)
-		e.Order = l.Order
-		e.Puffiness = l.Puffiness or 1
-		table.insert(out, e)
 	end
 	return out
 end
 
+-- Without `includeRigid` the rigid ones stay, and those in `list` are
+-- ignored.
 function DESCRIPTION.SetAccessories(self, list, includeRigid)
 	if type(list) ~= "table" then
 		fail("Unable to cast " .. typeof(list) .. " to Array")
 	end
-	local rigid, layered = {}, {}
+	for _, child in self:GetChildren() do
+		if child:IsA("AccessoryDescription") and (child.IsLayered or includeRigid) then
+			child:Destroy()
+		end
+	end
 	for _, a in ipairs(list) do
-		local kind = typeof(a) == "table" and typeof(a.AccessoryType) == "EnumItem" and a.AccessoryType.Name
+		local kind = typeof(a) == "table" and typeof(a.AccessoryType) == "EnumItem" and a.AccessoryType
 		local id = kind and tonumber(a.AssetId)
-		if id and a.IsLayered then
-			table.insert(layered, { AssetId = id, AccessoryType = kind, Order = a.Order, Puffiness = a.Puffiness })
-		elseif id and includeRigid and RIGID_PROPERTY[kind] then
-			local ids = rigid[kind] or {}
-			table.insert(ids, tostring(id))
-			rigid[kind] = ids
+		if id and (a.IsLayered or includeRigid and RIGID[kind.Name]) then
+			local made = Instance.new("AccessoryDescription")
+			made.AssetId = id
+			made.AccessoryType = kind
+			made.IsLayered = a.IsLayered == true
+			for _, key in { "Order", "Puffiness", "Position", "Rotation", "Scale" } do
+				if a[key] ~= nil then
+					made[key] = a[key]
+				end
+			end
+			made.Parent = self
 		end
 	end
-	if includeRigid then
-		for _, r in RIGID do
-			self[r[2]] = table.concat(rigid[r[1]] or {}, ",")
-		end
-	end
-	setRaw(self, BLOB, layered)
 end
 
 local ACCESSORY_DESCRIPTION = {}

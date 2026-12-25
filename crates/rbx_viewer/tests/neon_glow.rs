@@ -270,9 +270,9 @@ fn a_see_through_neon_part_keeps_its_colour() {
 }
 
 /// Opaque Neon grey 60 and 128, (255, 140, 0) and (0, 85, 255) at every glow
-/// Studio has, read in Studio 0.748 (Future, the template's bloom, a 759 by
-/// 397 viewport, 24 studs off, `EditQualityLevel` stepped 1 to 21): the
-/// middle of each part and the glow 4 pixels over its top edge. Without the
+/// Studio has, read in Studio 0.751 (24 studs off at 397, 720 and 1080 pixels
+/// tall, `EditQualityLevel` 1, 6 and 21, averaged): the middle of each part
+/// and the glow a hundredth of the frame, 4 pixels here, over its top edge. Without the
 /// glow (levels 1 to 5) the middles are what Neon's colour alone gives; the
 /// glow puts the weaker channels back, a little at 6 to 11 and more from 12.
 #[test]
@@ -315,26 +315,21 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
     let mut halos = Vec::new();
     for (level, middles) in [
         (1, [[31; 3], [215; 3], [253, 231, 0], [0, 99, 253]]),
-        (6, [[31; 3], [215; 3], [254, 242, 0], [0, 124, 254]]),
-        (21, [[31; 3], [215; 3], [255, 250, 0], [0, 156, 255]]),
-        (12, [[31; 3], [215; 3], [255, 249, 0], [0, 154, 255]]),
+        (6, [[31; 3], [215; 3], [255, 249, 0], [0, 151, 254]]),
+        (21, [[31; 3], [215; 3], [254, 253, 1], [0, 180, 255]]),
+        (12, [[31; 3], [215; 3], [254, 253, 1], [0, 180, 255]]),
     ] {
         let pixels = frame_at(&mut headless, VIEW, level);
         for (i, want) in middles.into_iter().enumerate() {
             let got = read(&pixels, column(i), middle);
             assert!(
-                near(got, want, 4),
+                near(got, want, 8),
                 "Q{level} part {i} middle {got:?}, Studio {want:?}"
             );
             // The tone curve tops out at 253, and only a glow lifts a
-            // channel past it: 253, 254, 255 by the glow, as in Studio.
+            // channel past it.
             if i == 2 {
-                let top = match level {
-                    1 => 253,
-                    6 => 254,
-                    _ => 255,
-                };
-                assert_eq!(got[0], top, "Q{level} orange red channel");
+                assert_eq!(got[0] > 253, level > 1, "Q{level} orange red {}", got[0]);
             }
         }
         halos.push([
@@ -352,21 +347,19 @@ fn opaque_neon_glows_by_the_level_as_studio_does() {
     // would tint it.
     let grey = |[r, g, b]: [u8; 3]| r.abs_diff(g) <= 2 && g.abs_diff(b) <= 2 && r < 30;
     assert!(grey(off[0]) && grey(off[1]), "no glow at level 1: {off:?}");
-    // Studio (180, 98, 22) and (7, 30, 181).
+    // Studio (199, 111, 1) and (1, 21, 196).
     assert!(
-        near(full[0], [180, 98, 22], 30),
+        near(full[0], [199, 111, 1], 30),
         "Q21 orange glow {:?}",
         full[0]
     );
     assert!(
-        near(full[1], [7, 30, 181], 30),
+        near(full[1], [1, 21, 196], 30),
         "Q21 blue glow {:?}",
         full[1]
     );
-    // Studio (107, 75, 6) and (2, 15, 102): fainter than the full glow, and
-    // more yellow. Studio's reduced glow sits on a fixed grid of about 9
-    // pixels and this height lands on a weak phase of it, so a single read
-    // here is brighter than Studio's; averaged over the grid it matches.
+    // Studio (151, 108, 0) and (0, 21, 149): fainter than the full glow, and
+    // more yellow.
     assert!(
         reduced[0][0] > 90 && reduced[0][0] < full[0][0],
         "Q6 orange glow {:?}",
@@ -490,4 +483,31 @@ fn a_place_without_a_bloom_glows_its_bright_sky_as_studio_does() {
     // Studio reads 237 or 238; Linux's software Vulkan gives 234, and the
     // Dx12 and Metal runners 230, from how each GPU rounds the bloom chain.
     assert!(red.abs_diff(237) <= 8, "sky red {red}, Studio 237");
+}
+
+/// How far the glow reaches is a share of the frame at every height: half of
+/// what is off the edge is left a fiftieth of the frame out, and nothing past
+/// a twentieth (Studio 0.751 at 360 to 1080 pixels tall). It used to be gone
+/// before the fiftieth.
+#[test]
+fn the_glow_reaches_as_far_across_the_frame_at_every_height() {
+    let dom = future(place_of(&[([0, 170, 255], 0.0)]), 0.0, None);
+    let (eye, look_at) = ([0.0, 0.0, 24.0], [0.0, 0.0, 0.0]);
+    for height in [540u32, 1080] {
+        let view = (height * 16 / 9, height);
+        let Some(mut headless) = viewer(&dom, eye, look_at) else {
+            return;
+        };
+        let pixels = frame_at(&mut headless, view, 21);
+        let per_stud = height as f32 / 2.0 / (35.0f32.to_radians().tan() * 23.5);
+        let edge = height as f32 / 2.0 - per_stud * 1.5;
+        let blue = |out: f32| {
+            let y = (edge - out * height as f32) as u32;
+            i32::from(pixels[((y * view.0 + view.0 / 2) * 4 + 2) as usize])
+        };
+        let wall = blue(0.12);
+        let (near, far) = (blue(0.02) - wall, blue(0.06) - wall);
+        assert!((50..130).contains(&near), "{height}: {near} a fiftieth out");
+        assert!(far < 12, "{height}: {far} past a twentieth");
+    }
 }

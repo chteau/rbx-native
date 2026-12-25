@@ -267,6 +267,8 @@ pub struct Session {
     /// Parts the server moved last frame, to say when they stop.
     moving: HashSet<Ref>,
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
+    /// Clips scripts registered, for the server and every client.
+    clips: Option<std::sync::Arc<crate::animation::Registered>>,
     avatars: Option<std::sync::Arc<dyn crate::players::Avatars>>,
     services: Option<rbx_lua::server::Services>,
     /// Teleport GUIs players bring into this run, by user id, placed in
@@ -435,6 +437,8 @@ impl Session {
         }
         let mut server = Simulation::new(dom)?;
         server.make_server();
+        let clips = std::sync::Arc::default();
+        server.set_registered_clips(Some(std::sync::Arc::clone(&clips)));
         // Clients copy the server's `Stats`, so their own items under it
         // never meet a second one replicated later.
         stats_service(&mut server.dom_mut());
@@ -446,6 +450,7 @@ impl Session {
             relayed: Vec::new(),
             moving: HashSet::default(),
             fetcher: None,
+            clips: Some(clips),
             avatars: None,
             services: None,
             arriving: std::collections::HashMap::default(),
@@ -750,6 +755,7 @@ impl Session {
         if let Some(timeout) = self.script_timeout {
             sim.set_script_timeout(timeout);
         }
+        sim.set_registered_clips(self.clips.clone());
         if let Some(fetcher) = &self.fetcher {
             sim.set_fetcher(fetcher.clone());
         }
@@ -1469,6 +1475,13 @@ impl Session {
             client.sim.set_pacing(pacing);
         }
         self.pacing = pacing;
+    }
+
+    /// Refuses what only works in Studio's Play, as a published game's
+    /// server does. Before anybody joins.
+    pub fn outside_studio(&mut self) {
+        self.server.set_registered_clips(None);
+        self.clips = None;
     }
 
     pub fn set_fetcher(&mut self, fetcher: std::sync::Arc<dyn rbx_assets::AssetFetcher>) {

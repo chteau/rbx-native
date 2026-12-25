@@ -38,13 +38,21 @@ const STARS_GONE_ELEVATION: f32 = 0.0;
 
 /// What the skybox, the sky's irradiance and the haze are all multiplied by at
 /// this sun elevation: white in daylight, nearly black at night.
-pub(super) fn tint(sun_elevation: f32) -> Vec3 {
+///
+/// What is left of the night is the environment's own light: black at an
+/// `EnvironmentDiffuseScale` of 0 whatever the lamps and ambients say, and
+/// growing as its square (at midnight Studio 0.751's sky reads 2, 5 and 11 of
+/// 255 at 0.5, 0.75 and 1). The day's sky doesn't follow it.
+pub(super) fn tint(sun_elevation: f32, environment_diffuse: f32) -> Vec3 {
     let day = smoothstep(NIGHT_ELEVATION, DAY_ELEVATION, sun_elevation);
 
     let warmth = (1.0 - smoothstep(WARM_FULL_ELEVATION, WARM_GONE_ELEVATION, sun_elevation))
         * smoothstep(NIGHT_ELEVATION, 0.0, sun_elevation);
 
-    (NIGHT_TINT * NIGHT_BRIGHTNESS).lerp(Vec3::ONE, day) * Vec3::ONE.lerp(TWILIGHT_TINT, warmth)
+    let scale = environment_diffuse.clamp(0.0, 1.0);
+    let night = NIGHT_TINT * NIGHT_BRIGHTNESS * scale * scale;
+
+    night.lerp(Vec3::ONE, day) * Vec3::ONE.lerp(TWILIGHT_TINT, warmth)
 }
 
 /// How much of the star field shows, 0 by day to 1 at night.
@@ -69,31 +77,38 @@ mod tests {
     // faintly warm sky the real client shows.
     #[test]
     fn the_sky_is_untouched_by_day_and_nearly_black_at_night() {
-        assert_eq!(tint(1.0), Vec3::ONE);
-        assert_eq!(tint(DAY_ELEVATION), Vec3::ONE);
+        assert_eq!(tint(1.0, 1.0), Vec3::ONE);
+        assert_eq!(tint(DAY_ELEVATION, 1.0), Vec3::ONE);
 
-        let night = tint(-1.0);
+        let night = tint(-1.0, 1.0);
         assert_eq!(night, NIGHT_TINT * NIGHT_BRIGHTNESS);
-        assert_eq!(night, tint(NIGHT_ELEVATION));
+        assert_eq!(night, tint(NIGHT_ELEVATION, 1.0));
         assert!(night.x >= night.z);
         assert!(night.max_element() <= NIGHT_BRIGHTNESS);
     }
 
     #[test]
+    fn with_no_environment_light_the_night_sky_is_black_and_the_day_is_not() {
+        assert_eq!(tint(-1.0, 0.0), Vec3::ZERO);
+        assert_eq!(tint(-1.0, 0.5), tint(-1.0, 1.0) * 0.25);
+        assert_eq!(tint(1.0, 0.0), Vec3::ONE);
+    }
+
+    #[test]
     fn a_low_sun_warms_the_sky() {
-        let dusk = tint(0.05);
+        let dusk = tint(0.05, 1.0);
         assert!(dusk.x > dusk.y && dusk.y > dusk.z, "{dusk}");
         let day = smoothstep(NIGHT_ELEVATION, DAY_ELEVATION, WARM_GONE_ELEVATION);
         let unwarmed = (NIGHT_TINT * NIGHT_BRIGHTNESS).lerp(Vec3::ONE, day);
-        assert_eq!(tint(WARM_GONE_ELEVATION), unwarmed);
+        assert_eq!(tint(WARM_GONE_ELEVATION, 1.0), unwarmed);
     }
 
     #[test]
     fn the_sky_darkens_monotonically_as_the_sun_goes_down() {
-        let mut previous = tint(-1.0).z;
+        let mut previous = tint(-1.0, 1.0).z;
         for step in 0..=20u8 {
             let elevation = f32::from(step).mul_add(0.1, -1.0);
-            let brightness = tint(elevation).z;
+            let brightness = tint(elevation, 1.0).z;
             assert!(brightness >= previous - 1e-6, "{elevation}");
             previous = brightness;
         }

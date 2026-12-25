@@ -1876,6 +1876,8 @@ fn run_session(
     add_to(&mut dom, passes, only);
     dom.take_changes();
     let mut session = Session::new(dom)?;
+    // The goldens come from a published place.
+    session.outside_studio();
     session.set_network(network);
     // Before the services, which download models through it.
     session.set_fetcher(std::sync::Arc::new(Fixtures(fetcher)));

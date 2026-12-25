@@ -727,4 +727,5 @@ fn description(dom: &mut WeakDom, humanoid: Ref, scales: &Scales) {
             }),
         );
     }
+    rbx_lua::description::settle(dom, node);
 }

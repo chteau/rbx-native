@@ -322,6 +322,8 @@ fn main() {
     }));
     shell::local_run::serve_edit_assets();
     // And `Players:CreateHumanoidModelFromDescription` builds as in a run.
+    // For the command bar and plugins; a run sets it again.
+    shell::local_run::measure_text_as_drawn();
     rbx_lua::set_avatar_builder(shell::local_run::avatars::edit_builder());
     // `Mass` and `AssemblyMass` too, worked out as a run does.
     rbx_sim::edit_world::serve();

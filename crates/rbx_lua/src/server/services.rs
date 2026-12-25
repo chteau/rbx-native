@@ -378,9 +378,13 @@ pub struct Notice {
     pub text: String,
 }
 
-/// Measures GUI text: (text, size, font family name, wrap width) to
-/// (width, height) in pixels.
-pub type TextMeasure = dyn Fn(&str, f32, &str, Option<f32>) -> [f32; 2] + Send + Sync;
+/// Measures GUI text: (text, size, font, wrap width) to (width, height) in
+/// pixels.
+pub type TextMeasure = dyn Fn(&str, f32, TextFont, Option<f32>) -> [f32; 2] + Send + Sync;
+
+/// A `Font`: its family's asset reference (empty for none), weight and
+/// whether it's italic.
+pub type TextFont<'a> = (&'a str, u16, bool);
 
 static MEASURE: LazyLock<Mutex<Option<Arc<TextMeasure>>>> = LazyLock::new(Mutex::default);
 
@@ -390,7 +394,7 @@ pub fn set_text_measure(measure: Arc<TextMeasure>) {
 }
 
 /// `text` measured with what [`set_text_measure`] set, or the coarse estimate.
-pub fn measure_text(text: &str, size: f32, font: &str, width: Option<f32>) -> [f32; 2] {
+pub fn measure_text(text: &str, size: f32, font: TextFont, width: Option<f32>) -> [f32; 2] {
     let measure = MEASURE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match measure {
         Some(measure) => measure(text, size, font, width),
@@ -2232,8 +2236,17 @@ fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
     host.set(
         "text_size",
         lua.create_function(
-            |_, (text, size, font, width): (String, f32, String, Option<f32>)| {
-                let [w, h] = measure_text(&text, size, &font, width.filter(|w| *w > 0.0));
+            |_,
+             (text, size, width, family, weight, italic): (
+                String,
+                f32,
+                Option<f32>,
+                String,
+                u16,
+                bool,
+            )| {
+                let font = (family.as_str(), weight, italic);
+                let [w, h] = measure_text(&text, size, font, width.filter(|w| *w > 0.0));
                 Ok((w, h))
             },
         )?,

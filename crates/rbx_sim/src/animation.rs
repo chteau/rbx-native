@@ -25,8 +25,10 @@ use crate::humanoid::{inverse, mul, reference, set};
 mod faces;
 mod layout;
 mod pose;
+mod registered;
 
 pub use layout::lay_out;
+pub(crate) use registered::Registered;
 
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
@@ -90,6 +92,12 @@ pub struct Animations {
     clips: HashMap<u64, Result<Arc<Prepared>, String>>,
     loading: HashMap<u64, Receiver<Result<Clip, String>>>,
     pub fetcher: Option<Arc<dyn AssetFetcher>>,
+    /// Clips the session's scripts registered. `None` refuses to register
+    /// any, as a server outside Studio does.
+    pub(crate) registered: Option<Arc<Registered>>,
+    /// The ones registered on this peer, whose tracks have their length at
+    /// once; another peer's land on the next frame.
+    own_clips: HashSet<u64>,
     /// Record or replay: when loads land.
     pub(crate) gate: Option<crate::replay::Gate>,
     /// The warnings a client prints for animations that failed to load,
@@ -181,7 +189,9 @@ pub(crate) fn is_method(class: &str, key: &str) -> bool {
                 "RegisterKeyframeSequence" | "GetKeyframeSequenceAsync#fetch"
             )
         }
-        "AnimationClipProvider" => key == "GetAnimationClipAsync#fetch",
+        "AnimationClipProvider" => {
+            matches!(key, "RegisterAnimationClip" | "GetAnimationClipAsync#fetch")
+        }
         _ => false,
     }
 }
@@ -274,6 +284,16 @@ pub(crate) fn fetched(
     method: &str,
     args: &[Arg],
 ) -> Result<CallReply, String> {
+    let wanted: &[&str] = if method.starts_with("GetKeyframe") {
+        &["KeyframeSequence"]
+    } else {
+        &["KeyframeSequence", "CurveAnimation"]
+    };
+    if let (Some(Arg::String(text)), Some(held)) = (args.first(), &shared.animations.registered) {
+        if let Some(copy) = registered::key(text).and_then(|key| held.copy(dom, key, wanted)) {
+            return Ok(CallReply::value(Arg::Instance(copy)));
+        }
+    }
     let id = match args.first() {
         Some(Arg::String(text)) => content_id(text),
         Some(Arg::Number(n)) => Some(*n as u64),
@@ -287,11 +307,6 @@ pub(crate) fn fetched(
     })?;
     let Some(model) = found else {
         return Ok(CallReply::value(Arg::Nil));
-    };
-    let wanted: &[&str] = if method.starts_with("GetKeyframe") {
-        &["KeyframeSequence"]
-    } else {
-        &["KeyframeSequence", "CurveAnimation"]
     };
     let root = model
         .root_refs()
@@ -320,6 +335,23 @@ impl Animations {
         self.rigs.get_mut(&t.animator)?.animator.track_mut(t.id)
     }
 
+    /// The clip `track` waited for is in.
+    fn land(&mut self, track: Ref, clip: Arc<Prepared>) {
+        let written = self
+            .tracks
+            .get(&track)
+            .map(|t| (t.priority_set, t.looped_set));
+        if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
+            if !looped_set {
+                t.looped = clip.clip().looped;
+            }
+            if !priority_set {
+                t.priority = clip.clip().priority;
+            }
+            t.set_clip(clip);
+        }
+    }
+
     /// `LoadAnimation` on an Animator, or on a Humanoid or
     /// AnimationController (through its Animator, made when missing).
     fn load(
@@ -342,7 +374,17 @@ impl Animations {
             Some(Variant::String(s)) => s.clone(),
             _ => String::new(),
         };
-        let asset = content_id(&text);
+        let held = registered::key(&text).and_then(|key| {
+            let clip = self.registered.as_ref()?.clip(key)?;
+            Some((key, clip))
+        });
+        let asset = match &held {
+            Some((key, clip)) => {
+                self.clips.insert(*key, Ok(clip.clone()));
+                Some(*key)
+            }
+            None => content_id(&text),
+        };
         if let Some(id) = asset {
             if !self.clips.contains_key(&id) && !self.loading.contains_key(&id) {
                 let (send, receive) = mpsc::channel();
@@ -382,6 +424,9 @@ impl Animations {
                 looped_set: false,
             },
         );
+        if let Some((_, clip)) = held.filter(|(key, _)| self.own_clips.contains(key)) {
+            self.land(track, clip);
+        }
         Ok(track)
     }
 
@@ -444,7 +489,7 @@ impl Animations {
             // (AnimationApi `an_by_id`: a loaded, stopped one isn't found).
             ("Animator", "GetTrackByAnimationId") => {
                 let asset = match args.first() {
-                    Some(Arg::String(text)) => content_id(text),
+                    Some(Arg::String(text)) => registered::key(text).or_else(|| content_id(text)),
                     _ => None,
                 };
                 let found = self
@@ -456,9 +501,25 @@ impl Animations {
                     .min();
                 Ok(CallReply::value(found.map_or(Arg::Nil, Arg::Instance)))
             }
-            ("KeyframeSequenceProvider", "RegisterKeyframeSequence") => {
-                // A running server refuses it (AnimationTrack `register`).
-                Err("RegisterKeyframeSequence can only be called from Studio".into())
+            (_, "RegisterKeyframeSequence" | "RegisterAnimationClip") => {
+                // A live server refuses (AnimationTrack `register`,
+                // AnimationApi `acp_register`).
+                let Some(held) = &self.registered else {
+                    return Err(match method {
+                        "RegisterAnimationClip" => {
+                            "Usage error: RegisterAnimationClip can only be called in Studio."
+                        }
+                        _ => "RegisterKeyframeSequence can only be called from Studio",
+                    }
+                    .into());
+                };
+                let clip = match args.first() {
+                    Some(Arg::Instance(clip)) => Some(*clip),
+                    _ => None,
+                };
+                let id = held.add(dom, clip);
+                self.own_clips.extend(registered::key(&id));
+                Ok(CallReply::value(Arg::String(id)))
             }
             ("AnimationTrack", "Play" | "Stop" | "AdjustSpeed" | "AdjustWeight")
                 if self.record && !self.recording_call =>
@@ -718,19 +779,7 @@ impl Animations {
             .map(|(r, clip)| (r, clip.clone()))
             .collect();
         for (track, clip) in waiting {
-            let written = self
-                .tracks
-                .get(&track)
-                .map(|t| (t.priority_set, t.looped_set));
-            if let (Some(t), Some((priority_set, looped_set))) = (self.inner_mut(track), written) {
-                if !looped_set {
-                    t.looped = clip.clip().looped;
-                }
-                if !priority_set {
-                    t.priority = clip.clip().priority;
-                }
-                t.set_clip(clip);
-            }
+            self.land(track, clip);
         }
         // `Ended` comes the frame after the fade-out's last (AnimationTrack
         // `stop_events`: weight 0 on the 6th frame, `ended@7`).

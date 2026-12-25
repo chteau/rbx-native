@@ -145,9 +145,9 @@
   },
   "gui_fonts": {
     "about": "SourceSans, Builder Sans, Gotham, Arial, Roboto, Fredoka One and an italic, at 32 and 16",
-    "delta_e": 0.551,
-    "delta_e_p90": 0.0,
-    "ssim": 0.972,
+    "delta_e": 0.997,
+    "delta_e_p90": 0.806,
+    "ssim": 0.988,
     "tolerance_delta_e": 0.25,
     "tolerance_ssim": 0.019999999552965164
   },

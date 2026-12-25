@@ -106,6 +106,16 @@ impl AssetResolver {
     }
 
     fn resolve_native(&self, path: &str) -> Result<Vec<u8>, AssetError> {
+        // Before the retired file itself, which an older package or cache
+        // still holds: Studio draws the current one whatever is on disk.
+        if let Some(Ok(bytes)) = font_replacement(path).map(|current| self.resolve_native(current))
+        {
+            // Under the path too, so an offline pack pins it.
+            if self.cache.get_native(path).as_ref() != Some(&bytes) {
+                self.cache.put_native(path, &bytes)?;
+            }
+            return Ok(bytes);
+        }
         if let Some(bytes) = self.cache.get_native(path) {
             return Ok(bytes);
         }
@@ -125,11 +135,6 @@ impl AssetResolver {
     /// so an offline pack pins it and an offline run finds it as it is. `err` when neither
     /// knows the path or the asset can't be had.
     fn resolve_stand_in(&self, path: &str, err: AssetError) -> Result<Vec<u8>, AssetError> {
-        if let Some(current) = font_replacement(path) {
-            let bytes = self.resolve_native(current).map_err(|_| err)?;
-            self.cache.put_native(path, &bytes)?;
-            return Ok(bytes);
-        }
         let Some(id) = self.native.legacy_id(path).or_else(|| substitute_for(path)) else {
             return Err(err);
         };
@@ -164,7 +169,8 @@ const SUBSTITUTES: [(&str, u64); 3] = [
 /// client draws in their place (`Enum.Font`'s notes: Gotham is Montserrat,
 /// Arial is Arimo). An old place's `FontFace` still names the retired family,
 /// whose JSON (from an older package or a local install) names the retired
-/// faces, so each one is served the current file of the same weight.
+/// faces, so each one is served the current file of the same weight, and the
+/// retired one only when that can't be had.
 const FONT_REPLACEMENTS: [(&str, &str); 8] = [
     (
         "fonts/families/GothamSSm.json",
@@ -322,6 +328,30 @@ mod tests {
         for (_, current) in FONT_REPLACEMENTS {
             assert_eq!(font_replacement(current), None);
         }
+    }
+
+    // A machine that once cached the real Gotham kept drawing it, wider than
+    // the Montserrat Studio draws.
+    #[test]
+    fn a_retired_font_still_cached_gives_way_to_the_current_one() {
+        let cache = temp_cache();
+        let native = NativeContent::with_local_install(cache.native_packages_dir(), None);
+        cache
+            .put_native("fonts/GothamSSm-Book.otf", b"old")
+            .unwrap();
+        cache
+            .put_native("fonts/Montserrat-Regular.ttf", b"new")
+            .unwrap();
+        let resolver = AssetResolver::new(cache, Box::new(MemoryFetcher::new()), native);
+        let book = AssetRef::Native("fonts/GothamSSm-Book.otf".into());
+
+        assert_eq!(resolver.resolve(&book).unwrap().bytes, b"new");
+        let kept = resolver.cache().get_native("fonts/GothamSSm-Book.otf");
+        assert_eq!(
+            kept.as_deref(),
+            Some(b"new".as_slice()),
+            "for an offline pack"
+        );
     }
 
     // `icons/` has no content package, so nothing here reaches the network:

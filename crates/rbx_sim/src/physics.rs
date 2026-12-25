@@ -12,6 +12,7 @@
 //!   the `PhysicalProperties` docs give, done in a contact hook;
 //! - constraints and movers are in `constraints.rs`.
 
+mod bounce;
 mod character;
 mod constraints;
 pub(crate) mod mesh;
@@ -763,12 +764,14 @@ impl EventHandler for Events {
 
 /// The contact hook: surfaces by collider, and the bodies that are free
 /// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
-/// which don't land as a block does.
+/// which don't land as a block does, and where hard landings are noted.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
     Option<Quiet<'a>>,
     Unnoticed<'a>,
+    &'a HashSet<RigidBodyHandle>,
+    &'a bounce::Hits,
     &'a HashSet<RigidBodyHandle>,
 );
 
@@ -967,6 +970,10 @@ impl PhysicsHooks for Mixer<'_> {
                 .map_or(Vector::ZERO, |b| b.velocity_at_point(at))
         };
         let (body1, body2) = (context.rigid_body1, context.rigid_body2);
+        let (collider1, collider2) = (context.collider1, context.collider2);
+        let first_moves = body1
+            .and_then(|h| context.bodies.get(h))
+            .is_some_and(|b| b.is_dynamic());
         // The one body free to tip, when what it meets doesn't move.
         let landing = {
             let free = |h: Option<RigidBodyHandle>| {
@@ -1000,7 +1007,7 @@ impl PhysicsHooks for Mixer<'_> {
         let count = rigid.solver_contacts.len();
         let held_up = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.4.contains(&b));
         let block = !held_up(body1) && !held_up(body2);
-        if count < 2 || (!block && *rigid.restitution <= 0.0) {
+        if count == 0 || (!block && *rigid.restitution <= 0.0) {
             return;
         }
         let n = count as Real;
@@ -1012,6 +1019,27 @@ impl PhysicsHooks for Mixer<'_> {
             dist = dist.min(contact.dist);
         }
         let approach = (velocity(body1, at1) - velocity(body2, at2)).dot(*rigid.normal);
+        let fallen = match (first_moves, body1, body2) {
+            (true, Some(body), _) => Some((body, collider1, -*rigid.normal)),
+            (_, _, Some(body)) => Some((body, collider2, *rigid.normal)),
+            _ => None,
+        };
+        if let (true, Some(_), Some((body, collider, out))) = (block, landing, fallen) {
+            if let (true, Ok(mut hits)) = (self.6.contains(&body), self.5.lock()) {
+                hits.extend(rigid.solver_contacts.iter().map(|contact| bounce::Hit {
+                    body,
+                    collider,
+                    at: contact.anchor1,
+                    out,
+                    approach,
+                    elasticity: *rigid.restitution,
+                    friction: *rigid.friction,
+                }));
+            }
+        }
+        if count < 2 {
+            return;
+        }
         if approach > IMPACT_SPEED {
             let normal = *rigid.normal;
             let lift = landing
@@ -1034,6 +1062,14 @@ impl PhysicsHooks for Mixer<'_> {
             if block {
                 let rub = 1.0 + *rigid.restitution;
                 *rigid.friction *= rub;
+            }
+        } else if let (true, Some((center, sliding))) = (block, landing) {
+            let points: Vec<Vector> = rigid.solver_contacts.iter().map(|c| c.anchor1).collect();
+            let (normal, friction) = (*rigid.normal, *rigid.friction);
+            let lift = bounce::balanced(&points, at1, center, normal, sliding, friction);
+            for contact in rigid.solver_contacts.iter_mut() {
+                contact.anchor1 += lift;
+                contact.anchor2 += lift;
             }
         }
     }
@@ -2775,6 +2811,13 @@ impl World {
             }
         }
 
+        // The bodies with joints, which take a hard landing as a whole.
+        let pinned: HashSet<RigidBodyHandle> = self
+            .impulse_joints
+            .iter()
+            .flat_map(|(_, joint)| [joint.body1(), joint.body2()])
+            .collect();
+        let mut before = Vec::new();
         for substep in 0..steps {
             for &(handle, rate, _) in &kicked {
                 if substep % rate == 0 {
@@ -2798,7 +2841,17 @@ impl World {
                 touching: &touching,
                 ghosts: &self.ghosts,
             };
-            let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed, &driven);
+            bounce::note_speeds(&pinned, &self.bodies, &mut before);
+            let hits = bounce::Hits::default();
+            let mixer = Mixer(
+                &self.surfaces,
+                &free_bodies,
+                quiet,
+                unnoticed,
+                &driven,
+                &hits,
+                &pinned,
+            );
             self.turns.run(|| {
                 self.pipeline.step(
                     g,
@@ -2816,6 +2869,8 @@ impl World {
                     &self.events,
                 )
             });
+            let hits = hits.into_inner().unwrap_or_else(|e| e.into_inner());
+            bounce::carry(hits, &before, &mut self.bodies, &self.impulse_joints);
             self.push_water(&wet, -1.0);
         }
         for (collider, had) in moved_anchored {

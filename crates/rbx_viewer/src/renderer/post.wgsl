@@ -147,18 +147,18 @@ const NEON_CAP_REDUCED: f32 = 1.53;
 const NEON_RAMP_REDUCED: f32 = 0.3;
 /// Overall strength of each tier against an ordinary bloom's, fitted with
 /// the radii in `renderer::post::bloom` on Studio's glow averaged over its
-/// pixel grid at five frame heights.
-const NEON_GAIN: f32 = 1.08;
-const NEON_GAIN_REDUCED: f32 = 0.45;
+/// pixel grid at four frame heights.
+const NEON_GAIN: f32 = 1.35;
+const NEON_GAIN_REDUCED: f32 = 0.63;
 
 /// How much of the glow lands back on an opaque Neon part's own face, against
 /// what lands just past its edge, in each tier. Studio's glow reaches the
-/// face less than a blur of it does: in Studio 0.748 the green of a
-/// (0, 85, 255) part's middle reads 99 with no glow, 153 to 166 with the full
-/// one (rising with the frame height) and 122 to 128 with the reduced one,
+/// face less than a blur of it does: in Studio 0.751 the green of a
+/// (0, 85, 255) part's middle reads 99 with no glow, 170 to 188 with the full
+/// one (rising with the frame height) and 136 to 163 with the reduced one,
 /// with the halo off its edge as bright as the fitted glow makes it.
-const NEON_FACE_GLOW: f32 = 0.7;
-const NEON_FACE_GLOW_REDUCED: f32 = 0.55;
+const NEON_FACE_GLOW: f32 = 1.15;
+const NEON_FACE_GLOW_REDUCED: f32 = 0.75;
 
 /// How much of each channel of the full Neon glow there is against its
 /// brightest one, a little more of the weaker ones than the clamped colour
@@ -166,7 +166,7 @@ const NEON_FACE_GLOW_REDUCED: f32 = 0.55;
 /// Studio the glow lifts the green in the middle of a (0, 85, 255) part from
 /// 99 to 156 and of a (255, 140, 0) one from 231 to 250, 0.16 as much light
 /// where the clamped colours have 0.12.
-const NEON_HUE_POWER: f32 = 0.85;
+const NEON_HUE_POWER: f32 = 0.92;
 
 fn hue(clamped: vec3<f32>, top: f32) -> vec3<f32> {
     return pow(clamped / max(top, 1e-4), vec3<f32>(NEON_HUE_POWER));

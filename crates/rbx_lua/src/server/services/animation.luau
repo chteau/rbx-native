@@ -90,7 +90,8 @@ local function fetched(self, method, id)
 	return found
 end
 
--- A live server refuses the registrations and words a failed load so.
+-- The simulation answers the plain registrations; the "active" ones are
+-- refused in Play too. A failed load is worded as a live server does.
 local PROVIDER = {}
 
 function PROVIDER.RegisterActiveKeyframeSequence(_)
@@ -114,10 +115,6 @@ function PROVIDER.GetAnimationsAsync(_, userId)
 end
 
 local CLIP_PROVIDER = {}
-
-function CLIP_PROVIDER.RegisterAnimationClip(_)
-	fail("Usage error: RegisterAnimationClip can only be called in Studio.")
-end
 
 function CLIP_PROVIDER.RegisterActiveAnimationClip(_)
 	fail("Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.")

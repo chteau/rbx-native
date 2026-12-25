@@ -82,12 +82,12 @@ fn text_size_is_the_line_box_and_the_em_a_fifth_smaller() {
     text.line_height = 1.5;
 
     let buffer = fonts.shape(&text, 24.0, None, None);
-    assert_eq!(buffer.metrics(), Metrics::new(25.0 / em::FALLBACK, 36.0));
+    assert_eq!(buffer.metrics(), Metrics::new(24.5 / em::FALLBACK, 36.0));
     let spans = buffer.lines[0].attrs_list();
     assert_eq!(spans.get_span(0).metrics_opt, None, "the buffer's own");
     assert_eq!(
         spans.get_span(2).metrics_opt,
-        Some(Metrics::new(13.0 / em::FALLBACK, 18.0).into()),
+        Some(Metrics::new(12.5 / em::FALLBACK, 18.0).into()),
         "a <font size> is a line box too"
     );
 }
@@ -100,7 +100,7 @@ fn a_legacy_line_is_half_again_its_text_size() {
     let mut fonts = believing(&face.family, &[(400, false)]);
 
     let buffer = fonts.shape(&plain(face, 24.0), 24.0, None, None);
-    assert_eq!(buffer.metrics(), Metrics::new(37.0 / em::FALLBACK, 36.0));
+    assert_eq!(buffer.metrics(), Metrics::new(36.5 / em::FALLBACK, 36.0));
 }
 
 // A face that lands sizes its em off its own ascent plus descent, the box
@@ -133,15 +133,26 @@ fn a_landed_face_takes_its_em_from_its_own_ascent_and_descent() {
     let mut fonts = Typesetter::new();
     assert!(fonts.adopt(&library, std::slice::from_ref(&face)));
 
-    let buffer = fonts.shape(&plain(face.clone(), 26.32), 26.32, None, None);
+    let buffer = fonts.shape(&plain(face.clone(), 26.82), 26.82, None, None);
     assert!((buffer.metrics().font_size - 20.0).abs() < 1e-4);
-    assert_eq!(buffer.metrics().line_height, 26.32);
+    assert_eq!(buffer.metrics().line_height, 26.82);
 
-    // Each advance is a whole pixel, as Studio's are, so a line is too.
-    let mut text = plain(face, 26.32);
-    text.spans = vec![GuiTextSpan::plain("Ag Ag")];
-    let [width, _] = fonts.measure(&text, 26.32, None);
-    assert_eq!(width, width.round());
+    // An advance lands on a 128th of a pixel, as Studio's do, and nothing
+    // rounds a letter to a whole one.
+    let mut text = plain(face, 26.82);
+    text.spans = vec![GuiTextSpan::plain("n")];
+    let buffer = fonts.shape(&text, 26.82, None, None);
+    let one = fonts.line_width(&buffer.layout_runs().next().unwrap());
+    assert_eq!(one * 128.0, (one * 128.0).round());
+    assert_ne!(one, one.round());
+    let many = "n".repeat(100);
+    text.spans = vec![GuiTextSpan::plain(&many)];
+    let [width, _] = fonts.measure(&text, 26.82, None);
+    assert_eq!(
+        width,
+        (one * 100.0 + 0.75).floor(),
+        "only the line as a whole does"
+    );
 }
 
 // A family with a single regular face serves a bold request with that
@@ -346,4 +357,47 @@ fn two_families_sharing_a_face_file_both_draw_in_it() {
         fonts.measure(&plain(second, 20.0), 20.0, None),
         fonts.measure(&plain(first, 20.0), 20.0, None)
     );
+}
+
+// Each weight's file may name a family of its own, as Montserrat's do: the
+// weight that landed second drew in a system font.
+#[test]
+fn every_weight_of_a_family_draws_in_its_own_file() {
+    let file = |weight: &str| AssetRef::Native(format!("fonts/Manrope-{weight}.ttf"));
+    let bytes = |weight: &str| {
+        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts");
+        Arc::new(std::fs::read(format!("{fonts}/Manrope-{weight}.ttf")).unwrap())
+    };
+    let weights = [("Regular", 400), ("Medium", 500)];
+    let mut library = Library::default();
+    let family = Face::named("Manrope", 400, false).family;
+    library.families.insert(
+        family,
+        Family {
+            name: "Manrope".to_string(),
+            faces: weights
+                .map(|(name, weight)| Entry {
+                    weight,
+                    italic: false,
+                    asset: file(name),
+                })
+                .to_vec(),
+        },
+    );
+    for (name, _) in weights {
+        library.faces.insert(file(name), bytes(name));
+    }
+    let faces = weights.map(|(_, weight)| Face::named("Manrope", weight, false));
+    let width = |wanted: &[&Face], face: &Face| {
+        let mut fonts = Typesetter::new();
+        for face in wanted {
+            assert!(fonts.adopt(&library, std::slice::from_ref(*face)));
+        }
+        fonts.measure(&plain(face.clone(), 400.0), 400.0, None)
+    };
+    for face in &faces {
+        let alone = width(&[face], face);
+        assert_eq!(width(&[&faces[0], &faces[1]], face), alone);
+        assert_eq!(width(&[&faces[1], &faces[0]], face), alone);
+    }
 }

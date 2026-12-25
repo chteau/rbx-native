@@ -164,13 +164,13 @@ print(#ks:GetKeyframes(), kf.Parent)
 }
 
 #[test]
-fn providers_refuse_registration_on_a_server() {
+fn only_active_clips_are_refused_in_play() {
     let out = lines(
         r#"
 local ksp = game:GetService("KeyframeSequenceProvider")
 print(pcall(ksp.RegisterActiveKeyframeSequence, ksp, Instance.new("KeyframeSequence")))
 local acp = game:GetService("AnimationClipProvider")
-print(pcall(acp.RegisterAnimationClip, acp, Instance.new("KeyframeSequence")))
+print(#acp:RegisterAnimationClip(Instance.new("KeyframeSequence")))
 local a = Instance.new("Animator")
 print(pcall(a.StepAnimations, a, 0))
 print(pcall(a.RegisterEvaluationParallelCallback, a, function() end))
@@ -182,7 +182,7 @@ print(a:GetTrackByAnimationId("rbxassetid://1"))
         out,
         [
             "false Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.",
-            "false Usage error: RegisterAnimationClip can only be called in Studio.",
+            "32",
             "false The current thread cannot call 'StepAnimations' (lacking capability PluginOrOpenCloud)",
             "false RegisterEvaluationParallelCallback is not enabled!",
             "true",
@@ -324,6 +324,89 @@ print(h:GetMoveVelocity())
             "false GetLimb must be passed a non-nil part.",
             "true true nil",
             "0, 0, 0",
+        ]
+    );
+}
+
+/// Studio 0.751: a description's body parts and accessories are children,
+/// and its properties another way to read and write them.
+#[test]
+fn a_description_and_its_children_say_the_same() {
+    let out = lines(
+        r#"
+local function kids(d)
+    local t = {}
+    for _, c in d:GetChildren() do
+        local what = if c:IsA("BodyPartDescription") then c.BodyPart else c.AccessoryType
+        table.insert(t, what.Name .. " " .. c.AssetId)
+    end
+    return table.concat(t, ", ")
+end
+local function new()
+    return Instance.new("HumanoidDescription")
+end
+local d = new()
+d.LeftArmColor = Color3.new(0, 0, 1)
+d.HeadColor = Color3.new()
+d.Torso = 5
+print(kids(d))
+d.Torso = 0
+print(kids(d), d.LeftArmColor)
+d = new()
+d.Shirt, d.HeightScale, d.IdleAnimation = 8, 1.2, 4
+print(#d:GetChildren())
+d.HatAccessory, d.HairAccessory = "1,2,3", "1"
+print(kids(d), d.HatAccessory)
+d.HatAccessory = " 5 , 6,x,5"
+print(kids(d), d.HatAccessory)
+d.HatAccessory = ""
+print(kids(d))
+d = new()
+d:SetAccessories({
+    { AssetId = 11, AccessoryType = Enum.AccessoryType.Jacket, Order = 2, IsLayered = true, Puffiness = 0.5 },
+    { AssetId = 12, AccessoryType = Enum.AccessoryType.Hat, IsLayered = false },
+}, true)
+d.HatAccessory = "13"
+print(kids(d), #d:GetAccessories(true), #d:GetAccessories(false))
+d:FindFirstChildWhichIsA("AccessoryDescription"):Destroy()
+local b = Instance.new("AccessoryDescription")
+b.AssetId, b.AccessoryType, b.Parent = 77, Enum.AccessoryType.Hat, d
+print(kids(d), d.HatAccessory)
+b.AssetId = 78
+print(d.HatAccessory)
+d = new()
+d.HeadColor = Color3.new(1, 0, 0)
+local head = d:GetChildren()[1]
+head.Color = Color3.new(0, 1, 0)
+print(d.HeadColor)
+head:Destroy()
+print(d.HeadColor)
+local part = Instance.new("BodyPartDescription")
+part.BodyPart, part.AssetId, part.Parent = Enum.BodyPart.RightLeg, 9, d
+print(d.RightLeg)
+part.BodyPart = Enum.BodyPart.LeftArm
+print(d.RightLeg, d.LeftArm, kids(d:Clone()))
+part.Parent = nil
+print(d.LeftArm)
+"#,
+    );
+    assert_eq!(
+        out,
+        [
+            "LeftArm 0, Head 0, Torso 5",
+            "LeftArm 0, Head 0, Torso 0 0, 0, 1",
+            "0",
+            "Hat 3, Hat 2, Hat 1, Hair 1 1,2,3",
+            "Hair 1, Hat 6, Hat 5 5,6",
+            "Hair 1",
+            "Jacket 11, Hat 13 2 1",
+            "Hat 13, Hat 77 77,13",
+            "78,13",
+            "0, 1, 0",
+            "0, 0, 0",
+            "9",
+            "0 9 LeftArm 9",
+            "0",
         ]
     );
 }

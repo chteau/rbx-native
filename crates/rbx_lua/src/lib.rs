@@ -19,6 +19,7 @@ pub use plugin::world::{
 mod datatypes;
 mod debugger;
 mod defaults;
+pub mod description;
 mod engine;
 mod game;
 mod hooks;

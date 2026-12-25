@@ -2319,6 +2319,14 @@ impl Simulation {
         self.collect_output();
     }
 
+    /// The session's registered clips, `None` to refuse registering.
+    pub(crate) fn set_registered_clips(
+        &mut self,
+        clips: Option<std::sync::Arc<crate::animation::Registered>>,
+    ) {
+        self.shared.borrow_mut().animations.registered = clips;
+    }
+
     /// Where animations not in the asset cache are downloaded from.
     pub fn set_fetcher(&mut self, fetcher: std::sync::Arc<dyn rbx_assets::AssetFetcher>) {
         let mut shared = self.shared.borrow_mut();

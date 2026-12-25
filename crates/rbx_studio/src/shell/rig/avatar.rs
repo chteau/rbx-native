@@ -1145,6 +1145,7 @@ pub(crate) fn describe_avatar(dom: &mut WeakDom, rig: Ref, avatar: &Avatar) {
             let _ = dom.set_property(node, property, value);
         }
     }
+    rbx_lua::description::settle(dom, description);
 }
 
 /// `Enum.AccessoryType` of an accessory asset type.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Ragdolls land like Studio's.** The whole body bounces back up as high as it does there. It used to stay stuck to the floor, and a hard throw stopped up to 20% short (@chteau)
+- **A cube on a very grippy floor slides flat** instead of tipping over at high speed (@chteau)
+- **Text is as wide as in Studio.** Letters are spaced the way the current Studio does it, in every font, so a line wraps and an `AutomaticSize` box ends in the same place. Montserrat Medium and other in-between weights draw in their own file, and `GetTextSize` measures with the real font (@chteau)
+- **Neon glows like the current Studio.** The halo takes the same share of the view at any window size, with the brightness Studio has now (@chteau)
+- **The night sky goes dark with `EnvironmentDiffuseScale`**, down to black at 0, as in Studio (@chteau)
+- **Animations a script registers play during a run.** `KeyframeSequenceProvider:RegisterKeyframeSequence` and `AnimationClipProvider:RegisterAnimationClip` give an id the `Animator` can load (@chteau)
+- **A `HumanoidDescription` has its children.** Setting a body part, a colour or an accessory makes the `BodyPartDescription` or `AccessoryDescription` Studio makes, and changing one of those changes the description (@chteau)
 - **Give a 3D model bones, and animate it.** The 3D Modeling tab has a Bone tool: pick the shapes that move together, name the bone, and drag its joint where it should turn. Symmetry does the other side's leg at the same time. Animate then opens the model in the Animation Editor. It is saved as an ordinary Model with a union and a `Motor6D` for each bone, so Studio's own editor and an `Animator` move it too, with nothing uploaded (@chteau)
 - **Assistants can animate: `edit_animation`.** They write a few poses, and the new MCP tool does the rest: smooth curves in between, legs that bend so planted feet stay planted, the second half of a walk mirrored from the first, tails and ears that drag behind. It answers pictures of the moments that matter and says what pictures don't show, like feet that slide or a loop that jumps. It works on R15, R6 and any model with bones, and what it saves opens in the Animation Editor to adjust by hand. There's a guide with a walk, a punch and an idle that work as written (@chteau)
 - **Play an animation without publishing it first.** `edit_animation` can add a copy and a small player module to `ReplicatedStorage`, for a LocalScript to use on creatures and props (@chteau)

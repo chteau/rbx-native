@@ -69,7 +69,8 @@ fn estimate(properties: &rbx_dom::Properties, area: [f32; 2], scale: f32) -> ([f
     let free_x = matches!(properties.get("AutomaticSize"), Some(Variant::Enum(1 | 3)));
     let wraps = matches!(properties.get("TextWrapped"), Some(Variant::Bool(true))) && !free_x;
     let area = area.map(|length| length * scale);
-    let bounds = rbx_lua::server::measure_text(text, size, "", wraps.then_some(area[0]));
+    let bounds =
+        rbx_lua::server::measure_text(text, size, ("", 400, false), wraps.then_some(area[0]));
     let fits = matches!(properties.get("TextScaled"), Some(Variant::Bool(true)))
         || bounds[0] <= area[0] + 0.5 && bounds[1] <= area[1] + 0.5;
     (bounds, fits)

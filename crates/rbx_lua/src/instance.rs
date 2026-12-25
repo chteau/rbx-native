@@ -535,7 +535,11 @@ impl UserData for LuaInstance {
                 .ok_or_else(property::missing_instance)?;
             let mut dom = this.ctx.dom_mut();
             for child in children {
+                let left = crate::description::link(&dom, child);
                 this.ctx.remove(&mut dom, child);
+                if let Some(left) = left {
+                    crate::description::child_changed(&mut dom, left);
+                }
             }
             Ok(())
         });
@@ -633,7 +637,12 @@ impl UserData for LuaInstance {
                     this.instance_name()?
                 )));
             }
-            crate::engine::changes::destroy(lua, &this.ctx, this.referent)
+            let left = crate::description::link(&this.ctx.dom(), this.referent);
+            crate::engine::changes::destroy(lua, &this.ctx, this.referent)?;
+            if let Some(left) = left {
+                crate::description::child_changed(&mut this.ctx.dom_mut(), left);
+            }
+            Ok(())
         });
         methods.add_method("AddTag", |lua, this, args: MultiValue| {
             crate::engine::parallel::check_method(lua, "AddTag")?;
@@ -704,7 +713,12 @@ impl UserData for LuaInstance {
                 }
             }
             this.ctx.check_write(this.referent)?;
-            this.ctx.dom_mut().unparent(this.referent);
+            let mut dom = this.ctx.dom_mut();
+            let left = crate::description::link(&dom, this.referent);
+            dom.unparent(this.referent);
+            if let Some(left) = left {
+                crate::description::child_changed(&mut dom, left);
+            }
             Ok(MultiValue::new())
         });
         methods.add_method("GetActor", |_, this, ()| {
@@ -941,9 +955,14 @@ impl UserData for LuaInstance {
                         }
                         {
                             let mut dom = this.ctx.dom_mut();
+                            let left = crate::description::link(&dom, this.referent);
                             match target {
                                 Some(_) => dom.set_parent(this.referent, target),
                                 None => dom.unparent(this.referent),
+                            }
+                            let joined = crate::description::link(&dom, this.referent);
+                            for link in left.into_iter().chain(joined) {
+                                crate::description::child_changed(&mut dom, link);
                             }
                         }
                         return crate::hooks::wrote(lua);

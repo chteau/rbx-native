@@ -319,7 +319,7 @@ impl Post {
             return None;
         }
 
-        let bloom_blur = bloom::glow(self.effects.bloom.size, self.neon_glow, size.1);
+        let bloom_blur = bloom::glow(self.effects.bloom.size, size.1);
         let blur_levels = self.blur_levels(size.1);
         if self
             .targets

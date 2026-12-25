@@ -605,7 +605,7 @@ impl LocalRun {
 /// with no player of its own.
 /// Scripts measure GUI text with the renderer's typesetter, `TextService`
 /// and the layout's `TextBounds` alike, so what they read is what's drawn.
-pub(super) fn measure_text_as_drawn() {
+pub(crate) fn measure_text_as_drawn() {
     rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
     rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
 }

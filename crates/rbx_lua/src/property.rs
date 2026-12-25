@@ -13,6 +13,7 @@ use mlua::{Lua, Result, Value};
 use rbx_dom::{Content, Ref, Variant};
 
 use crate::ctx::Ctx;
+use crate::description;
 use unset::{engine_default, zero_of};
 
 pub(crate) fn missing_instance() -> mlua::Error {
@@ -134,7 +135,26 @@ pub(crate) fn refuse_read_only(ctx: &Ctx, class: &str, name: &str) -> Result<()>
 
 /// Writes a property, returning `Ok(false)` when the class has no such member.
 pub(crate) fn set(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
-    ctx.script_write(referent, name, || write(ctx, referent, name, value))
+    let (before, piece) = {
+        let dom = ctx.dom();
+        let piece = description::property(&dom, referent, name);
+        (description::link(&dom, referent), piece)
+    };
+    let done = ctx.script_write(referent, name, || write(ctx, referent, name, value))?;
+    if let Some(piece) = piece {
+        let mut dom = ctx.dom_mut();
+        description::property_wrote(&mut dom, piece, &mut |dom, r| ctx.remove(dom, r));
+    }
+    if let Some(before) = before {
+        let mut dom = ctx.dom_mut();
+        // Its `BodyPart` may be another now: both follow.
+        let after = description::link(&dom, referent);
+        description::child_changed(&mut dom, before);
+        if let Some(after) = after.filter(|after| *after != before) {
+            description::child_changed(&mut dom, after);
+        }
+    }
+    Ok(done)
 }
 
 fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
