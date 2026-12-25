@@ -5,14 +5,15 @@
 //! 0.5 on a Roblox client whatever the channel held before.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use super::{local_time, rank, Animator, Track};
+use super::{next_name, Animator, ByName};
 use crate::clip::Clip;
 use crate::facs::FaceKey;
 use crate::sample::sample_face_keys;
 
 /// Every face channel `clip` keys with its keys in time order, by name.
-pub(super) fn channel_keys(clip: &Clip) -> Vec<(String, Vec<(f32, FaceKey)>)> {
+pub(super) fn channel_keys(clip: &Clip) -> ByName<(f32, FaceKey)> {
     let mut channels: BTreeMap<&str, Vec<(f32, FaceKey)>> = BTreeMap::new();
     for keyframe in &clip.keyframes {
         for (channel, key) in &keyframe.faces {
@@ -24,58 +25,30 @@ pub(super) fn channel_keys(clip: &Clip) -> Vec<(String, Vec<(f32, FaceKey)>)> {
     }
     channels
         .into_iter()
-        .map(|(channel, keys)| (channel.to_owned(), keys))
+        .map(|(channel, keys)| (channel.into(), keys))
         .collect()
 }
 
-impl Track {
-    fn face_keys(&self, channel: &str) -> Option<&[(f32, FaceKey)]> {
-        let at = self
-            .clip
-            .faces
-            .binary_search_by(|(name, _)| name.as_str().cmp(channel))
-            .ok()?;
-        Some(&self.clip.faces[at].1)
-    }
-}
-
 impl Animator {
-    /// The value (0 to 1) of every face channel a playing track keys.
-    pub fn faces(&self) -> BTreeMap<String, f32> {
-        let mut active: Vec<(&Track, f32)> = self
-            .tracks
-            .values()
-            .filter(|t| t.playing && t.weight > 0. && !t.clip.faces.is_empty())
-            .map(|t| (t, local_time(t)))
-            .collect();
-        if active.is_empty() {
-            return BTreeMap::new();
-        }
-        active.sort_by_key(|(t, _)| std::cmp::Reverse(rank(t.priority)));
-        let mut channels: Vec<&str> = active
-            .iter()
-            .flat_map(|(t, _)| t.clip.faces.iter().map(|(name, _)| name.as_str()))
-            .collect();
-        channels.sort_unstable();
-        channels.dedup();
-
-        let mut out = BTreeMap::new();
-        for channel in channels {
+    /// The value (0 to 1) of every face channel a playing track keys, in
+    /// name order.
+    pub fn faces(&self) -> Vec<(Arc<str>, f32)> {
+        let mut active = self.active(|clip| &clip.faces);
+        let mut out = Vec::new();
+        while let Some(channel) = next_name(&active) {
             let (mut value, mut total) = (0., 0.);
-            let mut i = 0;
-            while i < active.len() && total < 1. {
-                let level = rank(active[i].0.priority);
+            for level in active.chunk_by_mut(|a, b| a.level == b.level) {
                 let (mut sum, mut weight) = (0., 0.);
-                while i < active.len() && rank(active[i].0.priority) == level {
-                    let (track, time) = active[i];
-                    if let Some(v) = track
-                        .face_keys(channel)
-                        .and_then(|keys| sample_face_keys(keys, time))
-                    {
-                        sum += v * track.weight;
-                        weight += track.weight;
+                let room = total < 1.;
+                for one in level {
+                    let keys = one.keys(&channel).filter(|_| room);
+                    if let Some(v) = keys.and_then(|keys| sample_face_keys(keys, one.time)) {
+                        sum += v * one.weight;
+                        weight += one.weight;
                     }
-                    i += 1;
+                }
+                if !room {
+                    continue;
                 }
                 // Equal priorities past a total of 1 share it by weight; the
                 // level takes no more than what the levels above it left.
@@ -86,7 +59,7 @@ impl Animator {
                 total += take;
             }
             if total > 0. {
-                out.insert(channel.to_owned(), value.clamp(0., 1.));
+                out.push((channel, value.clamp(0., 1.)));
             }
         }
         out
@@ -109,7 +82,9 @@ mod tests {
     }
 
     fn jaw(a: &Animator) -> f32 {
-        a.faces()["JawDrop"]
+        let faces = a.faces();
+        let jaw = faces.iter().find(|(name, _)| &**name == "JawDrop");
+        jaw.expect("a track keys it").1
     }
 
     #[test]
@@ -152,7 +127,7 @@ mod tests {
         let t = a.load(hold("JawDrop", 1., Priority::Action));
         a.play(t, 0., 1., 1.);
         a.step(0.1);
-        assert!(!a.faces().contains_key("Pucker"));
+        assert!(a.faces().iter().all(|(name, _)| &**name != "Pucker"));
         a.stop(t, 0.);
         a.step(0.1);
         assert!(a.faces().is_empty());
