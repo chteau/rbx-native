@@ -208,7 +208,11 @@ impl Highlights {
     /// is never in these batches to begin with, so this is a no-op for all
     /// but a handful of the edits a drag reports.
     pub(super) fn sync_part(&mut self, device: &wgpu::Device, part: &Part) {
-        // A part no highlight claims is in no batch, now or after.
+        // A part no highlight claims is in no batch, now or after, and in
+        // most places none is claimed at all.
+        if self.claims.is_empty() {
+            return;
+        }
         if self.claims.contains_key(&part.referent()) {
             self.runs = None;
         }
@@ -249,6 +253,9 @@ impl Highlights {
         resolved: &Resolved,
         instance: &ResolvedInstance,
     ) -> bool {
+        if self.claims.is_empty() {
+            return true;
+        }
         if self.claims.contains_key(&instance.referent) {
             self.runs = None;
         }
