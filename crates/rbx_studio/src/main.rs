@@ -1053,8 +1053,48 @@ fn load(path: &Path, launch: &Launch, icon_pack: IconPack) -> Result<Place, Stri
     // An Argon/Rojo project opens as the place it builds.
     let imported = shell::project::place_for(path)?;
     let path = imported.as_deref().unwrap_or(path);
-    let viewer = Headless::load_or_undrawn(path)?;
-    load_viewed(path, viewer, launch, icon_pack)
+    // The viewer reads the file for itself and then builds a renderer: the
+    // editor's own copy is read next to it rather than after it, or a big
+    // place kept the window waiting for two parses in a row.
+    let (viewer, file) = std::thread::scope(|scope| {
+        let file = std::thread::Builder::new()
+            .name("place reader".to_owned())
+            // A deeply nested place takes the stack a main thread has.
+            .stack_size(8 << 20)
+            .spawn_scoped(scope, || PlaceFile::read(path));
+        let viewer = Headless::load_or_undrawn(path);
+        let file = match file {
+            Ok(reader) => reader
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => PlaceFile::read(path),
+        };
+        (viewer, file)
+    });
+    build_place(path, viewer?, file?, launch, icon_pack)
+}
+
+/// A place as its file holds it.
+struct PlaceFile {
+    size: usize,
+    format: Format,
+    dom: WeakDom,
+    /// See [`twins_repaired`].
+    repaired: Vec<(Ref, String)>,
+}
+
+impl PlaceFile {
+    fn read(path: &Path) -> Result<PlaceFile, String> {
+        let bytes = std::fs::read(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        let (dom, repaired) = rbx_viewer::read_place_repairing(path)?;
+        Ok(PlaceFile {
+            size: bytes.len(),
+            format: Format::sniff(&bytes),
+            dom,
+            repaired,
+        })
+    }
 }
 
 /// [`load`] with its viewer, the slow part (it builds a renderer), already
@@ -1065,19 +1105,30 @@ fn load_viewed(
     launch: &Launch,
     icon_pack: IconPack,
 ) -> Result<Place, String> {
-    let bytes =
-        std::fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-    let format = Format::sniff(&bytes);
+    build_place(path, viewer, PlaceFile::read(path)?, launch, icon_pack)
+}
+
+fn build_place(
+    path: &Path,
+    viewer: Headless,
+    file: PlaceFile,
+    launch: &Launch,
+    icon_pack: IconPack,
+) -> Result<Place, String> {
+    let PlaceFile {
+        size,
+        format,
+        mut dom,
+        repaired,
+    } = file;
     launch.say(format!(
-        "read {} ({} bytes, {} place)",
+        "read {} ({size} bytes, {} place)",
         path.display(),
-        bytes.len(),
         match format {
             Format::Binary => "binary",
             Format::Xml => "XML",
         }
     ));
-    let (mut dom, repaired) = rbx_viewer::read_place_repairing(path)?;
     camera::ensure(&mut dom);
     let repaired = twins_repaired(&dom, &repaired);
     let database = ReflectionDatabase::embedded();
