@@ -183,7 +183,7 @@ impl Shell {
         let model = apply_group(&mut self.dom, &selected, parent);
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(vec![model], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -220,7 +220,7 @@ impl Shell {
         let freed = apply_ungroup(&mut self.dom, &groups);
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(freed, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

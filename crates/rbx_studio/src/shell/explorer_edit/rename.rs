@@ -191,7 +191,7 @@ impl Shell {
         // follow along without knowing where the rename came from.
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         cx.notify();

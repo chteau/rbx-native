@@ -220,17 +220,8 @@ impl Shell {
         let result = edit(&mut dom, &self.database);
         self.dom = dom;
         let changes = self.dom.take_changes();
-        let structural = changes.iter().any(|change| {
-            matches!(
-                change,
-                rbx_dom::Change::Added(_) | rbx_dom::Change::Removed(_)
-            )
-        });
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        if structural {
-            self.rebuild_explorer(cx);
-        }
         match result {
             Ok(Some(created)) => {
                 self.input_edits.error = None;

@@ -99,7 +99,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         let kept = self.selected_all().to_vec();
         self.reselect(kept, cx);
         self.reflect_changes(&changes, cx);

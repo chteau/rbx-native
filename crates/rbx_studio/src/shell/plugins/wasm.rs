@@ -155,7 +155,7 @@ impl Shell {
         if !changes.is_empty() {
             self.push_history_snapshot(before);
             self.plugins.applying = true;
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&changes, cx);
             self.reflect_changes(&changes, cx);
             self.plugins.applying = false;
             self.record_history_change(changes);

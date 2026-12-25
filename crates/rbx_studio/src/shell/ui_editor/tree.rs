@@ -34,7 +34,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         if let Some(select) = select {
             self.reselect(select, cx);
         }

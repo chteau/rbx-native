@@ -584,7 +584,7 @@ impl Shell {
             return None;
         }
         self.push_history_snapshot(before);
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         if let Some(&last) = made.last().filter(|_| select_made) {
             self.select(last, cx);
         }

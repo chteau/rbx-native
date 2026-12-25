@@ -258,9 +258,7 @@ impl Shell {
     /// would see no change), without `select`'s reveal, the row is under
     /// the pointer, and scrolling it to the centre would move it away.
     fn select_row(&mut self, target: Ref, cx: &mut Context<Self>) {
-        let item = self.explorer.item(target);
-        let tree = self.tree.clone();
-        tree.update(cx, |tree, cx| tree.set_selected_item(item.as_ref(), cx));
+        self.point_tree_at(Some(target), cx);
         self.range_anchor = Some(target);
         if self.selection.set(Some(target)) {
             self.selection_changed(cx);
@@ -302,7 +300,7 @@ impl Shell {
         // undoing the drag reflects the same log from the other end.
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reveal_moved(&moving, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -313,16 +311,15 @@ impl Shell {
     /// Dropping into a collapsed parent otherwise reads as a delete: the rows
     /// leave where they were and appear nowhere.
     fn reveal_moved(&mut self, moving: &[Ref], cx: &mut Context<Self>) {
-        let Some(item) = moving
-            .first()
-            .and_then(|reference| self.explorer.item(*reference))
-        else {
+        let Some(&landed) = moving.first() else {
             return;
         };
-
-        let tree = self.tree.clone();
-        tree.update(cx, |tree, cx| {
-            tree.reveal_item(&item.id, ScrollStrategy::Center, cx);
+        self.open_way_to(Some(landed), cx);
+        let id = crate::explorer::item_id(landed);
+        self.tree.update(cx, |tree, _| {
+            if let Some(at) = tree.index_of(&id) {
+                tree.scroll_to_item(at, ScrollStrategy::Center);
+            }
         });
     }
 }

@@ -215,7 +215,7 @@ impl Shell {
         self.push_history();
         rbx_dom::merge::apply(&mut self.dom, session.merge.ours(), &session.merge.output());
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Some(path) = &session.sidecar {

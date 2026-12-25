@@ -1944,16 +1944,12 @@ impl Shell {
     fn push_root_rows(&mut self, cx: &mut Context<Self>) {
         self.refresh_query();
         let items = self.explorer_items();
-        // Replacing the rows drops the tree's selection; putting it back in the
-        // same update keeps the observer from ever seeing the gap. A selected
-        // root the default set hides is genuinely gone, and stays deselected.
-        let selected = self
-            .selected()
-            .and_then(|reference| self.explorer.item(reference));
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            tree.set_selected_item(selected.as_ref(), cx);
-        });
+        // Replacing the rows drops the tree's selection; putting it back
+        // before this shell's own update ends keeps the observer from ever
+        // seeing the gap. A selected root the default set hides is genuinely
+        // gone, and stays deselected.
+        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.point_tree_at(self.selected(), cx);
         cx.notify();
     }
 

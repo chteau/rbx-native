@@ -380,6 +380,7 @@ impl Shell {
         self.push_history_snapshot(before);
         self.properties.dom_changed(&[]);
         let changes = self.dom.take_changes();
+        self.sync_explorer(&changes, cx);
         self.record_history_change(changes);
         cx.notify();
     }

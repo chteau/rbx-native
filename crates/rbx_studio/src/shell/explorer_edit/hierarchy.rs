@@ -97,7 +97,7 @@ impl Shell {
             .children()
             .iter()
             .copied()
-            .filter(|&child| self.explorer.item(child).is_some())
+            .filter(|&child| self.explorer.has(child))
             .collect();
         if !children.is_empty() {
             self.reselect(children, cx);

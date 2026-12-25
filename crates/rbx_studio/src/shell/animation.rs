@@ -681,7 +681,6 @@ impl Shell {
         let changes = self.dom.take_changes();
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        self.rebuild_explorer(cx);
         self.keep_draft(true);
         self.anim
             .say(t!("animation-saved", name = clip.name, class = class));

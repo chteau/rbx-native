@@ -219,7 +219,7 @@ impl Shell {
         self.push_history();
         let merged = merge::reimport(&mut self.dom, &self.database, target, &imported.dom);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         if let Some(note) = imported.note {

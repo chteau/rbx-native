@@ -28,7 +28,7 @@ fn shape(items: &[TreeItem]) -> Vec<Row> {
 /// Everything an `Explorer` holds beside the rows, in a form two of them
 /// can be compared in.
 type Maps = (
-    BTreeMap<u32, String>,
+    BTreeMap<u32, (String, Option<u32>)>,
     BTreeMap<String, String>,
     BTreeMap<String, Rgb>,
     BTreeMap<String, String>,
@@ -38,8 +38,11 @@ fn maps(explorer: &Explorer) -> Maps {
     let rows = explorer.rows.borrow();
     let text = |id: &SharedString| id.to_string();
     (
-        (rows.classes.iter())
-            .map(|(r, kind)| (r.value(), rows.kinds[*kind as usize].0.clone()))
+        (rows.known.iter())
+            .map(|(r, known)| {
+                let class = rows.kinds[known.kind as usize].0.clone();
+                (r.value(), (class, known.parent.map(|parent| parent.value())))
+            })
             .collect(),
         (rows.folder_paths.iter())
             .map(|(id, path)| (text(id), path.clone()))
@@ -52,7 +55,7 @@ fn maps(explorer: &Explorer) -> Maps {
 }
 
 /// A place and the Explorer showing it, kept in step the way a run keeps
-/// them: each batch of changes noted before and after it lands.
+/// them: each batch of changes noted as it lands.
 struct Kept {
     /// The game's DataModel, and the editor's copy of it.
     game: WeakDom,
@@ -83,9 +86,8 @@ impl Kept {
     /// One frame: what the game did since the last reaches the copy.
     fn land(&mut self) {
         let changes = self.game.take_changes();
-        self.stale.note(&self.dom, &changes);
         self.dom.mirror(self.game.snapshot(&changes));
-        self.stale.note(&self.dom, &changes);
+        self.stale.note(&changes);
     }
 
     fn refresh(&mut self) {
@@ -348,7 +350,7 @@ fn past_the_most_noted_everything_is_stale() {
     }
     let mut stale = Stale::default();
     let changes = dom.take_changes();
-    stale.note(&dom, &changes);
+    stale.note(&changes);
     assert!(stale.whole());
     assert!(!stale.is_empty());
 }
@@ -361,6 +363,73 @@ fn a_property_write_other_than_the_name_or_icon_leaves_nothing_stale() {
         .unwrap();
     let mut stale = Stale::default();
     let changes = dom.take_changes();
-    stale.note(&dom, &changes);
+    stale.note(&changes);
     assert!(stale.is_empty());
+}
+
+/// Many rows that sort alike, where only the DOM's order tells them apart:
+/// a few put back one by one land where a sort of them all would put them,
+/// and so do more than are placed one by one.
+#[test]
+fn rows_that_sort_alike_keep_the_order_of_the_dom() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let folder = dom.new_instance("Folder", "Folder", Some(workspace));
+    let parts: Vec<Ref> = (0..60)
+        .map(|_| dom.new_instance("Part", "Part", Some(workspace)))
+        .collect();
+    let mut kept = Kept::new(dom, FolderColors::default());
+
+    for (moved, after) in [(3, 40), (59, 0), (20, 21), (0, 59)] {
+        kept.game.set_parent(parts[moved], Some(folder));
+        kept.game.set_parent(parts[moved], Some(workspace));
+        kept.game.place_after(parts[moved], parts[after]);
+        kept.land();
+        kept.refresh();
+        kept.assert_as_rebuilt();
+    }
+    // A rename in the middle, and the way back.
+    for name in ["Other", "Part"] {
+        kept.game.set_name(parts[30], name).unwrap();
+        kept.land();
+        kept.refresh();
+        kept.assert_as_rebuilt();
+    }
+    for &part in &parts[10..10 + FEW + 4] {
+        kept.game.set_parent(part, Some(folder));
+    }
+    kept.land();
+    kept.refresh();
+    kept.assert_as_rebuilt();
+}
+
+/// A change under each of many rows of one list, and in that list.
+#[test]
+fn changes_under_many_rows_of_one_list_all_land() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let models: Vec<Ref> = (0..50)
+        .map(|at| dom.new_instance("Model", &format!("m{}", at % 7), Some(workspace)))
+        .collect();
+    let mut kept = Kept::new(dom, FolderColors::default());
+    for &model in &models {
+        add(&mut kept.game, "Part", "Part", model);
+    }
+    kept.game.remove(models[4]);
+    kept.game.set_name(models[5], "a").unwrap();
+    kept.land();
+    kept.refresh();
+    kept.assert_as_rebuilt();
+}
+
+#[test]
+fn a_row_is_found_by_the_way_down_to_it() {
+    let (dom, [workspace, _, map, rocks, ..]) = place();
+    let kept = Kept::new(dom, FolderColors::default());
+    let ids: Vec<SharedString> = [workspace, map, rocks].map(item_id).to_vec();
+    assert_eq!(kept.explorer.path(rocks), Some(ids));
+    assert_eq!(kept.explorer.item(rocks).unwrap().label.as_ref(), "Rocks");
+    assert!(kept.explorer.has(rocks));
+    assert!(!kept.explorer.has(Ref::new(9_999)));
+    assert!(kept.explorer.path(Ref::new(9_999)).is_none());
 }

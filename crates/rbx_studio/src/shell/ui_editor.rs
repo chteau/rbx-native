@@ -387,13 +387,8 @@ impl Shell {
         // A fresh visit sets the docks aside again.
         self.ui.unhidden.clear();
         let items = self.explorer_items();
-        let selected = self
-            .selected()
-            .and_then(|reference| self.explorer.item(reference));
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            tree.set_selected_item(selected.as_ref(), cx);
-        });
+        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.point_tree_at(self.selected(), cx);
     }
 
     /// Puts the screen the selection is in on the canvas, a

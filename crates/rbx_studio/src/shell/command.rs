@@ -83,9 +83,9 @@ impl Shell {
     /// whatever else was selected. Shared with `shell::keys`, which selects a
     /// freshly inserted instance the same way.
     pub(super) fn select(&mut self, reference: Ref, cx: &mut Context<Self>) {
-        let Some(item) = self.explorer.item(reference) else {
+        if !self.explorer.has(reference) {
             return;
-        };
+        }
         // `set_selected_item` notifies the tree-change observer that mirrors
         // it into `self.selection` (`Shell::sync_selection`), but only once
         // GPUI gets around to flushing it, soon enough after a real click,
@@ -99,14 +99,8 @@ impl Shell {
         // Real Studio's "expand hierarchy when selecting": with it off, a
         // selection highlights without opening the branch it lives in (see
         // `shell::explorer_edit::picker`).
-        let expand = self.expand_on_select();
-        let tree = self.tree.clone();
-        tree.update(cx, |tree, cx| {
-            tree.set_selected_item(Some(&item), cx);
-            if expand {
-                tree.reveal_item(&item.id, ScrollStrategy::Center, cx);
-            }
-        });
+        self.point_tree_at(Some(reference), cx);
+        self.reveal_row(reference, cx);
         self.range_anchor = Some(reference);
         if self.selection.set(Some(reference)) {
             self.selection_changed(cx);
@@ -125,6 +119,35 @@ impl Shell {
         }
     }
 
+    /// Sets the selection to `kept` as a whole, every entry of a
+    /// multi-selection that an undo, redo or rebuild left standing, in its
+    /// order, with the first as the Explorer's row, rather than collapsing
+    /// it to its anchor the way [`Shell::select`] would.
+    pub(super) fn reselect(&mut self, kept: Vec<Ref>, cx: &mut Context<Self>) {
+        let anchor = kept.first().copied();
+        self.point_tree_at(anchor, cx);
+        if let Some(anchor) = anchor {
+            self.reveal_row(anchor, cx);
+        }
+        if self.selection.replace(kept) {
+            self.selection_changed(cx);
+        }
+    }
+
+    /// Scrolls `reference`'s row into view, unless "expand hierarchy when
+    /// selecting" is off.
+    fn reveal_row(&mut self, reference: Ref, cx: &mut Context<Self>) {
+        if !self.expand_on_select() {
+            return;
+        }
+        let id = explorer::item_id(reference);
+        self.tree.update(cx, |tree, _| {
+            if let Some(at) = tree.index_of(&id) {
+                tree.scroll_to_item(at, ScrollStrategy::Center);
+            }
+        });
+    }
+
     /// `Shift`/`Ctrl`/`Cmd`-click in the viewport: toggles one more top-level
     /// object into or out of the selection instead of replacing it the way
     /// [`Shell::select`] does. The Explorer's `TreeState` can track only one
@@ -134,33 +157,13 @@ impl Shell {
     /// the outline, the gizmo and the Explorer's own highlight (see
     /// `shell::panels::instance_tree`) all read that directly rather than the
     /// tree's idea of "selected".
-    /// Sets the selection to `kept` as a whole, every entry of a
-    /// multi-selection that an undo, redo or rebuild left standing, in its
-    /// order, with the first as the Explorer's row, rather than collapsing
-    /// it to its anchor the way [`Shell::select`] would.
-    pub(super) fn reselect(&mut self, kept: Vec<Ref>, cx: &mut Context<Self>) {
-        let anchor = kept.first().and_then(|&r| self.explorer.item(r));
-        let expand = self.expand_on_select();
-        let tree = self.tree.clone();
-        tree.update(cx, |tree, cx| {
-            tree.set_selected_item(anchor.as_ref(), cx);
-            if let Some(anchor) = anchor.as_ref().filter(|_| expand) {
-                tree.reveal_item(&anchor.id, ScrollStrategy::Center, cx);
-            }
-        });
-        if self.selection.replace(kept) {
-            self.selection_changed(cx);
-        }
-    }
-
     pub(super) fn extend_selection(&mut self, reference: Ref, cx: &mut Context<Self>) {
         self.selection.toggle(reference);
 
-        let anchor = self.selection.get().and_then(|r| self.explorer.item(r));
+        self.point_tree_at(self.selection.get(), cx);
         let toggled = explorer::item_id(reference);
         let tree = self.tree.clone();
         tree.update(cx, |tree, cx| {
-            tree.set_selected_item(anchor.as_ref(), cx);
             // The cursor stays on the row just toggled, not on the anchor:
             // `Ctrl`+Space toggling a row off must not move focus away.
             if let Some(ix) = tree.index_of(&toggled) {
@@ -197,17 +200,17 @@ impl Shell {
         } else {
             Vec::new()
         };
-        for reference in super::selection::range(&visible, anchor, clicked) {
-            if !kept.contains(&reference) {
-                kept.push(reference);
-            }
-        }
+        let mut held: HashSet<Ref> = kept.iter().copied().collect();
+        kept.extend(
+            super::selection::range(&visible, anchor, clicked)
+                .into_iter()
+                .filter(|&reference| held.insert(reference)),
+        );
 
-        let first = kept.first().and_then(|&r| self.explorer.item(r));
+        self.point_tree_at(kept.first().copied(), cx);
         let clicked = explorer::item_id(clicked);
         let tree = self.tree.clone();
         tree.update(cx, |tree, cx| {
-            tree.set_selected_item(first.as_ref(), cx);
             if let Some(ix) = tree.index_of(&clicked) {
                 tree.set_focused_index(Some(ix), cx);
             }
@@ -226,8 +229,8 @@ impl Shell {
     /// produced, patched instance by instance (see
     /// [`Shell::reflect_changes`]); there is no script-shaped fallback.
     pub(super) fn rebuild_after_script(&mut self, cx: &mut Context<Self>) {
-        self.rebuild_explorer(cx);
         let changes = self.dom.take_changes();
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         // See `shell::history`: pairs this run's log with the snapshot
         // `push_history` took before it, so undoing it reflects the same log
@@ -262,6 +265,9 @@ impl Shell {
         if self.live_shown() || self.local_run_shown() || SHOWN.replace(generation) == generation {
             return;
         }
+        // These are no log: whatever one still owes the rows is read first,
+        // or this would pass for it.
+        self.sync_explorer(&[], cx);
         let changes = super::local_run::editable_bindings(&self.dom);
         self.reflect_changes(&changes, cx);
     }
@@ -281,6 +287,9 @@ impl Shell {
             self.local_run_reflect(changes, cx);
             return;
         }
+        // Most callers have done this already, before they moved the
+        // selection onto a new row, and it costs nothing twice.
+        self.sync_explorer(changes, cx);
         self.plugins_dom_changed(changes, cx);
         if touches_place(&self.dom, changes) {
             self.recovery.changed();
@@ -290,9 +299,11 @@ impl Shell {
         let mut refresh = refresh_for(changes, &self.covered);
         // A selected model's own properties, its `WorldPivot`, its
         // `PrimaryPart`: say where its pivot, and so its handles, stand.
+        // Looked up in a set: a move of thousands of selected parts logs as
+        // many changes, and each would go through the whole selection.
+        let selected: HashSet<Ref> = self.selected_all().iter().copied().collect();
         refresh.targets |= changes.iter().any(|change| {
-            matches!(change, Change::Property { referent, .. }
-                if self.selected_all().contains(referent))
+            matches!(change, Change::Property { referent, .. } if selected.contains(referent))
         });
         // The instances the log names, not the tree: a drag reflects a
         // change every mouse move, and copying the whole place per move
@@ -334,7 +345,6 @@ impl Shell {
         // from the selection, another selection: its outline, its gizmo and
         // its Properties rows are all read off its class. Checked here, so a
         // change, its undo and its redo all come through it.
-        let selected = self.selected_all();
         let class_changed = changes
             .iter()
             .any(|change| matches!(change, Change::Class(referent) if selected.contains(referent)));
@@ -354,10 +364,11 @@ impl Shell {
         self.forward_to_sync(cx);
     }
 
-    /// Rebuilds the Explorer's rows from the current `self.dom`, keeping the
-    /// selection when its referent still resolves. Shared with the
-    /// Properties panel's own edit path (see `shell::edit`), since renaming
-    /// an instance moves its row the same way a script's rename would.
+    /// Builds every one of the Explorer's rows again from the current
+    /// `self.dom`, keeping the selection when its referent still resolves.
+    /// For a DOM that was swapped for another, or folder colours that
+    /// changed; an edit goes through [`Shell::sync_explorer`], which costs
+    /// what it changed.
     pub(super) fn rebuild_explorer(&mut self, cx: &mut Context<Self>) {
         let explorer =
             Explorer::from_dom(&self.dom, self.icon_pack, &self.folder_colors, &self.path);
@@ -368,21 +379,14 @@ impl Shell {
         let all = explorer::ServiceOverrides::new();
         explorer::expanded_ids(&self.explorer.items(true, &all), &mut open);
         explorer::reopen(&explorer.items(true, &all), &open);
-        // A rename, reparent or destroy can invalidate the selection; kept
-        // only if its referent still resolves in the rebuilt tree.
-        let kept = self
-            .selected()
-            .filter(|reference| self.dom.get(*reference).is_some());
-        let preselected = kept.and_then(|reference| explorer.item(reference));
-
         self.explorer = Rc::new(explorer);
         self.explorer_lag.clear();
         self.refresh_explorer_icons(cx);
         let items = self.explorer_items();
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            tree.set_selected_item(preselected.as_ref(), cx);
-        });
+        // Observers hear of both at once, never of the rows with nothing
+        // selected in between.
+        self.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+        self.reselect_row(cx);
     }
 }
 

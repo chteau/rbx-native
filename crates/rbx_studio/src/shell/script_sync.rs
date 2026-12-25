@@ -391,7 +391,7 @@ impl Shell {
         }
 
         let log = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&log, cx);
         self.reflect_changes(&log, cx);
         self.sync.applying = false;
         self.record_history_change(log);

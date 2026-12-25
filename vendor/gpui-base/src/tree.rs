@@ -364,7 +364,56 @@ impl TreeState {
         }
     }
 
+    /// rbx-native addition: expands every row above the item at the end of
+    /// `path`, its ids from the root down, so that the item has a row. For a
+    /// caller that knows the way: finding it here goes through the children
+    /// of every row. The path may start above the tree's roots (a tree that
+    /// shows only part of what the caller holds); nothing is expanded when
+    /// it leads nowhere.
+    pub fn open_path(&mut self, path: &[SharedString], cx: &mut Context<Self>) {
+        let Some(target) = path.last() else {
+            return;
+        };
+        if self.index_of(target).is_some() {
+            return;
+        }
+        let Some((at, root)) = self
+            .entries
+            .iter()
+            .filter(|entry| entry.is_root())
+            .find_map(|entry| {
+                let at = path.iter().position(|id| *id == entry.item.id)?;
+                Some((at, entry.item.clone()))
+            })
+        else {
+            return;
+        };
+        let mut way = vec![root];
+        for id in &path[at + 1..] {
+            let Some(next) = way
+                .last()
+                .and_then(|item| item.children.iter().find(|child| child.id == *id).cloned())
+            else {
+                return;
+            };
+            way.push(next);
+        }
+        way.pop();
+        for item in way {
+            if !item.is_expanded() {
+                item.state.borrow_mut().expanded = true;
+                cx.emit(TreeEvent::Expanded(item.id.clone()));
+            }
+        }
+        self.rebuild_entries();
+    }
+
     fn expand_ancestors(&mut self, target_id: SharedString, cx: &mut Context<Self>) {
+        // rbx-native addition: a row on show has nothing shut above it, and
+        // looking for its ancestors goes through every item in the tree.
+        if self.index_of(&target_id).is_some() {
+            return;
+        }
         let ancestors = self
             .entries
             .iter()
@@ -781,6 +830,28 @@ mod tests {
                 state.selected_item().map(|item| item.id.as_str()),
                 Some("src/ui/tree.rs")
             );
+        });
+    }
+
+    #[gpui::test]
+    fn a_path_opens_the_way_to_its_item_and_a_wrong_one_opens_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let leaf = TreeItem::new("leaf", "Leaf");
+        let branch = TreeItem::new("branch", "Branch").child(leaf);
+        let root = TreeItem::new("root", "Root").child(branch);
+        let state = cx.new(|cx| TreeState::new(cx).items(vec![root.clone()]));
+        let path = |ids: &[&'static str]| -> Vec<SharedString> {
+            ids.iter().map(|&id| id.into()).collect()
+        };
+
+        state.update(cx, |state, cx| {
+            state.open_path(&path(&["root", "branch", "gone"]), cx);
+            assert_eq!(state.entries.len(), 1);
+            assert!(!root.is_expanded());
+            // A path may start above what the tree shows.
+            state.open_path(&path(&["place", "root", "branch", "leaf"]), cx);
+            assert_eq!(state.entries.len(), 3);
         });
     }
 

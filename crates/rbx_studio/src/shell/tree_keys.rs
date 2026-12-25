@@ -314,10 +314,9 @@ impl Shell {
             from,
         );
         let range = super::selection::range(&visible, anchor, to);
-        let first = range.first().and_then(|&r| self.explorer.item(r));
+        self.point_tree_at(range.first().copied(), cx);
         let changed = self.selection.replace(range);
         self.tree.update(cx, |tree, cx| {
-            tree.set_selected_item(first.as_ref(), cx);
             tree.set_focused_index(Some(target), cx);
             tree.scroll_to_item(target, gpui_kit::ScrollStrategy::Center);
         });
