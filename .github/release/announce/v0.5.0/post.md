@@ -1,20 +1,22 @@
-The biggest update so far: two new tabs, and a lot of work on lag.
+**You can make 3D models and VFX right in the editor now.** Two new tabs, both in beta, turn them on in Settings › Beta features
 
-**Make 3D models, no Blender needed** (beta)
-Start from a dragon, a fox, a cottage or a plain box. Add shapes, push faces, paint. Give it bones and animate it right in the editor.
+**3D Modeling**
+- No Blender needed. Start from a dragon, a fox, a cottage or just a box, add shapes, push faces, paint
+- Give it bones and animate it in the Animation Editor, nothing to upload
 
-**Make effects** (beta)
-17 effects to open and take apart, from a muzzle flash to a whole supernova cutscene. They save as normal instances and one ModuleScript.
-Turn both on in Settings › Beta features.
+**VFX Editor**
+- 17 effects to open and take apart, from a muzzle flash to a full supernova cutscene 💀
+- It saves as normal instances and one ModuleScript, so your game needs nothing from RbxNative
 
-**Much smoother**
-Our heaviest test place draws about 4 times faster in Play, and editing big places doesn't lag any more. Low quality levels are a lot lighter on weak graphics cards.
+**Lag**
+- My heaviest test place went from 12 to 55 frames a second in Play
+- Moving a part in a huge map used to hang for 170 ms, now it's a few
+- Quality levels 1 to 3 are way lighter on weak graphics cards
 
-**Closer to Studio**
-Ragdolls, avatars, particles, text, neon, dawn, dusk and night, and over a thousand small script answers checked one by one against the real thing.
+**The rest**
+- Ragdolls, avatars, particles, text, neon, dawn, dusk and night look and act a lot closer to real studio
+- Over a thousand small script answers checked one by one against studio
+- The top bar and the Output are laid out like studio's new UI
+- AI assistants can model, animate and make effects over MCP, and look at what they made
 
-**For AI assistants**
-They can now model, animate and make effects through MCP, and look at what they made.
-
-**We need your bug reports!**
-Most of the speed work was measured on a Mac, so if you're on Linux or Windows, tell us how it runs. Huge fights can still drop frames, and pressing Play on a big place still hitches for a moment. Say what PC you have and what you were doing: <https://github.com/chteau/rbx-native/issues>
+**I need your bug reports!!** I measured most of the speed stuff on a Mac, so if you're on Linux or Windows tell me how it runs. Huge fights can still drop frames, and Play still hitches for a second on big places. Tell me your PC and what you were doing: <https://github.com/chteau/rbx-native/issues>
