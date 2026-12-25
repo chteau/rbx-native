@@ -5,7 +5,7 @@
 - Give it bones and animate it in the Animation Editor, nothing to upload
 
 **VFX Editor**
-- 17 effects to open and take apart, from a muzzle flash to a full supernova cutscene 💀
+- 17 effects to open and take apart, from a muzzle flash to a full supernova cutscene
 - It saves as normal instances and one ModuleScript, so your game needs nothing from RbxNative
 
 **Lag**
