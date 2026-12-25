@@ -382,9 +382,7 @@ fn main() {
     // instead of the top, which a small GPU may not even fit.
     auto_level::load();
     rbx_viewer::prefer_level(match quality {
-        rbx_viewer::QualityLevel::Automatic => {
-            rbx_viewer::QualityLevel::Level(auto_level::get())
-        }
+        rbx_viewer::QualityLevel::Automatic => rbx_viewer::QualityLevel::Level(auto_level::get()),
         pinned => pinned,
     });
 

@@ -1683,11 +1683,13 @@ fn run(
         }
         // A session each: one test's load moves the prediction radius the
         // next one would start with (PredictionRadius burns it to nothing).
-        runs.extend(
-            authority
-                .into_iter()
-                .map(|name| (vec![name], PASSES, false)),
-        );
+        for name in authority {
+            if name == PASSES_APART {
+                runs.extend(passes_apart().map(|n| (vec![name.clone()], n, false)));
+            } else {
+                runs.push((vec![name], PASSES, false));
+            }
+        }
         let handles: Vec<_> = runs
             .into_iter()
             .map(|(group, passes, paced)| {
@@ -1700,14 +1702,19 @@ fn run(
                     .map_err(|err| err.to_string())
             })
             .collect();
-        let mut out = BTreeMap::new();
+        let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for handle in handles {
             let ran = handle?
                 .join()
                 .map_err(|_| "a conformance server panicked".to_owned())?;
-            out.extend(ran?);
+            for (name, passes) in ran? {
+                out.entry(name).or_default().extend(passes);
+            }
         }
-        Ok(out)
+        Ok(out
+            .into_iter()
+            .map(|(name, passes)| (name, aggregate(&passes).0))
+            .collect())
     })
 }
 
@@ -1838,6 +1845,20 @@ impl rbx_assets::AssetFetcher for Fixtures {
 
 const OFFLINE_THUMB: &[u8] = include_bytes!("../conformance/assets/thumb-150.png");
 
+/// The test whose passes get a session each: it waits on `os.clock`, close to
+/// four minutes a pass whatever the machine, so one after another they were
+/// most of the time the whole workspace's tests took.
+const PASSES_APART: &str = "PredictionRadius";
+
+/// How [`PASSES`] are dealt over sessions run side by side. It burns a core
+/// through part of a pass and measures by the clock meanwhile, so they take
+/// half the machine at most.
+fn passes_apart() -> impl Iterator<Item = u32> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let sessions = (cores as u32 / 2).clamp(1, PASSES);
+    (0..sessions).map(move |i| PASSES / sessions + u32::from(i < PASSES % sessions))
+}
+
 /// How long a session gets in real time, whatever game time it has reached:
 /// some tests wait on `os.clock` (`PredictionRadius` close to four minutes a
 /// pass), and a fast machine steps through hours of game time meanwhile.
@@ -1850,7 +1871,7 @@ fn run_session(
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
     script_paced: bool,
     network: crate::link::Network,
-) -> Result<BTreeMap<String, Value>, String> {
+) -> Result<BTreeMap<String, Vec<Value>>, String> {
     let mut dom = bare_place();
     add_to(&mut dom, passes, only);
     dom.take_changes();
@@ -1908,10 +1929,7 @@ fn run_session(
             }
         }
         if lines.iter().any(|l| l == DONE) {
-            return Ok(parse(&lines)
-                .into_iter()
-                .map(|(name, passes)| (name, aggregate(&passes).0))
-                .collect());
+            return Ok(parse(&lines));
         }
     }
     Err(format!(
