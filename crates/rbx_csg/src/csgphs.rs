@@ -115,13 +115,23 @@ pub(crate) fn points(solid: &Solid) -> Vec<DVec3> {
         .collect()
 }
 
-/// The blob for hulls already made, each coded from its first triangle.
+/// The blob for hulls already made, each coded from its first triangle. One
+/// that isn't closed can't be, and goes in as the box round it.
 pub fn encode_shapes(shapes: &[Shape], fidelity: Fidelity) -> Vec<u8> {
     let mut bits = BitWriter::default();
     let mut vertices = Vec::new();
     let (mut most_vertices, mut most_triangles, mut triangles) = (0, 0, 0);
     for shape in shapes {
-        let order = encode_hull(&shape.triangles, &mut bits);
+        let boxed;
+        let (shape, (order, symbols)) = match encode_hull(&shape.triangles) {
+            Some(coded) => (shape, coded),
+            None => {
+                boxed = box_round(shape);
+                let coded = encode_hull(&boxed.triangles).expect("a box is closed");
+                (&boxed, coded)
+            }
+        };
+        symbols.into_iter().for_each(|symbol| bits.push(symbol));
         vertices.extend(order.iter().map(|&i| shape.vertices[i as usize]));
         most_vertices = most_vertices.max(order.len());
         most_triangles = most_triangles.max(shape.triangles.len());
@@ -165,6 +175,32 @@ pub fn encode_shapes(shapes: &[Shape], fidelity: Fidelity) -> Vec<u8> {
     out.extend([fidelity.code(), 0]);
     out.extend(zstd_frame(&raw));
     out
+}
+
+fn box_round(shape: &Shape) -> Shape {
+    let mut sides = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+    for vertex in &shape.vertices {
+        for (axis, &at) in vertex.iter().enumerate() {
+            sides[0][axis] = sides[0][axis].min(at);
+            sides[1][axis] = sides[1][axis].max(at);
+        }
+    }
+    let corner = |i: usize| std::array::from_fn(|axis| sides[i >> axis & 1][axis]);
+    let faces = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    Shape {
+        vertices: (0..8).map(corner).collect(),
+        triangles: faces
+            .iter()
+            .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]])
+            .collect(),
+    }
 }
 
 /// `raw` as one zstd frame of stored blocks that declares its size up
@@ -395,8 +431,10 @@ impl<'a> BitReader<'a> {
 /// gate `a -> x`), L when `x` precedes `a` (`a` leaves, gate `x -> b`), E
 /// when it closes a 3-vertex loop, and S otherwise: the loop splits at `x`,
 /// the `b .. x` side walked first from `x -> b`, then the `x .. a` side
-/// from `a -> x`. Returns the vertices in the order the walk numbers them.
-fn encode_hull(triangles: &[[u32; 3]], bits: &mut BitWriter) -> Vec<u32> {
+/// from `a -> x`. Returns the vertices in the order the walk numbers them
+/// and its symbols, or `None` when the triangles aren't one closed hull.
+fn encode_hull(triangles: &[[u32; 3]]) -> Option<(Vec<u32>, Vec<Symbol>)> {
+    let mut symbols = Vec::new();
     let tip: std::collections::HashMap<(u32, u32), u32> = triangles
         .iter()
         .flat_map(|&[a, b, c]| [((a, b), c), ((b, c), a), ((c, a), b)])
@@ -409,29 +447,31 @@ fn encode_hull(triangles: &[[u32; 3]], bits: &mut BitWriter) -> Vec<u32> {
         loop {
             let n = ring.len();
             let (a, b) = (ring[gate % n], ring[(gate + 1) % n]);
-            let Some(&x) = tip.get(&(a, b)) else {
-                return order;
-            };
+            let &x = tip.get(&(a, b))?;
+            // Each step is one triangle: more, and it goes in circles.
+            if symbols.len() + 1 == triangles.len() {
+                return None;
+            }
             if seen.insert(x) {
-                bits.push(Symbol::C);
+                symbols.push(Symbol::C);
                 order.push(x);
                 ring.insert(gate % n + 1, x);
                 gate = gate % n + 1;
             } else if n == 3 {
-                bits.push(Symbol::E);
+                symbols.push(Symbol::E);
                 break;
             } else if x == ring[(gate + 2) % n] {
-                bits.push(Symbol::R);
+                symbols.push(Symbol::R);
                 ring.remove((gate + 1) % n);
                 gate = ring.iter().position(|&v| v == a).unwrap_or(0);
             } else if x == ring[(gate + n - 1) % n] {
-                bits.push(Symbol::L);
+                symbols.push(Symbol::L);
                 ring.remove(gate % n);
                 gate = ring.iter().position(|&v| v == x).unwrap_or(0);
             } else {
-                bits.push(Symbol::S);
+                symbols.push(Symbol::S);
                 ring.rotate_left(gate % n);
-                let k = ring.iter().position(|&v| v == x).unwrap_or(2);
+                let k = ring.iter().position(|&v| v == x)?;
                 let right = ring[1..=k].to_vec();
                 let mut left = ring[k..].to_vec();
                 left.push(a);
@@ -443,7 +483,7 @@ fn encode_hull(triangles: &[[u32; 3]], bits: &mut BitWriter) -> Vec<u32> {
             }
         }
     }
-    order
+    (symbols.len() + 1 == triangles.len()).then_some((order, symbols))
 }
 
 /// The triangles [`encode_hull`]'s symbols stand for, over the vertex
