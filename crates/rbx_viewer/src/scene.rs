@@ -3,6 +3,7 @@
 mod adornment;
 mod beam;
 mod bounds;
+mod canvases;
 mod effects;
 mod filemesh;
 mod gui;
@@ -44,6 +45,7 @@ pub(crate) use effects::EffectKind;
 #[cfg(test)]
 pub(crate) use beam::Curve;
 pub(crate) use bounds::{of_box, of_part, Bounds};
+use canvases::Canvases;
 pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
 pub(crate) use filemesh::{
@@ -339,7 +341,7 @@ pub(crate) struct Scene {
     /// The roots drawing is limited to, if any, see `scene::isolation`.
     isolation: Option<Isolation>,
     /// Every placeable `BillboardGui`/`SurfaceGui`; see [`Scene::gui_spaces`].
-    gui_spaces: Vec<SpaceGui>,
+    gui_spaces: Canvases,
     union_plan: union::Plan,
     /// Mesh parts a patch could not draw from what is resolved though their
     /// mesh is: what they want has to be made first, see [`Scene::join`].
@@ -418,7 +420,7 @@ impl Scene {
             effect_candidates: Default::default(),
             gui,
             isolation: None,
-            gui_spaces: Vec::new(),
+            gui_spaces: Canvases::default(),
             union_plan,
             owed: FastSet::default(),
             unions_resolved: union::Merged::default(),
@@ -433,7 +435,12 @@ impl Scene {
             parts: &scene.parts,
             standing: &scene.standing,
         };
-        scene.gui_spaces = gui::plan_space(dom, database, &placements, &mut scene.materials);
+        scene.gui_spaces = Canvases::of(gui::plan_space(
+            dom,
+            database,
+            &placements,
+            &mut scene.materials,
+        ));
         // A beam resolves its own attachment chain straight off the DOM
         // instead (see `scene::beam::attachment`), so it needs no placement.
         scene.beams = beam::plan(dom, database);
@@ -579,7 +586,7 @@ impl Scene {
         for screen in &self.gui {
             screen.assets(&mut references);
         }
-        for gui in &self.gui_spaces {
+        for gui in self.gui_spaces.iter() {
             gui.assets(&mut references);
         }
         // A script's `EditableImage` the renderer uploads from memory.
@@ -599,7 +606,7 @@ impl Scene {
         for screen in &self.gui {
             screen.fonts(&mut faces);
         }
-        for gui in &self.gui_spaces {
+        for gui in self.gui_spaces.iter() {
             gui.fonts(&mut faces);
         }
         faces
@@ -638,7 +645,7 @@ impl Scene {
         for screen in &mut self.gui {
             screen.viewports(&mut reslot);
         }
-        for gui in &mut self.gui_spaces {
+        for gui in self.gui_spaces.iter_mut() {
             gui.viewports(&mut reslot);
         }
     }
@@ -647,7 +654,7 @@ impl Scene {
         for screen in &mut self.gui {
             screen.viewports(apply);
         }
-        for gui in &mut self.gui_spaces {
+        for gui in self.gui_spaces.iter_mut() {
             gui.viewports(apply);
         }
     }

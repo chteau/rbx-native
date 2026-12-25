@@ -3,7 +3,7 @@
 
 use crate::hash::FastMap;
 use glam::{Mat4, Quat, Vec3};
-use rbx_dom::{UDim, UDim2, Vector2Data, Vector3Data, WeakDom};
+use rbx_dom::{UDim, UDim2, Variant, Vector2Data, Vector3Data, WeakDom};
 
 use super::*;
 use crate::scene::gui::resolve_canvas;

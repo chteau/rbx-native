@@ -711,127 +711,10 @@ impl Scene {
         true
     }
 
-    /// Re-reads every placeable `BillboardGui`/`SurfaceGui` from `dom`,
-    /// measured against the parts as this scene now draws them, the way
-    /// [`Scene::from_dom`] did. The whole list, for the same reason
-    /// [`Scene::replan_effect`] re-reads a whole effect list: paint order is
-    /// tree order, and a canvas re-placed on its own would lose its place in
-    /// it.
-    pub(crate) fn replan_gui_spaces(&mut self, dom: &WeakDom, database: &ReflectionDatabase) {
-        let placements = super::Standings {
-            parts: &self.parts,
-            standing: &self.standing,
-        };
-        self.gui_spaces = super::gui::plan_space(dom, database, &placements, &mut self.materials);
-        self.sweep_effects(&|at| dom.parent(at));
-    }
-
-    /// Re-plans the canvases `roots` alone, as [`Scene::replan_gui_roots`]
-    /// does the trees: planned again in place, taken out, or put where tree
-    /// order has one that is newly placeable or in `placed`. A root that was
-    /// not listed and still is not costs nothing, a disabled name tag on a
-    /// moving part being the usual one.
-    pub(crate) fn replan_gui_space_roots(
-        &mut self,
-        dom: &WeakDom,
-        database: &ReflectionDatabase,
-        roots: &[Ref],
-        placed: &FastSet<Ref>,
-        links: bool,
-    ) -> bool {
-        let placements = super::Standings {
-            parts: &self.parts,
-            standing: &self.standing,
-        };
-        let mut budget = MOST_PLACED;
-        for &root in roots {
-            let planned = super::gui::plan_space_one(
-                dom,
-                database,
-                &placements,
-                &mut self.materials,
-                root,
-                links,
-            );
-            let at = self.gui_spaces.iter().position(|gui| gui.referent == root);
-            match (at, planned) {
-                (Some(index), Some(gui)) if !placed.contains(&root) => self.gui_spaces[index] = gui,
-                (at, planned) => {
-                    if let Some(index) = at {
-                        self.gui_spaces.remove(index);
-                    }
-                    let Some(gui) = planned else {
-                        continue;
-                    };
-                    if budget == 0
-                        || !super::order::insert(dom, &mut self.gui_spaces, |g| g.referent, gui)
-                    {
-                        return false;
-                    }
-                    budget -= 1;
-                }
-            }
-        }
-        self.sweep_effects(&|at| dom.parent(at));
-        true
-    }
-
-    /// The listed canvases among `canvases` hung again off what they hang
-    /// from, where only that moved (see `gui::placed_again`); the rest are
-    /// handed back for a re-plan.
-    pub(crate) fn rehang_gui_spaces(
-        &mut self,
-        dom: &WeakDom,
-        database: &ReflectionDatabase,
-        canvases: &[Ref],
-        links: bool,
-    ) -> Vec<Ref> {
-        let placements = super::Standings {
-            parts: &self.parts,
-            standing: &self.standing,
-        };
-        let mut again = Vec::new();
-        for &canvas in canvases {
-            let gui = self
-                .gui_spaces
-                .iter_mut()
-                .find(|gui| gui.referent == canvas);
-            let anchor = (gui.as_deref())
-                .and_then(|gui| super::gui::placed_again(dom, database, &placements, gui, links));
-            match (gui, anchor) {
-                (Some(gui), Some(anchor)) => gui.anchor = anchor,
-                _ => again.push(canvas),
-            }
-        }
-        again
-    }
-
     /// Every tree and every canvas this scene lists.
     pub(crate) fn gui_roots(&self) -> impl Iterator<Item = Ref> + '_ {
         (self.gui.iter().map(|screen| screen.referent))
             .chain(self.gui_spaces.iter().map(|gui| gui.referent))
-    }
-
-    /// The `BillboardGui`/`SurfaceGui` canvases this scene placed that hang
-    /// off `referent`: through `Adornee`, which can name a part anywhere,
-    /// not only the container's parent, or a model holding it (a canvas
-    /// on a model hangs off the middle of its parts).
-    pub(crate) fn adorning(&self, dom: &WeakDom, referent: Ref) -> Vec<Ref> {
-        let mut found = Vec::new();
-        if self.gui_spaces.is_empty() {
-            return found;
-        }
-        let mut at = Some(referent);
-        while let Some(here) = at {
-            found.extend(
-                self.gui_spaces
-                    .iter()
-                    .filter(|gui| gui.adornee == here)
-                    .map(|gui| gui.referent),
-            );
-            at = dom.parent(here);
-        }
-        found
     }
 }
 
@@ -839,7 +722,7 @@ impl Scene {
 /// list is planned whole instead: each reads a dozen places off the DOM,
 /// and a place under a parent of a hundred thousand children is a scan of
 /// them.
-const MOST_PLACED: usize = 32;
+pub(super) const MOST_PLACED: usize = 32;
 
 /// The same box [`Scene::from_dom`] computes: every instance's own box as
 /// the DOM lists it, suppressed or not, but not a failed union's recovered

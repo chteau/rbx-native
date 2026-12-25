@@ -12,18 +12,18 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use rbx_assets::AssetRef;
-use rbx_dom::{Instance, Ref, Variant, WeakDom};
+use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::plan::{
     collect_assets_of, collect_fonts_of, elements, flag, float, global_z_index, hides_contents,
-    layout_of, span, vector2, Group, Layout, Node,
+    layout_of, Group, Layout, Node,
 };
 use super::style::Styled;
 use crate::fonts::Face;
-use crate::scene::beam::{world_cframe, ParentMap};
 use crate::scene::Catalog;
 use crate::scene::Placements;
+use hook::{Hanging, Hook};
 
 const BILLBOARD_CLASS: &str = "BillboardGui";
 const SURFACE_CLASS: &str = "SurfaceGui";
@@ -91,7 +91,7 @@ pub(crate) enum Anchor {
 pub(crate) struct SpaceGui {
     /// The `BillboardGui`/`SurfaceGui` itself.
     pub(crate) referent: Ref,
-    /// What the canvas hangs off (see [`adornee`]), so an edit that moves
+    /// What the canvas hangs off (see `Hook::adornee`), so an edit that moves
     /// that part knows to re-place the canvas, wherever in the tree the
     /// container itself sits.
     pub(crate) adornee: Ref,
@@ -107,6 +107,8 @@ pub(crate) struct SpaceGui {
     /// drawn at all. Infinite where the property means "no limit".
     pub(crate) max_distance: f32,
     pub(crate) anchor: Anchor,
+    /// What `anchor` was worked out from, see [`placed_again`].
+    hook: Hook,
     /// `ZIndexBehavior.Global`, which a `BillboardGui`/`SurfaceGui` carries
     /// like any other `LayerCollector`.
     pub(super) global_z_index: bool,
@@ -117,6 +119,16 @@ pub(crate) struct SpaceGui {
     /// only hung somewhere else, so a layout of the canvas stands for as
     /// long as its stamp does.
     pub(crate) stamp: u64,
+}
+
+/// Why [`plan`] lists no canvas for a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unlisted {
+    /// Switched off, hidden or painting nothing: only an edit to the
+    /// container or what is in it changes that, wherever it hangs.
+    Blank,
+    /// What it hangs off is not in the picture, or gives it no size.
+    Unplaced,
 }
 
 /// The next [`SpaceGui::stamp`].
@@ -163,14 +175,12 @@ pub(crate) fn plan(
 ) -> Vec<SpaceGui> {
     #[cfg(test)]
     super::plan::WHOLE_PLANS.set(super::plan::WHOLE_PLANS.get() + 1);
-    let parents = ParentMap::build(dom);
     let kinds = RefCell::new(HashMap::new());
     let styles = Styled::new(dom, database);
     let context = Context {
         dom,
         database,
         styles: &styles,
-        parents: &parents,
         placements,
         kinds: &kinds,
     };
@@ -182,8 +192,8 @@ pub(crate) fn plan(
 }
 
 /// The one canvas `root` as [`plan`] would list it, without walking the rest
-/// of the DOM: `None` where [`plan`] would not list it at all. `links` is
-/// whether the place holds any styling at all (see `Styled::for_tree`).
+/// of the DOM. `links` is whether the place holds any styling at all (see
+/// `Styled::for_tree`).
 pub(crate) fn plan_one(
     dom: &WeakDom,
     database: &ReflectionDatabase,
@@ -191,30 +201,28 @@ pub(crate) fn plan_one(
     materials: &mut Catalog,
     root: Ref,
     links: bool,
-) -> Option<SpaceGui> {
+) -> Result<SpaceGui, Unlisted> {
     let parent = dom.parent(root);
     let mut up = parent;
     while let Some(ancestor) = up {
-        if hides_contents(database, dom.get(ancestor)?) {
-            return None;
+        if (dom.get(ancestor)).is_none_or(|above| hides_contents(database, above)) {
+            return Err(Unlisted::Blank);
         }
         up = dom.parent(ancestor);
     }
-    let parents = ParentMap::build(dom);
     let kinds = RefCell::new(HashMap::new());
     let styles = Styled::for_tree(dom, database, root, links);
     let context = Context {
         dom,
         database,
         styles: &styles,
-        parents: &parents,
         placements,
         kinds: &kinds,
     };
-    let instance = dom.get(root)?;
+    let instance = dom.get(root).ok_or(Unlisted::Blank)?;
     let (billboard, surface) = kind_of(context, instance.class());
     if !(billboard || surface) {
-        return None;
+        return Err(Unlisted::Blank);
     }
     read(context, materials, instance, parent, billboard)
 }
@@ -226,7 +234,6 @@ struct Context<'a> {
     dom: &'a WeakDom,
     database: &'a ReflectionDatabase,
     styles: &'a Styled<'a>,
-    parents: &'a ParentMap<'a>,
     placements: &'a dyn Placements,
     /// Each class met so far, as `(billboard, surface)`: the walk asks the
     /// question of every instance in the place, and a superclass chain is
@@ -260,7 +267,7 @@ fn gather(
     }
     let (billboard, surface) = kind_of(context, instance.class());
     if billboard || surface {
-        if let Some(gui) = read(context, materials, instance, parent, billboard) {
+        if let Ok(gui) = read(context, materials, instance, parent, billboard) {
             into.push(gui);
         }
         // Neither nests inside the other, and the children are the GUI tree.
@@ -291,12 +298,13 @@ fn read(
     instance: &Instance,
     parent: Option<Ref>,
     billboard: bool,
-) -> Option<SpaceGui> {
+) -> Result<SpaceGui, Unlisted> {
     let properties = context.styles.properties_of(instance);
     if !flag(properties, "Enabled", true) {
-        return None;
+        return Err(Unlisted::Blank);
     }
-    let adornee = adornee(context.dom, properties, parent)?;
+    let hook = Hook::read(properties, billboard);
+    let adornee = (hook.adornee(context.dom, parent)).ok_or(Unlisted::Unplaced)?;
     let (roots, groups) = elements(
         context.dom,
         context.database,
@@ -307,15 +315,20 @@ fn read(
     // A tree that paints nothing is every `SurfaceGui` holding only
     // transparent text in practice; allocating it a canvas is pure waste.
     if !roots.iter().any(Node::paints) && !groups.iter().any(Group::paints) {
-        return None;
+        return Err(Unlisted::Blank);
     }
 
-    let (canvas, anchor) = hang(context, properties, adornee, billboard)?;
+    let scene = Hanging {
+        dom: context.dom,
+        database: context.database,
+        placements: context.placements,
+    };
+    let (canvas, anchor) = (hook.hang(scene, adornee)).ok_or(Unlisted::Unplaced)?;
     if canvas.iter().any(|axis| *axis < 1.0) {
-        return None;
+        return Err(Unlisted::Unplaced);
     }
 
-    Some(SpaceGui {
+    Ok(SpaceGui {
         referent: instance.referent(),
         adornee,
         canvas,
@@ -323,6 +336,7 @@ fn read(
         brightness: brightness(properties),
         max_distance: max_distance(properties, billboard),
         anchor,
+        hook,
         global_z_index: global_z_index(properties),
         list: layout_of(
             context.dom,
@@ -337,34 +351,26 @@ fn read(
 }
 
 /// Where `gui`, as planned, hangs now that what it hangs off was written
-/// to: its anchor read again, or `None` where more than that changed (what
-/// it hangs off, its canvas' size, the texels a surface's face is baked
-/// at), which only a new plan answers.
+/// to, or `None` where more than that changed (what it hangs off, its
+/// canvas' size, the texels a surface's face is baked at), which only a new
+/// plan answers. Nothing of the canvas is read from the DOM: a name tag on
+/// a moving character asks this every frame.
 pub(crate) fn placed_again(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     placements: &dyn Placements,
     gui: &SpaceGui,
-    links: bool,
 ) -> Option<Anchor> {
-    let instance = dom.get(gui.referent)?;
-    let parents = ParentMap::build(dom);
-    let kinds = RefCell::new(HashMap::new());
-    let styles = Styled::for_tree(dom, database, gui.referent, links);
-    let context = Context {
-        dom,
-        database,
-        styles: &styles,
-        parents: &parents,
-        placements,
-        kinds: &kinds,
-    };
-    let properties = styles.properties_of(instance);
-    if adornee(dom, properties, dom.parent(gui.referent)) != Some(gui.adornee) {
+    dom.get(gui.referent)?;
+    if gui.hook.adornee(dom, dom.parent(gui.referent)) != Some(gui.adornee) {
         return None;
     }
-    let billboard = matches!(gui.anchor, Anchor::Billboard { .. });
-    let (canvas, anchor) = hang(context, properties, gui.adornee, billboard)?;
+    let scene = Hanging {
+        dom,
+        database,
+        placements,
+    };
+    let (canvas, anchor) = gui.hook.hang(scene, gui.adornee)?;
     let same_face = match (anchor, gui.anchor) {
         (Anchor::Surface { corners }, Anchor::Surface { corners: was }) => {
             let sides = |c: [Vec3; 4]| [c[0].distance(c[1]), c[0].distance(c[3])];
@@ -373,44 +379,6 @@ pub(crate) fn placed_again(
         _ => true,
     };
     (canvas == gui.canvas && same_face).then_some(anchor)
-}
-
-/// The canvas' size and where it hangs off `adornee`.
-fn hang(
-    context: Context<'_>,
-    properties: &rbx_dom::Properties,
-    adornee: Ref,
-    billboard: bool,
-) -> Option<([f32; 2], Anchor)> {
-    Some(match billboard {
-        true => {
-            let size = span(properties, "Size");
-            let origin = origin(context, adornee)?;
-            let half = half_extents(context, adornee);
-            (
-                billboard_canvas(size),
-                Anchor::Billboard {
-                    origin,
-                    size: studs(size),
-                    pixels: pixels(size),
-                    view_offset: vector3(properties, "StudsOffset")
-                        + vector3(properties, "ExtentsOffset") * half,
-                    world_offset: vector3(properties, "StudsOffsetWorldSpace")
-                        + vector3(properties, "ExtentsOffsetWorldSpace") * half,
-                    size_offset: vector2(properties, "SizeOffset"),
-                },
-            )
-        }
-        false => {
-            let placement = context.placements.placement(adornee)?;
-            let face = face(properties);
-            let corners = face_corners(face, &placement, float(properties, "ZOffset", 0.0));
-            (
-                surface_canvas(properties, face_studs(&corners)),
-                Anchor::Surface { corners },
-            )
-        }
-    })
 }
 
 fn always_on_top(properties: &rbx_dom::Properties) -> bool {
@@ -454,82 +422,8 @@ fn max_distance(properties: &rbx_dom::Properties, billboard: bool) -> f32 {
     }
 }
 
-/// What the canvas hangs off: `Adornee` where it points at a live instance,
-/// the parent otherwise, Roblox's own rule is that the property *overrides*
-/// the parent rather than complementing it.
-pub(super) fn adornee(
-    dom: &WeakDom,
-    properties: &rbx_dom::Properties,
-    parent: Option<Ref>,
-) -> Option<Ref> {
-    match properties.get("Adornee") {
-        Some(&Variant::Ref(referent)) if dom.get(referent).is_some() => Some(referent),
-        _ => parent,
-    }
-}
-
-/// The world position a billboard hangs off: an `Attachment`'s resolved CFrame
-/// or a part's own centre.
-fn origin(context: Context<'_>, adornee: Ref) -> Option<Vec3> {
-    let instance = context.dom.get(adornee)?;
-    if context
-        .database
-        .is_subclass_of(instance.class(), ATTACHMENT_CLASS)
-    {
-        return world_cframe(context.dom, context.parents, adornee)
-            .map(|frame| frame.w_axis.truncate());
-    }
-    if let Some(placement) = context.placements.placement(adornee) {
-        return Some(placement.model.w_axis.truncate());
-    }
-    // A model (a nameplate hung straight off a character): the middle of
-    // its parts.
-    let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-    for part in crate::scene::descendants_of(context.dom, adornee) {
-        if let Some(placement) = context.placements.placement(part) {
-            let at = placement.model.w_axis.truncate();
-            low = low.min(at);
-            high = high.max(at);
-        }
-    }
-    (low.x <= high.x).then(|| (low + high) / 2.0)
-}
-
-/// Half the adornee's world bounding box, what `ExtentsOffset` and
-/// `ExtentsOffsetWorldSpace` count in: (0, 1, 0) is the adornee's top.
-/// Nothing for an attachment.
-fn half_extents(context: Context<'_>, adornee: Ref) -> Vec3 {
-    let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-    for part in crate::scene::descendants_of(context.dom, adornee) {
-        if let Some(placement) = context.placements.placement(part) {
-            // The matrix scales a unit cube to the part.
-            let m = placement.model;
-            let centre = m.w_axis.truncate();
-            let reach =
-                (m.x_axis.truncate().abs() + m.y_axis.truncate().abs() + m.z_axis.truncate().abs())
-                    / 2.0;
-            low = low.min(centre - reach);
-            high = high.max(centre + reach);
-            if part == adornee {
-                break;
-            }
-        }
-    }
-    if low.x <= high.x {
-        (high - low) / 2.0
-    } else {
-        Vec3::ZERO
-    }
-}
-
-fn vector3(properties: &rbx_dom::Properties, name: &str) -> Vec3 {
-    match properties.get(name) {
-        Some(Variant::Vector3(value)) => Vec3::new(value.x, value.y, value.z),
-        _ => Vec3::ZERO,
-    }
-}
-
 mod geometry;
+mod hook;
 
 pub(in crate::scene::gui) use geometry::{
     billboard_canvas, face, face_corners, face_studs, pixels, studs, surface_canvas,

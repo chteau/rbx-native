@@ -360,7 +360,8 @@ mod tests {
         }
 
         let placed = FastSet::default();
-        assert!(scene.replan_gui_space_roots(&dom, &database, &[tag], &placed, false));
+        let patched = scene.replan_gui_space_roots(&dom, &database, &[tag], &placed, false);
+        assert_eq!(patched, Some(true));
         assert_eq!(scene.gui_spaces.len(), 1);
         scene.replan_gui_spaces(&dom, &database);
         assert_eq!(scene.gui_spaces.len(), 1);

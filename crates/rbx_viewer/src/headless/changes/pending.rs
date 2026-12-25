@@ -367,24 +367,22 @@ impl Patcher<'_> {
         let hung = std::mem::take(&mut self.pending.hung);
         let mut rehung = false;
         if let Screens::None | Screens::Roots(_) = &self.pending.spaces {
-            let hung: Vec<Ref> = (hung.into_iter())
-                .filter(|canvas| !matches!(&self.pending.spaces, Screens::Roots(roots) if roots.contains(canvas)))
-                .collect();
-            let links = self.roles.any_styling();
-            let again = self
-                .loaded
-                .scene_mut()
-                .rehang_gui_spaces(dom, database, &hung, links);
-            rehung = again.len() < hung.len();
+            let spaces = &self.pending.spaces;
+            let hung = (hung.into_iter()).filter(
+                |canvas| !matches!(spaces, Screens::Roots(roots) if roots.contains(canvas)),
+            );
+            let scene = self.loaded.scene_mut();
+            let (any, again) = scene.rehang_gui_spaces(dom, database, hung);
+            rehung = any;
             for canvas in again {
                 self.pending.spaces.root(canvas);
             }
         }
         let spaces = std::mem::take(&mut self.pending.spaces);
-        let whole = match &spaces {
-            Screens::None => false,
-            Screens::All => true,
-            Screens::Roots(roots) => !self.loaded.scene_mut().replan_gui_space_roots(
+        let patched = match &spaces {
+            Screens::None => Some(false),
+            Screens::All => None,
+            Screens::Roots(roots) => self.loaded.scene_mut().replan_gui_space_roots(
                 dom,
                 database,
                 roots,
@@ -392,10 +390,11 @@ impl Patcher<'_> {
                 self.roles.any_styling(),
             ),
         };
-        if whole {
+        let spaces_changed = patched.unwrap_or_else(|| {
             self.loaded.scene_mut().replan_gui_spaces(dom, database);
-        }
-        if screens.owed() || spaces.owed() {
+            true
+        });
+        if screens.owed() || spaces_changed {
             // An `ImageLabel` the edit pointed at an image this session has
             // never seen, and a text object it gave a family this session has
             // never seen, both draw their fallback until the asset lands;
