@@ -8,7 +8,7 @@
 
 use glam::Vec3;
 
-use super::cull::{visible_runs, MainCull};
+use super::cull::MainCull;
 use super::geometry::Meshes;
 use super::instance::InstanceRaw;
 use super::slots::keyed::Keyed;
@@ -48,7 +48,7 @@ impl Shaped {
 
     /// Draws every batch, skipping whatever `cull` rules out before it ever
     /// costs a draw call: each batch is split into the maximal runs of
-    /// consecutive visible instances (see `super::cull::visible_runs`) and
+    /// consecutive visible instances (see `slots::Slots::visible_runs`) and
     /// only those are drawn, in the buffer's existing order, reordering it
     /// would break the per-instance slots [`Shaped::sync`] writes into.
     ///
@@ -64,10 +64,9 @@ impl Shaped {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            let runs = visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                cull.visible(center, radius)
-            });
+            let runs = batch
+                .slots
+                .visible_runs(|center, radius| cull.visible(center, radius));
             if runs.is_empty() {
                 continue;
             }

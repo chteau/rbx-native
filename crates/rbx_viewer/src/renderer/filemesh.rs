@@ -29,7 +29,7 @@ use glam::Vec3;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
-use super::cull::{visible_runs, Extents, MainCull, Sphere};
+use super::cull::{Extents, MainCull, Sphere};
 use super::instance::InstanceRaw;
 use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
@@ -358,7 +358,7 @@ impl FileMeshes {
     }
 
     /// Draws the opaque meshes `cull` lets through (all of them for
-    /// `None`), in the runs [`visible_runs`] splits each batch into. The
+    /// `None`), in the runs `Slots::visible_runs` splits each batch into. The
     /// caller must have the frame bind group ready at group 0; this switches
     /// pipelines itself (unlike `Shaped`, which piggybacks on the shape
     /// pass's already-bound one).
@@ -372,10 +372,9 @@ impl FileMeshes {
             geometry: &group.extra,
             instances: group.slots.buffer(),
             runs: match cull {
-                Some(cull) => visible_runs(group.slots.count(), |index| {
-                    let (center, radius) = group.slots.side(index);
-                    cull.visible(center, radius)
-                }),
+                Some(cull) => group
+                    .slots
+                    .visible_runs(|center, radius| cull.visible(center, radius)),
                 None => std::iter::once(0..group.slots.count()).collect(),
             },
         });

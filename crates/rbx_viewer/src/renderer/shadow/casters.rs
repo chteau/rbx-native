@@ -12,7 +12,7 @@ use super::super::cull::Extents;
 pub(super) use super::super::cull::Sphere;
 use super::super::rebuild::take_spare;
 use super::super::slots::keyed::Keyed;
-use super::super::slots::Roster;
+use super::super::slots::{Roster, Side};
 use crate::gpu::BufferInit;
 use crate::scene::{of_part, Part, PartId, Resolved, ResolvedInstance, Scene, ShapeKind};
 
@@ -192,7 +192,7 @@ pub(in crate::renderer) fn geometry(
 /// from what `resolved` now holds for it, a skinned mesh's new pose. The
 /// highlight and selection masks hold the same batches and go through here
 /// too.
-pub(in crate::renderer) fn refresh<T: Pod, S: Copy>(
+pub(in crate::renderer) fn refresh<T: Pod, S: Side>(
     queue: &wgpu::Queue,
     batches: &Keyed<AssetRef, MeshGeometry, T, S>,
     resolved: &Resolved,
@@ -215,7 +215,7 @@ pub(in crate::renderer) fn refresh<T: Pod, S: Copy>(
 
 /// Uploads `meshes` again for the batches already drawing them, whose keys
 /// stand for another shape now.
-pub(in crate::renderer) fn reshape<T: Pod, S: Copy>(
+pub(in crate::renderer) fn reshape<T: Pod, S: Side>(
     device: &wgpu::Device,
     batches: &mut Keyed<AssetRef, MeshGeometry, T, S>,
     resolved: &Resolved,
@@ -231,7 +231,7 @@ pub(in crate::renderer) fn reshape<T: Pod, S: Copy>(
 
 /// Every caster batch's positions buffer, for `renderer::skinning`. The
 /// masks' batches go through here too.
-pub(in crate::renderer) fn skinning_targets<T: Pod, S: Copy>(
+pub(in crate::renderer) fn skinning_targets<T: Pod, S: Side>(
     batches: &Keyed<AssetRef, MeshGeometry, T, S>,
 ) -> impl Iterator<Item = (&AssetRef, &wgpu::Buffer, crate::renderer::skinning::Layout)> {
     batches.groups().iter().map(|group| {

@@ -30,7 +30,7 @@ use crate::camera::Frustum;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use super::cull::{self, Extents};
+use super::cull::Extents;
 use super::geometry::Meshes;
 use super::mesh::Vertex;
 use super::skinning;
@@ -569,10 +569,7 @@ impl Shadows {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            let runs = cull::visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                visible(center, radius)
-            });
+            let runs = batch.slots.visible_runs(&visible);
             if runs.is_empty() {
                 continue;
             }
@@ -590,10 +587,7 @@ impl Shadows {
             .iter()
             .filter(|batch| batch.slots.count() > 0)
         {
-            let runs = cull::visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                visible(center, radius)
-            });
+            let runs = batch.slots.visible_runs(&visible);
             if runs.is_empty() {
                 continue;
             }

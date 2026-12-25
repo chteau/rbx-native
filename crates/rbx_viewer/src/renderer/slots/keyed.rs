@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use bytemuck::Pod;
 use rbx_dom::Ref;
 
-use super::{Roster, Slots};
+use super::{Roster, Side, Slots};
 
 /// One batch: its key, whatever else drawing it needs (a file mesh's
 /// geometry; nothing for a unit shape), and its instances.
-pub(in crate::renderer) struct Group<K, G, T: Pod, S: Copy, Id = Ref> {
+pub(in crate::renderer) struct Group<K, G, T: Pod, S: Side, Id = Ref> {
     pub(in crate::renderer) key: K,
     pub(in crate::renderer) extra: G,
     pub(in crate::renderer) slots: Slots<T, S, Id>,
@@ -23,7 +23,7 @@ pub(in crate::renderer) struct Group<K, G, T: Pod, S: Copy, Id = Ref> {
 /// its last instance leaves, an empty batch draws nothing and costs one
 /// small buffer, and keeping it means group positions are stable enough to
 /// index by.
-pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Copy, Id = Ref> {
+pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Side, Id = Ref> {
     groups: Vec<Group<K, G, T, S, Id>>,
     /// Which group, and which slot in it, holds each instance's record, by
     /// whatever identifies one to this pass (see [`Roster`]'s own `Id`).
@@ -31,7 +31,7 @@ pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Copy, Id = Ref> {
     label: &'static str,
 }
 
-impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K, G, T, S, Id> {
+impl<K: PartialEq, G, T: Pod, S: Side, Id: Copy + Eq + std::hash::Hash> Keyed<K, G, T, S, Id> {
     pub(in crate::renderer) fn new(label: &'static str) -> Self {
         Keyed {
             groups: Vec::new(),

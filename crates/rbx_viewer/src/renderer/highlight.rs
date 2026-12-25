@@ -60,6 +60,8 @@ type MeshBatches = Keyed<AssetRef, MeshGeometry, MaskInstance, Claim>;
 /// is allowed to show on.
 type Claim = (u32, DepthMode);
 
+impl super::slots::Side for Claim {}
+
 /// Every `Highlight` in the scene, as the two passes that draw them need it.
 pub(super) struct Highlights {
     /// The highlight covering each referent. Empty in a place with no
