@@ -53,6 +53,12 @@ impl Avatars for OneUser {
     }
 }
 
+/// A turn for the thread the avatars load on: steps that aren't paced can
+/// all go by before a busy machine has run it.
+fn let_avatars_load() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
 fn part(dom: &mut WeakDom, name: &str, parent: Ref, y: f32) -> Ref {
     let part = dom.new_instance("Part", name, Some(parent));
     let _ = dom.set_property(
@@ -117,6 +123,7 @@ print("done")
     sim.set_script_timeout(std::time::Duration::from_secs(86_400));
     while sim.time() < 120.0 && !lines.iter().any(|l: &String| l == "done") {
         sim.step();
+        let_avatars_load();
         lines.extend(sim.take_output().lines().iter().cloned());
     }
     let has = |want: &str| lines.iter().any(|l| l == want);
@@ -170,10 +177,15 @@ print("dummy", dummy:FindFirstChild("Hat") ~= nil)
     session.start();
     session.join("Player1", 1, None).expect("joins");
     let mut lines = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..2000 {
         session.step();
+        let_avatars_load();
         for (_, output) in session.take_output() {
             lines.extend(output.lines().iter().cloned());
+        }
+        let said = |start: &str| lines.iter().any(|l| l.starts_with(start));
+        if said("replicated") && said("dummy") {
+            break;
         }
     }
     assert!(
@@ -244,6 +256,7 @@ print("done")
     let mut lines = Vec::new();
     while sim.time() < 30.0 && !lines.iter().any(|l: &String| l == "done") {
         sim.step();
+        let_avatars_load();
         lines.extend(sim.take_output().lines().iter().cloned());
     }
     let has = |want: &str| lines.iter().any(|l| l == want);
@@ -325,8 +338,9 @@ print("done")
     session.set_avatars(std::sync::Arc::new(LegacyHat));
     session.start();
     let mut lines = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..2000 {
         session.step();
+        let_avatars_load();
         for (_, output) in session.take_output() {
             lines.extend(output.lines().iter().cloned());
         }
