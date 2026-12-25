@@ -1463,29 +1463,17 @@ impl World {
             stack.extend(instance.children().iter().rev());
             all.push(instance);
         }
-        enum Read {
-            Part(Box<PartData>),
-            Joint(Joint),
-            Rigging(Ref),
-        }
-        let read = crate::spread::map(all, |instance| {
-            let at = instance.referent();
-            if let Some(part) = PartData::read_in(dom, db, at) {
-                Some(Read::Part(Box::new(part)))
-            } else if let Some(joint) = Joint::read(dom, db, instance) {
-                Some(Read::Joint(joint))
-            } else {
-                is_constraint(instance.class()).then_some(Read::Rigging(at))
-            }
-        });
         let mut parts = Vec::new();
         let mut joints = Vec::new();
         let mut rigging = Vec::new();
-        for read in read.into_iter().flatten() {
-            match read {
-                Read::Part(part) => parts.push(*part),
-                Read::Joint(joint) => joints.push(joint),
-                Read::Rigging(at) => rigging.push(at),
+        for instance in all {
+            let at = instance.referent();
+            if let Some(part) = PartData::read_in(dom, db, at) {
+                parts.push(part);
+            } else if let Some(joint) = Joint::read(dom, db, instance) {
+                joints.push(joint);
+            } else if is_constraint(instance.class()) {
+                rigging.push(at);
             }
         }
         let default = "Default".to_owned();

@@ -361,11 +361,8 @@ impl Spatial {
                 }
                 parts.push((at, instance, previous.remove(&at)));
             }
-            let read = crate::spread::map(parts, |(at, instance, previous)| {
-                (at, Self::read(db, instance, previous))
-            });
-            for (at, built) in read {
-                self.place(at, built);
+            for (at, instance, previous) in parts {
+                self.place(at, Self::read(db, instance, previous));
             }
         }
         self.index();
