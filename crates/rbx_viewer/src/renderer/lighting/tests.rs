@@ -29,10 +29,10 @@ fn unshadowed(lighting: &Lighting, camera: Vec3) -> LightingRaw {
 }
 
 #[test]
-fn the_uniform_is_thirty_three_vec4s_and_nothing_else() {
+fn the_uniform_is_forty_five_vec4s_and_nothing_else() {
     // What `LightingUniform` in lighting.wgsl declares. A mismatch here is a
     // silently misread uniform buffer, not a compile error.
-    assert_eq!(LightingRaw::SIZE, 33 * 16);
+    assert_eq!(LightingRaw::SIZE, 45 * 16);
 }
 
 // The render distance never reaches the shader: it culls whole parts on the
@@ -55,7 +55,7 @@ fn the_quality_row_carries_no_render_distance() {
         &Calibration::default(),
     );
 
-    assert_eq!(low.quality[0], 1.0, "the low-end level's cheap materials");
+    assert_eq!(low.quality[0], 1.0, "the lean levels' cheap materials");
     assert_eq!(low.quality[1], 0.0);
     assert_eq!(low.quality[2], 0.0);
     assert_eq!(low.quality[3], 0.0);
@@ -206,6 +206,13 @@ fn the_uniform_and_the_shader_declare_the_same_fields_in_the_same_order() {
             "indoor_ambient",
             "sky_grid_min",
             "sky_grid_scale",
+            "lean_sun",
+            "lean_fill",
+            "lean_sky",
+            "lean_env",
+            "lean_far",
+            "lean_far_sun",
+            "lean_fade",
         ]
     );
 

@@ -59,6 +59,13 @@ pub(crate) struct Slot {
     pub(crate) alpha: VariantAlpha,
 }
 
+impl Slot {
+    /// Whether the colour map's alpha leaves holes in what wears it.
+    pub(crate) fn cuts_out(&self) -> bool {
+        self.alpha == VariantAlpha::Transparency
+    }
+}
+
 /// The maps of one material, indexed by [`MapKind::ALL`].
 pub(crate) type Maps = [Option<AssetRef>; 4];
 

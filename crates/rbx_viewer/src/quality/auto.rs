@@ -21,8 +21,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::table::{same_cost, LOW_END};
-use super::{QualityLevel, LOW_END_SCALE};
+use super::table::{render_scale, same_cost, LEAN, LOW_END};
+use super::QualityLevel;
 
 /// Frames measured before the first decision. The level starts at the top and
 /// the warm-up is what estimates the machine from there: 20 frames is a third of
@@ -58,6 +58,9 @@ const UNDER_BUDGET: f32 = 0.7;
 /// climbing on a machine that is nowhere near its limit.
 const LEAP_BUDGET: f32 = 0.4;
 const LEAP_LEVELS: i16 = 4;
+/// What a frame drawn with the full shaders costs against the same one with
+/// the lean ones, all its passes counted: the climb across needs the room.
+const FULL_SHADERS_COST: f32 = 1.6;
 
 /// The same leap on the way down, for frames twice their budget or worse: a
 /// weak GPU opening at the top level would otherwise spend ten seconds or
@@ -73,7 +76,7 @@ const LEAP_DOWN_ALL: usize = 3;
 const FAR_BUDGET: f32 = 5.0;
 const FAR_LEVELS: i16 = 8;
 /// And at eight, 7 fps where 60 were asked for, only the bottom will: straight
-/// to the level above [`LOW_END`], which halves the resolution and is worth
+/// to the level above [`LOW_END`], which draws half the pixels again and is worth
 /// going to only once that one turned out too much.
 const HOPELESS_BUDGET: f32 = 8.0;
 /// Falling is deliberately faster than climbing: a level too high is frames the
@@ -210,7 +213,7 @@ impl FrameRateManager {
         if average > self.budget.mul_f32(OVER_BUDGET) {
             self.over += frame;
             self.under = Duration::ZERO;
-        } else if average <= self.budget.mul_f32(self.under_budget()) {
+        } else if self.room_for(average, 1) {
             self.under += frame;
             self.over = Duration::ZERO;
             self.descent = None;
@@ -231,7 +234,9 @@ impl FrameRateManager {
             self.descent.get_or_insert((self.level, average));
             self.step(-self.fall(average));
         } else if self.under >= UP_AFTER && self.hold.is_zero() {
-            let leap = if average <= self.budget.mul_f32(LEAP_BUDGET) {
+            let leap = if average <= self.budget.mul_f32(LEAP_BUDGET)
+                && self.room_for(average, LEAP_LEVELS)
+            {
                 LEAP_LEVELS
             } else {
                 1
@@ -244,16 +249,16 @@ impl FrameRateManager {
         self.level
     }
 
-    /// The share of the budget frames must stay under to climb. The level
-    /// above the low-end one draws every pixel of the view, not one in
-    /// [`LOW_END_SCALE`] squared, so a GPU only just fast enough down there
-    /// would step up, fall straight back, and do it again every few seconds.
-    fn under_budget(&self) -> f32 {
-        if self.level <= LOW_END {
-            UNDER_BUDGET * LOW_END_SCALE * LOW_END_SCALE
-        } else {
-            UNDER_BUDGET
-        }
+    /// Whether frames costing `average` leave room for `up` levels more. The
+    /// lowest ones draw fewer pixels than the ones above them, with cheaper
+    /// shaders, so a GPU only just fast enough down there would step up, fall
+    /// straight back, and do it again every few seconds.
+    fn room_for(&self, average: Duration, up: i16) -> bool {
+        let above = u8::try_from(i16::from(self.level) + up).unwrap_or(QualityLevel::MAX);
+        average
+            <= self
+                .budget
+                .mul_f32(UNDER_BUDGET / growth(self.level, above))
     }
 
     /// How many levels frames costing `average`, over their budget, call for
@@ -348,6 +353,18 @@ impl FrameRateManager {
             self.pending = Some(next);
         }
     }
+}
+
+/// How many times what a frame at `from` costs one at `to` will, where the
+/// two draw a different number of pixels or with different shaders.
+fn growth(from: u8, to: u8) -> f32 {
+    let across = render_scale(to) / render_scale(from);
+    let shaders = if from <= LEAN && to > LEAN {
+        FULL_SHADERS_COST
+    } else {
+        1.0
+    };
+    across * across * shaders
 }
 
 #[cfg(test)]

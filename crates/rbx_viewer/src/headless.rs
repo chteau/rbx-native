@@ -96,6 +96,9 @@ pub struct Headless {
     rung: gpu::Rung,
     /// [`gpu::ooms`] as of the last build or step down.
     ooms: u32,
+    /// Whether [`Headless::warm_levels`] has seen to the switch between the
+    /// lean shaders and the full ones.
+    look_warmed: bool,
     /// What [`Headless::set_calibration`] last set, kept for its band ends.
     calibration: crate::lighting::Calibration,
     /// What the embedder asked the renderer to show that the place itself does
@@ -434,6 +437,7 @@ impl Headless {
                 level: ceiling,
                 ..built
             },
+            look_warmed: false,
             ooms: gpu::ooms(),
             calibration: crate::lighting::Calibration::default(),
             view,

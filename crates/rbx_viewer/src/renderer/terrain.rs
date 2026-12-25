@@ -159,6 +159,15 @@ impl TerrainGpu {
         self.grass.set_target(device, target, frame_layout);
     }
 
+    /// The ground's and the grass's, for [`TerrainGpu::use_pipelines`].
+    pub(super) fn pipelines(&self) -> [wgpu::RenderPipeline; 2] {
+        [&self.pipeline, &self.grass.pipeline].map(Clone::clone)
+    }
+
+    pub(super) fn use_pipelines(&mut self, pipelines: [wgpu::RenderPipeline; 2]) {
+        [self.pipeline, self.grass.pipeline] = pipelines;
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.chunks.is_empty()
     }

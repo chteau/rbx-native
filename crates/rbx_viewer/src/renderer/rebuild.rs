@@ -205,6 +205,7 @@ impl Renderer {
         // with. Without this a full rebuild (an asset streaming in, a beam or
         // particle resolving) stripped every mesh part's outline and gizmo.
         self.refracting = scene.reads_behind();
+        self.cutouts = scene.cuts_out();
         self.selection.rebuild(device, scene.all_placements());
         // The same instances, but new `Part` records and new mesh uploads,
         // so the cue masks are rebuilt around them rather than kept.

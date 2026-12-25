@@ -3,6 +3,7 @@
 //! an opaque one only by its blend state.
 
 use super::super::instance::InstanceRaw;
+use super::super::lean::{self, Lean};
 use super::super::mesh::Vertex as BoxVertex;
 use super::super::pipeline::{
     self, Surface, Target, APPEARANCE_SHADER, BOX_SHADER, FILEMESH_SHADER,
@@ -24,7 +25,8 @@ pub(super) enum Skin {
     Appearance(usize),
 }
 
-pub(super) struct Pipelines {
+#[derive(Clone)]
+pub(in crate::renderer) struct Pipelines {
     plain: wgpu::RenderPipeline,
     textured: wgpu::RenderPipeline,
     appearance: wgpu::RenderPipeline,
@@ -78,7 +80,11 @@ pub(super) fn build(
         Some(InstanceRaw::layout_after_tangent()),
     ];
 
-    let variant = |label, shader, layouts: &[Option<&wgpu::BindGroupLayout>], buffers: &[_]| {
+    let variant = |label,
+                   shader,
+                   lean: Option<Lean>,
+                   layouts: &[Option<&wgpu::BindGroupLayout>],
+                   buffers: &[_]| {
         pipeline::surface(
             device,
             target,
@@ -88,6 +94,9 @@ pub(super) fn build(
                 cull: None,
                 translucent,
                 scene_depth: translucent && scene_depth,
+                // A blended mesh may be a ForceField, water or bent glass,
+                // which only the full entry points know how to draw.
+                lean: lean.filter(|_| !translucent),
                 ..Surface::new(label, shader, layouts, buffers)
             },
         )
@@ -97,18 +106,21 @@ pub(super) fn build(
         plain: variant(
             "rbxview filemesh (untextured)",
             BOX_SHADER,
+            Some(lean::PARTS),
             &plain_layouts,
             &plain_buffers,
         ),
         textured: variant(
             "rbxview filemesh (textured)",
             FILEMESH_SHADER,
+            Some(lean::FILEMESH),
             &textured_layouts,
             &textured_buffers,
         ),
         appearance: variant(
             "rbxview filemesh (surface appearance)",
             APPEARANCE_SHADER,
+            None,
             &appearance_layouts,
             &appearance_buffers,
         ),

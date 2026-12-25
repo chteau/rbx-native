@@ -533,6 +533,18 @@ impl Scene {
                 .any(|instance| reads_behind(&instance.material, instance.alpha))
     }
 
+    /// Whether anything here is cut out by its material's colour map, which
+    /// is what the surface shaders keep a `discard` for (see
+    /// `renderer::lean::Look`).
+    pub(crate) fn cuts_out(&self) -> bool {
+        self.parts.iter().any(|part| part.material.cuts_out())
+            || self
+                .resolved_file_meshes
+                .instances
+                .iter()
+                .any(|instance| instance.material.cuts_out())
+    }
+
     /// Every 3D adornment this scene draws, the `Handles`/`*Adornment`/
     /// `Selection*` family, already resolved to world-space primitives.
     /// The renderer turns those into triangles; a `Scene` has no GPU handle
