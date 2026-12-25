@@ -4,7 +4,6 @@
 //! `WorldRoot`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use mlua::{Function, IntoLua, Lua, MultiValue, ObjectLike, Result, Value};
@@ -81,7 +80,9 @@ const DEFAULT_GROUP: &str = "Default";
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollisionGroups {
     names: Vec<String>,
-    apart: HashSet<(String, String)>,
+    /// The pairs that don't collide, sorted: a query asks for every part
+    /// near it, so finding one must not build the two names.
+    apart: Vec<(String, String)>,
 }
 
 /// What Roblox says to a script that removes or renames `Default`.
@@ -91,7 +92,7 @@ impl Default for CollisionGroups {
     fn default() -> Self {
         CollisionGroups {
             names: vec![DEFAULT_GROUP.to_owned()],
-            apart: HashSet::new(),
+            apart: Vec::new(),
         }
     }
 }
@@ -112,14 +113,21 @@ impl CollisionGroups {
     /// Whether parts in `a` and `b` collide. An unregistered name counts as
     /// `Default`, which is what a part in a removed group falls back to.
     pub fn collides(&self, a: &str, b: &str) -> bool {
-        let known = |n: &str| {
+        let known = |n| {
             if self.is_registered(n) {
-                n.to_owned()
+                n
             } else {
-                DEFAULT_GROUP.to_owned()
+                DEFAULT_GROUP
             }
         };
-        !self.apart.contains(&Self::pair(&known(a), &known(b)))
+        self.apart.is_empty() || self.find(known(a), known(b)).is_err()
+    }
+
+    /// Where the pair is in `apart`, or would be.
+    fn find(&self, a: &str, b: &str) -> std::result::Result<usize, usize> {
+        let pair = (a.min(b), a.max(b));
+        self.apart
+            .binary_search_by(|(a, b)| (a.as_str(), b.as_str()).cmp(&pair))
     }
 
     /// The index of a group, for the physics engine's bit masks.
@@ -192,12 +200,13 @@ impl CollisionGroups {
         }
         self.apart = self
             .apart
-            .drain()
+            .drain(..)
             .map(|(a, b)| {
                 let swap = |n: String| if n == from { to.to_owned() } else { n };
                 Self::pair(&swap(a), &swap(b))
             })
             .collect();
+        self.apart.sort_unstable();
         Ok(())
     }
 
@@ -207,11 +216,12 @@ impl CollisionGroups {
                 return Err(format!("Collision group does not exist: {name}"));
             }
         }
-        let pair = Self::pair(a, b);
-        if on {
-            self.apart.remove(&pair);
-        } else {
-            self.apart.insert(pair);
+        match self.find(a, b) {
+            Ok(at) if on => {
+                self.apart.remove(at);
+            }
+            Err(at) if !on => self.apart.insert(at, Self::pair(a, b)),
+            _ => {}
         }
         Ok(())
     }
@@ -1264,4 +1274,43 @@ impl ServerHooks {
 
 fn engine_ctx(lua: &Lua) -> Ctx {
     crate::engine::engine(lua).ctx.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CollisionGroups;
+
+    #[test]
+    fn collision_groups_say_what_a_set_of_pairs_does() {
+        let mut groups = CollisionGroups::default();
+        let names = ["B", "A", "Default", "D", "C"];
+        for name in names.iter().filter(|n| **n != "Default") {
+            groups.register(name).unwrap();
+        }
+        let mut apart = std::collections::BTreeSet::new();
+        let mut dice = 3usize;
+        for _ in 0..400 {
+            dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            let (a, b, on) = (
+                names[dice / 64 % 5],
+                names[dice / 1024 % 5],
+                dice / 16384 % 2 == 0,
+            );
+            groups.set_collidable(a, b, on).unwrap();
+            for pair in [(a, b), (b, a)] {
+                if on {
+                    apart.remove(&pair);
+                } else {
+                    apart.insert(pair);
+                }
+            }
+            for a in names {
+                for b in names {
+                    assert_eq!(groups.collides(a, b), !apart.contains(&(a, b)));
+                }
+                // One nobody registered counts as Default.
+                assert_eq!(groups.collides(a, "Gone"), groups.collides("Default", a));
+            }
+        }
+    }
 }
