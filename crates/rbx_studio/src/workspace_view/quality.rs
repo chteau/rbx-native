@@ -30,6 +30,9 @@ pub(super) struct Quality {
     /// Frames left to ignore after a switch, so the manager never measures the
     /// switch itself.
     settling: u8,
+    /// Whether the viewer has prepared the switch to the other sample count,
+    /// see [`Headless::warm_levels`].
+    warmed: bool,
 }
 
 impl Quality {
@@ -40,6 +43,7 @@ impl Quality {
             manager: None,
             target_hz: target_hz(budget),
             settling: 0,
+            warmed: false,
         };
         quality.set(mode, viewer);
         quality
@@ -59,8 +63,7 @@ impl Quality {
                 // the session log too.
                 eprintln!("{}", change_line(manager.level(), None));
                 self.manager = Some(manager);
-                // It will cross to the other sample count sooner or later.
-                viewer.warm_levels();
+                self.warmed = viewer.warm_levels();
             }
             pinned => {
                 self.manager = None;
@@ -94,6 +97,7 @@ impl Quality {
         self.settling = SETTLE_FRAMES;
         let started = Instant::now();
         viewer.set_quality(QualityLevel::Level(level));
+        self.warmed = self.warmed || viewer.warm_levels();
         // Always in the session log, once per change: the level decides how
         // Neon glows and what reflects, and a tester's report needs it. With
         // stats on, the switch's cost goes with it, the one number that says
