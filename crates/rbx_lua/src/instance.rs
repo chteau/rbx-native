@@ -50,8 +50,10 @@ impl IntoLua for InstanceRef {
                 cache
             }
         };
-        let key = format!("{:?}", self.0.referent);
-        let found: Value = cache.get(key.as_str())?;
+        // By number, not its text: every instance a script reads or a signal
+        // hands it comes through here.
+        let key = f64::from(self.0.referent.value());
+        let found: Value = cache.raw_get(key)?;
         if let Value::UserData(_) = found {
             return Ok(found);
         }
@@ -59,7 +61,7 @@ impl IntoLua for InstanceRef {
         instance.ctx.hold(instance.referent);
         instance.held = true;
         let value = Value::UserData(lua.create_userdata(instance)?);
-        cache.set(key, value.clone())?;
+        cache.raw_set(key, value.clone())?;
         Ok(value)
     }
 }
