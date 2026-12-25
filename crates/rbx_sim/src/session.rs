@@ -37,7 +37,7 @@ use crate::animation::TrackOp;
 use crate::humanoid::State;
 use crate::link::{Meter, Network, Pipe};
 use crate::remote_log::{packet_size, Ends, Fate, RemoteLog};
-use crate::replay::{self, Action, Recording, Trace};
+use crate::replay::{Action, Recording, Trace};
 use crate::sim::{Placed, Simulation};
 use crate::streaming::{self, Integrity, Kind, Settings};
 use crate::{AuthorityStats, Input, Output, FRAME_HZ};
@@ -860,15 +860,15 @@ impl Session {
         }
         self.step_peers();
         if let Some(trace) = &mut self.trace {
-            let (hash, last) = replay::hash_frame(&mut self.server, &mut self.clients);
+            let peers = std::iter::once(&mut self.server)
+                .chain(self.clients.iter_mut().map(|c| &mut c.sim))
+                .map(Simulation::trace_frame)
+                .collect();
             // A step after one that overran moves the server several
             // frames on: they all end as it did, so a frame's hash stays
             // at its number.
             let frames = self.server.frame().saturating_sub(before).max(1);
-            for _ in 0..frames {
-                trace.frames.push(hash.clone());
-            }
-            trace.last = last;
+            trace.frame(peers, frames);
             crate::laps::lap("recording");
         }
         self.last_step = started.elapsed();

@@ -104,6 +104,7 @@ pub struct Simulation {
     view_changes: Option<Vec<Change>>,
     /// The same, kept for a recording's frame hashes.
     traced: Option<Vec<Change>>,
+    paths: crate::replay::PathBook,
     /// While a replicated tree arrives: the roots whose scripts start once
     /// all of it is here (see [`Simulation::hold_scripts`]).
     held_scripts: Option<Vec<Ref>>,
@@ -205,6 +206,7 @@ impl Simulation {
             output: Output::default(),
             view_changes: None,
             traced: None,
+            paths: Default::default(),
             held_scripts: None,
             inputs: None,
             role: Role::Server,
@@ -1295,10 +1297,17 @@ impl Simulation {
         }
     }
 
-    /// The changes since the last call, as [`Simulation::take_view_changes`]
-    /// has them, for a recording's frame hashes.
-    pub(crate) fn take_trace(&mut self) -> Vec<Change> {
-        self.traced.as_mut().map(std::mem::take).unwrap_or_default()
+    /// What this frame did, for a recording's hash of it: the changes since
+    /// the last call, as [`Simulation::take_view_changes`] has them, and
+    /// where physics left the moving parts.
+    pub(crate) fn trace_frame(&mut self) -> crate::replay::Traced {
+        let changes = self.traced.as_mut().map(std::mem::take);
+        crate::replay::Traced::read(
+            &self.dom.borrow(),
+            &mut self.paths,
+            changes.unwrap_or_default(),
+            self.world.moving_parts(),
+        )
     }
 
     /// Record or replay: the clock, randomness and the web's answers go

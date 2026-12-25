@@ -41,6 +41,9 @@ pub enum Event {
     Stopped(TrackId),
 }
 
+/// What a clip keys, joint by joint or channel by channel, in name order.
+type ByName<K> = Vec<(Arc<str>, Vec<K>)>;
+
 /// A clip as tracks play it, shared by every track playing the same one: a
 /// map's dozens of rigs on the same idle each held a copy of it, keys twice.
 #[derive(Debug, Default)]
@@ -50,9 +53,9 @@ pub struct Prepared {
     /// time order: [`Animator::pose`] runs for every rig every frame, and
     /// walking every keyframe's pose map for every joint there was most of a
     /// Local Run frame.
-    joints: Vec<(Arc<str>, Vec<(f32, PoseKey)>)>,
+    joints: ByName<(f32, PoseKey)>,
     /// The clip's face channel keys, grouped the same way.
-    faces: Vec<(Arc<str>, Vec<(f32, FaceKey)>)>,
+    faces: ByName<(f32, FaceKey)>,
 }
 
 impl Prepared {
@@ -396,7 +399,7 @@ fn next_name<K>(active: &[Active<K>]) -> Option<Arc<str>> {
 }
 
 /// Every joint `clip` poses with its keys in time order, sorted by name.
-fn joint_keys(clip: &Clip) -> Vec<(Arc<str>, Vec<(f32, PoseKey)>)> {
+fn joint_keys(clip: &Clip) -> ByName<(f32, PoseKey)> {
     let mut joints: BTreeMap<&str, Vec<(f32, PoseKey)>> = BTreeMap::new();
     for keyframe in &clip.keyframes {
         for (joint, key) in &keyframe.poses {

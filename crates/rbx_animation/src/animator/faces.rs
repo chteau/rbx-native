@@ -7,13 +7,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{next_name, Animator};
+use super::{next_name, Animator, ByName};
 use crate::clip::Clip;
 use crate::facs::FaceKey;
 use crate::sample::sample_face_keys;
 
 /// Every face channel `clip` keys with its keys in time order, by name.
-pub(super) fn channel_keys(clip: &Clip) -> Vec<(Arc<str>, Vec<(f32, FaceKey)>)> {
+pub(super) fn channel_keys(clip: &Clip) -> ByName<(f32, FaceKey)> {
     let mut channels: BTreeMap<&str, Vec<(f32, FaceKey)>> = BTreeMap::new();
     for keyframe in &clip.keyframes {
         for (channel, key) in &keyframe.faces {
