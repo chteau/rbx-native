@@ -45,7 +45,8 @@
 //! `wrap`); it keeps the source's `bounds`, so its fit never changes with
 //! the pose.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -118,19 +119,19 @@ fn ref_of(dom: &WeakDom, referent: Ref, property: &str) -> Option<Ref> {
 pub(crate) struct Poses {
     /// Per watched model: its child parts by `Name`, the first of a name (in
     /// child order) winning.
-    models: HashMap<Ref, HashMap<String, Ref>>,
+    models: FastMap<Ref, HashMap<String, Ref>>,
     /// Every child part of a watched model: the model and its name.
-    members: HashMap<Ref, (Ref, String)>,
-    rest: HashMap<Ref, Mat4>,
+    members: FastMap<Ref, (Ref, String)>,
+    rest: FastMap<Ref, Mat4>,
     /// `CFrame` as of the last edit `track` saw.
-    current: HashMap<Ref, Mat4>,
+    current: FastMap<Ref, Mat4>,
     /// The non-zero `FaceControls` values under each `MeshPart` that has
     /// any (see `face`).
-    faces: HashMap<Ref, Vec<(String, f32)>>,
+    faces: FastMap<Ref, Vec<(String, f32)>>,
     /// Some tracked part moved since [`super::super::Scene::pose_skins`] ran.
     dirty: bool,
     /// Which: the parts, and the models they are in.
-    moved: HashSet<Ref>,
+    moved: FastSet<Ref>,
 }
 
 impl Poses {
@@ -337,7 +338,7 @@ impl Poses {
     }
 
     /// The parts that moved since the last call, and their models.
-    pub(crate) fn take_moved(&mut self) -> HashSet<Ref> {
+    pub(crate) fn take_moved(&mut self) -> FastSet<Ref> {
         std::mem::take(&mut self.moved)
     }
 
@@ -395,7 +396,7 @@ impl Poses {
             .filter(|(_, (owner, _))| *owner == model)
             .map(|(part, _)| *part)
             .collect();
-        let known: HashMap<Ref, Mat4> = members
+        let known: FastMap<Ref, Mat4> = members
             .iter()
             .filter_map(|part| Some((*part, *self.rest.get(part)?)))
             .collect();
@@ -435,9 +436,9 @@ fn joint_rests(
     database: &ReflectionDatabase,
     model: Ref,
     members: &[Ref],
-    known: &HashMap<Ref, Mat4>,
+    known: &FastMap<Ref, Mat4>,
     keep: Rests,
-) -> HashMap<Ref, Mat4> {
+) -> FastMap<Ref, Mat4> {
     let member = |part: Ref| members.contains(&part);
     let mut joints: Vec<(Ref, Ref, Mat4)> = Vec::new();
     for joint in crate::scene::descendants_of(dom, model) {
@@ -479,7 +480,7 @@ fn joint_rests(
         }
     }
 
-    let mut rests = HashMap::new();
+    let mut rests = FastMap::default();
     for &part in members {
         let driven = joints.iter().any(|&(_, part1, _)| part1 == part);
         let kept = match (keep, driven) {
@@ -795,7 +796,7 @@ impl Rig {
     /// Whether something it is bent by is among `moved` (see
     /// [`Poses::take_moved`]). A garment also follows a body and a face that
     /// are not its own, and is always looked at.
-    pub(crate) fn follows(&self, moved: &HashSet<Ref>) -> bool {
+    pub(crate) fn follows(&self, moved: &FastSet<Ref>) -> bool {
         self.wrapped
             || self.lender.is_some()
             || moved.contains(&self.referent)

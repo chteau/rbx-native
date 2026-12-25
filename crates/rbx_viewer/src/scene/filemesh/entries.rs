@@ -1,8 +1,7 @@
 //! A plan's entries, found by the part they draw without reading the list:
 //! an edit looks its part up a few times, and a big place holds tens of
 //! thousands of mesh parts.
-
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Deref;
 
 use rbx_dom::Ref;
@@ -12,7 +11,7 @@ use super::Entry;
 #[derive(Default, Clone)]
 pub(super) struct Entries {
     list: Vec<Entry>,
-    at: HashMap<Ref, usize>,
+    at: FastMap<Ref, usize>,
 }
 
 impl Deref for Entries {

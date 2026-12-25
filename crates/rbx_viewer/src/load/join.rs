@@ -1,6 +1,7 @@
 //! What [`crate::headless::Headless`] asks to tell which part of the place
 //! an asset that landed is for, so only that part is joined again.
 
+use crate::hash::FastSet;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -76,7 +77,7 @@ impl Loaded {
     /// each with its part.
     pub(crate) fn faces_among(
         &self,
-        parts: &HashSet<Ref>,
+        parts: &FastSet<Ref>,
         images: &HashSet<&AssetRef>,
     ) -> Vec<(Ref, AssetRef, FaceInstance)> {
         self.decor_plan

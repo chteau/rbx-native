@@ -3,8 +3,7 @@
 //! member of, each once per batch, however many members changed, and the
 //! extent, the lighting and the local lights the same way.
 
-use std::collections::HashSet;
-
+use crate::hash::FastSet;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
@@ -26,7 +25,7 @@ pub(super) struct Pending {
     pub(super) lights_moved: bool,
     /// The parts a light was made, changed or dropped on: each is looked
     /// at alone for whether it holds lights now, see [`Pending::lit`].
-    pub(super) lit: HashSet<Ref>,
+    pub(super) lit: FastSet<Ref>,
     /// By `EffectKind`: see [`Pending::effect`].
     pub(super) effects: [bool; 5],
     /// The GUI trees (every `ScreenGui`, and every `BillboardGui`/
@@ -40,14 +39,14 @@ pub(super) struct Pending {
     /// moving a part with a name tag every step). Hung again where they
     /// can be, which leaves what each canvas painted alone, see
     /// `Scene::rehang_gui_spaces`.
-    pub(super) hung: HashSet<Ref>,
+    pub(super) hung: FastSet<Ref>,
     /// The GUI trees among those whose own place in the tree may not be
     /// what it was: made, moved, or under something that moved. Re-planned
     /// like the rest, then put where tree order has them now.
-    pub(super) placed: HashSet<Ref>,
+    pub(super) placed: FastSet<Ref>,
     /// The GUI trees and canvases the scene lists as the batch began, read
     /// once, by the first GUI instance the batch finds gone.
-    pub(super) listed: Option<HashSet<Ref>>,
+    pub(super) listed: Option<FastSet<Ref>>,
     /// An `Attachment` moved, came or went. What hangs off one, a `Beam`
     /// or `Trail` end, a `Light`: is re-planned only if the scene has any
     /// of that kind at all (see [`Pending::attachment_due`]): attachments
@@ -58,7 +57,7 @@ pub(super) struct Pending {
     pub(super) attachments: bool,
     /// Models with a rig joint written to: their rests are read again once
     /// each, however many of their joints a pose wrote.
-    pub(super) rigs: HashSet<Ref>,
+    pub(super) rigs: FastSet<Ref>,
     /// What a game only moved inside a `ViewportFrame`, by frame: drawn
     /// where it stands now without planning the tree again, see
     /// `Scene::repose_viewport`.

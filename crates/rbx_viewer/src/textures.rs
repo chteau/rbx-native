@@ -22,15 +22,13 @@ pub(crate) use planned::Planned;
 pub(crate) use sky::stars::Star;
 pub(crate) use sky::Body;
 
-use std::collections::HashMap;
-
+use crate::hash::{FastMap, FastSet};
+use crate::scene::{self, Placement, ShapeKind};
 use glam::Mat4;
+use planned::Faces;
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::scene::{self, Placement, ShapeKind};
-use planned::Faces;
 
 /// Winding of the two triangles of a quad whose corners are given in image
 /// order (top-left, top-right, bottom-right, bottom-left).
@@ -151,7 +149,7 @@ impl Plan {
     /// The faces planned on one of `parts` or cut from one of `images`.
     pub(crate) fn faces_among<'a>(
         &'a self,
-        parts: &'a std::collections::HashSet<Ref>,
+        parts: &'a FastSet<Ref>,
         images: &'a std::collections::HashSet<&AssetRef>,
     ) -> impl Iterator<Item = &'a Planned> {
         self.faces.iter().filter(move |planned| {
@@ -206,7 +204,7 @@ impl Plan {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
 ) -> Plan {
     let mut plan = Plan::default();
     for part in scene::workspace_descendants(dom, database) {
@@ -330,10 +328,16 @@ mod tests {
 
         let plan = planned(&dom);
 
-        assert_eq!(plan.faces.len(), 2);
+        assert_eq!(plan.faces.iter().count(), 2);
         // The tiled one covers 8/4 = 2 tiles per axis, the stretched one covers 1.
-        assert_eq!(plan.faces[0].face.projection.uv_scale, [2.0, 2.0]);
-        assert_eq!(plan.faces[1].face.projection.uv_scale, [1.0, 1.0]);
+        assert_eq!(
+            plan.faces.iter().nth(0).unwrap().face.projection.uv_scale,
+            [2.0, 2.0]
+        );
+        assert_eq!(
+            plan.faces.iter().nth(1).unwrap().face.projection.uv_scale,
+            [1.0, 1.0]
+        );
     }
 
     #[test]
@@ -370,7 +374,7 @@ mod tests {
             ],
         );
 
-        assert!(planned(&dom).faces.is_empty());
+        assert!(planned(&dom).faces.iter().next().is_none());
     }
 
     #[test]
@@ -381,14 +385,14 @@ mod tests {
             .properties_mut()
             .insert("Transparency".into(), Variant::Float32(1.0));
 
-        assert!(planned(&dom).faces.is_empty());
+        assert!(planned(&dom).faces.iter().next().is_none());
     }
 
     #[test]
     fn an_instance_carries_its_part_own_shape_and_model_matrix() {
         let dom = dom_with([2.0, 6.0, 2.0], &[("Decal", "rbxassetid://5", 1, None)]);
 
-        let face = planned(&dom).faces[0].face;
+        let face = planned(&dom).faces.iter().nth(0).unwrap().face;
 
         // Face 1 is Top, and the model matrix is the one the part is drawn with:
         // the unit mesh scaled to 2x6x2 at the origin.
@@ -408,7 +412,7 @@ mod tests {
     #[test]
     fn faces_re_derives_the_same_decal_against_a_patched_placement() {
         let dom = dom_with([2.0, 6.0, 2.0], &[("Decal", "rbxassetid://5", 1, None)]);
-        let original = planned(&dom).faces[0].face;
+        let original = planned(&dom).faces.iter().nth(0).unwrap().face;
 
         let moved = Placement {
             kind: ShapeKind::Box,
@@ -449,9 +453,9 @@ mod tests {
     fn a_part_the_scene_no_longer_draws_contributes_no_faces() {
         let dom = dom_with([4.0, 4.0, 4.0], &[("Decal", "rbxassetid://5", 0, None)]);
 
-        let plan = plan(&dom, &database(), &HashMap::new());
+        let plan = plan(&dom, &database(), &FastMap::default());
 
-        assert!(plan.faces.is_empty());
+        assert!(plan.faces.iter().next().is_none());
     }
 
     fn is_default_sky(panels: &Option<Vec<(AssetRef, Quad)>>) -> bool {
@@ -520,7 +524,7 @@ mod tests {
         let plan = planned(&dom);
 
         // A SpawnLocation carrying one Decal and one Texture, under a Sky.
-        assert_eq!(plan.faces.len(), 2);
+        assert_eq!(plan.faces.iter().count(), 2);
         assert_eq!(plan.sky.as_ref().map(Vec::len), Some(6));
         assert!(plan
             .references()

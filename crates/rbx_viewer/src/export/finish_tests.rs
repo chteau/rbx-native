@@ -2,6 +2,7 @@
 //! a tilted facet, under a mesh's image, the procedural materials, and a
 //! union drawn as its pieces.
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -77,7 +78,8 @@ fn document(exported: &Export) -> Value {
 fn a_wedges_slope_bakes_and_its_upright_faces_tile() {
     let mut dom = WeakDom::new();
     let wedge = part(&mut dom, "WedgePart", [4.0, 2.0, 2.0]);
-    let meshes = Meshes::default().with_materials(HashMap::from([(wedge, Arc::new(checker()))]));
+    let meshes =
+        Meshes::default().with_materials(FastMap::from_iter([(wedge, Arc::new(checker()))]));
 
     let exported = export(&dom, &meshes, wedge);
 
@@ -120,7 +122,7 @@ fn alike_parts_share_one_bake() {
     dom.set_parent(b, Some(model));
     let pack = Arc::new(checker());
     let meshes =
-        Meshes::default().with_materials(HashMap::from([(a, Arc::clone(&pack)), (b, pack)]));
+        Meshes::default().with_materials(FastMap::from_iter([(a, Arc::clone(&pack)), (b, pack)]));
 
     let exported = export(&dom, &meshes, model);
 
@@ -171,9 +173,9 @@ fn a_textured_mesh_with_a_pack_bakes_both() {
     });
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(42), Arc::new(mesh))]),
-        HashMap::from([(rock, Arc::clone(&grey))]),
+        FastMap::from_iter([(rock, Arc::clone(&grey))]),
     )
-    .with_materials(HashMap::from([(rock, Arc::new(checker()))]));
+    .with_materials(FastMap::from_iter([(rock, Arc::new(checker()))]));
 
     let exported = export(&dom, &meshes, rock);
 
@@ -198,7 +200,7 @@ fn neon_glows_by_the_viewports_own_factor() {
         Variant::Color3uint8 { r: 255, g: 0, b: 0 },
     )
     .unwrap();
-    let meshes = Meshes::default().with_kinds(HashMap::from([(lamp, Kind::Neon)]));
+    let meshes = Meshes::default().with_kinds(FastMap::from_iter([(lamp, Kind::Neon)]));
 
     let exported = export(&dom, &meshes, lamp);
     let document = document(&exported);
@@ -231,7 +233,7 @@ fn glass_transmits_what_its_transparency_lets_through() {
     let pane = part(&mut dom, "Part", [4.0, 4.0, 0.2]);
     dom.set_property(pane, "Transparency", Variant::Float32(0.75))
         .unwrap();
-    let meshes = Meshes::default().with_kinds(HashMap::from([(pane, Kind::Glass)]));
+    let meshes = Meshes::default().with_kinds(FastMap::from_iter([(pane, Kind::Glass)]));
 
     let exported = export(&dom, &meshes, pane);
     let document = document(&exported);
@@ -263,7 +265,7 @@ fn a_union_drawn_as_its_pieces_exports_them() {
         color,
         alpha: 1.0,
     };
-    let meshes = Meshes::default().with_pieces(HashMap::from([(
+    let meshes = Meshes::default().with_pieces(FastMap::from_iter([(
         union,
         vec![piece(-1.0, [1.0, 0.0, 0.0]), piece(1.0, [0.0, 0.0, 1.0])],
     )]));

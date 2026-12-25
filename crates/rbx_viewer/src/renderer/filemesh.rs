@@ -21,6 +21,7 @@ mod patch;
 mod pipelines;
 mod vertex;
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -84,7 +85,7 @@ pub(super) struct FileMeshes {
     opaque: Opaque,
     blended: Vec<Blended>,
     /// Which `blended` batch holds each translucent instance.
-    blended_index: HashMap<Ref, usize>,
+    blended_index: FastMap<Ref, usize>,
     order: Vec<usize>,
     /// Whether the blended set reads the opaque scene's depth (group 3).
     scene_depth: bool,
@@ -153,7 +154,7 @@ impl FileMeshes {
             images: Images::default(),
             opaque: Keyed::new("rbxview filemesh instances"),
             blended: Vec::new(),
-            blended_index: HashMap::new(),
+            blended_index: FastMap::default(),
             order: Vec::new(),
             scene_depth,
             extents: Extents::default(),

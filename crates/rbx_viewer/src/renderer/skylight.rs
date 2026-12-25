@@ -16,16 +16,15 @@
 //! fill costs some 20 ms around a busy camera, which on the render thread
 //! was most of a playtest's frame.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
-
-use glam::Vec3;
-use web_time::Instant;
 
 use crate::lighting::skylight::{self, lamps, Blocker, Occupancy, DIMS};
 use crate::lighting::LocalLight;
 use crate::scene::{Part, PartId, Scene};
+use glam::Vec3;
+use web_time::Instant;
 
 /// r the sky, g the casting lamp, b the local lights; a is unused.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -52,7 +51,7 @@ const SETTLE: Duration = Duration::from_secs(1);
 pub(super) struct SkyGrid {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
-    blockers: HashMap<PartId, Blocker>,
+    blockers: FastMap<PartId, Blocker>,
     /// The grid's corner and the lamp it was last filled for, `None` before
     /// the first fill.
     placed: Option<(Vec3, Vec3)>,
@@ -65,7 +64,7 @@ pub(super) struct SkyGrid {
     last_fill: Option<Instant>,
     /// Parts changed lately, by when they last changed, and whether they
     /// have been changing long enough to be left out of the grid.
-    moving: HashMap<PartId, (Instant, bool)>,
+    moving: FastMap<PartId, (Instant, bool)>,
     /// What the last fill found where the grid stands, and its sky and lamp
     /// bytes, two a voxel: what the lamp channel is refilled against.
     occupancy: Option<Occupancy>,
@@ -106,12 +105,12 @@ impl SkyGrid {
         let mut grid = SkyGrid {
             texture,
             view,
-            blockers: HashMap::new(),
+            blockers: FastMap::default(),
             placed: None,
             stale: false,
             follows_edits: true,
             last_fill: None,
-            moving: HashMap::new(),
+            moving: FastMap::default(),
             occupancy: None,
             sky: Vec::new(),
             lights: None,
@@ -131,7 +130,7 @@ impl SkyGrid {
     /// new place, and only blockers that really changed refill it, at once
     /// and in the background.
     pub(super) fn rebuild(&mut self, scene: &Scene) {
-        let blockers: HashMap<PartId, Blocker> = scene
+        let blockers: FastMap<PartId, Blocker> = scene
             .parts()
             .iter()
             .filter_map(|part| Some((part.id, blocker(part)?)))

@@ -1,13 +1,13 @@
 //! What each instance is to the picture, see [`Role`], and the memory of
 //! it that outlives the instance, see [`Roles`].
 
+use crate::hash::FastMap;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use crate::scene::{descendants, descendants_of, EffectKind};
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::scene::{descendants, descendants_of, EffectKind};
 
 /// What one instance is to the picture: which of the renderer's passes an
 /// edit to it has to reach. Decided by class alone, so it can be decided
@@ -190,7 +190,7 @@ pub(crate) struct Known {
 /// full reload.
 #[derive(Debug, Default)]
 pub(crate) struct Roles {
-    known: HashMap<Ref, Known>,
+    known: FastMap<Ref, Known>,
     /// How many of them are of the styling family, see
     /// [`Roles::any_styling`].
     styling: usize,
@@ -203,7 +203,7 @@ impl Roles {
     /// lookups each time.
     pub(crate) fn of_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Self {
         let mut by_class: HashMap<String, Role> = HashMap::new();
-        let mut known = HashMap::new();
+        let mut known = FastMap::default();
         let mut styling = 0;
         for referent in descendants(dom) {
             let Some(instance) = dom.get(referent) else {

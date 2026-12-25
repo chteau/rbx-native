@@ -7,6 +7,7 @@ mod join;
 mod resident;
 mod resolve;
 
+use crate::hash::{FastMap, FastSet};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -15,14 +16,13 @@ use rbx_assets::AssetRef;
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-pub(crate) use fetcher::Source;
-pub(crate) use resident::{Answered, Resident};
-
 use crate::fonts::{Face, Library};
 use crate::lighting::{self, Lighting, LocalLight};
 use crate::renderer::World;
 use crate::scene::{unknown_part_types, Scene};
 use crate::textures::{self, Decor};
+pub(crate) use fetcher::Source;
+pub(crate) use resident::{Answered, Resident};
 
 /// Part `shape` values already reported this process, so a place that is
 /// reloaded (or a second place with the same stray value) does not repeat the
@@ -167,7 +167,7 @@ pub(crate) struct Loaded {
     lights: Vec<LocalLight>,
     /// The parts the lights hang on, see [`lighting::local_lights_on`].
     light_holders: Vec<rbx_dom::Ref>,
-    holds_lights: std::collections::HashSet<rbx_dom::Ref>,
+    holds_lights: FastSet<rbx_dom::Ref>,
     /// Every image the renderer's own passes fetch for themselves,
     /// `ParticleEmitter`, `Beam` and `Trail` textures and the GUI atlas, as
     /// far as the loader has an answer for them. They are asked for here
@@ -187,7 +187,7 @@ pub(crate) struct Loaded {
     nested: std::collections::HashSet<AssetRef>,
     /// What each character was last painted wearing, see
     /// [`Loaded::rewear`].
-    worn: std::collections::HashMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
+    worn: FastMap<rbx_dom::Ref, Option<textures::clothing::Wardrobe>>,
     /// Asset-fetch/decode warnings collected while building this `Loaded`,
     /// still empty until [`Loaded::take_warnings`] drains them, see
     /// `Headless`, which accumulates them across reloads for the Output dock.
@@ -430,7 +430,7 @@ impl Loaded {
         &mut self,
         dom: &rbx_dom::WeakDom,
         database: &rbx_reflection::ReflectionDatabase,
-        lit: &std::collections::HashSet<rbx_dom::Ref>,
+        lit: &FastSet<rbx_dom::Ref>,
     ) -> bool {
         for &part in lit {
             let holds = lighting::holds_lights(dom, database, part);

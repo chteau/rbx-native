@@ -3,7 +3,7 @@
 
 mod pieces;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 use std::ops::Range;
 
 use glam::Mat4;
@@ -597,7 +597,7 @@ impl Scene {
     }
 
     /// [`Scene::decal_mesh`] for every part that has one.
-    pub(crate) fn decal_meshes(&self) -> HashMap<Ref, MeshFace> {
+    pub(crate) fn decal_meshes(&self) -> FastMap<Ref, MeshFace> {
         self.resolved_file_meshes
             .instances
             .iter()
@@ -683,7 +683,7 @@ impl Scene {
         dom: &WeakDom,
         database: &ReflectionDatabase,
         roots: &[Ref],
-        placed: &HashSet<Ref>,
+        placed: &FastSet<Ref>,
         links: bool,
     ) -> bool {
         let mut budget = MOST_PLACED;
@@ -736,7 +736,7 @@ impl Scene {
         dom: &WeakDom,
         database: &ReflectionDatabase,
         roots: &[Ref],
-        placed: &HashSet<Ref>,
+        placed: &FastSet<Ref>,
         links: bool,
     ) -> bool {
         let placements = super::Standings {

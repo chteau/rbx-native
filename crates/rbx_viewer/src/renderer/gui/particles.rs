@@ -6,6 +6,7 @@
 //! right after its parent's own paint, under the parent's children, which is
 //! where Studio draws them whatever the emitter's `ZIndex`.
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Mutex;
@@ -64,7 +65,7 @@ struct Live {
 
 /// Every running `ParticleEmitter2D`, by referent.
 pub(super) struct Sims {
-    live: HashMap<Ref, Live>,
+    live: FastMap<Ref, Live>,
     last: Option<Instant>,
     frame: u64,
     dt: f32,
@@ -126,7 +127,7 @@ pub(super) type Ranges = Vec<Option<(usize, LayerKey, Range<u32>)>>;
 impl Sims {
     pub(super) fn new() -> Self {
         Sims {
-            live: HashMap::new(),
+            live: FastMap::default(),
             last: None,
             frame: 0,
             dt: 0.0,

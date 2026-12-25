@@ -1,6 +1,7 @@
 //! Images and colour: textures, `SurfaceAppearance` maps, packs and plain colour.
-
 use super::*;
+use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// A `MeshPart` with a `TextureID` image: the `.obj` names a `.mtl` that maps
 /// the `.png` written beside it, and the glTF material carries that PNG.
@@ -19,7 +20,7 @@ fn a_textured_mesh_part_brings_its_image_to_both_formats() {
     };
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(42), Arc::new(triangle()))]),
-        HashMap::from([(rock, Arc::new(image.clone()))]),
+        FastMap::from_iter([(rock, Arc::new(image.clone()))]),
     );
 
     let exported = export(&dom, &meshes, &[rock]);
@@ -81,7 +82,7 @@ fn a_texture_shared_by_several_parts_is_written_once() {
         height: 1,
         pixels: vec![0, 128, 255, 255],
     });
-    let mut textures = HashMap::new();
+    let mut textures = FastMap::default();
     for x in [0.0, 5.0, 10.0] {
         let rock = part(&mut dom, "MeshPart", "Rock", Some(model), [x, 0.0, 0.0]);
         dom.set_property(rock, "MeshId", Variant::String("rbxassetid://42".into()))
@@ -232,7 +233,7 @@ fn a_textured_material_is_projected_onto_its_part() {
         ],
     );
     let normal = image(1, 1, &[128, 128, 255, 255]);
-    let meshes = Meshes::default().with_materials(HashMap::from([(
+    let meshes = Meshes::default().with_materials(FastMap::from_iter([(
         brick,
         Arc::new(Pack {
             maps: [Some(Arc::clone(&color)), Some(normal), None, None],

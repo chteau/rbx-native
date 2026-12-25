@@ -22,15 +22,15 @@ pub(crate) mod terrain;
 mod trail;
 mod union;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::fonts::Face;
 use glam::{Mat4, Vec3, Vec4};
 use rbx_assets::AssetRef;
 use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::fonts::Face;
 
 pub(crate) use adornment::{
     Adornment, Mesh as AdornMesh, Picture as AdornPicture, Piece as AdornPiece,
@@ -259,7 +259,7 @@ pub(crate) trait Placements {
     fn placement(&self, part: Ref) -> Option<Placement>;
 }
 
-impl Placements for HashMap<Ref, Placement> {
+impl Placements for FastMap<Ref, Placement> {
     fn placement(&self, part: Ref) -> Option<Placement> {
         self.get(&part).copied()
     }
@@ -274,7 +274,7 @@ impl Placements for HashMap<Ref, Placement> {
 /// are still what a name tag hangs off.
 pub(crate) struct Standings<'a> {
     parts: &'a [Part],
-    standing: &'a HashMap<Ref, Standing>,
+    standing: &'a FastMap<Ref, Standing>,
 }
 
 impl Placements for Standings<'_> {
@@ -297,7 +297,7 @@ pub(crate) struct Scene {
     /// without a scan of the place, see [`Standing`]. Kept in step by
     /// [`Scene::push_part`] and `Scene::remove_part`, the only two places
     /// `parts` changes length.
-    standing: HashMap<Ref, Standing>,
+    standing: FastMap<Ref, Standing>,
     /// The extent as it stands, grown on the spot by every part that moved
     /// past it since [`Scene::refresh_bounds`] last ran, see
     /// `Scene::note_extent`.
@@ -343,7 +343,7 @@ pub(crate) struct Scene {
     union_plan: union::Plan,
     /// Mesh parts a patch could not draw from what is resolved though their
     /// mesh is: what they want has to be made first, see [`Scene::join`].
-    owed: HashSet<Ref>,
+    owed: FastSet<Ref>,
     /// What every [`Scene::resolve_unions`] so far contributed to the resolved
     /// set, kept apart from it because [`Scene::resolve_file_meshes`] rebuilds
     /// that set from the file mesh plan alone and would otherwise drop it.
@@ -420,7 +420,7 @@ impl Scene {
             isolation: None,
             gui_spaces: Vec::new(),
             union_plan,
-            owed: HashSet::new(),
+            owed: FastSet::default(),
             unions_resolved: union::Merged::default(),
             database: database.clone(),
             terrain,
@@ -712,8 +712,8 @@ impl Scene {
     /// A part an isolation hides is left out for the same reason: its
     /// decals, emitters and canvases must not be drawn where nothing else
     /// of it is.
-    pub(crate) fn placements(&self) -> HashMap<Ref, Placement> {
-        let pieced: HashSet<Ref> = self
+    pub(crate) fn placements(&self) -> FastMap<Ref, Placement> {
+        let pieced: FastSet<Ref> = self
             .parts
             .iter()
             .filter(|part| !part.id.is_whole())
@@ -736,7 +736,7 @@ impl Scene {
     /// sparks still fly from its `Size` and `CFrame`. Planning off
     /// [`Scene::placements`] instead lost every such emitter on the first
     /// re-plan after the mesh arrived, which a pose triggers on every frame.
-    pub(crate) fn emitter_placements(&self) -> HashMap<Ref, Placement> {
+    pub(crate) fn emitter_placements(&self) -> FastMap<Ref, Placement> {
         self.parts
             .iter()
             .filter(|part| part.id.is_whole() && !part.isolated_out)
@@ -755,7 +755,7 @@ impl Scene {
     /// air. Leaving them out here left every mesh in a place unable to show a
     /// gizmo at all, and put the handles the editor hit-tests (which read the
     /// DOM, not this map) somewhere the renderer drew nothing.
-    pub(crate) fn all_placements(&self) -> HashMap<Ref, Placement> {
+    pub(crate) fn all_placements(&self) -> FastMap<Ref, Placement> {
         self.parts
             .iter()
             .map(|part| (part.referent(), part.placement()))

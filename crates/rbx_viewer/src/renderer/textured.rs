@@ -3,7 +3,8 @@
 
 mod meshes;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::FastSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -45,7 +46,7 @@ fn reuse_plan(
     still_pending: &[usize],
     groups: &[Group],
 ) -> Vec<Option<usize>> {
-    let still_pending: HashSet<usize> = still_pending.iter().copied().collect();
+    let still_pending: FastSet<usize> = still_pending.iter().copied().collect();
     // `or_insert`: a key never sits in two slots (see `Decor::assemble`),
     // but were it to, the first is the one a linear search would have found.
     let mut slot_of: HashMap<&ImageKey, usize> = HashMap::new();

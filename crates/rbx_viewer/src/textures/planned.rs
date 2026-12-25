@@ -1,12 +1,11 @@
 //! The faces a [`super::Plan`] holds, filed by the part they are pinned to.
-
+use crate::hash::FastMap;
 use std::collections::BTreeMap;
 
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
 use super::FaceInstance;
-use crate::hash::FastMap;
 
 /// One planned face: the part it is pinned to, the image it wants, and where
 /// it lands on that part's unit mesh.

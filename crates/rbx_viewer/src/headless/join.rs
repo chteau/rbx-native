@@ -5,10 +5,10 @@
 //! only for what is shared by everything drawn: a sky, a material pack, a
 //! union, or a landing so wide that part by part would cost more.
 
-use std::collections::HashSet;
-
+use crate::hash::FastSet;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
+use std::collections::HashSet;
 
 use super::Headless;
 use crate::capture::Offscreen;
@@ -19,9 +19,9 @@ use crate::textures::{FaceInstance, CUTS};
 /// model, or a garment worn, edited or taken off.
 #[derive(Default)]
 pub(super) struct Dressing {
-    pub(super) models: HashSet<Ref>,
+    pub(super) models: FastSet<Ref>,
     /// Their limbs, whose own faces classic clothing is cut onto.
-    pub(super) limbs: HashSet<Ref>,
+    pub(super) limbs: FastSet<Ref>,
 }
 
 impl Dressing {
@@ -65,7 +65,7 @@ impl Headless {
         }
 
         let dressing = std::mem::take(&mut self.dressing);
-        let parts: HashSet<Ref> = reached.parts.union(&dressing.limbs).copied().collect();
+        let parts: FastSet<Ref> = reached.parts.union(&dressing.limbs).copied().collect();
         for &limb in &dressing.limbs {
             undress(&mut self.offscreen, limb);
         }
@@ -123,7 +123,7 @@ pub(super) struct Painter<'a> {
 impl Painter<'_> {
     /// Paints every face on one of `parts` or cut from one of `images`, on
     /// the box or the mesh its part is drawn with now.
-    fn paint_among(&mut self, parts: &HashSet<Ref>, images: &HashSet<&AssetRef>) {
+    fn paint_among(&mut self, parts: &FastSet<Ref>, images: &HashSet<&AssetRef>) {
         let planned: Vec<_> = self.loaded.faces_among(parts, images);
         for (part, reference, face) in planned {
             let scene = self.loaded.scene();

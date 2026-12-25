@@ -21,7 +21,7 @@
 mod batches;
 mod pipelines;
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Range;
 
 use rbx_assets::AssetRef;
@@ -64,7 +64,7 @@ type Claim = (u32, DepthMode);
 pub(super) struct Highlights {
     /// The highlight covering each referent. Empty in a place with no
     /// highlights at all, which is what makes the whole pass free there.
-    claims: HashMap<Ref, Claim>,
+    claims: FastMap<Ref, Claim>,
     shapes: ShapeBatches,
     meshes: MeshBatches,
     /// One [`Paint`] per highlight, at the index the mask names.
@@ -151,7 +151,7 @@ impl Highlights {
         scene: Source<'_>,
     ) -> Self {
         let mut pass = Highlights {
-            claims: HashMap::new(),
+            claims: FastMap::default(),
             shapes: Keyed::new("rbxview highlight shapes"),
             meshes: Keyed::new("rbxview highlight meshes"),
             paints: device.create_buffer(&wgpu::BufferDescriptor {

@@ -1,10 +1,10 @@
 //! Version-5 blobs built here in the layout `v5` describes, plus an ignored
 //! check over every baked mesh in real places.
 
-use std::collections::HashMap;
-
 use super::v5::WIDE;
 use super::*;
+use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// One vertex of a synthetic document: position, unit normal and colour.
 type Corner = ([f32; 3], [f32; 3], [u8; 4]);
@@ -216,8 +216,8 @@ fn every_truncation_is_an_error_never_a_panic() {
 #[ignore = "needs RBX_UNION_SURVEY_FIXTURE (colon-separated .rbxl paths)"]
 fn every_baked_mesh_in_real_places_decodes_closed_and_fills_its_bake() {
     let paths = std::env::var("RBX_UNION_SURVEY_FIXTURE").expect("RBX_UNION_SURVEY_FIXTURE");
-    let mut versions: HashMap<u32, usize> = HashMap::new();
-    let mut checked: HashMap<u32, usize> = HashMap::new();
+    let mut versions: FastMap<u32, usize> = FastMap::default();
+    let mut checked: FastMap<u32, usize> = FastMap::default();
     let database = rbx_reflection::ReflectionDatabase::embedded();
     for path in paths.split(':') {
         let bytes = std::fs::read(path).expect("fixture must be readable");
