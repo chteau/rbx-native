@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{Context, PathPromptOptions};
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use crate::command_bar::Feedback;
@@ -85,6 +85,20 @@ pub(crate) struct Sync {
     /// Held while a disk→DOM batch is being applied, so the editor edit it
     /// makes is not forwarded straight back to disk.
     applying: bool,
+}
+
+/// Whether any of `changes` can alter what is synced, which is names,
+/// scripts and folders: a property of anything but a script is neither.
+fn reaches_sync(database: &ReflectionDatabase, dom: &WeakDom, changes: &[Change]) -> bool {
+    changes.iter().any(|change| match change {
+        Change::Property { referent, name } => {
+            name == "Name"
+                || dom
+                    .get(*referent)
+                    .is_some_and(|at| naming::is_script_class(database, at.class()))
+        }
+        _ => true,
+    })
 }
 
 impl Shell {
@@ -240,8 +254,11 @@ impl Shell {
     /// `reflect_changes`'s hook: a genuine editor edit under the synced root
     /// writes the directory to match. Skipped while a disk batch is being
     /// applied, so a change sync just made is not written straight back.
-    pub(in crate::shell) fn forward_to_sync(&mut self, cx: &mut Context<Self>) {
-        if self.sync.applying {
+    ///
+    /// The synced tree is read whole to be compared, so only for `changes`
+    /// that can be in it (see [`reaches_sync`]): not for each step of a drag.
+    pub(in crate::shell) fn forward_to_sync(&mut self, changes: &[Change], cx: &mut Context<Self>) {
+        if self.sync.applying || !reaches_sync(&self.database, &self.dom, changes) {
             return;
         }
         let Some(session) = self.sync.session.as_ref() else {

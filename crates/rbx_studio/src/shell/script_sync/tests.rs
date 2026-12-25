@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::naming::{self, ScriptKind};
@@ -274,4 +274,25 @@ fn editing_a_script_shows_up_in_the_dom_tree_and_on_disk() {
         std::fs::read_to_string(temp.path().join("Main.server.luau")).unwrap(),
         "print('edited')"
     );
+}
+
+#[test]
+fn only_names_scripts_and_the_tree_reach_the_synced_folder() {
+    let database = ReflectionDatabase::shared();
+    let mut dom = WeakDom::new();
+    let folder = dom.new_instance("Folder", "Synced", None);
+    let part = dom.new_instance("Part", "Part", Some(folder));
+    let script = dom.new_instance("Script", "Main", Some(folder));
+    dom.take_changes();
+
+    let write = |referent, name: &str| Change::Property {
+        referent,
+        name: name.into(),
+    };
+    let reaches = |change: Change| super::reaches_sync(database, &dom, &[change]);
+    assert!(!reaches(write(part, "CFrame")));
+    assert!(reaches(write(folder, "Name")));
+    assert!(reaches(write(script, "Source")));
+    assert!(reaches(write(script, "Disabled")));
+    assert!(reaches(Change::Added(part)));
 }

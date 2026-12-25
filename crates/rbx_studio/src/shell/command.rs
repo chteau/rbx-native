@@ -361,7 +361,7 @@ impl Shell {
             }
         }
         self.forward_to_argon(changes, cx);
-        self.forward_to_sync(cx);
+        self.forward_to_sync(changes, cx);
     }
 
     /// Builds every one of the Explorer's rows again from the current

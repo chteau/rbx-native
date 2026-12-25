@@ -365,7 +365,7 @@ impl Shell {
         // A `Source` write never goes through `reflect_changes` (it skips the
         // viewport on purpose), so Script Sync is nudged here too, the one
         // place a live script edit lands in the DOM.
-        self.forward_to_sync(cx);
+        self.forward_to_sync(&changes, cx);
         cx.notify();
     }
 
