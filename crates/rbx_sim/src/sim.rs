@@ -1434,8 +1434,9 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
-        self.radius
-            .step((rbx_lua::profiler::thread_cpu() - simulation_started).as_secs_f64());
+        let spent = (rbx_lua::profiler::thread_cpu() - simulation_started)
+            .saturating_sub(self.world.take_solver_cpu());
+        self.radius.step(spent.as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();

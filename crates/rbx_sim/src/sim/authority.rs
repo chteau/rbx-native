@@ -368,8 +368,9 @@ impl Simulation {
         self.resimulating = false;
         self.frame = current;
         self.predictor.tally.resimulated(current, steps);
-        self.radius
-            .spend((rbx_lua::profiler::thread_cpu() - started).as_secs_f64());
+        let spent = (rbx_lua::profiler::thread_cpu() - started)
+            .saturating_sub(self.world.take_solver_cpu());
+        self.radius.spend(spent.as_secs_f64());
     }
 
     /// A frame's inputs put back on the client for a replayed frame: no
