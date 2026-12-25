@@ -310,7 +310,7 @@ impl Shell {
             viewport.set_isolation(Some(vec![model]));
         });
         self.anim.staged = Some(model);
-        self.sync_snap_neighbours(cx);
+        self.forget_snap_neighbours();
     }
 
     /// Sends the skeleton view for the rig as `world` lays it out (nothing
@@ -416,7 +416,7 @@ impl Shell {
                 viewport.set_joint_markers(Vec::new(), None);
                 viewport.set_isolation(None);
             });
-            self.sync_snap_neighbours(cx);
+            self.forget_snap_neighbours();
         }
     }
 

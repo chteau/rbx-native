@@ -259,6 +259,10 @@ pub(crate) struct Opened {
     pub(crate) dom: WeakDom,
 }
 
+/// Reads the boxes a handle drag can snap onto, see
+/// `WorkspaceView::set_neighbours`.
+type Neighbours = dyn Fn(&App) -> Rc<Vec<Mat4>>;
+
 pub(crate) struct WorkspaceView {
     /// Why no GPU draws this place (see `Headless::unavailable`), said where
     /// the picture would be.
@@ -417,11 +421,11 @@ pub(crate) struct WorkspaceView {
     /// the draggers here rather than on the render thread, and a drag can
     /// move the whole selection together (see `transform::Targets`).
     targets: Targets,
-    /// The boxes every other drawn part occupies, for a free drag to soft-snap
-    /// onto (see `gizmo::Landing`). Pushed down from `Shell` when the
-    /// selection changes rather than read per move: only the dragged part is
-    /// moving, so its neighbours stand still for the length of a gesture.
-    neighbours: Vec<Mat4>,
+    /// The boxes every other drawn part occupies, for a handle drag to
+    /// soft-snap onto. Asked of `Shell` at the press, not per move: only the
+    /// dragged part is moving, so its neighbours stand still for the length
+    /// of a gesture.
+    neighbours: Rc<Neighbours>,
     /// The camera the last frame was drawn from, see `pump::Ready::view`.
     /// Everything screen-to-world unprojects against this, so a click resolves
     /// against the view it was aimed at.
@@ -688,7 +692,7 @@ impl WorkspaceView {
             selection_occluded,
             transform: Transform::default(),
             targets: Targets::default(),
-            neighbours: Vec::new(),
+            neighbours: Rc::new(|_| Rc::default()),
             view: None,
             aspect: 1.0,
             notes: Vec::new(),

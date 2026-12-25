@@ -326,7 +326,7 @@ impl Shell {
             }
         });
         if refresh.neighbours {
-            self.sync_snap_neighbours(cx);
+            self.forget_snap_neighbours();
         }
         self.sync_light_guides(cx);
         self.sync_layers_after(changes, cx);

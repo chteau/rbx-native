@@ -411,6 +411,8 @@ pub(crate) struct Shell {
     explorer_icons: explorer_icons::ExplorerIcons,
     /// What a running game has left the Explorer's rows behind by.
     explorer_lag: explorer_lag::ExplorerLag,
+    /// What a handle drag can snap onto, read when one starts.
+    snap_neighbours: drag::SnapNeighbours,
     sound_preview: sound_preview::SoundPreview,
     /// The Attributes/Tags section's own rename box and add-attribute/add-tag
     /// fields; see `shell::attributes_panel`.
@@ -1162,6 +1164,7 @@ impl Shell {
             image_sizes: image_size::ImageSizes::default(),
             explorer_icons: explorer_icons::ExplorerIcons::default(),
             explorer_lag: explorer_lag::ExplorerLag::default(),
+            snap_neighbours: drag::SnapNeighbours::default(),
             sound_preview: sound_preview::SoundPreview::default(),
             attribute_edits: attributes_panel::AttributeEdits::default(),
             selection: Selection::new(selected),
@@ -1350,7 +1353,7 @@ impl Shell {
         shell
             .viewport
             .update(cx, |viewport, _| viewport.set_targets(initial_targets));
-        shell.sync_snap_neighbours(cx);
+        shell.offer_snap_neighbours(cx);
         // Its light guides, for the same reason.
         shell.sync_light_guides(cx);
         shell.sync_layers(cx);
@@ -1779,7 +1782,7 @@ impl Shell {
         // Whatever just stopped being selected becomes one of the neighbours
         // a drag can settle against, and whatever just started stops being
         // one.
-        self.sync_snap_neighbours(cx);
+        self.forget_snap_neighbours();
         self.ui_follow_selection();
         cx.notify();
     }
