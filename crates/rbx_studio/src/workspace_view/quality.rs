@@ -109,17 +109,6 @@ impl Quality {
     }
 }
 
-/// Where Automatic starts: `settled`, the level it last found, but for the top
-/// one. That is also what it says before it ever ran (see `auto_level`), and
-/// then the GPU's own `suggested` knows better.
-fn opening(settled: u8, suggested: u8) -> u8 {
-    if settled == QualityLevel::MAX {
-        suggested
-    } else {
-        settled
-    }
-}
-
 fn change_line(level: u8, switched_in: Option<Duration>) -> String {
     match switched_in {
         Some(cost) => format!(
@@ -140,6 +129,12 @@ fn target_hz(budget: Duration) -> f32 {
     1.0 / budget.as_secs_f32()
 }
 
+/// Where Automatic starts: the level it `found` on this machine, or what the
+/// GPU `suggests` while it hasn't found one.
+fn opening(found: Option<u8>, suggests: u8) -> u8 {
+    found.unwrap_or(suggests)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -157,10 +152,11 @@ mod tests {
 
     #[test]
     fn a_level_found_before_beats_what_the_gpu_suggests() {
-        assert_eq!(opening(21, 7), 7, "nothing found yet, or no limit");
-        assert_eq!(opening(12, 7), 12);
-        assert_eq!(opening(2, 7), 2);
-        assert_eq!(opening(21, 21), 21);
+        assert_eq!(opening(None, 7), 7);
+        assert_eq!(opening(None, 21), 21);
+        assert_eq!(opening(Some(12), 7), 12);
+        assert_eq!(opening(Some(2), 7), 2);
+        assert_eq!(opening(Some(21), 7), 21, "it climbed to the top once");
     }
 
     #[test]

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Editing a big place no longer lags.** Every edit from a script, the Properties panel, undo, paste or a plugin built the Explorer's list again for the whole place, and the list of parts a drag can snap to. An edit costs what it changed now: moving one part among 107,000 is over in a few milliseconds instead of about 170 (@chteau)
+- **Moving parts cost far less to draw.** Parts, decals and name tags that only moved are put where they are now instead of being worked out again, and name tags that are switched off cost nothing. A fight between hundreds of characters takes about 60% less processor time to draw, for the same picture (@chteau)
+- **A step of Local Run costs about a quarter less in a crowd.** Property reads, joints and recording for Replay all look things up faster (@chteau)
+- **The side panels are redrawn less than half as often during Play** (@chteau)
+- **Automatic quality remembers its level.** It opened at the top every time and worked its way down. It opens where it left off now, starts low on integrated graphics the first time, and gets out of a slideshow in seconds (@chteau)
+- **The camera answers sooner on a slow graphics card.** The view showed the frame before the one just drawn (@chteau)
+- **Opening a place reads its file once at a time beside the view**, instead of twice in a row before the window appears (@chteau)
 - **A lot more of the API answers from the command bar like Studio's.** `Humanoid:MoveTo`, `Sound:Play`, `Animator:LoadAnimation`, `ContextActionService`, `UserInputService`, `GuiService`, `VRService` and friends did nothing in Edit and said so once in the Output. They now do what Studio's edit mode does, or give the error it gives: "You must publish this place to the web to access DataStore." and the like. Checked against real Studio, call by call (@chteau)
 - **Replay no longer stops as soon as a character with an avatar spawns.** The recording kept a saved copy of the avatar while the run used the original, and the two differ slightly. Both use the saved copy now (@chteau)
 - **Recording a run costs less in a crowd.** Every Play is recorded for Replay, and listing what changed took a good part of each step. Recordings you saved still replay (@chteau)

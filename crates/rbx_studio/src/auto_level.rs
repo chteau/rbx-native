@@ -11,15 +11,18 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use rbx_viewer::QualityLevel;
 
-/// Where a view on Automatic opens.
-static LEVEL: AtomicU8 = AtomicU8::new(QualityLevel::MAX);
+/// The level last settled on, 0 until there is one.
+static LEVEL: AtomicU8 = AtomicU8::new(0);
 
 fn path() -> Option<PathBuf> {
     crate::settings::default_config_dir().map(|dir| dir.join("automatic-level"))
 }
 
-pub(crate) fn get() -> u8 {
-    LEVEL.load(Ordering::Relaxed)
+/// `None` until Automatic has moved once on this machine. The top level is a
+/// find like any other: a fast integrated GPU opens low the first time, and
+/// would climb back at every launch if reaching the top were not kept.
+pub(crate) fn get() -> Option<u8> {
+    Some(LEVEL.load(Ordering::Relaxed)).filter(|level| *level != 0)
 }
 
 /// Automatic moved to `level`. Only noted: the render thread calls this
@@ -37,8 +40,8 @@ pub(crate) fn load() {
 /// Written on quit. Lost if it can't be: the next launch finds the level
 /// again on its own.
 pub(crate) fn save() {
-    if let Some(path) = path() {
-        write(&path, get());
+    if let Some((path, level)) = path().zip(get()) {
+        write(&path, level);
     }
 }
 
@@ -50,7 +53,7 @@ fn read(path: &Path) -> Option<u8> {
 }
 
 fn write(path: &Path, level: u8) {
-    if read(path).unwrap_or(QualityLevel::MAX) != level {
+    if read(path) != Some(level) {
         let _ = std::fs::write(path, level.to_string());
     }
 }
@@ -62,8 +65,7 @@ mod tests {
     #[test]
     fn the_level_comes_back_and_nonsense_does_not() {
         let path = std::env::temp_dir().join(format!("rbx-auto-level-{}", std::process::id()));
-        write(&path, 21);
-        assert!(!path.exists(), "the top level is where it opens anyway");
+        assert_eq!(read(&path), None);
         write(&path, 5);
         assert_eq!(read(&path), Some(5));
         write(&path, 21);

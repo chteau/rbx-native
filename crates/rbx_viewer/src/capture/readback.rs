@@ -438,8 +438,8 @@ mod tests {
         assert!(pace.alone(), "nothing to gain from overlapping 5 ms");
         // In between, or level but for a frame now and then: it stays.
         for _ in 0..LEVEL_FRAMES {
-            pace.waited(ms(10), ms(40));
             pace.waited(ms(40), ms(60));
+            pace.waited(ms(10), ms(40));
         }
         assert!(pace.alone());
         for _ in 0..LEVEL_FRAMES {
