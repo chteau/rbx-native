@@ -23,7 +23,10 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate::humanoid::{inverse, mul, reference, set};
 
 mod faces;
+mod layout;
 mod pose;
+
+pub use layout::lay_out;
 
 /// `Play`, `Stop` and `AdjustWeight` fade over 0.1 s unless told otherwise
 /// (AnimationTrack `weight_1`, `fade_3`, `adjust_3`).
@@ -887,135 +890,6 @@ pub(crate) fn stands_apart(dom: &WeakDom, joint: Ref) -> bool {
         Some(far(p.x, q.x) || far(p.y, q.y) || far(p.z, q.z) || turned)
     };
     apart().unwrap_or(false)
-}
-
-/// Lays the parts of every animated model out through their joints, from
-/// the parts no such joint moves down: a Motor6D puts
-/// `Part1 = Part0 * C0 * Transform * C1⁻¹`, a kinematic
-/// `AnimationConstraint` its attachments' parts likewise, and a weld (an accessory's
-/// `AccessoryWeld`, its handle as `Part0`) holds its two parts the same way
-/// with no `Transform`, whichever side is reached first. Where the renderer
-/// and scripts see the limbs and what they wear. Not logged: returns the
-/// parts it moved.
-pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
-    let mut posed = Vec::new();
-    let mut models: Vec<Ref> = animations
-        .rigs
-        .keys()
-        .filter_map(|animator| model_of(dom, *animator))
-        .collect();
-    // A scripted motor poses the model it is in, or just its own parts
-    // when it is in none.
-    models.extend(animations.scripted.iter().filter_map(|&motor| {
-        let parent = dom.parent(motor)?;
-        let mut at = parent;
-        while let Some(i) = dom.get(at) {
-            match i.class() {
-                "Model" => return Some(at),
-                "Workspace" => break,
-                _ => at = dom.parent(at)?,
-            }
-        }
-        Some(parent)
-    }));
-    models.sort_unstable();
-    models.dedup();
-    for model in models {
-        let joints: Vec<(Ref, Ref, CFrameData, bool)> = (animations.joints)
-            .under(dom, model, true)
-            .iter()
-            .filter_map(|&j| {
-                let instance = dom.get(j)?;
-                // A disabled joint holds nothing: physics has its parts.
-                if matches!(
-                    instance.properties().get("Enabled"),
-                    Some(Variant::Bool(false))
-                ) {
-                    return None;
-                }
-                // A crowd has thousands of joints: each is looked up once.
-                let get = |key: &str| match instance.properties().get(key) {
-                    Some(Variant::CFrame(c)) => Some(*c),
-                    _ => None,
-                };
-                let end = |key: &str| match instance.properties().get(key) {
-                    Some(Variant::Ref(r)) if dom.get(*r).is_some() => Some(*r),
-                    _ => None,
-                };
-                let frame = |at: Ref| match dom.get(at)?.properties().get("CFrame") {
-                    Some(Variant::CFrame(c)) => Some(*c),
-                    _ => None,
-                };
-                // A drive's parts are where physics puts them.
-                let animated = instance.class() == "AnimationConstraint";
-                let kinematic = || instance.properties().get("IsKinematic");
-                if animated && !matches!(kinematic(), Some(Variant::Bool(true))) {
-                    return None;
-                }
-                // `Humanoid:AddAccessory`'s RigidConstraint holds its
-                // attachments' parts with the attachments together, an
-                // upgraded rig's joint a `Transform` apart.
-                if animated || instance.class() == "RigidConstraint" {
-                    let a0 = end("Attachment0")?;
-                    let a1 = end("Attachment1")?;
-                    let (p0, p1) = (dom.parent(a0)?, dom.parent(a1)?);
-                    let c0 = frame(a0).unwrap_or(IDENTITY);
-                    let c1 = frame(a1).unwrap_or(IDENTITY);
-                    let t = match animated {
-                        true => get("Transform").unwrap_or(IDENTITY),
-                        false => IDENTITY,
-                    };
-                    let offset = mul(&mul(&c0, &t), &inverse(&c1));
-                    return Some((p0, p1, offset, animated));
-                }
-                let p0 = end("Part0")?;
-                let p1 = end("Part1")?;
-                let motor = instance.class() == "Motor6D";
-                let c0 = get("C0").unwrap_or(IDENTITY);
-                let c1 = get("C1").unwrap_or(IDENTITY);
-                let t = if motor {
-                    get("Transform").unwrap_or(IDENTITY)
-                } else {
-                    IDENTITY
-                };
-                Some((p0, p1, mul(&mul(&c0, &t), &inverse(&c1)), motor))
-            })
-            .collect();
-        let moved: HashSet<Ref> = joints.iter().filter(|j| j.3).map(|j| j.1).collect();
-        let mut frontier: Vec<Ref> = joints
-            .iter()
-            .filter(|j| j.3 && !moved.contains(&j.0))
-            .map(|j| j.0)
-            .collect();
-        frontier.dedup();
-        let mut done: HashSet<Ref> = frontier.iter().copied().collect();
-        while let Some(at) = frontier.pop() {
-            let base = match dom.get(at).and_then(|i| i.properties().get("CFrame")) {
-                Some(Variant::CFrame(base)) => *base,
-                _ => continue,
-            };
-            for (p0, p1, offset, _) in &joints {
-                let (next, frame) = if *p0 == at {
-                    (*p1, mul(&base, offset))
-                } else if *p1 == at {
-                    (*p0, mul(&base, &inverse(offset)))
-                } else {
-                    continue;
-                };
-                if !done.insert(next) {
-                    continue;
-                }
-                if let Some(i) = dom.get_mut(next) {
-                    let old = i.properties_mut().set("CFrame", Variant::CFrame(frame));
-                    if old != Some(Variant::CFrame(frame)) {
-                        posed.push(next);
-                    }
-                }
-                frontier.push(next);
-            }
-        }
-    }
-    posed
 }
 
 #[cfg(test)]

@@ -19,8 +19,18 @@ fn tuned_ends_give_the_same_profile_at_every_level() {
 fn moving_an_end_moves_which_band_a_level_gets() {
     let moved = [3, 4, 6, 7, 8, 9, 15];
     let level = QualityLevel::Level(3);
-    assert_eq!(level.profile_in(&moved), QualityLevel::Level(2).profile());
-    assert_eq!(level.profile(), QualityLevel::Level(4).profile());
+    // The bands alone: how small it is drawn, and with which shaders, goes by
+    // the level itself.
+    let second = QualityProfile {
+        render_scale: 1.0,
+        ..QualityLevel::Level(2).profile()
+    };
+    let fourth = QualityProfile {
+        lean: true,
+        ..QualityLevel::Level(4).profile()
+    };
+    assert_eq!(level.profile_in(&moved), second);
+    assert_eq!(level.profile(), fourth);
     assert_ne!(level.profile_in(&moved), level.profile());
 }
 
@@ -329,13 +339,28 @@ fn water_ripples_at_seven_and_reflects_the_scene_from_ten() {
     assert!(profile(QualityLevel::MAX).water_reflections);
 }
 
-// The lowest level alone draws as cheaply as the renderer can: a quarter of
-// the pixels, stretched to the viewport.
+// The lowest level alone draws as cheaply as the renderer can; the two above
+// it share its shaders, and the pixels come back one step at a time.
 #[test]
-fn only_the_lowest_level_is_low_end() {
+fn the_lowest_levels_are_lean_and_drawn_small() {
     let profile = |level| QualityLevel::Level(level).profile();
     assert!(profile(1).low_end);
-    assert_eq!(profile(1).render_scale(), LOW_END_SCALE);
     assert!(!profile(2).low_end);
-    assert_eq!(profile(2).render_scale(), 1.0);
+    assert_eq!(
+        [1, 2, 3, 4].map(|l| profile(l).lean),
+        [true, true, true, false]
+    );
+    assert_eq!(
+        [1, 2, 3, 4].map(|l| profile(l).render_scale),
+        [0.5, 0.75, 1.0, 1.0]
+    );
+}
+
+// The lean shaders read no shadow map: a user whose own band ends bring the
+// shadowed band down to level 3 still gets the shadows.
+#[test]
+fn a_shadowed_band_is_never_lean() {
+    let moved = QualityLevel::Level(3).profile_in(&[1, 2, 3, 4, 5, 6, 7]);
+    assert!(moved.shadows);
+    assert!(!moved.lean);
 }

@@ -20,6 +20,7 @@ mod hover;
 mod instance;
 mod isolation;
 mod join;
+mod lean;
 mod lighting;
 mod lines;
 mod material;
@@ -75,6 +76,7 @@ use geometry::Meshes;
 use gizmo::Draggers;
 use gui::Gui;
 use hover::Hover;
+use lean::Look;
 use lighting::LightingRaw;
 use lines::Lines;
 use material::Materials;
@@ -259,6 +261,13 @@ pub(crate) struct Renderer {
     /// reads, see `post::Targets::capture_refraction`. An edit can only turn
     /// it on; the next rebuild works out whether it is still needed.
     refracting: bool,
+    /// Whether any material in the scene is cut out by its colour map (see
+    /// `scene::Slot::cuts_out`), kept the way `refracting` is. The next
+    /// frame's surface pipelines follow it.
+    cutouts: bool,
+    /// The surface pipelines the last change of look left, for the change
+    /// back, see `switch`.
+    other_look: Option<switch::Surfaces>,
     /// Whether the frame is drawn as an isolated view (see
     /// [`Renderer::set_isolated`]): no environment, neutral light, a flat
     /// backdrop. Which *parts* are drawn is the scene's to say, not this.
@@ -305,6 +314,7 @@ impl Renderer {
         let target = Target {
             format: post::HDR_FORMAT,
             samples: post.samples(),
+            look: Look::new(quality.lean, scene.cuts_out()),
         };
         let layout = pipeline::frame_layout(device);
         let lighting_buffer = pipeline::lighting_buffer(device);
@@ -499,6 +509,8 @@ impl Renderer {
             calibration: Default::default(),
             target,
             refracting: scene.reads_behind(),
+            cutouts: scene.cuts_out(),
+            other_look: None,
             isolated: false,
             fullbright: false,
             stage: None,
@@ -804,9 +816,9 @@ impl Renderer {
     }
 
     /// The share of the viewport's width and height the scene is drawn at,
-    /// see `QualityProfile::low_end`.
+    /// see `QualityProfile::render_scale`.
     pub(crate) fn render_scale(&self) -> f32 {
-        self.quality.render_scale()
+        self.quality.render_scale
     }
 
     /// Whether the next [`Renderer::draw`] would differ from the last one
@@ -942,6 +954,7 @@ impl Renderer {
         // `Renderer::flush_writes`).
         self.flush_writes(device, queue);
         self.skin(device, queue);
+        self.follow_look(device);
 
         // Bounded so a place with many `Decal`/`Texture` images spreads their
         // GPU upload across the frames after load instead of stalling this

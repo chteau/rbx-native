@@ -45,6 +45,10 @@ const VARIANT_ALPHA_TINT_MASK: u32 = 3u;
 // through it anywhere, and the edge sits where the map's alpha crosses one
 // half (both measured in Studio 0.748).
 const VARIANT_ALPHA_CUTOFF: f32 = 0.5;
+// Whether the place holds any such variant. A shader that can discard cannot
+// test depth before it runs, so `pipeline::Target` turns this off for the
+// places that need none, which is nearly every one.
+const CUTOUTS: bool = true;
 
 // Neon is unlit and over-bright, and it squares its colour: its radiance is
 // this times the linear colour squared. Fitted on a grey ramp of opaque Neon
@@ -465,8 +469,22 @@ fn sample_axis(axis: vec3<f32>, input: MaterialInput) -> Mapped {
 /// towards, that face's grid pushed out onto it from the cylinder's axis or
 /// the ball's centre, so two grids meet mirrored at each seam.
 fn anchored_face(input: MaterialInput) -> Mapped {
-    var frame: Frame;
+    let anchored = anchored_frame(input);
     var mapped = input;
+    mapped.object_studs = anchored.studs;
+    return sample_frame(anchored.frame, anchored.corner, mapped);
+}
+
+struct Anchored {
+    frame: Frame,
+    // From the face's centre to the corner its grid starts at.
+    corner: vec2<f32>,
+    studs: vec3<f32>,
+}
+
+fn anchored_frame(input: MaterialInput) -> Anchored {
+    var frame: Frame;
+    var studs = input.object_studs;
     let n = input.object_normal;
     let w = abs(n);
     if input.curved || max(w.x, max(w.y, w.z)) >= TRIPLANAR_FAST_PATH * length(n) {
@@ -482,7 +500,7 @@ fn anchored_face(input: MaterialInput) -> Mapped {
             let normal = normalize(n);
             let radius = dot(input.object_studs, normal);
             let reach = max(abs(dot(input.object_studs, axis)), 0.001);
-            mapped.object_studs += normal * radius * (radius / reach - 1.0);
+            studs += normal * radius * (radius / reach - 1.0);
         }
     } else {
         // The slope's normal is the unit mesh's; in studs it is that over
@@ -499,7 +517,7 @@ fn anchored_face(input: MaterialInput) -> Mapped {
     // so half the face's own extent along each direction moves the origin
     // out to the corner.
     let half = 0.5 * vec2<f32>(dot(abs(frame.u), input.extent), dot(abs(frame.v), input.extent));
-    return sample_frame(frame, half, mapped);
+    return Anchored(frame, half, studs);
 }
 
 fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped {
@@ -512,7 +530,7 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
     // Sampled before any branch: implicit-derivative sampling is only defined
     // in uniform control flow, and `kind` varies per instance.
     let color = textureSample(material_color, material_sampler, uv, input.layer);
-    // The low-end level leaves the normal map unread, and flat. A branch on
+    // The lean levels leave the normal map unread, and flat. A branch on
     // a uniform, so the samples beside it stay in uniform control flow.
     var normal = vec4<f32>(0.5, 0.5, 1.0, 1.0);
     if lighting.quality.x < 0.5 {
@@ -577,7 +595,7 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
         surface.edge = max(input.edge, force_field_intersection(frag));
     }
     let shaded = material_shade_with_normal(surface);
-    if input.variant_alpha == VARIANT_ALPHA_TRANSPARENCY && shaded.coverage < VARIANT_ALPHA_CUTOFF {
+    if CUTOUTS && input.variant_alpha == VARIANT_ALPHA_TRANSPARENCY && shaded.coverage < VARIANT_ALPHA_CUTOFF {
         discard;
     }
     if input.kind == KIND_WATER {
@@ -695,7 +713,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
 
     // Axis-aligned face, every ordinary `Part`, stays on the original
     // single-sample path: same axis, same UV, same cost and output as before
-    // triplanar blending existed. So does every face at the low-end level.
+    // triplanar blending existed. So does every face at the lean levels.
     if max_weight >= TRIPLANAR_FAST_PATH || lighting.quality.x > 0.5 {
         return sample_axis(dominant_axis(input.object_normal), input);
     }

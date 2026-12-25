@@ -12,7 +12,8 @@ use rbx_reflection::ReflectionDatabase;
 
 use super::patch::{Assets, Replanned};
 use super::{
-    bounds, build_part, is_drawable, Part, Placement, Scene, UnionEvaluations, WORKSPACE_CLASS,
+    bounds, build_part, is_drawable, Part, Placement, Scene, UnionEvaluations, FRAMED_CLASS,
+    WORKSPACE_CLASS,
 };
 use crate::changes::Rebuild;
 use crate::textures::MeshFace;
@@ -738,13 +739,17 @@ fn counts_towards_extent(part: &Part) -> bool {
 }
 
 /// Whether `referent` hangs under the DOM's `Workspace` service, the only
-/// subtree the scene draws from (see [`super::workspace_descendants`]).
+/// subtree the scene draws from, and not in a `ViewportFrame` there (see
+/// [`super::workspace_descendants`]).
 /// Walks up the parent chain rather than down from `Workspace`, so it costs
 /// the instance's depth instead of the size of the place.
 pub(crate) fn in_workspace(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> bool {
     let mut current = referent;
     while let Some(parent) = dom.parent(current) {
         current = parent;
+        if dom.get(current).is_some_and(|i| i.class() == FRAMED_CLASS) {
+            return false;
+        }
     }
     current != referent
         && dom

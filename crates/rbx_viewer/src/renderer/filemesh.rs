@@ -42,7 +42,8 @@ use crate::quality::QualityProfile;
 use crate::scene::{Resolved, ResolvedInstance};
 use blended::{blends, Blended};
 use images::{Binding, Images};
-use pipelines::{Layouts, Pipelines, Skin};
+pub(super) use pipelines::Pipelines;
+use pipelines::{Layouts, Skin};
 use vertex::{AppearanceVertex, TexturedVertex};
 // The export writes the frame the viewport decodes a mesh's normal map in.
 pub(crate) use vertex::tangents as mesh_tangents;
@@ -305,6 +306,15 @@ impl FileMeshes {
         };
         self.opaque_pipelines = pipelines::build(device, target, &layouts, false, self.scene_depth);
         self.blended_pipelines = pipelines::build(device, target, &layouts, true, self.scene_depth);
+    }
+
+    /// The opaque set and the blended one, for [`FileMeshes::use_pipelines`].
+    pub(super) fn pipelines(&self) -> [Pipelines; 2] {
+        [&self.opaque_pipelines, &self.blended_pipelines].map(Clone::clone)
+    }
+
+    pub(super) fn use_pipelines(&mut self, pipelines: [Pipelines; 2]) {
+        [self.opaque_pipelines, self.blended_pipelines] = pipelines;
     }
 
     /// Re-sorts what has to blend for this frame's camera, furthest first: the

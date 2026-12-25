@@ -112,6 +112,7 @@ impl Renderer {
                     return true;
                 }
                 self.refracting |= crate::scene::reads_behind(&instance.material, instance.alpha);
+                self.cutouts |= instance.material.cuts_out();
                 self.filemesh.sync(device, queue, resolved, instance)
                     && self.shadows.sync_mesh_caster(device, resolved, instance)
                     && self.highlights.sync_mesh(device, resolved, instance)
@@ -214,6 +215,7 @@ impl Renderer {
     /// added or dropped across the three passes that draw boxes.
     fn sync_box(&mut self, device: &wgpu::Device, part: &Part) {
         self.refracting |= crate::scene::reads_behind(&part.material, part.alpha);
+        self.cutouts |= part.material.cuts_out();
         self.meshes.ensure(device, part.kind);
         self.shaped.sync(device, part);
         self.translucent.sync(device, part);

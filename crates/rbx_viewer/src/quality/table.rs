@@ -56,6 +56,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -90,6 +92,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -124,6 +128,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -157,6 +163,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -190,6 +198,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -223,6 +233,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -257,6 +269,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -295,6 +309,8 @@ const BANDS: [(u8, QualityProfile); 8] = [
             neon_glow: NeonGlow::Off,
             future_lights: false,
             low_end: false,
+            lean: false,
+            render_scale: 1.0,
             env_specular: 1.0,
         },
     ),
@@ -350,12 +366,17 @@ pub const TUNED_BAND_ENDS: [u8; 7] = [2, 4, 6, 7, 8, 9, 15];
 pub(super) fn profile(level: u8, ends: &[u8; 7]) -> QualityProfile {
     let band = BANDS[ends.iter().position(|end| level <= *end).unwrap_or(7)].1;
     let low_end = level <= LOW_END;
+    // The lean shaders sample no shadow map: a band that asks for one, moved
+    // down here by the user's own band ends, keeps the full ones.
+    let lean = level <= LEAN && !band.shadows;
     QualityProfile {
         neon_glow: neon_glow(level),
         future_lights: level >= FUTURE_LIGHTS_FROM,
         env_reflections: level >= ENV_SPECULAR_FROM,
         env_specular: env_specular(level),
         low_end,
+        lean,
+        render_scale: render_scale(level),
         local_lights_max: match low_end {
             true => band.local_lights_max.min(LOW_END_LIGHTS),
             false => band.local_lights_max,
@@ -379,6 +400,23 @@ pub(super) fn same_cost(a: u8, b: u8) -> bool {
 /// what its level 1 drops; these cuts are this renderer's own, for a GPU
 /// that misses the frame rate even at level 2.
 pub(super) const LOW_END: u8 = 1;
+/// The last level drawn with the lean shaders (see `renderer::lean`), and
+/// where the picture is still drawn below the viewport's size: three quarters
+/// of its width and height at level 2, between level 1's half and the whole
+/// from level 3. Fill is what an old GPU has least of, and one jump from a
+/// quarter of the pixels to all of them left nothing for a machine that can
+/// draw half.
+pub(crate) const LEAN: u8 = 3;
+const LOW_SCALES: [f32; 2] = [0.5, 0.75];
+
+/// The share of the viewport's width and height `level` draws the scene at.
+pub(super) fn render_scale(level: u8) -> f32 {
+    LOW_SCALES
+        .get(usize::from(level.max(1)) - 1)
+        .copied()
+        .unwrap_or(1.0)
+}
+
 /// The local lights the low-end level still uploads, nearest the camera
 /// first: each is a term in every lit fragment's loop.
 const LOW_END_LIGHTS: usize = 8;

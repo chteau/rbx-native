@@ -59,7 +59,7 @@ struct LightingUniform {
     // y: 1 where local lights live in the voxel grid (every Technology but
     // Future, see `lights.wgsl`).
     locals: vec4<f32>,
-    // x: 1 at the low-end level, where a material samples one projection
+    // x: 1 at the lean levels, where a material samples one projection
     // and no normal map (`material.wgsl`).
     // y: 1 where the environment terms sample the probe, 0 where they fall back
     // to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
@@ -85,6 +85,15 @@ struct LightingUniform {
     // channel shades (GlobalShadows on).
     sky_grid_min: vec4<f32>,
     sky_grid_scale: vec4<f32>,
+    // What the lowest levels read instead of working it out per fragment, see
+    // `renderer::lighting::lean` for what each stands for.
+    lean_sun: vec4<f32>,
+    lean_fill: vec4<f32>,
+    lean_sky: array<vec4<f32>, 6>,
+    lean_env: vec4<f32>,
+    lean_far: vec4<f32>,
+    lean_far_sun: vec4<f32>,
+    lean_fade: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;

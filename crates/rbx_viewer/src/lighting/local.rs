@@ -164,8 +164,11 @@ fn in_workspace(dom: &WeakDom, referent: Ref) -> bool {
     let mut at = referent;
     while let Some(parent) = dom.parent(at) {
         at = parent;
-        if dom.get(at).is_some_and(|i| i.class() == "Workspace") {
-            return true;
+        match dom.get(at).map(|i| i.class()) {
+            Some("Workspace") => return true,
+            // Lights nothing outside the frame.
+            Some("ViewportFrame") => return false,
+            _ => {}
         }
     }
     false

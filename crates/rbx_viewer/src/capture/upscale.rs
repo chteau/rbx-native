@@ -1,6 +1,6 @@
 //! The scene drawn smaller than the viewport and stretched to fill it, what
-//! the low-end quality level does (see `QualityProfile::low_end`): a quarter
-//! of the pixels to shade, for one bilinear pass at the viewport's size.
+//! the lowest quality levels do (see `QualityProfile::render_scale`): a half
+//! or a quarter of the pixels to shade, for one bilinear pass at the viewport's size.
 
 pub(super) struct Upscale {
     blitter: wgpu::util::TextureBlitter,

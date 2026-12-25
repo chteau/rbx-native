@@ -20,7 +20,7 @@ pub(super) fn write(
     let Some(model) = model_of(dom, animator) else {
         return;
     };
-    let pose = rig.map(Animator::pose).unwrap_or_default();
+    let pose = rig.map(Animator::posed).unwrap_or_default();
     if pose.is_empty() && own != Some(model) {
         return;
     }
@@ -33,9 +33,11 @@ pub(super) fn write(
             _ => None,
         };
         let part1 = end("Part1").or_else(|| dom.parent(end("Attachment1")?));
-        let posed = part1
-            .and_then(|p| pose.get(dom.get(p)?.name()))
-            .map(|frame| frame.to_data());
+        let posed = part1.and_then(|p| {
+            let name = dom.get(p)?.name();
+            let at = pose.binary_search_by(|(posed, _)| (**posed).cmp(name));
+            Some(pose[at.ok()?].1.to_data())
+        });
         let transform = match posed {
             Some(frame) => frame,
             None if in_nested_rig(dom, model, joint) => continue,

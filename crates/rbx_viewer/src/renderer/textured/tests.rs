@@ -146,6 +146,7 @@ fn profile_texture_upload_spread() {
     let target = Target {
         format: crate::renderer::post::HDR_FORMAT,
         samples: 1,
+        look: crate::renderer::lean::Look::FULL,
     };
     let quality = QualityLevel::Automatic.profile();
     // 60 images, 1024x1024 (full mip chain each): the same order of

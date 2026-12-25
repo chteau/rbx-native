@@ -136,3 +136,62 @@ fn average_of_nothing_is_none() {
     assert!(average(&[]).is_none());
     assert!(average(&[(Frame::IDENTITY, 0.)]).is_none());
 }
+
+/// The blend is kept between two asks, and never past a change: neither the
+/// clock's, a method's, nor one made to the track itself.
+#[test]
+fn a_kept_pose_goes_with_any_change_to_a_track() {
+    let mut a = Animator::new();
+    let t = a.load(hold("Head", 4., Priority::Action));
+    let changes: [&dyn Fn(&mut Animator); 6] = [
+        &|a| a.play(t, 0., 1., 1.),
+        &|a| a.adjust_weight(t, 0.5, 0.),
+        &|a| {
+            a.track_mut(t)
+                .unwrap()
+                .set_clip(hold("Head", 2., Priority::Action))
+        },
+        &|a| a.stop(t, 1.),
+        &|a| drop(a.step(0.5)),
+        &|a| a.unload(t),
+    ];
+    for change in changes {
+        let _ = a.posed();
+        change(&mut a);
+        let mut fresh = a.clone();
+        fresh.posed.take();
+        assert_eq!(a.posed(), fresh.posed());
+    }
+    assert!(a.posed().is_empty());
+}
+
+/// Tracks whose clips pose different joints are walked side by side: each
+/// joint still blends every track that has it, in the joints' name order.
+#[test]
+fn clips_with_other_joints_blend_joint_by_joint() {
+    let clip = |poses: &[(&str, f32)], priority| {
+        let mut clip = hold(poses[0].0, poses[0].1, priority);
+        for (joint, x) in &poses[1..] {
+            clip.set_pose(0., joint, PoseKey::new(Frame::at(Vec3::new(*x, 0., 0.))));
+        }
+        clip
+    };
+    let mut a = Animator::new();
+    for (poses, priority, weight) in [
+        (&[("Arm", 2.), ("Leg", 2.)][..], Priority::Action, 1.),
+        (&[("Head", 4.), ("Leg", 8.)][..], Priority::Movement, 1.),
+        (
+            &[("Arm", 8.), ("Head", 8.), ("Tail", 8.)][..],
+            Priority::Movement,
+            1.,
+        ),
+    ] {
+        let t = a.load(clip(poses, priority));
+        a.play(t, 0., weight, 1.);
+    }
+    let posed: Vec<(&str, f32)> = (a.posed().iter())
+        .map(|(name, frame)| (&**name, frame.position.x))
+        .collect();
+    let want = [("Arm", 2.), ("Head", 6.), ("Leg", 2.), ("Tail", 8.)];
+    assert_eq!(posed, want);
+}

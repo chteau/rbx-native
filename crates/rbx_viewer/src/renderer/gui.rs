@@ -594,7 +594,8 @@ impl Gui {
             .filter(|part| part.is_drawn())
             .collect();
         let texture = match viewport.camera {
-            Some(camera) if !parts.is_empty() => Some(
+            // As `bake_all` has it: a model of meshes alone has no boxes.
+            Some(camera) if !parts.is_empty() || !viewport.meshes.instances.is_empty() => Some(
                 self.viewports
                     .render(device, queue, materials, viewport, camera, &parts, size),
             ),
@@ -893,6 +894,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -1025,6 +1027,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -1151,6 +1154,7 @@ mod tests {
             Target {
                 format: crate::renderer::post::HDR_FORMAT,
                 samples: 1,
+                look: crate::renderer::lean::Look::FULL,
             },
             (&screens(&dom), &[]),
             (&material_layout, &materials.bind_group),
@@ -1211,6 +1215,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut on = QualityLevel::Automatic.profile();
         on.gui = true;

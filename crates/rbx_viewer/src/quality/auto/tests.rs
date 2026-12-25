@@ -258,10 +258,10 @@ fn an_impossible_target_still_yields_a_usable_budget() {
     }
 }
 
-// The level above the low-end one shades four times the pixels: frames with
+// The level above the low-end one shades over twice the pixels: frames with
 // room for one level's worth of detail are not room for that.
 #[test]
-fn the_low_end_level_is_left_only_with_room_for_four_times_the_pixels() {
+fn the_low_end_level_is_left_only_with_room_for_the_pixels_above() {
     let cost = |level: u8| {
         if level > 1 {
             1.6 + 0.1 * f32::from(level)
@@ -278,6 +278,18 @@ fn the_low_end_level_is_left_only_with_room_for_four_times_the_pixels() {
 
     let trail = feed(&mut manager, Duration::from_secs(10), 0.1);
     assert_eq!(trail.first(), Some(&5), "{trail:?}");
+}
+
+// Level 4 runs the full shaders: a GPU holding level 3 with a little to spare
+// stays there instead of trying it every few seconds, and one with plenty
+// goes on up.
+#[test]
+fn the_full_shaders_wait_for_the_room_they_take() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 3);
+    assert!(feed(&mut manager, Duration::from_secs(30), 0.5).is_empty());
+
+    let trail = feed(&mut manager, Duration::from_secs(10), 0.42);
+    assert_eq!(trail.first(), Some(&4), "{trail:?}");
 }
 
 // Frames slow for a reason no level touches, the game's scripts or asset

@@ -353,8 +353,13 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     // A BlurEffect replaces the sharp frame outright, Roblox's own has no
     // partial-strength mix, so bloom (below) still adds its glow on top of
     // the now-blurred base rather than on top of the sharp geometry pass.
-    let blurred = textureSample(blur, blur_sampler, in.uv).rgb;
+    // Read only where one of the two effects wants it: a full-screen read of
+    // an HDR texture is worth sparing an old GPU.
     let scene = textureSample(source, source_sampler, in.uv);
+    var blurred = scene.rgb;
+    if post.misc.y > 0.5 || post.misc.w > 0.5 {
+        blurred = textureSample(blur, blur_sampler, in.uv).rgb;
+    }
     var color = select(scene.rgb, blurred, post.misc.y > 0.5);
 
     // DepthOfFieldEffect: the same single blurred copy of the frame, mixed back
