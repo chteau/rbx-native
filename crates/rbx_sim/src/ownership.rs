@@ -6,10 +6,12 @@
 //! the world for a couple of frames. Each client simulates what it owns and
 //! the parts only it has; everything else moves where the server says.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashMap;
 
 /// Roblox's error for the ownership API on an anchored assembly.
 pub(crate) const ANCHORED: &str =
@@ -179,7 +181,7 @@ impl Ownership {
     /// Every part `player` owns.
     pub fn owned_by(&self, player: Ref) -> HashSet<Ref> {
         if self.server_authority {
-            return HashSet::new();
+            return HashSet::default();
         }
         self.resolved
             .iter()
@@ -189,40 +191,36 @@ impl Ownership {
     }
 }
 
-thread_local! {
-    /// Every joint in a tree, by its shape's version: a game setting the
-    /// owner of each of its NPCs' parts walked a whole city per call.
-    static JOINTS: std::cell::RefCell<(Option<u64>, std::rc::Rc<Vec<Ref>>)> = Default::default();
+/// Whether `r` hangs in `dom`'s Workspace: a joint anywhere else joins
+/// nothing, as on Roblox.
+fn in_workspace(dom: &WeakDom, r: Ref) -> bool {
+    let mut top = r;
+    while let Some(parent) = dom.parent(top) {
+        top = parent;
+    }
+    dom.get(top).is_some_and(|i| i.class() == "Workspace") && dom.in_tree(top)
 }
 
-/// Every instance of a joint class in `dom`'s Workspace, enabled or not
-/// (one anywhere else joins nothing, as on Roblox).
-fn joints_in(dom: &WeakDom, db: &ReflectionDatabase) -> std::rc::Rc<Vec<Ref>> {
-    let version = dom.tree_version();
-    JOINTS.with_borrow_mut(|(at, joints)| {
-        if *at != Some(version) {
-            let mut found = Vec::new();
-            let mut stack: Vec<Ref> = (dom.root_refs().iter().copied())
-                .filter(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
-                .collect();
-            while let Some(r) = stack.pop() {
-                let Some(instance) = dom.get(r) else {
-                    continue;
-                };
-                stack.extend(instance.children().iter().copied());
-                let class = instance.class();
-                if matches!(class, "RigidConstraint" | "AnimationConstraint")
-                    || class == "WeldConstraint"
-                    || db.is_subclass_of(class, "JointInstance")
-                {
-                    found.push(r);
-                }
-            }
-            *at = Some(version);
-            *joints = std::rc::Rc::new(found);
-        }
-        joints.clone()
-    })
+/// Which of two instances of one tree comes first with the last child ahead
+/// of the first, and a parent ahead of its children: the order the parts of
+/// an assembly have always been met in, which their masses are summed in.
+fn met_first(dom: &WeakDom, a: Ref, b: Ref) -> Ordering {
+    let chain = |r: Ref| {
+        let mut chain: Vec<Ref> = std::iter::successors(Some(r), |r| dom.parent(*r)).collect();
+        chain.reverse();
+        chain
+    };
+    let (a, b) = (chain(a), chain(b));
+    let split = a.iter().zip(&b).position(|(a, b)| a != b);
+    let Some(split) = split else {
+        return a.len().cmp(&b.len());
+    };
+    let siblings = match split.checked_sub(1) {
+        Some(above) => dom.get(a[above]).map_or(&[][..], |i| i.children()),
+        None => dom.root_refs(),
+    };
+    let at = |r: Ref| siblings.iter().position(|s| *s == r);
+    at(b[split]).cmp(&at(a[split]))
 }
 
 /// The assembly `part` is in as the DOM stands now (parts joined by rigid
@@ -233,18 +231,25 @@ pub(crate) fn assembly_in_dom(
     db: &ReflectionDatabase,
     part: Ref,
 ) -> (Vec<Ref>, bool) {
-    let mut links: HashMap<Ref, Vec<Ref>> = HashMap::new();
-    for instance in joints_in(dom, db).iter().filter_map(|r| dom.get(*r)) {
-        if let Some(joint) = crate::physics::joint_parts(dom, db, instance) {
-            links.entry(joint.0).or_default().push(joint.1);
-            links.entry(joint.1).or_default().push(joint.0);
+    // By part: the joints on it and the part at their other end.
+    let mut links: FxHashMap<Ref, Vec<(Ref, Ref)>> = FxHashMap::default();
+    for joint in dom.joints() {
+        let ends = dom
+            .get(joint)
+            .and_then(|instance| crate::physics::joint_parts(dom, db, instance));
+        if let Some((a, b)) = ends {
+            links.entry(a).or_default().push((joint, b));
+            links.entry(b).or_default().push((joint, a));
         }
     }
     let mut parts = vec![part];
     let mut seen: HashSet<Ref> = parts.iter().copied().collect();
     let mut i = 0;
     while i < parts.len() {
-        for next in links.get(&parts[i]).into_iter().flatten() {
+        let mut on = links.remove(&parts[i]).unwrap_or_default();
+        on.retain(|(joint, _)| in_workspace(dom, *joint));
+        on.sort_by(|a, b| met_first(dom, a.0, b.0));
+        for (_, next) in &on {
             if dom.get(*next).is_some() && seen.insert(*next) {
                 parts.push(*next);
             }
@@ -257,4 +262,105 @@ pub(crate) fn assembly_in_dom(
             .is_some_and(|(_, v)| matches!(v, rbx_dom::Variant::Bool(true)))
     });
     (parts, anchored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbx_dom::Variant;
+
+    /// The assembly by a walk of the whole Workspace, as it was first
+    /// written: same parts, same order.
+    fn by_walking(dom: &WeakDom, db: &ReflectionDatabase, part: Ref) -> Vec<Ref> {
+        let mut links: HashMap<Ref, Vec<Ref>> = HashMap::default();
+        let mut stack: Vec<Ref> = (dom.root_refs().iter().copied())
+            .filter(|r| dom.get(*r).is_some_and(|i| i.class() == "Workspace"))
+            .collect();
+        while let Some(r) = stack.pop() {
+            let instance = dom.get(r).unwrap();
+            stack.extend(instance.children().iter().copied());
+            if let Some((a, b)) = crate::physics::joint_parts(dom, db, instance) {
+                links.entry(a).or_default().push(b);
+                links.entry(b).or_default().push(a);
+            }
+        }
+        let mut parts = vec![part];
+        let mut i = 0;
+        while i < parts.len() {
+            for next in links.get(&parts[i]).into_iter().flatten() {
+                if dom.get(*next).is_some() && !parts.contains(next) {
+                    parts.push(*next);
+                }
+            }
+            i += 1;
+        }
+        parts
+    }
+
+    #[test]
+    fn an_assemblys_parts_come_in_the_order_a_walk_meets_them() {
+        let db = ReflectionDatabase::shared();
+        let mut dom = WeakDom::new();
+        let world = dom.new_instance("Workspace", "Workspace", None);
+        let storage = dom.new_instance("ServerStorage", "ServerStorage", None);
+        let mut parts = Vec::new();
+        for n in 0..6 {
+            let model = dom.new_instance("Model", "Model", Some(world));
+            for _ in 0..7 {
+                // Some parts under others, as a rig's are not but a tool's
+                // may be.
+                let under = match parts.last() {
+                    Some(last) if n % 2 == 0 => *last,
+                    _ => model,
+                };
+                parts.push(dom.new_instance("Part", "Part", Some(under)));
+            }
+        }
+        // Any joint between any two parts, hung anywhere.
+        let mut dice = 7u64;
+        let mut roll = |of: usize| {
+            dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (dice >> 33) as usize % of
+        };
+        let classes = ["Weld", "Motor6D", "WeldConstraint", "ManualWeld"];
+        for n in 0..60 {
+            let under = match roll(8) {
+                0 => storage,
+                1 => world,
+                _ => parts[roll(parts.len())],
+            };
+            let joint = dom.new_instance(classes[n % 4], "Joint", Some(under));
+            for end in ["Part0", "Part1"] {
+                let _ = dom.set_property(joint, end, Variant::Ref(parts[roll(parts.len())]));
+            }
+            if n % 9 == 0 {
+                dom.unparent(joint);
+            }
+            if n % 10 == 9 {
+                dom.remove(parts.swap_remove(roll(parts.len())));
+                parts.retain(|p| dom.get(*p).is_some());
+            }
+        }
+        let mut together = 0;
+        for part in &parts {
+            let (ours, _) = assembly_in_dom(&dom, db, *part);
+            assert_eq!(ours, by_walking(&dom, db, *part));
+            together = together.max(ours.len());
+        }
+        assert!(together > 5, "{together}");
+    }
+
+    /// `rbx_dom` has no reflection to ask what a joint is.
+    #[test]
+    fn the_dom_keeps_every_class_the_dump_calls_a_joint() {
+        let db = ReflectionDatabase::shared();
+        for class in db.class_names() {
+            let joint = db.is_subclass_of(class, "JointInstance")
+                || matches!(
+                    class,
+                    "WeldConstraint" | "RigidConstraint" | "AnimationConstraint"
+                );
+            assert_eq!(WeakDom::is_joint_class(class), joint, "{class}");
+        }
+    }
 }

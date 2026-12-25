@@ -215,6 +215,7 @@ impl WeakDom {
             match snapshot.held {
                 Held::Whole(instance) => {
                     self.next_ref = (self.next_ref).max(referent.value().saturating_add(1));
+                    self.joints.came(referent, instance.class());
                     self.instances.insert(referent, instance);
                     hung.push((referent, snapshot.parent));
                 }
@@ -277,6 +278,7 @@ impl WeakDom {
             if let Some(instance) = self.instances.remove(&current) {
                 stack.extend_from_slice(instance.children());
                 self.parents.remove(&current);
+                self.joints.went(current);
             }
         }
     }

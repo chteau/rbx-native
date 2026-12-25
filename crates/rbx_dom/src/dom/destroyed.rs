@@ -27,6 +27,7 @@ impl WeakDom {
             if let Some(mut instance) = self.instances.remove(&current) {
                 stack.extend_from_slice(instance.children());
                 self.parents.remove(&current);
+                self.joints.went(current);
                 removed.push(current);
                 self.log(Change::Removed(current));
                 if keep(current) {
