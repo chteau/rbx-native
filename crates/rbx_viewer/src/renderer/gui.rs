@@ -594,7 +594,8 @@ impl Gui {
             .filter(|part| part.is_drawn())
             .collect();
         let texture = match viewport.camera {
-            Some(camera) if !parts.is_empty() => Some(
+            // As `bake_all` has it: a model of meshes alone has no boxes.
+            Some(camera) if !parts.is_empty() || !viewport.meshes.instances.is_empty() => Some(
                 self.viewports
                     .render(device, queue, materials, viewport, camera, &parts, size),
             ),

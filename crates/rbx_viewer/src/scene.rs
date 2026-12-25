@@ -1300,6 +1300,8 @@ pub(super) const WORKSPACE_CLASS: &str = "Workspace";
 /// locates the `Lighting` service, rather than walking the whole DOM and
 /// filtering.
 ///
+/// What a `ViewportFrame` holds is left out, see [`FRAMED_CLASS`].
+///
 /// A file missing its `Workspace` (a bare `.rbxm` model, say) yields an empty
 /// iterator: there is nothing to draw.
 pub(crate) fn workspace_descendants<'a>(
@@ -1311,8 +1313,22 @@ pub(crate) fn workspace_descendants<'a>(
             .is_some_and(|instance| database.is_subclass_of(instance.class(), WORKSPACE_CLASS))
     });
 
-    walk(dom, root.into_iter().collect())
+    let mut pending: Vec<Ref> = root.into_iter().collect();
+    std::iter::from_fn(move || {
+        let referent = pending.pop()?;
+        if let Some(instance) = dom.get(referent) {
+            if instance.class() != FRAMED_CLASS {
+                pending.extend_from_slice(instance.children());
+            }
+        }
+        Some(referent)
+    })
 }
+
+/// What sits under one is drawn inside it and nowhere else, wherever it is
+/// in the tree: a `SurfaceGui` on a wall showing a model would stand that
+/// model in the street as well.
+pub(super) const FRAMED_CLASS: &str = "ViewportFrame";
 
 #[cfg(test)]
 #[path = "scene/tests.rs"]

@@ -8,6 +8,7 @@
 - **The side panels are redrawn less than half as often during Play** (@chteau)
 - **Automatic quality remembers its level.** It opened at the top every time and worked its way down. It opens where it left off now, starts low on integrated graphics the first time, and gets out of a slideshow in seconds (@chteau)
 - **Quality levels 1 to 3 cost far less on a weak graphics card.** They draw the same picture with much simpler shaders, without the relief in materials, and level 2 draws the 3D view at three quarters size (@chteau)
+- **A part in a `ViewportFrame` no longer stands in the world as well.** One on a `SurfaceGui` in `Workspace` was drawn twice, and a frame showing meshes alone was empty in the UI editor (@chteau)
 - **The camera answers sooner on a slow graphics card.** The view showed the frame before the one just drawn (@chteau)
 - **Opening a place reads its file once at a time beside the view**, instead of twice in a row before the window appears (@chteau)
 - **A lot more of the API answers from the command bar like Studio's.** `Humanoid:MoveTo`, `Sound:Play`, `Animator:LoadAnimation`, `ContextActionService`, `UserInputService`, `GuiService`, `VRService` and friends did nothing in Edit and said so once in the Output. They now do what Studio's edit mode does, or give the error it gives: "You must publish this place to the web to access DataStore." and the like. Checked against real Studio, call by call (@chteau)

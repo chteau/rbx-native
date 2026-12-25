@@ -636,18 +636,19 @@ fn a_selected_part_is_cued_in_the_frame() {
 fn a_selected_part_is_cued_at_every_graphics_level() {
     let path = fixture();
     let dom = rbx_viewer::read_place(&path).expect("the fixture parses");
-    let part = *parts(&dom).first().expect("the fixture has a part");
-    let selected = rbx_viewer::pick::Selected::read(
-        &dom,
-        &rbx_reflection::ReflectionDatabase::embedded(),
-        part,
-    );
+    // All of them: one alone can be a few pixels across, and none at the half
+    // size the lowest level draws at.
+    let database = rbx_reflection::ReflectionDatabase::embedded();
+    let selected: Vec<_> = parts(&dom)
+        .into_iter()
+        .map(|part| rbx_viewer::pick::Selected::read(&dom, &database, part))
+        .collect();
 
     for level in [1u8, 8, 14, 21] {
         let mut headless = Headless::load(&path, true).expect("the fixture loads");
         headless.set_quality(rbx_viewer::QualityLevel::Level(level));
         let bare = frame(&mut headless);
-        headless.set_selection(std::slice::from_ref(&selected));
+        headless.set_selection(&selected);
         let cued = frame(&mut headless);
         assert!(
             differing(&bare, &cued) > 0,
@@ -698,8 +699,11 @@ fn a_moved_selected_part_takes_its_cue_with_it() {
 /// A full-screen `ViewportFrame` looking at one 2-stud part through its own
 /// `Camera`, ten studs back.
 fn viewport_frame(dom: &mut WeakDom) {
-    let workspace = workspace(dom);
-    let screen = dom.new_instance("ScreenGui", "VfScreen", Some(workspace));
+    // The one place a screen is drawn from in edit mode.
+    let starter = (dom.root_refs().iter().copied())
+        .find(|&root| dom.get(root).is_some_and(|i| i.class() == "StarterGui"));
+    let starter = starter.unwrap_or_else(|| dom.new_instance("StarterGui", "StarterGui", None));
+    let screen = dom.new_instance("ScreenGui", "VfScreen", Some(starter));
     let frame = dom.new_instance("ViewportFrame", "Vf", Some(screen));
     dom.set_property(frame, "Size", udim2(1.0)).unwrap();
     dom.set_property(frame, "BackgroundTransparency", Variant::Float32(1.0))
@@ -757,6 +761,22 @@ fn a_viewport_frame_s_camera_and_parts_draw_as_a_rebuild_draws_them() {
             }),
         )
         .unwrap();
+    });
+}
+
+// Under a canvas in the world the frame's parts are in `Workspace` too, and
+// belong in the frame alone.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_part_moved_in_a_viewport_frame_in_the_world_stays_out_of_the_world() {
+    let setup = |dom: &mut WeakDom| {
+        viewport_frame(dom);
+        let workspace = workspace(dom);
+        let frame = named(dom, "Vf");
+        dom.set_parent(frame, Some(workspace));
+    };
+    staged("move a framed part under Workspace", setup, |dom| {
+        nudge(dom, named(dom, "VfPart"), 1.0)
     });
 }
 
