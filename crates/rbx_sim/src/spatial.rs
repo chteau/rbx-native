@@ -55,7 +55,9 @@ const SHAPE_KEYS: &[&str] = &[
 /// with no query shape).
 struct Built {
     class: String,
-    keys: Vec<Option<rbx_dom::Variant>>,
+    /// Those of [`SHAPE_KEYS`] it had, in that order: a part has a few, and
+    /// a big place tens of thousands of parts.
+    keys: Vec<(&'static str, Variant)>,
     entry: Option<Entry>,
 }
 
@@ -403,23 +405,19 @@ impl Spatial {
     fn read(db: &ReflectionDatabase, instance: &Instance, previous: Option<Built>) -> Built {
         let properties = instance.properties();
         let class = instance.class();
+        let now = || (SHAPE_KEYS.iter()).filter_map(|k| Some((*k, properties.get(k)?)));
         let same = |old: &Built| {
             old.class == class
-                && old
-                    .keys
-                    .iter()
-                    .zip(SHAPE_KEYS)
-                    .all(|(v, k)| v.as_ref() == properties.get(k))
+                && old.keys.len() == now().count()
+                && (old.keys.iter().zip(now()))
+                    .all(|((k, v), (key, value))| *k == key && v == value)
         };
         let mut built = match previous {
             Some(old) if same(&old) => old,
             _ => Built {
                 class: class.to_owned(),
-                keys: SHAPE_KEYS
-                    .iter()
-                    .map(|k| properties.get(k).cloned())
-                    .collect(),
-                entry: PartData::read(db, instance).map(|part| Entry {
+                keys: now().map(|(k, v)| (k, v.clone())).collect(),
+                entry: PartData::read_solid(db, instance).map(|part| Entry {
                     referent: part.referent,
                     shape: part.shape_collider().shape,
                     pose: pose_of(&part.cframe),
@@ -767,6 +765,56 @@ mod tests {
         dom.set_parent(limb, None);
         assert_eq!(hit(&dom, true), None);
         assert_eq!(hit(&dom, false), Some(limb));
+    }
+
+    /// The index reads less of a part than physics does, and both must make
+    /// the same shape of it.
+    #[test]
+    fn a_part_read_for_queries_is_the_one_physics_reads() {
+        let db = ReflectionDatabase::shared();
+        let mut dom = WeakDom::new();
+        for class in [
+            "Part",
+            "WedgePart",
+            "CornerWedgePart",
+            "MeshPart",
+            "TrussPart",
+            "Folder",
+        ] {
+            for shape in 0..5 {
+                let r = dom.new_instance(class, class, None);
+                let set = [
+                    ("CFrame", Variant::CFrame(cframe(1.0, 2.0, shape as f32))),
+                    ("Shape", Variant::Enum(shape)),
+                    ("CanQuery", Variant::Bool(shape != 1)),
+                    ("CanCollide", Variant::Bool(shape != 2)),
+                    (
+                        "CollisionGroup",
+                        Variant::String(["", "A"][shape as usize % 2].into()),
+                    ),
+                    ("MeshId", Variant::String(format!("rbxassetid://{shape}"))),
+                ];
+                for (name, value) in set {
+                    let _ = dom.set_property(r, name, value);
+                }
+                let instance = dom.get(r).unwrap();
+                let said = |part: PartData| {
+                    let made = part.shape_collider().shape.compute_local_aabb();
+                    let asset = (class == "MeshPart").then_some(part.asset());
+                    let asset = format!("{asset:?} {made:?} {:?} {:?}", part.size, part.cframe);
+                    (
+                        asset,
+                        part.can_query,
+                        part.can_collide,
+                        part.collision_group,
+                    )
+                };
+                assert_eq!(
+                    PartData::read_solid(db, instance).map(said),
+                    PartData::read(db, instance).map(said)
+                );
+            }
+        }
     }
 
     /// Parts that move about, come and go leave the index answering as one
