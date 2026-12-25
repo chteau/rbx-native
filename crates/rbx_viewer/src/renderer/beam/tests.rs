@@ -78,6 +78,7 @@ fn a_beam_made_after_the_load_has_a_texture_to_draw_through() {
     let target = Target {
         format: crate::renderer::post::HDR_FORMAT,
         samples: 1,
+        look: crate::renderer::lean::Look::FULL,
     };
     let mut quality = QualityLevel::Automatic.profile();
     quality.beams = true;

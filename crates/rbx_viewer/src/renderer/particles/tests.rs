@@ -95,6 +95,7 @@ fn a_burst_in_the_air_outlives_a_rebuild() {
     let target = super::super::pipeline::Target {
         format: crate::renderer::post::HDR_FORMAT,
         samples: 1,
+        look: crate::renderer::lean::Look::FULL,
     };
     let mut quality = QualityLevel::Automatic.profile();
     quality.particles = true;
