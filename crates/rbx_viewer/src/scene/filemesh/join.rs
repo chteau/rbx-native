@@ -4,6 +4,7 @@
 //! Resolving the whole place again costs what the place holds. In a city that
 //! is a quarter of a second with nothing drawn, for one hat.
 
+use crate::hash::FastSet;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use crate::assets::Image;
 /// The parts [`Plan::reached`] found, and every asset they are drawn with.
 #[derive(Default)]
 pub(crate) struct Reached {
-    pub(crate) parts: HashSet<Ref>,
+    pub(crate) parts: FastSet<Ref>,
     pub(crate) meshes: Vec<AssetRef>,
     pub(crate) images: Vec<AssetRef>,
 }
@@ -25,7 +26,7 @@ pub(crate) struct Reached {
 #[derive(Default)]
 pub(crate) struct Joined {
     /// Parts whose mesh is here, drawn or not (a see-through one is not).
-    pub(crate) meshed: HashSet<Ref>,
+    pub(crate) meshed: FastSet<Ref>,
     /// Meshes under a key that already stood for another shape.
     pub(crate) reshaped: Vec<AssetRef>,
 }
@@ -61,11 +62,11 @@ impl Plan {
     pub(crate) fn reached(
         &self,
         assets: &HashSet<&AssetRef>,
-        models: &HashSet<Ref>,
-        owed: &HashSet<Ref>,
+        models: &FastSet<Ref>,
+        owed: &FastSet<Ref>,
     ) -> Reached {
         let mut characters = models.clone();
-        let mut parts = HashSet::new();
+        let mut parts = FastSet::default();
         for entry in self.entries.iter() {
             if owed.contains(&entry.referent) || !assets.is_empty() && entry.draws_with(assets) {
                 parts.insert(entry.referent);
@@ -122,10 +123,10 @@ impl Plan {
     /// [`super::resolve`] for `parts` alone.
     pub(crate) fn resolve_parts(
         &self,
-        parts: &HashSet<Ref>,
+        parts: &FastSet<Ref>,
         meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
         images: HashMap<AssetRef, Arc<Image>>,
-    ) -> (Resolved, HashSet<Ref>) {
+    ) -> (Resolved, FastSet<Ref>) {
         // In the plan's order, which layers of clothing fall back on.
         let entries: Vec<Entry> = self
             .entries
@@ -142,8 +143,8 @@ impl Resolved {
     /// `hidden` are those whose mesh is here; the others keep their box.
     pub(crate) fn take_in(
         &mut self,
-        parts: &HashSet<Ref>,
-        (mut fresh, hidden): (Resolved, HashSet<Ref>),
+        parts: &FastSet<Ref>,
+        (mut fresh, hidden): (Resolved, FastSet<Ref>),
         isolated_out: impl Fn(Ref) -> bool,
     ) -> Joined {
         let slots: Vec<usize> = std::mem::take(&mut fresh.appearances)

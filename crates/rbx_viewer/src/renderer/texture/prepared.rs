@@ -8,7 +8,8 @@
 //! Beside the image rather than in it: an [`Image`] is compared, cloned and
 //! kept for as long as its place is open, and a chain is only wanted once.
 
-use std::collections::{HashMap, VecDeque};
+use crate::hash::FastMap;
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
 use rbx_assets::AssetRef;
@@ -79,7 +80,7 @@ struct Waiting {
 
 #[derive(Default)]
 struct Shelf {
-    waiting: HashMap<usize, Waiting>,
+    waiting: FastMap<usize, Waiting>,
     order: VecDeque<usize>,
     bytes: usize,
 }

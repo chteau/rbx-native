@@ -299,7 +299,7 @@ impl Shell {
         self.push_history();
         let replaced = shared::apply(&mut self.dom, source, &pairs);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         let kept: Vec<_> = self
             .selected_all()
             .iter()

@@ -155,3 +155,105 @@ fn removing_part_of_an_assembly_rebuilds_only_what_stays() {
     assert_eq!(walked(&world), vec![vec![parts[0]], vec![parts[2]]]);
     assert!(!world.is_part(middle));
 }
+
+/// Leaning towers of `boxes` parts, and `chains` of eight joined by balls
+/// or hinges, some off an anchored end.
+fn towers_and_chains(boxes: usize, chains: usize) -> rbx_dom::WeakDom {
+    use rbx_dom::{Variant, WeakDom};
+
+    let at = |x: f32, y: f32, z: f32| {
+        Variant::CFrame(CFrameData {
+            position: Vector3Data { x, y, z },
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        })
+    };
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let part = |dom: &mut WeakDom, place: Variant, [x, y, z]: [f32; 3], anchored: bool| {
+        let part = dom.new_instance("Part", "Part", Some(workspace));
+        dom.set_property(part, "CFrame", place).unwrap();
+        dom.set_property(part, "size", Variant::Vector3(Vector3Data { x, y, z }))
+            .unwrap();
+        dom.set_property(part, "Anchored", Variant::Bool(anchored))
+            .unwrap();
+        part
+    };
+    part(&mut dom, at(0.0, -5.0, 0.0), [500.0, 10.0, 500.0], true);
+    for i in 0..boxes {
+        let (tower, floor) = ((i / 12) as f32, (i % 12) as f32);
+        let place = at(tower * 3.0 + floor * 0.13, 1.05 + 2.05 * floor, 0.0);
+        part(&mut dom, place, [2.0; 3], false);
+    }
+    for chain in 0..chains {
+        let z = 12.0 + 6.0 * chain as f32;
+        let mut last = part(&mut dom, at(0.0, 20.0, z), [1.0; 3], chain % 2 == 0);
+        for link in 1..8 {
+            let place = at(2.0 * link as f32, 20.0, z);
+            let next = part(&mut dom, place, [1.6, 0.8, 0.8], false);
+            let class = ["BallSocketConstraint", "HingeConstraint"][chain / 2 % 2];
+            let joint = dom.new_instance(class, class, Some(workspace));
+            for (end, of, side) in [("Attachment0", last, 1.0), ("Attachment1", next, -1.0)] {
+                let attachment = dom.new_instance("Attachment", "Attachment", Some(of));
+                dom.set_property(attachment, "CFrame", at(side, 0.0, 0.0))
+                    .unwrap();
+                dom.set_property(joint, end, Variant::Ref(attachment))
+                    .unwrap();
+            }
+            last = next;
+        }
+    }
+    dom
+}
+
+// Where the solver runs follows the clock (`pool::Turns`), and recordings
+// replay on other machines: every body must end every frame in the same
+// place at the same speed, to the last bit, also when a world changes over
+// between two steps.
+#[test]
+fn threads_make_no_difference() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use rbx_lua::server::CollisionGroups;
+    use rbx_reflection::ReflectionDatabase;
+
+    use super::pool::Way;
+
+    let db = ReflectionDatabase::embedded();
+    let groups = CollisionGroups::default();
+    for (boxes, chains) in [(24, 4), (240, 16)] {
+        let dom = towers_and_chains(boxes, chains);
+        let run = |way: &dyn Fn(usize) -> Way| {
+            let mut world = super::World::new(Rc::new(RefCell::new(super::Shared::default())));
+            world.rebuild(&dom, &db, &groups);
+            (0..60)
+                .map(|frame| {
+                    world.turns.only = Some(way(frame));
+                    // One step at a time, so that they change over at all.
+                    world.step(196.2, 1, false, &mut []);
+                    let bits = |b: &rapier3d::prelude::RigidBody| {
+                        let (p, l, a) = (b.position(), b.linvel(), b.angvel());
+                        let (t, r) = (p.translation, p.rotation);
+                        [
+                            t.x, t.y, t.z, r.x, r.y, r.z, r.w, l.x, l.y, l.z, a.x, a.y, a.z,
+                        ]
+                        .map(f64::to_bits)
+                    };
+                    world.bodies.iter().map(|(_, b)| bits(b)).collect()
+                })
+                .collect::<Vec<Vec<[u64; 13]>>>()
+        };
+        let here = run(&|_| Way::Here);
+        assert_ne!(here[0], here[59], "nothing moved");
+        for (name, other) in [
+            ("the pool", run(&|_| Way::Pool)),
+            (
+                "changing over",
+                run(&|frame| [Way::Here, Way::Pool][frame / 3 % 2]),
+            ),
+        ] {
+            let differs = here.iter().zip(&other).position(|(a, b)| a != b);
+            assert_eq!(differs, None, "{boxes} boxes, {name}: first frame off");
+        }
+    }
+}

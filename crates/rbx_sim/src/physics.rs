@@ -34,7 +34,6 @@ pub(crate) use warm::warm_model;
 pub use warm::{warm, warm_storages, Warming};
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -44,6 +43,7 @@ use rbx_lua::server::{
     CollisionGroups, Physics, QueryFilter, QueryHit, QueryShape, TerrainOp, TerrainReply,
 };
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
@@ -1041,6 +1041,7 @@ impl PhysicsHooks for Mixer<'_> {
 
 pub struct World {
     pipeline: PhysicsPipeline,
+    turns: pool::Turns,
     params: IntegrationParameters,
     islands: IslandManager,
     broad: BroadPhaseBvh,
@@ -1124,6 +1125,7 @@ impl World {
         };
         World {
             pipeline: PhysicsPipeline::new(),
+            turns: pool::Turns::default(),
             params,
             islands: IslandManager::new(),
             broad: BroadPhaseBvh::new(),
@@ -1135,21 +1137,21 @@ impl World {
             soft: SoftBodySet::new(),
             ccd: CCDSolver::new(),
             surfaces: Vec::new(),
-            parts: HashMap::new(),
-            by_collider: HashMap::new(),
+            parts: HashMap::default(),
+            by_collider: HashMap::default(),
             listened: None,
             assemblies: Vec::new(),
             free: Vec::new(),
-            joints: HashSet::new(),
-            joint_ends: HashMap::new(),
-            jointed: HashSet::new(),
+            joints: HashSet::default(),
+            joint_ends: HashMap::default(),
+            jointed: HashSet::default(),
             joints_by_part: RefCell::new(None),
             shared,
             fresh: true,
             events: Events::default(),
             constraints: Vec::new(),
-            constrained: HashSet::new(),
-            moved_anchored: HashMap::new(),
+            constrained: HashSet::default(),
+            moved_anchored: HashMap::default(),
             ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
@@ -1454,15 +1456,20 @@ impl World {
         else {
             return;
         };
-        let mut parts = Vec::new();
-        let mut joints = Vec::new();
-        let mut rigging = Vec::new();
+        let mut all = Vec::new();
         let mut stack = vec![workspace];
         while let Some(at) = stack.pop() {
             let Some(instance) = dom.get(at) else {
                 continue;
             };
             stack.extend(instance.children().iter().rev());
+            all.push(instance);
+        }
+        let mut parts = Vec::new();
+        let mut joints = Vec::new();
+        let mut rigging = Vec::new();
+        for instance in all {
+            let at = instance.referent();
             if let Some(part) = PartData::read_in(dom, db, at) {
                 parts.push(part);
             } else if let Some(joint) = Joint::read(dom, db, instance) {
@@ -1518,7 +1525,7 @@ impl World {
                 sets.union(a, b);
             }
         }
-        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::default();
         for i in 0..parts.len() {
             groups_of.entry(sets.find(i)).or_default().push(i);
         }
@@ -1545,7 +1552,7 @@ impl World {
     ) {
         let mut parts = Vec::new();
         let mut joints = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         // In the order a whole build meets them (pre-order), so a world
         // built bit by bit steps as one built at once.
         let mut stack: Vec<Ref> = roots.iter().rev().copied().collect();
@@ -1723,7 +1730,7 @@ impl World {
             return true;
         }
         // In the order given, so a replay rebuilds the same way.
-        let mut once = HashSet::new();
+        let mut once = HashSet::default();
         let now: Vec<(Ref, Option<Joint>)> = changed
             .iter()
             .filter(|&&r| once.insert(r))
@@ -1735,7 +1742,7 @@ impl World {
                 (r, joint)
             })
             .collect();
-        let mut touched = HashSet::new();
+        let mut touched = HashSet::default();
         for (r, joint) in &now {
             if let Some(&(a, b)) = self.joint_ends.get(r) {
                 touched.extend([a, b]);
@@ -2148,7 +2155,7 @@ impl World {
         }
         let mut index = self.joints_by_part.borrow_mut();
         let index = index.get_or_insert_with(|| {
-            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::new();
+            let mut index: HashMap<Ref, Vec<Ref>> = HashMap::default();
             for (&joint, &(a, b)) in &self.joint_ends {
                 index.entry(a).or_default().push(joint);
                 index.entry(b).or_default().push(joint);
@@ -2598,6 +2605,12 @@ impl World {
         })
     }
 
+    /// This thread's CPU time in the solver since the last call, see
+    /// [`pool::Turns::take_cpu`].
+    pub(crate) fn take_solver_cpu(&mut self) -> std::time::Duration {
+        self.turns.take_cpu()
+    }
+
     /// One frame of physics: `steps` solver steps of 1/240 s under
     /// `gravity` (studs/s², down), with the impulses scripts queued applied
     /// first. Returns the touches that began or ended.
@@ -2786,7 +2799,7 @@ impl World {
                 ghosts: &self.ghosts,
             };
             let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed, &driven);
-            pool::install(|| {
+            self.turns.run(|| {
                 self.pipeline.step(
                     g,
                     &self.params,

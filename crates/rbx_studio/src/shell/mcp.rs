@@ -227,7 +227,7 @@ impl Shell {
         }
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(roots.clone(), cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -273,9 +273,6 @@ impl Shell {
         }
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        if edit.creates() {
-            self.rebuild_explorer(cx);
-        }
         // An open tab on the script re-seeds from the DOM on its next render
         // (`resync_scripts`).
         self.reflect_changes(&changes, cx);

@@ -38,6 +38,9 @@ glam = "0.33"
 bytemuck = { version = "1.25", features = ["derive"] }
 pollster = "1.0"
 png = "0.18"
+# For the maps keyed by an instance, see `hash`; the hasher rbx_dom keys its
+# own by.
+rustc-hash = "2"
 # FBX export's binary writer; already in the tree for the importer.
 fbxcel = { version = "0.9", features = ["tree", "writer"] }
 # Text shaping and glyph rasterisation for `TextLabel`/`TextButton`/`TextBox`

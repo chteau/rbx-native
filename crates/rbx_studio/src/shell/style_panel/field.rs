@@ -118,20 +118,8 @@ impl Shell {
         let result = edit(&mut dom, &self.database);
         self.dom = dom;
         let changes = self.dom.take_changes();
-        // A new sheet, rule or link is a new Explorer row; a selector or
-        // value edit is not, so the tree is only rebuilt when the DOM
-        // actually gained or lost an instance.
-        let structural = changes.iter().any(|change| {
-            matches!(
-                change,
-                rbx_dom::Change::Added(_) | rbx_dom::Change::Removed(_)
-            )
-        });
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        if structural {
-            self.rebuild_explorer(cx);
-        }
         self.style_edits.error = result.err();
         cx.notify();
     }

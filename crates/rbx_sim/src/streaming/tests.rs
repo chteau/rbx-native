@@ -59,7 +59,7 @@ fn kept_units_match_a_walk_after_unlogged_moves() {
     dom.set_property(model, "ModelStreamingMode", Variant::Enum(1))
         .ok();
     let inside = part(&mut dom, model, 100.0);
-    let nobody = HashSet::new();
+    let nobody = HashSet::default();
     let mut kept = Units::default();
     same_as_a_walk(&mut kept, &dom, &nobody);
     for (r, x) in [(a, 500.0), (inside, 900.0)] {
@@ -88,7 +88,7 @@ fn kept_units_match_a_walk_after_any_edits() {
         let ws = dom.new_instance("Workspace", "Workspace", None);
         let storage = dom.new_instance("ServerStorage", "ServerStorage", None);
         let mut all = vec![ws, storage];
-        let mut characters = HashSet::new();
+        let mut characters = HashSet::default();
         let mut kept = Units::default();
         same_as_a_walk(&mut kept, &dom, &characters);
         dom.take_changes();

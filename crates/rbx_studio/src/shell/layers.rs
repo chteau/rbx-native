@@ -63,14 +63,8 @@ impl Shell {
         let result = edit(&mut dom);
         self.dom = dom;
         let changes = self.dom.take_changes();
-        let structural = changes
-            .iter()
-            .any(|change| matches!(change, Change::Added(_) | Change::Removed(_)));
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        if structural {
-            self.rebuild_explorer(cx);
-        }
         cx.notify();
         match result {
             Ok(value) => Some(value),

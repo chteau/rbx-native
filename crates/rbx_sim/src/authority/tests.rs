@@ -36,12 +36,12 @@ fn a_pose_within_tolerance_is_no_misprediction() {
     assert!(compare_none(
         &at(&[(part, 1.0)]),
         &at(&[(part, 1.005)]),
-        &[part].into()
+        &[part].into_iter().collect()
     ));
     assert!(!compare_none(
         &at(&[(part, 1.0)]),
         &at(&[(part, 1.5)]),
-        &[part].into()
+        &[part].into_iter().collect()
     ));
 }
 
@@ -52,7 +52,7 @@ fn only_what_the_server_reported_is_checked() {
     assert!(compare_none(
         &at(&[(a, 0.0), (b, 9.0)]),
         &at(&[(a, 0.0)]),
-        &[a, b].into()
+        &[a, b].into_iter().collect()
     ));
 }
 
@@ -61,7 +61,7 @@ fn only_assembly_roots_poses_are_checked() {
     let (root, limb) = (Ref::new(1), Ref::new(2));
     let mine = at(&[(root, 0.0), (limb, 0.0)]);
     let server = at(&[(root, 0.0), (limb, 3.0)]);
-    assert!(compare_none(&mine, &server, &[root].into()));
+    assert!(compare_none(&mine, &server, &[root].into_iter().collect()));
 }
 
 #[test]
@@ -148,12 +148,12 @@ fn a_client_attribute_the_server_lacks_is_a_misprediction() {
         attributes: [(part, blob(value))].into(),
         ..Default::default()
     };
-    let (checked, wrong) = compare(&with(Some(1.0)), &with(None), &HashSet::new());
+    let (checked, wrong) = compare(&with(Some(1.0)), &with(None), &HashSet::default());
     assert_eq!((checked, wrong), (1, vec![part]));
     assert!(compare_none(
         &with(Some(1.0)),
         &with(Some(1.0)),
-        &HashSet::new()
+        &HashSet::default()
     ));
 }
 

@@ -3,9 +3,8 @@
 //! predicting what is near its character and rolling back to the server's
 //! state when it got it wrong.
 
-use std::collections::HashSet;
-
 use rbx_dom::{Ref, Variant};
+use rustc_hash::FxHashSet as HashSet;
 
 use super::{Role, Simulation};
 use crate::authority::{self, Inputs, Snapshot, Steer, OFF, ON};
@@ -203,8 +202,8 @@ impl Simulation {
             }
             None
         };
-        let mut parts: HashSet<Ref> = HashSet::new();
-        let mut roots: HashSet<Ref> = HashSet::new();
+        let mut parts: HashSet<Ref> = HashSet::default();
+        let mut roots: HashSet<Ref> = HashSet::default();
         for assembly in &assemblies {
             let modes: Vec<u32> = assembly.iter().filter_map(|p| mode(*p)).collect();
             let on = if modes.contains(&OFF) {
@@ -369,8 +368,9 @@ impl Simulation {
         self.resimulating = false;
         self.frame = current;
         self.predictor.tally.resimulated(current, steps);
-        self.radius
-            .spend((rbx_lua::profiler::thread_cpu() - started).as_secs_f64());
+        let spent = (rbx_lua::profiler::thread_cpu() - started)
+            .saturating_sub(self.world.take_solver_cpu());
+        self.radius.spend(spent.as_secs_f64());
     }
 
     /// A frame's inputs put back on the client for a replayed frame: no

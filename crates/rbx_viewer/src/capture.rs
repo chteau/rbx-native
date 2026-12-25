@@ -53,6 +53,10 @@ pub(crate) struct Offscreen {
     pending: Option<Pending>,
     /// Whether a frame is waited for in the call that queued it instead.
     pace: readback::Pace,
+    /// When [`Offscreen::queue_frame`] last handed a frame back: from there
+    /// to the next frame queued is the CPU's share of it. `None` once the
+    /// view came to rest, a time that is nobody's share.
+    returned: Option<Instant>,
     /// What the frames of [`Offscreen::queue_frame`] come back in.
     stream: Stream,
     /// What [`Offscreen::gui_canvas`] draws into: a size of its own, so an
@@ -176,6 +180,7 @@ impl Offscreen {
             target: None,
             pending: None,
             pace: readback::Pace::default(),
+            returned: None,
             stream: Stream::default(),
             canvas: None,
             frame: None,
@@ -452,6 +457,8 @@ impl Offscreen {
                 });
         }
         let pending = target.copy(&self.device, &self.queue);
+        self.renderer.mark(&self.device, &self.queue, "readback");
+        self.renderer.finish_marks(&self.device, &self.queue);
         let render = queued.elapsed();
 
         // Counted from here, once the frame is queued: what queuing it took
@@ -460,18 +467,18 @@ impl Offscreen {
         let patience = wait_until
             .map(|until| until.saturating_duration_since(waiting))
             .filter(|patience| *patience >= SHORTEST_WAIT);
-        let fresh = patience.is_some_and(|patience| {
+        let in_time = patience.is_some_and(|patience| {
             self.pace.tries() && {
-                let ready = target.ready(&self.device, &pending, patience);
+                let ready = target.ready(&self.device, &pending, Some(patience));
                 self.pace.came(ready);
                 ready
             }
         });
-        let awaited = if fresh {
-            waiting.elapsed()
-        } else {
-            Duration::ZERO
-        };
+        let tried = waiting.elapsed();
+        // Only for a host with a clock to keep: any other counts on getting
+        // the frame before.
+        let alone = !in_time && wait_until.is_some() && self.pace.alone();
+        let fresh = in_time || (alone && target.ready(&self.device, &pending, None));
         let previous = self.pending.take();
         let handed = if fresh {
             // Overtaken: a picture older than the one about to be shown.
@@ -486,15 +493,24 @@ impl Offscreen {
                 None => return Ok(None),
             }
         };
-        let collecting = Instant::now();
+        target.ready(&self.device, &handed, None);
+        if let Some(returned) = self.returned {
+            self.pace
+                .waited(waiting.duration_since(returned), waiting.elapsed());
+        }
         let mut pixels = self.stream.buffer();
         target.collect_into(&self.device, handed, &mut pixels, self.stream.bgra)?;
+        self.returned = Some(Instant::now());
 
         Ok(Some(Rendered {
             pixels,
             render,
-            readback: collecting.elapsed(),
-            awaited,
+            // A try that missed took spare time too, unless the frame was
+            // then waited for to the end: all of that is what it costs.
+            readback: waiting
+                .elapsed()
+                .saturating_sub(if alone { Duration::ZERO } else { tried }),
+            awaited: if in_time { tried } else { Duration::ZERO },
         }))
     }
 
@@ -522,6 +538,7 @@ impl Offscreen {
     }
 
     fn take_frame_in(&mut self, bgra: bool) -> Result<Option<Rendered>, String> {
+        self.returned = None;
         let (Some(pending), Some(target)) = (self.pending.take(), &self.target) else {
             return Ok(None);
         };

@@ -1,3 +1,4 @@
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -119,9 +120,9 @@ fn dressed(alpha_mode: AlphaMode) -> (Export, [Arc<Image>; 4]) {
     ];
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(42), Arc::new(triangle()))]),
-        HashMap::new(),
+        FastMap::default(),
     )
-    .with_surfaces(HashMap::from([(
+    .with_surfaces(FastMap::from_iter([(
         statue,
         Surface {
             maps: maps.clone().map(Some),

@@ -103,7 +103,7 @@ impl Shell {
             && (relay.is_some()
                 || rbx_presence::secret::write_relay(&mut self.dom, &config).is_some());
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         if !written {
             self.output.push(
@@ -165,7 +165,7 @@ impl Shell {
             return;
         }
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         self.output.push(
@@ -275,7 +275,7 @@ impl Shell {
             return;
         }
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         self.team_presence.minted = false;

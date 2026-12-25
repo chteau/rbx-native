@@ -142,7 +142,7 @@ pub(super) fn blur_layout(device: &wgpu::Device, multisampled: bool) -> wgpu::Bi
     })
 }
 
-pub(super) fn attachment(
+pub(in crate::renderer) fn attachment(
     device: &wgpu::Device,
     label: &str,
     size: (u32, u32),

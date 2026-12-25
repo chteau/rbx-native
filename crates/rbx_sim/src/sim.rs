@@ -1,13 +1,13 @@
 //! The frame loop: scripts and physics stepped together.
 
 use std::cell::{Ref as CellRef, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Event, Physics, ServerVm};
 use rbx_lua::Output;
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::FxHashSet as HashSet;
 
 use crate::animation::TrackOp;
 use crate::humanoid::State;
@@ -220,7 +220,7 @@ impl Simulation {
             others: std::time::Duration::ZERO,
             last_wall: std::time::Duration::ZERO,
             owed: 0.0,
-            renamed_stats: HashSet::new(),
+            renamed_stats: HashSet::default(),
             locales: (None, Vec::new()),
             facing: Vec::new(),
             resimulating: false,
@@ -1453,8 +1453,9 @@ impl Simulation {
             touches.extend(self.physics_step());
         }
         self.costs.physics += physics_started.elapsed();
-        self.radius
-            .step((rbx_lua::profiler::thread_cpu() - simulation_started).as_secs_f64());
+        let spent = (rbx_lua::profiler::thread_cpu() - simulation_started)
+            .saturating_sub(self.world.take_solver_cpu());
+        self.radius.step(spent.as_secs_f64());
 
         self.fire(Event::RunService("PostSimulation", vec![dt]));
         self.resume();
@@ -1628,12 +1629,9 @@ impl Simulation {
     /// to rest since (`last`), at rest: the others' copies stop too. One
     /// handed to another peer meanwhile didn't stop: its new owner carries
     /// on from the velocities already sent.
-    pub(crate) fn moved_parts_since(
-        &self,
-        last: &mut std::collections::HashSet<Ref>,
-    ) -> Vec<Placed> {
+    pub(crate) fn moved_parts_since(&self, last: &mut HashSet<Ref>) -> Vec<Placed> {
         let mut moved = self.moved_parts();
-        let now: std::collections::HashSet<Ref> = moved.iter().map(|p| p.part).collect();
+        let now: HashSet<Ref> = moved.iter().map(|p| p.part).collect();
         let stopped: Vec<Ref> = last
             .difference(&now)
             .copied()
@@ -1845,7 +1843,7 @@ impl Simulation {
     /// body made dynamic or kinematic as its owner says.
     fn sync_ownership(&mut self) {
         if self.role == Role::Server && !self.server_authority() {
-            let characters: Vec<(Ref, std::collections::HashSet<Ref>, [f64; 3])> = {
+            let characters: Vec<(Ref, HashSet<Ref>, [f64; 3])> = {
                 let dom = self.dom.borrow();
                 let shared = self.shared.borrow();
                 shared

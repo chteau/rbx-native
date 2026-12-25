@@ -9,6 +9,7 @@
 //! body colour into one image per limb and colour, which the part draws in
 //! place of its plain colour.
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -202,7 +203,7 @@ pub(super) fn derive(
     entries: &[Entry],
     meshes: &HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: &HashMap<AssetRef, Arc<Image>>,
-) -> HashMap<Ref, Dressed> {
+) -> FastMap<Ref, Dressed> {
     let mut limbs: Vec<((Ref, Limb), Vec<&Entry>)> = Vec::new();
     for entry in entries {
         let Some(dressing) = &entry.dressing else {
@@ -215,7 +216,7 @@ pub(super) fn derive(
         }
     }
 
-    let mut dressed = HashMap::new();
+    let mut dressed = FastMap::default();
     for ((_, limb), sections) in limbs {
         // A limb is only dressed whole: the box its template was cut for is
         // measured over all of its sections.

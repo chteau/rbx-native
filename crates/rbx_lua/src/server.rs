@@ -1151,7 +1151,9 @@ impl ServerVm {
     }
 
     /// The parts something listens to the `Touched` or `TouchEnded` of.
-    pub fn touch_listeners(&self) -> std::collections::HashSet<Ref> {
+    pub fn touch_listeners<S: std::hash::BuildHasher + Default>(
+        &self,
+    ) -> std::collections::HashSet<Ref, S> {
         let engine = engine(&self.lua);
         let signals = engine.signals.borrow();
         signals

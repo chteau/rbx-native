@@ -1,5 +1,6 @@
 //! Joins a [`super::Plan`] to the images that actually downloaded.
 
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -78,13 +79,13 @@ impl Decor {
     pub(crate) fn assemble(
         plan: &Plan,
         images: &HashMap<AssetRef, Arc<Image>>,
-        drawn: &HashMap<Ref, Placement>,
-        meshes: &HashMap<Ref, MeshFace>,
+        drawn: &FastMap<Ref, Placement>,
+        meshes: &FastMap<Ref, MeshFace>,
     ) -> Self {
         let mut groups: Vec<Group> = Vec::new();
         let mut index: HashMap<(AssetRef, bool), usize> = HashMap::new();
 
-        for planned in &plan.faces {
+        for planned in plan.faces.iter() {
             let mesh = match (drawn.contains_key(&planned.part), meshes.get(&planned.part)) {
                 (true, _) => None,
                 (false, Some(mesh)) => Some(*mesh),
@@ -183,8 +184,8 @@ mod tests {
         plan
     }
 
-    fn drawn() -> HashMap<Ref, Placement> {
-        HashMap::from([(
+    fn drawn() -> FastMap<Ref, Placement> {
+        FastMap::from_iter([(
             part(),
             Placement {
                 kind: ShapeKind::CylinderY,
@@ -223,7 +224,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255)), (AssetRef::Id(2), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         assert_eq!(decor.groups.len(), 2);
         assert_eq!(decor.groups[0].opaque.len(), 2);
@@ -245,7 +246,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         let flags: Vec<(bool, usize)> = decor
             .groups
@@ -292,8 +293,12 @@ mod tests {
                 })
                 .collect();
             assert_eq!(listed, expected);
-            assert_eq!(plan.held.values().sum::<usize>(), expected.len());
-            assert!(plan.held.values().all(|&count| count > 0));
+            for part in (1..=12).map(Ref::new) {
+                let own: Vec<_> = (plan.faces.iter())
+                    .filter(|planned| planned.part == part)
+                    .collect();
+                assert_eq!(plan.faces.of(part).iter().collect::<Vec<_>>(), own);
+            }
         }
     }
 
@@ -302,7 +307,7 @@ mod tests {
         let plan = plan_of(vec![(AssetRef::Id(1), instance(1.0))]);
         let images = HashMap::from([(AssetRef::Id(1), image(255))]);
 
-        let decor = Decor::assemble(&plan, &images, &HashMap::new(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &FastMap::default(), &FastMap::default());
 
         assert!(decor.groups.is_empty());
     }
@@ -320,8 +325,8 @@ mod tests {
         let decor = Decor::assemble(
             &plan,
             &images,
-            &HashMap::new(),
-            &HashMap::from([(part(), mesh)]),
+            &FastMap::default(),
+            &FastMap::from_iter([(part(), mesh)]),
         );
 
         assert_eq!(decor.groups[0].opaque[0].mesh, Some(mesh));
@@ -336,7 +341,7 @@ mod tests {
         ]);
         let images = HashMap::from([(AssetRef::Id(1), image(255)), (AssetRef::Id(2), image(128))]);
 
-        let decor = Decor::assemble(&plan, &images, &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &images, &drawn(), &FastMap::default());
 
         assert_eq!(decor.groups[0].blended.len(), 1);
         assert_eq!(decor.groups[0].opaque.len(), 1);
@@ -350,7 +355,7 @@ mod tests {
     fn an_instance_whose_image_never_downloaded_is_left_unpainted() {
         let plan = plan_of(vec![(AssetRef::Id(1), instance(1.0))]);
 
-        let decor = Decor::assemble(&plan, &HashMap::new(), &drawn(), &HashMap::new());
+        let decor = Decor::assemble(&plan, &HashMap::new(), &drawn(), &FastMap::default());
 
         assert!(decor.groups.is_empty());
     }

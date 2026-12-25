@@ -189,7 +189,7 @@ impl Shell {
         // undone, since the log is reflected against whichever DOM stands.
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         // Going through the pure function rather than assuming the selection
         // died with the subtree keeps the two "was it inside" checks (this
         // one and its unit tests) reading the same rule.
@@ -408,7 +408,7 @@ impl Shell {
         // out again when this is undone.
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.select(reference, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

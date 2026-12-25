@@ -56,6 +56,37 @@ pub fn decode(value: Option<&Variant>) -> BTreeMap<String, Variant> {
     read_all(&mut Cursor(bytes)).unwrap_or_default()
 }
 
+/// What [`decode`] holds under `name`, with what [`enum_types`] does, for a
+/// script that asks for one attribute of the dozens a game keeps on a
+/// character.
+pub fn decode_one(value: Option<&Variant>, name: &str) -> Option<(Variant, Option<String>)> {
+    let bytes = match value? {
+        Variant::String(text) => text.as_bytes(),
+        Variant::Unknown { raw, .. } => raw.as_slice(),
+        _ => return None,
+    };
+    let mut cursor = Cursor(bytes);
+    let mut found = None;
+    // To the end whatever is found: a blob that can't be read whole holds
+    // nothing, and of two entries of one name the last counts.
+    for _ in 0..cursor.u32()? {
+        let wanted = cursor.str()? == name;
+        let entry = cursor.0;
+        let value = cursor.value()?;
+        if wanted {
+            found = Some((value, entry));
+        }
+    }
+    let (value, entry) = found?;
+    let mut entry = Cursor(entry);
+    let named = matches!(value, Variant::Enum(_)) && cursor.0.is_empty();
+    let enum_type = named.then(|| {
+        entry.u8()?;
+        entry.string()
+    });
+    Some((value, enum_type.flatten()))
+}
+
 fn read_all(cursor: &mut Cursor<'_>) -> Option<BTreeMap<String, Variant>> {
     let mut attributes = BTreeMap::new();
     // An empty property is the common case: no attributes were ever set.
@@ -78,8 +109,8 @@ pub const INSTANCE_TYPE_ID: u8 = 0x25;
 
 struct Cursor<'a>(&'a [u8]);
 
-impl Cursor<'_> {
-    fn take(&mut self, count: usize) -> Option<&[u8]> {
+impl<'a> Cursor<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
         let (head, rest) = self.0.split_at_checked(count)?;
         self.0 = rest;
         Some(head)
@@ -109,9 +140,13 @@ impl Cursor<'_> {
         Some(f64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
 
-    fn string(&mut self) -> Option<String> {
+    fn str(&mut self) -> Option<&'a str> {
         let length = self.u32()? as usize;
-        String::from_utf8(self.take(length)?.to_vec()).ok()
+        std::str::from_utf8(self.take(length)?).ok()
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.str().map(str::to_owned)
     }
 
     fn udim(&mut self) -> Option<UDim> {
@@ -689,6 +724,39 @@ mod tests {
             type_id: 0x01,
             raw: bytes.to_vec(),
         }
+    }
+
+    #[test]
+    fn one_attribute_reads_as_all_of_them_do() {
+        let all: BTreeMap<String, Variant> = [
+            ("Health", Variant::Float64(3.5)),
+            ("Kind", Variant::Enum(4)),
+            ("Owner", Variant::String("someone".into())),
+            ("", Variant::Bool(true)),
+        ]
+        .map(|(name, value)| (name.to_owned(), value))
+        .into();
+        let whole = encode(&all, |_| Some("KeyCode".into())).unwrap();
+        // Twice the same name, cut short, and with bytes to spare.
+        let mut twice = whole.clone();
+        twice[0] += 1;
+        string(&mut twice, "Health");
+        write(&mut twice, &Variant::Bool(false), || None).unwrap();
+        let mut spare = whole.clone();
+        spare.push(0);
+        let blobs = [&whole[..], &twice, &spare, &whole[..whole.len() - 1], &[]];
+        for blob in blobs.map(blob) {
+            for name in ["Health", "Kind", "Owner", "", "Missing"] {
+                let value = decode(Some(&blob)).remove(name);
+                let enum_type = enum_types(Some(&blob)).remove(name);
+                assert_eq!(
+                    decode_one(Some(&blob), name),
+                    value.map(|value| (value, enum_type)),
+                    "{name} of {blob:?}"
+                );
+            }
+        }
+        assert_eq!(decode_one(None, "Health"), None);
     }
 
     /// One entry named `name` holding `value`, with the count header.

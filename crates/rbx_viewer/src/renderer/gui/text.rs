@@ -11,6 +11,7 @@ mod edit;
 mod em;
 mod script;
 
+use crate::hash::FastMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -23,13 +24,12 @@ use rbx_assets::AssetRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Format, Vector};
 
+use crate::fonts::{Entry, Face, Family, Library};
+use crate::scene::{gui_span_face, GuiAlign, GuiText, GuiTextMeasure, GuiTextSpan};
 pub(super) use atlas::{Glyph, GlyphAtlas};
 pub(super) use edit::{scroll_to, SELECTED_TEXT, SELECTION};
 pub use edit::{GuiTextEdit, GuiTextLine, GuiTextMap};
 pub use script::{text_faces_generation, text_fit};
-
-use crate::fonts::{Entry, Face, Family, Library};
-use crate::scene::{gui_span_face, GuiAlign, GuiText, GuiTextMeasure, GuiTextSpan};
 
 /// `Enum.FontWeight.SemiBold`: from here up a face is bold, Roblox's docs on
 /// `Font.Bold` say it "becomes `true` if the weight is `SemiBold` or thicker"
@@ -72,11 +72,11 @@ pub(super) struct Typesetter {
     /// canvas drag through a text-heavy screen was spent re-shaping labels
     /// nothing had changed. Dropped whenever a face lands, which is the one
     /// thing that changes a measurement without changing the text.
-    measured: HashMap<u64, [f32; 2]>,
+    measured: FastMap<u64, [f32; 2]>,
     /// Buffers already shaped for drawing, by the whole text (colours
     /// included: a decoration takes its colour from the shaping) and what
     /// it was shaped to. Dropped with [`Typesetter::measured`].
-    shaped: HashMap<u64, Arc<Buffer>>,
+    shaped: FastMap<u64, Arc<Buffer>>,
     /// A face's kerning between two characters, in ems, for the pairs
     /// cosmic-text shapes apart (see [`Typesetter::glyph_xs`]).
     kerns: HashMap<(fontdb::ID, char, char), f32>,
@@ -155,8 +155,8 @@ impl Typesetter {
             families: HashMap::new(),
             ems: HashMap::new(),
             loaded: HashMap::new(),
-            measured: HashMap::new(),
-            shaped: HashMap::new(),
+            measured: FastMap::default(),
+            shaped: FastMap::default(),
             kerns: HashMap::new(),
             advances: HashMap::new(),
             edit: None,

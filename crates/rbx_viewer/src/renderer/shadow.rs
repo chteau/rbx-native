@@ -30,7 +30,7 @@ use crate::camera::Frustum;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use super::cull::{self, Extents};
+use super::cull::{bridged, Extents};
 use super::geometry::Meshes;
 use super::mesh::Vertex;
 use super::skinning;
@@ -136,6 +136,11 @@ pub(super) struct Shadows {
 }
 
 impl Shadows {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> [Vec<String>; 2] {
+        [self.mesh_batches.records(), self.shape_batches.records()]
+    }
+
     pub(super) fn new(device: &wgpu::Device, scene: &Scene, quality: &QualityProfile) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rbxview shadow light"),
@@ -286,6 +291,16 @@ impl Shadows {
             instance,
             &mut self.extents,
         )
+    }
+
+    /// See `casters::move_mesh`.
+    pub(super) fn move_mesh_caster(
+        &mut self,
+        instance: &crate::scene::ResolvedInstance,
+        sphere: super::cull::Sphere,
+    ) -> bool {
+        self.point_state = None;
+        casters::move_mesh(&mut self.mesh_batches, instance, sphere)
     }
 
     /// Drops a file-mesh caster whose instance the scene no longer draws at
@@ -554,17 +569,13 @@ impl Shadows {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            let runs = cull::visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                visible(center, radius)
-            });
+            let runs = batch.slots.visible_runs(&visible);
             if runs.is_empty() {
                 continue;
             }
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-            for run in runs {
-                mesh.draw_range(pass, run);
-            }
+            // A caster off a map is clipped, never past it.
+            mesh.draw_runs(pass, bridged(runs, mesh.index_count(), |_| true));
         }
 
         pass.set_pipeline(&self.meshes);
@@ -575,10 +586,7 @@ impl Shadows {
             .iter()
             .filter(|batch| batch.slots.count() > 0)
         {
-            let runs = cull::visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                visible(center, radius)
-            });
+            let runs = batch.slots.visible_runs(&visible);
             if runs.is_empty() {
                 continue;
             }
@@ -586,7 +594,7 @@ impl Shadows {
             pass.set_vertex_buffer(0, geometry.vertices.slice(..));
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
             pass.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for run in runs {
+            for run in bridged(runs, geometry.index_count, |_| true) {
                 super::submitted::count(geometry.index_count, run.clone());
                 pass.draw_indexed(0..geometry.index_count, 0, run);
             }

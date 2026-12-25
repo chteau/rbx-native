@@ -1,5 +1,4 @@
 //! Which drawn box a renderer record stands for, see [`PartId`].
-
 use rbx_dom::Ref;
 
 /// The identity of one box in the picture: the DOM instance it belongs to
@@ -66,6 +65,7 @@ impl PartId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hash::FastSet;
 
     // The property every patch depends on: an instance's own box and each of
     // its pieces are distinct keys, and two pieces of the same union never
@@ -76,7 +76,7 @@ mod tests {
         let mut ids = vec![PartId::whole(union)];
         ids.extend((0..64).map(|index| PartId::piece(union, index)));
 
-        let distinct: std::collections::HashSet<PartId> = ids.iter().copied().collect();
+        let distinct: FastSet<PartId> = ids.iter().copied().collect();
         assert_eq!(distinct.len(), ids.len());
         assert!(ids.iter().all(|id| id.referent() == union));
         assert_eq!(ids[0].piece_index(), None);

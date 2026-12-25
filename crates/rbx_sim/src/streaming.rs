@@ -10,11 +10,9 @@
 //! when its box comes within `StreamingTargetRadius` of a focus (the
 //! character's root, or `Player.ReplicationFocus`); persistent ones always.
 
-use std::collections::HashSet;
-
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet as HashSet};
 
 mod grid;
 mod kept;

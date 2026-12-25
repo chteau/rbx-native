@@ -60,7 +60,7 @@ pub(super) struct ViewAsk {
 /// after a join, a resync, a restart), else the frame's changes, so a big
 /// place isn't copied whole every frame.
 pub(super) enum McpTree {
-    Whole(WeakDom),
+    Whole(Box<WeakDom>),
     Changed(Vec<rbx_dom::Snapshot>),
 }
 
@@ -75,7 +75,7 @@ impl McpTree {
         frame
             .into_iter()
             .map(|(peer, tree)| match tree {
-                McpTree::Whole(dom) => (peer, dom),
+                McpTree::Whole(dom) => (peer, *dom),
                 McpTree::Changed(snapshots) => {
                     let at = trees.iter().position(|(p, _)| *p == peer);
                     let mut dom = at.map(|at| trees.swap_remove(at).1).unwrap_or_default();
@@ -764,7 +764,7 @@ impl Side {
                         let dom = sim.dom();
                         McpTree::Changed(snapshots(&dom, &whole_moves(&dom, changes_of(peer))))
                     }
-                    _ => McpTree::Whole(self.shown(peer)),
+                    _ => McpTree::Whole(Box::new(self.shown(peer))),
                 };
                 (peer, tree)
             })

@@ -6,15 +6,13 @@
 //! part" actually means; only their GPU state (pipeline, colour, which
 //! referents they track) differs.
 
-use std::collections::HashMap;
-
+use crate::gizmo;
+use crate::hash::FastMap;
+use crate::pick::Selected;
+use crate::scene::Placement;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use rbx_dom::Ref;
-
-use crate::gizmo;
-use crate::pick::Selected;
-use crate::scene::Placement;
 
 /// Half the unit cube's side, matching `renderer::mesh`'s own box extent: a
 /// part's model matrix already folds its `Size` into the scale, so the same
@@ -129,7 +127,7 @@ pub(super) fn edges(model: Mat4) -> [Vertex; 72] {
 /// `crate::pick::parts_of` resolved them, a part the scene never built (one
 /// outside `Workspace`) drops out here.
 pub(super) fn models_of<'a>(
-    placements: &'a HashMap<Ref, Placement>,
+    placements: &'a FastMap<Ref, Placement>,
     entry: &'a Selected,
 ) -> impl Iterator<Item = Mat4> + 'a {
     entry
@@ -150,7 +148,7 @@ pub(super) fn models_of<'a>(
 /// in Studio when the model is selected", and its orientation "matches the
 /// orientation of the Pivot". Shared by the selection and hover outlines so
 /// both draw a model as one box rather than a mess of per-part ones.
-pub(super) fn box_of(placements: &HashMap<Ref, Placement>, entry: &Selected) -> Option<Mat4> {
+pub(super) fn box_of(placements: &FastMap<Ref, Placement>, entry: &Selected) -> Option<Mat4> {
     if entry.is_part() {
         return Some(placements.get(&entry.referent())?.model);
     }
@@ -165,7 +163,7 @@ pub(super) fn box_of(placements: &HashMap<Ref, Placement>, entry: &Selected) -> 
 /// no orientation or shape to trace, so the box around everything beneath
 /// it, what Studio calls a model's bounding box, is still the answer.
 pub(super) fn box_edges(
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
     selected: &[Selected],
 ) -> Vec<Vertex> {
     selected
@@ -217,7 +215,7 @@ mod tests {
     fn a_referent_with_no_placement_draws_nothing() {
         // Stands for a `Folder`, a service, or a `Model`: none of them are a
         // `BasePart`, so `Scene::placements` never has an entry for one.
-        let placements = HashMap::new();
+        let placements = FastMap::default();
         let vertices = box_edges(&placements, &[Selected::part(Ref::new(1))]);
         assert!(vertices.is_empty());
     }
@@ -227,7 +225,7 @@ mod tests {
     /// `renderer::cue` traces rather than by a box here. `box_of` still
     /// answers with its box, which the gizmo and the scale handles read.
     fn a_part_referent_is_left_to_its_own_silhouette() {
-        let mut placements = HashMap::new();
+        let mut placements = FastMap::default();
         placements.insert(Ref::new(1), placement(Mat4::IDENTITY));
 
         let selected = [Selected::part(Ref::new(1))];
@@ -245,7 +243,7 @@ mod tests {
 
         let mut dom = WeakDom::new();
         let model = dom.new_instance("Model", "Model", None);
-        let mut placements = HashMap::new();
+        let mut placements = FastMap::default();
         for x in [0.0, 4.0] {
             let part = dom.new_instance("Part", "Part", Some(model));
             placements.insert(part, placement(Mat4::from_translation(Vec3::X * x)));
@@ -281,7 +279,7 @@ mod tests {
 
     #[test]
     fn naming_nothing_draws_nothing() {
-        let placements = HashMap::new();
+        let placements = FastMap::default();
         let vertices = box_edges(&placements, &[]);
         assert!(vertices.is_empty());
     }

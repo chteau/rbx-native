@@ -70,6 +70,11 @@ struct Firing<'a> {
 
 impl Firing<'_> {
     fn emit(&self, referent: Ref, event: &str, args: &[Arg]) -> Result<()> {
+        // A character streaming in asks for a dozen signals of each of its
+        // instances and theirs above, nearly all without a listener.
+        if !engine(self.lua).signals.borrow().may_listen(referent) {
+            return Ok(());
+        }
         signal::fire_at(self.lua, &instance_key(referent, event), args, self.change)
     }
 

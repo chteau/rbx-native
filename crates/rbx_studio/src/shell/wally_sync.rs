@@ -3,7 +3,7 @@
 //! realm and version picked on a result card, and installing a picked
 //! package's whole resolved dependency graph into the DOM as one undo
 //! step, reusing the exact `push_history`/mutate/`take_changes`/
-//! `rebuild_explorer`/`reflect_changes`/`record_history_change`/
+//! `sync_explorer`/`reflect_changes`/`record_history_change`/
 //! `cx.notify()` skeleton every other mutation in this editor already uses
 //! (`shell::command::run_command` is the closest twin). If a live Argon
 //! session happens to be connected, the result reaches it automatically

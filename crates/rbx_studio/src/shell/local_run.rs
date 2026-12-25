@@ -2369,17 +2369,14 @@ impl Shell {
         let Some(run) = self.play.live.local.running.as_mut() else {
             return;
         };
-        if now >= run.panels_due {
+        let panels_due = now >= run.panels_due;
+        if panels_due {
             run.panels_due = now + PANEL_REFRESH;
             if run.replay.is_some() || now >= run.bars_due {
                 run.bars_due = now + BARS_REFRESH;
                 cx.notify();
-            } else {
-                self.refresh_docks(cx);
-                self.viewport
-                    .update(cx, |viewport, cx| viewport.repaint(cx));
+                return;
             }
-            return;
         }
         use crate::shell::layout::Panel;
         let changed: Vec<Panel> = [
@@ -2389,6 +2386,10 @@ impl Shell {
         .into_iter()
         .filter_map(|(changed, panel)| changed.then_some(panel))
         .collect();
+        if panels_due {
+            self.refresh_docks(cx);
+        }
+        // On a due frame too: those docks leave these panels to it.
         self.refresh_panels(&changed, cx);
         self.viewport
             .update(cx, |viewport, cx| viewport.repaint(cx));

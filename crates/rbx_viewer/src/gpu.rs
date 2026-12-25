@@ -220,6 +220,32 @@ fn small_memory(device_type: wgpu::DeviceType, backend: wgpu::Backend) -> bool {
     )
 }
 
+/// Where Automatic quality opens on a machine it has never drawn on, set
+/// once the adapter is known, see [`opening_level`].
+static OPENING_LEVEL: AtomicU8 = AtomicU8::new(QualityLevel::MAX);
+
+/// What an integrated GPU opens at: shadows, no multisampling and a third of
+/// the top's cost. Automatic finds the right level from anywhere, but from
+/// the top a laptop's first look at a place was seconds of slideshow; a fast
+/// one climbs back in ten seconds or so, drawing smoothly all the way.
+const INTEGRATED_LEVEL: u8 = 7;
+
+/// The level to draw at first with nothing known about this machine but its
+/// adapter.
+pub(crate) fn opening_level() -> u8 {
+    OPENING_LEVEL.load(Ordering::Relaxed)
+}
+
+fn opening_level_of(device_type: wgpu::DeviceType, backend: wgpu::Backend) -> u8 {
+    match device_type {
+        // Apple's integrated GPUs are not what the word means elsewhere.
+        wgpu::DeviceType::IntegratedGpu if backend != wgpu::Backend::Metal => INTEGRATED_LEVEL,
+        wgpu::DeviceType::Cpu => QualityLevel::MIN,
+        // A discrete one may be ten years old or new: the frames will tell.
+        _ => QualityLevel::MAX,
+    }
+}
+
 /// The biggest sun map side to start at, so a small GPU's first build
 /// already fits rather than failing and walking down from 8192.
 fn shadow_side_cap(small: bool, max_texture_side: u32) -> u32 {
@@ -635,6 +661,10 @@ pub(crate) fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
     // Everything integrated but Apple's has a small carve-out (512 MB on the
     // laptop that crashed).
     let small = small_memory(info.device_type, info.backend);
+    OPENING_LEVEL.store(
+        opening_level_of(info.device_type, info.backend),
+        Ordering::Relaxed,
+    );
     if small && pinned_lean().is_none() {
         // A software adapter (WARP, llvmpipe) draws on the CPU out of system
         // memory: full-size materials and an 8192 px sun map made a
@@ -657,6 +687,7 @@ pub(crate) fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("rbxview"),
+        required_features: crate::renderer::gpu_times::features(adapter),
         // Small allocator blocks rather than wgpu's default 128-256 MB ones:
         // the renderer's own allocations are a few large textures made at
         // load, and the default left a small place holding ~4x what it
@@ -859,6 +890,23 @@ mod tests {
         assert_eq!(first.ceiling(first, 21), 21);
         assert_eq!(r(1, 2, 0).ceiling(first, 21), 1);
         assert_eq!(r(10, 2, SHADOW_OFF).ceiling(r(21, 1, 0), 21), 10);
+    }
+
+    #[test]
+    fn only_a_gpu_known_to_be_weak_opens_below_the_top() {
+        use super::opening_level_of;
+        use wgpu::{Backend, DeviceType};
+        let integrated = opening_level_of(DeviceType::IntegratedGpu, Backend::Vulkan);
+        let profile = QualityLevel::Level(integrated).profile();
+        assert!(profile.shadows && profile.msaa_samples == 1);
+        assert_eq!(opening_level_of(DeviceType::Cpu, Backend::Dx12), 1);
+        for (kind, backend) in [
+            (DeviceType::IntegratedGpu, Backend::Metal),
+            (DeviceType::DiscreteGpu, Backend::Dx12),
+            (DeviceType::Other, Backend::Gl),
+        ] {
+            assert_eq!(opening_level_of(kind, backend), QualityLevel::MAX);
+        }
     }
 
     #[test]

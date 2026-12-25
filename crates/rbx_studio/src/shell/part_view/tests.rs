@@ -280,6 +280,26 @@ fn a_change_rebuilds_only_the_dock_whose_open_tab_shows_it() {
     );
 }
 
+/// The panels a run refreshes itself sit its regular refresh out; one that
+/// shows how the run is doing does not.
+#[test]
+fn a_runs_regular_refresh_leaves_out_the_panels_that_keep_their_own_time() {
+    use super::super::layout::{Layout, Panel};
+    use super::{due, showing};
+
+    let mut layout = Layout::default();
+    let live = Panel::MicroProfiler;
+    layout.open(live);
+    let due = due(&layout);
+    assert_eq!(showing(&layout, &[live]).len(), 1);
+    assert!(due.contains(&showing(&layout, &[live])[0]));
+    for panel in [Panel::Explorer, Panel::Output, Panel::Properties] {
+        for part in showing(&layout, &[panel]) {
+            assert!(!due.contains(&part), "{panel:?} was rebuilt anyway");
+        }
+    }
+}
+
 /// A bar that keeps something between frames, as a popup keeps where its
 /// trigger is, and counts how often that had to be made anew.
 struct Remembering {

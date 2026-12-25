@@ -13,7 +13,7 @@ mod kept;
 mod pipeline;
 mod quad;
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -78,7 +78,7 @@ pub(super) struct Space {
     /// Each canvas' last layout and the planning it was laid out from (see
     /// `SpaceGui::stamp`): a rebuild follows an edit to any GUI, and lays
     /// out again only the canvases that edit planned again.
-    layouts: HashMap<rbx_dom::Ref, (u64, Arc<[GuiElement]>)>,
+    layouts: FastMap<rbx_dom::Ref, (u64, Arc<[GuiElement]>)>,
     /// Nothing laid out or baked so far may be kept: a face landed, and
     /// text in it would measure and shape differently now.
     stale: bool,
@@ -131,7 +131,7 @@ impl Space {
             converter: None,
             canvases: Vec::new(),
             baked: Vec::new(),
-            layouts: HashMap::new(),
+            layouts: FastMap::default(),
             stale: false,
             items: Vec::new(),
             vertices: None,
@@ -156,7 +156,7 @@ impl Space {
         let stale = std::mem::take(&mut self.stale);
         let layouts = std::mem::take(&mut self.layouts);
         let (mut kept, layouts) = match stale {
-            true => (kept::Kept::default(), HashMap::new()),
+            true => (kept::Kept::default(), FastMap::default()),
             false => (
                 kept::Kept::new(self.baked.drain(..).zip(self.canvases.drain(..))),
                 layouts,

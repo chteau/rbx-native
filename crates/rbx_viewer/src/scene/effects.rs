@@ -3,7 +3,6 @@
 //! renderer draws from static definitions rather than from the instance
 //! buffers `Scene::resync_part` writes into, so an edit to one is a re-plan of
 //! its list, not a rewrite of one GPU slot.
-
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -144,6 +143,7 @@ fn candidates(dom: &WeakDom, database: &ReflectionDatabase, kind: EffectKind) ->
 
 #[cfg(test)]
 mod tests {
+    use crate::hash::FastSet;
     use rbx_dom::{CFrameData, Instance, Ref, Variant, Vector3Data, WeakDom};
     use rbx_reflection::ReflectionDatabase;
 
@@ -359,8 +359,9 @@ mod tests {
             part.suppressed = true;
         }
 
-        let placed = std::collections::HashSet::new();
-        assert!(scene.replan_gui_space_roots(&dom, &database, &[tag], &placed, false));
+        let placed = FastSet::default();
+        let patched = scene.replan_gui_space_roots(&dom, &database, &[tag], &placed, false);
+        assert_eq!(patched, Some(true));
         assert_eq!(scene.gui_spaces.len(), 1);
         scene.replan_gui_spaces(&dom, &database);
         assert_eq!(scene.gui_spaces.len(), 1);

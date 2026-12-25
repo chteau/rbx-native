@@ -153,7 +153,7 @@ impl Shell {
         let changes = lay(&mut self.dom, &kept);
         let count = changes.len();
         if count > 0 {
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&changes, cx);
             self.reflect_changes(&changes, cx);
             self.commit_history_step(before, changes);
             cx.notify();

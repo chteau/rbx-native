@@ -26,8 +26,10 @@ use super::{ribbon, selection, Shell};
 /// `RBX_STUDIO_DRAG` / `RBX_STUDIO_RESIZE`: one drag step, applied at startup
 /// through the same entry points a real gesture ends with.
 mod debug;
+mod neighbours;
 #[cfg(test)]
 mod tests;
+pub(super) use neighbours::SnapNeighbours;
 
 /// The property a viewport move or rotation writes. A move gives it three
 /// numbers and a rotation nine, and `properties::edit::commit` carries the
@@ -552,41 +554,6 @@ impl Shell {
                 .push_warning(&t!("misc5-drag-failed", error = err));
         }
         cx.notify();
-    }
-
-    /// Hands the viewport the boxes a handle drag can soft-snap onto: every
-    /// drawn part in the workspace except whichever the selection carries, a
-    /// group drag carries all of them together, so none should pull the
-    /// others.
-    ///
-    /// Only on a selection change, after an edit moved something other
-    /// than the selection (see `Shell::reflect_changes`), and when the
-    /// Animation Editor stages or unstages a rig, never per mouse move:
-    /// this walks the whole workspace, and during a drag nothing but the
-    /// dragged parts is moving anyway.
-    ///
-    /// While a rig is staged the rest of the place is hidden (see
-    /// `Shell::stage_rig`), and a hidden part is no more a snap target than
-    /// it is a click target (see `pick::parts_along`): only the rig's own
-    /// parts are offered then.
-    pub(super) fn sync_snap_neighbours(&mut self, cx: &mut Context<Self>) {
-        let staged = self.anim.staged;
-        let on_stage = |referent: Ref| {
-            staged.is_none_or(|model| {
-                std::iter::successors(Some(referent), |&at| self.dom.parent(at))
-                    .any(|at| at == model)
-            })
-        };
-        // Everything the selection carries is left out, a selected
-        // `Model`'s own parts included, which `covered` holds and the
-        // selection itself does not.
-        let neighbours: Vec<Mat4> = pick::drawable_parts(&self.dom, &self.database)
-            .filter(|&referent| on_stage(referent))
-            .filter(|referent| !self.covered.contains(referent))
-            .filter_map(|referent| pick::model_of(&self.dom, referent))
-            .collect();
-        self.viewport
-            .update(cx, |viewport, _| viewport.set_neighbours(neighbours));
     }
 }
 

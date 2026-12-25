@@ -363,7 +363,7 @@ impl Shell {
                 undo.opened(revision);
             }
         }
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         if let Some(undo) = self.command_run.undo.as_mut() {
             let log = undo.absorb(changes).to_vec();

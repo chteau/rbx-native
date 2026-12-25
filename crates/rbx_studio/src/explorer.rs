@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tree::TreeItem;
 use gpui_kit::{RenderImage, SharedString};
-use rbx_dom::{Content, Ref, Variant, WeakDom};
+use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
 
 // Studio's service order and its default-hidden services, shared with the
 // browser build's Explorer (see `rbx_viewer::services`).
@@ -51,6 +51,7 @@ pub(crate) fn toggled(mut overrides: ServiceOverrides, class: &str) -> ServiceOv
 use crate::class_icons::{self, IconPack};
 use crate::folder_colors::{FolderColors, Rgb, FOLDER_CLASS};
 
+mod follow;
 pub(crate) mod insert;
 pub(crate) mod reparent;
 mod update;
@@ -118,11 +119,11 @@ struct Rows {
     /// same lookup thousands of times.
     kinds: Vec<(String, ClassIcon)>,
     kind_of: HashMap<String, u32>,
-    /// Every row's class, as an index into `kinds`: what its icon is, and
-    /// what [`Explorer::set_icon_pack`] re-resolves icons from without
-    /// re-walking `dom`. The tree's own `TreeItem`s (and their expansion
-    /// state) never need to change for that.
-    classes: HashMap<Ref, u32>,
+    /// What each row is and which row it sits under: what its icon is drawn
+    /// from, and how a row is found without looking through the whole tree.
+    known: HashMap<Ref, Known>,
+    /// The DOM as these rows show it, see [`follow`].
+    seen: follow::Seen,
     /// Every `Folder` row's own `crate::folder_colors::path_of`, kept so
     /// [`Explorer::set_icon_pack`] can re-tint a tagged one for the other
     /// pack without re-walking `dom` either.
@@ -141,6 +142,16 @@ struct Rows {
     custom_icons: HashMap<SharedString, ClassIcon>,
 }
 
+/// What an [`Explorer`] remembers of one row beside its `TreeItem`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Known {
+    /// Its class, as an index into `Rows::kinds`.
+    kind: u32,
+    /// The row it is listed under, `None` for a root. A change log does not
+    /// say what a removed instance hung under; this does.
+    parent: Option<Ref>,
+}
+
 impl Rows {
     fn new(pack: IconPack) -> Self {
         Rows {
@@ -148,7 +159,8 @@ impl Rows {
             pack,
             kinds: Vec::new(),
             kind_of: HashMap::new(),
-            classes: HashMap::new(),
+            known: HashMap::new(),
+            seen: follow::Seen::default(),
             folder_paths: HashMap::new(),
             tints: HashMap::new(),
             tinted: HashMap::new(),
@@ -170,7 +182,11 @@ impl Rows {
     }
 
     fn class_of(&self, id: &SharedString) -> Option<&str> {
-        let kind = *self.classes.get(&item_ref(id)?)?;
+        self.class_at(item_ref(id)?)
+    }
+
+    fn class_at(&self, reference: Ref) -> Option<&str> {
+        let kind = self.known.get(&reference)?.kind;
         Some(self.kinds.get(kind as usize)?.0.as_str())
     }
 
@@ -183,18 +199,24 @@ impl Rows {
         }
     }
 
-    /// The rows for `nodes`, each noted in the maps beside the tree.
+    /// The rows for `nodes`, listed under `parent`, each noted in the maps beside the tree.
     /// `folder_colors`/`place` are only consulted for a `Folder` node, to
     /// note a tagged one's colour right here, once per build rather than
     /// once per render.
-    fn add(&mut self, nodes: &[Node], folder_colors: &FolderColors, place: &Path) -> Vec<TreeItem> {
+    fn add(
+        &mut self,
+        nodes: &[Node],
+        parent: Option<Ref>,
+        folder_colors: &FolderColors,
+        place: &Path,
+    ) -> Vec<TreeItem> {
         nodes
             .iter()
             .map(|node| {
                 let reference = Ref::new(node.id);
                 let id = item_id(reference);
                 let kind = self.kind(&node.class);
-                self.classes.insert(reference, kind);
+                self.known.insert(reference, Known { kind, parent });
                 if node.class == FOLDER_CLASS {
                     match folder_colors.get(place, &node.path) {
                         Some(color) => {
@@ -222,6 +244,7 @@ impl Rows {
                 }
                 TreeItem::new(id, node.name.clone()).children(self.add(
                     &node.children,
+                    Some(reference),
                     folder_colors,
                     place,
                 ))
@@ -230,11 +253,11 @@ impl Rows {
     }
 
     /// Lets go of what the maps hold for every row under `items` whose
-    /// instance `dom` no longer has.
+    /// instance `dom` no longer lists: gone, or parented to nil.
     fn forget(&mut self, dom: &WeakDom, items: &[TreeItem]) {
         for item in items {
-            if let Some(reference) = item_ref(&item.id).filter(|r| dom.get(*r).is_none()) {
-                self.classes.remove(&reference);
+            if let Some(reference) = item_ref(&item.id).filter(|r| !dom.in_tree(*r)) {
+                self.known.remove(&reference);
                 self.folder_paths.remove(&item.id);
                 self.tints.remove(&item.id);
                 self.custom_uris.remove(&item.id);
@@ -253,7 +276,8 @@ impl Explorer {
         place: &Path,
     ) -> Self {
         let mut rows = Rows::new(pack);
-        rows.all_items = rows.add(&roots(dom), folder_colors, place);
+        rows.all_items = rows.add(&roots(dom), None, folder_colors, place);
+        rows.seen = follow::Seen::of(dom);
         Explorer {
             rows: RefCell::new(rows),
         }
@@ -297,18 +321,20 @@ impl Explorer {
         self.rows.borrow().custom_uris.values().cloned().collect()
     }
 
-    /// This tree with every custom icon `loaded` has an image for, the same
-    /// rows and expansion state.
-    pub(crate) fn with_custom_icons(&self, loaded: &HashMap<String, Arc<RenderImage>>) -> Self {
-        let mut rows = self.rows.borrow().clone();
+    /// Whether any row names an image of its own.
+    pub(crate) fn has_custom_icons(&self) -> bool {
+        !self.rows.borrow().custom_uris.is_empty()
+    }
+
+    /// Puts every custom icon `loaded` has an image for on its row. In
+    /// place: a copy of the rows for a handful of icons cost the place.
+    pub(crate) fn set_custom_icons(&self, loaded: &HashMap<String, Arc<RenderImage>>) {
+        let mut rows = self.rows.borrow_mut();
         rows.custom_icons = rows
             .custom_uris
             .iter()
             .filter_map(|(id, uri)| Some((id.clone(), ClassIcon::Sprite(loaded.get(uri)?.clone()))))
             .collect();
-        Explorer {
-            rows: RefCell::new(rows),
-        }
     }
 
     /// Every tagged `Folder` row's colour, by row id, what the tree paints a
@@ -368,8 +394,8 @@ impl Explorer {
             return icon.clone();
         }
         item_ref(id)
-            .and_then(|reference| rows.classes.get(&reference))
-            .and_then(|&kind| rows.kinds.get(kind as usize))
+            .and_then(|reference| rows.known.get(&reference))
+            .and_then(|known| rows.kinds.get(known.kind as usize))
             .map_or(ClassIcon::Lucide(IconName::CircleDot), |(_, icon)| {
                 icon.clone()
             })
@@ -378,20 +404,42 @@ impl Explorer {
     /// The tree row standing for `reference`, whatever depth it sits at.
     /// Searched among every root, not just the visible set, so a selection can
     /// be revealed even under a service the default filter hides.
+    ///
+    /// Follows the rows down to it, so it costs the lists on the way and not
+    /// the tree.
     pub(crate) fn item(&self, reference: Ref) -> Option<TreeItem> {
-        let id = item_id(reference);
-        fn find(items: &[TreeItem], id: &SharedString) -> Option<TreeItem> {
-            items.iter().find_map(|item| {
-                (item.id == *id)
-                    .then(|| item.clone())
-                    .or_else(|| find(&item.children, id))
-            })
-        }
         let rows = self.rows.borrow();
-        if !rows.classes.contains_key(&reference) {
-            return None;
+        let path = rows.path(reference)?;
+        let (root, below) = path.split_first()?;
+        let mut item = rows.all_items.iter().find(|item| item.id == *root)?;
+        for id in below {
+            item = item.children.iter().find(|child| child.id == *id)?;
         }
-        find(&rows.all_items, &id)
+        Some(item.clone())
+    }
+
+    /// Whether `reference` has a row at all, open to view or not.
+    pub(crate) fn has(&self, reference: Ref) -> bool {
+        self.rows.borrow().known.contains_key(&reference)
+    }
+
+    /// The ids of the rows from the root down to `reference`'s own, it
+    /// included, for the tree to open its way there.
+    pub(crate) fn path(&self, reference: Ref) -> Option<Vec<SharedString>> {
+        self.rows.borrow().path(reference)
+    }
+}
+
+impl Rows {
+    fn path(&self, reference: Ref) -> Option<Vec<SharedString>> {
+        let mut path = Vec::new();
+        let mut at = Some(reference);
+        while let Some(reference) = at {
+            at = self.known.get(&reference)?.parent;
+            path.push(item_id(reference));
+        }
+        path.reverse();
+        Some(path)
     }
 }
 
@@ -509,12 +557,6 @@ fn node(dom: &WeakDom, reference: Ref, parent_path: &str) -> Option<Node> {
         .filter_map(|child| node(dom, *child, &path))
         .collect();
     sort_children(&mut children);
-    let icon_uri = match instance.properties().get(ICON_PROPERTY) {
-        Some(Variant::Content(Content::Uri(uri)) | Variant::String(uri)) if !uri.is_empty() => {
-            Some(uri.clone())
-        }
-        _ => None,
-    };
     Some(Node {
         id: reference.value(),
         order: explorer_order(instance.class()),
@@ -522,8 +564,18 @@ fn node(dom: &WeakDom, reference: Ref, parent_path: &str) -> Option<Node> {
         name,
         children,
         path,
-        icon_uri,
+        icon_uri: icon_uri(instance).map(str::to_owned),
     })
+}
+
+/// The image `instance` names as its row's icon.
+fn icon_uri(instance: &Instance) -> Option<&str> {
+    match instance.properties().get(ICON_PROPERTY) {
+        Some(Variant::Content(Content::Uri(uri)) | Variant::String(uri)) if !uri.is_empty() => {
+            Some(uri)
+        }
+        _ => None,
+    }
 }
 
 /// `uri`'s image fitted into a class icon's square, centred on

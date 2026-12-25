@@ -92,8 +92,14 @@ fn an_offline_run_loads_what_the_pack_cached_and_warns_for_the_rest() {
     session.set_fetcher(Arc::new(Offline));
     session.set_services(rbx_lua::server::Services::default());
     session.start();
-    let mut lines = Vec::new();
-    for _ in 0..90 {
+    let mut lines: Vec<String> = Vec::new();
+    // The sound is asked for on a thread of its own, which on a busy machine
+    // may answer after the ninety steps are over.
+    let started = std::time::Instant::now();
+    let answered = |lines: &[String]| lines.iter().any(|l| l.starts_with("Failed to load sound"));
+    let mut steps = 0;
+    while steps < 90 || (!answered(&lines) && started.elapsed().as_secs() < 30) {
+        steps += 1;
         session.step();
         for (_, output) in session.take_output() {
             lines.extend(output.lines().iter().cloned());

@@ -14,10 +14,11 @@
 //! button (see `WorkspaceView::begin_look`), so a left-button drag never
 //! competes with them.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use glam::{Mat3, Mat4, Vec2, Vec3};
-use gpui_kit::{Modifiers, Pixels, Point};
+use gpui_kit::{App, Modifiers, Pixels, Point};
 use rbx_viewer::gizmo::{self, Axis, End, Faces, Gizmo, Handles};
 use rbx_viewer::pick::{self, Ray};
 use rbx_viewer::snap;
@@ -474,7 +475,7 @@ impl WorkspaceView {
                 self.hold_handle(ray);
                 // Studio's handle drag shows its guides from the press on,
                 // the label reading 0, not from the first step that moves.
-                self.grab_guides(drag, ray);
+                self.grab_guides(drag, ray, cx);
                 self.step_guides(drag, self.measured(ray), modifiers.shift, scale);
                 return;
             }
@@ -1164,11 +1165,12 @@ impl WorkspaceView {
         &self.held
     }
 
-    /// The boxes a free drag can soft-snap onto: every drawn part in the
-    /// workspace but the selected one, pushed down from `Shell`, which is the
-    /// only side with a DOM to read them out of.
-    pub(crate) fn set_neighbours(&mut self, neighbours: Vec<Mat4>) {
-        self.neighbours = neighbours;
+    /// Where to ask for the boxes a handle drag can soft-snap onto: every
+    /// drawn part in the workspace but the selected ones. A question for
+    /// `Shell` rather than a list from it: only it has a DOM to read them out
+    /// of, and reading them walks the place, which nothing but a press needs.
+    pub(crate) fn set_neighbours(&mut self, read: impl Fn(&App) -> Rc<Vec<Mat4>> + 'static) {
+        self.neighbours = Rc::new(read);
     }
 }
 

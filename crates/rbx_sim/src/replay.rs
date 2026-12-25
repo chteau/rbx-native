@@ -21,14 +21,14 @@
 pub(crate) mod format;
 
 use std::cell::{Cell, RefCell};
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 pub use rbx_lua::tape::{Mode, Reel, Tape};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::link::Network;
 use crate::{Input, Peer, Session, Simulation};
@@ -268,7 +268,7 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
 /// parts under the same few models.
 struct Paths<'a> {
     dom: &'a WeakDom,
-    known: RefCell<HashMap<Ref, Rc<str>>>,
+    known: RefCell<FxHashMap<Ref, Rc<str>>>,
 }
 
 impl<'a> Paths<'a> {
@@ -287,7 +287,14 @@ impl<'a> Paths<'a> {
             return Rc::from("");
         };
         let path: Rc<str> = match self.dom.parent(r).filter(|p| self.dom.get(*p).is_some()) {
-            Some(parent) => format!("{}.{}", self.of(parent), instance.name()).into(),
+            Some(parent) => {
+                let (above, name) = (self.of(parent), instance.name());
+                let mut path = String::with_capacity(above.len() + 1 + name.len());
+                path.push_str(&above);
+                path.push('.');
+                path.push_str(name);
+                path.into()
+            }
             None => instance.name().into(),
         };
         self.known.borrow_mut().insert(r, path.clone());
@@ -320,8 +327,47 @@ fn value(paths: &Paths, hash: Fnv, v: &Variant) -> Fnv {
             let p = c.position;
             f32s(floats(10, &[p.x, p.y, p.z]), &c.rotation)
         }
-        other => hash.str(&format!("{other:?}")),
+        Variant::Unknown { type_id, raw } => unknown(hash, *type_id, raw),
+        other => debug(hash, other),
     }
+}
+
+/// `hash` of what `{v:?}` prints, without writing it out first.
+fn debug(hash: Fnv, v: &Variant) -> Fnv {
+    use std::fmt::Write;
+    struct Into(Fnv);
+    impl Write for Into {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.bytes(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut into = Into(hash);
+    let _ = write!(into, "{v:?}");
+    into.0.bytes(&[0xFF])
+}
+
+/// [`debug`] of a `Variant::Unknown`, the attributes a fight's scripts write
+/// all the time: hundreds of bytes, each printed as a number by `Debug` with
+/// a call or three.
+fn unknown(hash: Fnv, type_id: u8, raw: &[u8]) -> Fnv {
+    let number = |hash: Fnv, n: u8| {
+        let digits = [b'0' + n / 100, b'0' + n / 10 % 10, b'0' + n % 10];
+        let from = match n {
+            100.. => 0,
+            10.. => 1,
+            _ => 2,
+        };
+        hash.bytes(&digits[from..])
+    };
+    let mut hash = number(hash.bytes(b"Unknown { type_id: "), type_id).bytes(b", raw: [");
+    for (i, byte) in raw.iter().enumerate() {
+        if i > 0 {
+            hash = hash.bytes(b", ");
+        }
+        hash = number(hash, *byte);
+    }
+    hash.bytes(b"] }\xFF")
 }
 
 fn f32s(hash: Fnv, fs: &[f32]) -> Fnv {
@@ -336,14 +382,22 @@ fn f32_bits(f: f32) -> [u8; 4] {
         .to_le_bytes()
 }
 
-/// What each traced change left, keyed by (instance path, what), with the
-/// value's hash: written twice in a frame, it counts once, as it ended.
-/// Keys borrow what they can: a frame that moves thousands of parts makes
-/// thousands of them. Read from the last change back, so what a frame wrote
-/// over and over is hashed once.
-fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a str), u64> {
+/// One thing a frame changed: the instance's path, what of it, and the
+/// hash of what it was left as.
+type Entry<'a> = (Rc<str>, &'a str, u64);
+
+/// What each traced change left, in (instance path, what) order: written
+/// twice in a frame, it counts once, as it ended. Read from the last change
+/// back, so what a frame wrote over and over is hashed once.
+///
+/// A crowd changes thousands of things a frame, a few hundred instances'
+/// worth, so the paths are put in order once and the changes sorted by
+/// their place in it: comparing paths change by change was most of what
+/// recording a run cost.
+fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> Vec<Entry<'a>> {
     let dom = paths.dom;
-    let mut out = BTreeMap::new();
+    let mut seen: FxHashSet<(Option<Ref>, &str)> = FxHashSet::default();
+    let mut found: Vec<(Option<Ref>, &str)> = Vec::new();
     for change in changes.iter().rev() {
         let (r, what) = match change {
             Change::Property { referent, name } => (*referent, name.as_str()),
@@ -352,38 +406,70 @@ fn entries<'a>(paths: &Paths, changes: &'a [Change]) -> BTreeMap<(Rc<str>, &'a s
             Change::Removed(r) => (*r, "^removed"),
             Change::Class(r) => (*r, "^class"),
         };
-        let Some(instance) = dom.get(r) else {
-            out.entry((Rc::from("(gone)"), what)).or_insert(0);
-            continue;
-        };
-        let Entry::Vacant(entry) = out.entry((paths.of(r), what)) else {
-            continue;
-        };
-        let h = match what {
-            "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
-            "^added" | "^class" => {
-                // In name order, as the map keeps them.
-                (instance.properties().iter())
-                    .fold(Fnv::new().str(instance.class()), |h, (k, v)| {
-                        value(paths, h.str(k), v)
-                    })
-            }
-            name => match instance.properties().get(name) {
-                Some(v) => value(paths, Fnv::new(), v),
-                None => Fnv::new().str("nil"),
-            },
-        };
-        entry.insert(h.0);
+        let key = (dom.get(r).map(|_| r), what);
+        if seen.insert(key) {
+            found.push(key);
+        }
     }
-    out
+
+    let mut order: Vec<(Rc<str>, Option<Ref>)> = (found.iter().map(|(r, _)| *r))
+        .collect::<FxHashSet<_>>()
+        .into_iter()
+        .map(|r| (r.map_or_else(|| Rc::from("(gone)"), |r| paths.of(r)), r))
+        .collect();
+    order.sort_unstable();
+    // Instances sharing a path share a place.
+    let mut places: FxHashMap<Option<Ref>, usize> = FxHashMap::default();
+    let mut first = 0;
+    for (i, (path, r)) in order.iter().enumerate() {
+        if *path != order[first].0 {
+            first = i;
+        }
+        places.insert(*r, first);
+    }
+
+    let mut placed: Vec<(usize, &str, Option<Ref>)> = (found.into_iter())
+        .map(|(r, what)| (places[&r], what, r))
+        .collect();
+    // Stable: of two instances sharing a path, the one written last counts.
+    placed.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    placed.dedup_by(|later, kept| (later.0, later.1) == (kept.0, kept.1));
+    (placed.into_iter())
+        .map(|(place, what, r)| {
+            let left = r.map_or(0, |r| left_as(paths, r, what));
+            (order[place].0.clone(), what, left)
+        })
+        .collect()
 }
 
-fn entry_hash(key: &(Rc<str>, &str), value: u64) -> u32 {
-    let h = Fnv::new()
-        .str(&key.0)
-        .str(key.1)
-        .bytes(&value.to_le_bytes())
-        .0;
+/// The hash of what `r` was left as in `what`, a property or one of the
+/// `^` changes to the tree.
+fn left_as(paths: &Paths, r: Ref, what: &str) -> u64 {
+    let dom = paths.dom;
+    let Some(instance) = dom.get(r) else {
+        return 0;
+    };
+    let h = match what {
+        "^parent" => Fnv::new().str(&dom.parent(r).map_or(Rc::from(""), |p| paths.of(p))),
+        "^added" | "^class" => {
+            // In name order, as the map keeps them.
+            (instance.properties().iter()).fold(Fnv::new().str(instance.class()), |h, (k, v)| {
+                value(paths, h.str(k), v)
+            })
+        }
+        name => match instance.properties().get(name) {
+            Some(v) => value(paths, Fnv::new(), v),
+            None => Fnv::new().str("nil"),
+        },
+    };
+    h.0
+}
+
+fn entry_hash((path, what, value): &Entry) -> u32 {
+    short(Fnv::new().str(path).str(what).bytes(&value.to_le_bytes()))
+}
+
+fn short(Fnv(h): Fnv) -> u32 {
     (h ^ (h >> 32)) as u32
 }
 
@@ -393,8 +479,8 @@ fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
     let paths = Paths::new(&dom);
     let entries = entries(&paths, changes);
     let mut total = Fnv::new();
-    for (key, v) in &entries {
-        total = total.str(&key.0).str(key.1).bytes(&v.to_le_bytes());
+    for (path, what, v) in &entries {
+        total = total.str(path).str(what).bytes(&v.to_le_bytes());
     }
     let mut moving: Vec<(Rc<str>, u64)> = sim
         .world()
@@ -412,7 +498,18 @@ fn peer_hash(sim: &Simulation, changes: &[Change]) -> PeerHash {
     let mut hashes: Vec<u32> = if capped {
         Vec::new()
     } else {
-        entries.iter().map(|(k, v)| entry_hash(k, *v)).collect()
+        let mut hashes = Vec::with_capacity(entries.len());
+        // An instance's entries follow one another: its path is hashed once.
+        let mut at: Option<(&Rc<str>, Fnv)> = None;
+        for (path, what, value) in &entries {
+            let hashed = match at {
+                Some((last, hashed)) if Rc::ptr_eq(last, path) => hashed,
+                _ => Fnv::new().str(path),
+            };
+            at = Some((path, hashed));
+            hashes.push(short(hashed.str(what).bytes(&value.to_le_bytes())));
+        }
+        hashes
     };
     hashes.sort_unstable();
     PeerHash {
@@ -820,10 +917,10 @@ impl Avatars {
                     },
                     Err(e) => Err(e.clone()),
                 };
-                match keep(&self.blobs, key, value) {
-                    Some(kept) => kept,
-                    None => return got,
-                }
+                // The run gets the copy as it was kept, not the original:
+                // a file has every default written out, and a replay has
+                // nothing but the file.
+                keep(&self.blobs, key, value.clone()).unwrap_or(value)
             }
             (None, None) => Err(format!("{key} is not in the recording")),
         }?;
@@ -1082,8 +1179,11 @@ fn compare(
     }
     for (i, (g, w)) in got.0.iter().zip(&want.0).enumerate() {
         let what = if g.dom != w.dom {
-            let counts = if g.capped || w.capped {
-                String::new()
+            // A frame with too many changes to list kept none of them:
+            // naming the replay's would blame ones that are the same.
+            let capped = g.capped || w.capped;
+            let counts = if capped {
+                " (too many changes to list)".to_owned()
             } else {
                 let only =
                     |a: &[u32], b: &[u32]| a.iter().filter(|e| b.binary_search(e).is_err()).count();
@@ -1093,10 +1193,12 @@ fn compare(
                     only(&w.entries, &g.entries)
                 )
             };
-            format!(
-                "the DOM changed differently{counts}{}",
+            let shown = if capped {
+                String::new()
+            } else {
                 describe(i, &w.entries)
-            )
+            };
+            format!("the DOM changed differently{counts}{shown}")
         } else if g.physics != w.physics {
             "physics left the moving parts elsewhere".to_owned()
         } else {
@@ -1115,11 +1217,11 @@ fn compare(
 /// a few of them as `path.property = value`.
 fn describe(dom: &WeakDom, changes: &[Change], recorded: &[u32]) -> String {
     let mut lines = Vec::new();
-    for (key, h) in entries(&Paths::new(dom), changes) {
-        if recorded.binary_search(&entry_hash(&key, h)).is_ok() {
+    for entry in entries(&Paths::new(dom), changes) {
+        if recorded.binary_search(&entry_hash(&entry)).is_ok() {
             continue;
         }
-        let (at, what) = key;
+        let (at, what, _) = entry;
         let shown = find(dom, &at)
             .and_then(|r| dom.get(r))
             .and_then(|i| i.properties().get(what))
@@ -1205,7 +1307,64 @@ mod tests {
         let all = entries(&paths, &changes);
         assert_eq!(all.len(), 1);
         let last = value(&paths, Fnv::new(), &Variant::Float32(2.0)).0;
-        assert_eq!(all.values().copied().collect::<Vec<_>>(), [last]);
+        assert_eq!(all[0].2, last);
+    }
+
+    /// The entries by the plain reading of what they are: a map from (path,
+    /// what), filled from the last change back. Saved recordings hold hashes
+    /// made this way, in this order.
+    fn plainly(paths: &Paths, changes: &[Change]) -> Vec<(String, String, u64)> {
+        let mut all = BTreeMap::new();
+        for change in changes.iter().rev() {
+            let (r, what) = match change {
+                Change::Property { referent, name } => (*referent, name.as_str()),
+                Change::Parent { referent, .. } => (*referent, "^parent"),
+                Change::Added(r) => (*r, "^added"),
+                Change::Removed(r) => (*r, "^removed"),
+                Change::Class(r) => (*r, "^class"),
+            };
+            let path = match paths.dom.get(r) {
+                Some(_) => paths.of(r).to_string(),
+                None => "(gone)".to_owned(),
+            };
+            all.entry((path, what.to_owned()))
+                .or_insert_with(|| left_as(paths, r, what));
+        }
+        (all.into_iter())
+            .map(|((path, what), left)| (path, what, left))
+            .collect()
+    }
+
+    #[test]
+    fn a_crowds_changes_are_listed_as_a_plain_map_lists_them() {
+        let mut dom = WeakDom::new();
+        let world = dom.new_instance("Workspace", "Workspace", None);
+        let mut parts = Vec::new();
+        for n in 0..40 {
+            // Twins on purpose, and names that sort around the separator.
+            let name = ["Bob", "Bob", "Bob ", "Al", "Bob.Arm"][n % 5];
+            let model = dom.new_instance("Model", name, Some(world));
+            for limb in ["Arm", "Leg", "Arm"] {
+                parts.push(dom.new_instance("Part", limb, Some(model)));
+            }
+        }
+        for (n, part) in parts.iter().enumerate() {
+            let what = ["Transparency", "Reflectance", "CFrame"][n % 3];
+            let _ = dom.set_property(*part, what, Variant::Float32(n as f32));
+            if n % 7 == 0 {
+                let _ = dom.set_property(*part, what, Variant::Float32(-1.0));
+            }
+            if n % 11 == 0 {
+                dom.remove(*part);
+            }
+        }
+        let changes = dom.take_changes();
+        let paths = Paths::new(&dom);
+        let ours: Vec<_> = (entries(&paths, &changes).into_iter())
+            .map(|(path, what, left)| (path.to_string(), what.to_owned(), left))
+            .collect();
+        assert!(ours.len() > 20, "{}", ours.len());
+        assert_eq!(ours, plainly(&paths, &changes));
     }
 
     #[test]
@@ -1232,6 +1391,43 @@ mod tests {
             h(Variant::Int32(1.0f32.to_bits() as i32))
         );
         assert_ne!(h(Variant::String("a".into())), h(Variant::Bool(true)));
+    }
+
+    /// Recordings hold the hash of the printed text.
+    #[test]
+    fn a_value_hashed_as_text_hashes_what_debug_prints() {
+        let dom = WeakDom::new();
+        let paths = Paths::new(&dom);
+        let raw = |raw: Vec<u8>| Variant::Unknown { type_id: 32, raw };
+        for v in [
+            raw(vec![]),
+            raw(vec![7]),
+            raw((0..=255).collect()),
+            Variant::BrickColor(194),
+            Variant::OptionalCFrame(None),
+            Variant::Content(rbx_dom::Content::Uri("rbxassetid://1\n\"é".into())),
+        ] {
+            let text = Fnv::new().str(&format!("{v:?}"));
+            assert_eq!(value(&paths, Fnv::new(), &v).0, text.0, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_frames_short_hashes_are_its_entries_own() {
+        let mut dom = WeakDom::new();
+        for name in ["A", "B", "A"] {
+            let part = dom.new_instance("Part", name, None);
+            for what in ["Transparency", "Reflectance"] {
+                let _ = dom.set_property(part, what, Variant::Float32(0.5));
+            }
+        }
+        let changes = dom.take_changes();
+        let sim = Simulation::new(dom).unwrap();
+        let mut plain: Vec<u32> = (entries(&Paths::new(&sim.dom()), &changes).iter())
+            .map(entry_hash)
+            .collect();
+        plain.sort_unstable();
+        assert_eq!(peer_hash(&sim, &changes).entries, plain);
     }
 
     #[test]
@@ -1261,5 +1457,41 @@ mod tests {
             trace.finish().blobs[&format!("asset:{id}")],
             Ok(vec![1, 2, 3])
         );
+    }
+
+    /// Two instances of a class, one with a property the other leaves to
+    /// its default: a file writes it out for both.
+    struct Uneven;
+
+    impl crate::Avatars for Uneven {
+        fn description(&self, _: i64) -> Result<WeakDom, String> {
+            let mut dom = WeakDom::new();
+            let root = dom.new_instance("Model", "Look", None);
+            let sized = dom.new_instance("Part", "Sized", Some(root));
+            dom.new_instance("Part", "Plain", Some(root));
+            let _ = dom.set_property(sized, "Transparency", Variant::Float32(0.5));
+            Ok(dom)
+        }
+        fn character(&self, _: &WeakDom, _: bool) -> Result<WeakDom, String> {
+            Err("none".into())
+        }
+    }
+
+    /// The run a recording is made of holds the very avatar its replay
+    /// will: with the original, the first character to spawn already made
+    /// the replay part ways.
+    #[test]
+    fn a_recorded_run_gets_the_avatar_its_replay_gets() {
+        let mut trace = Trace::record(1, Held::pack(&[]));
+        let recorded = trace.avatars(Some(Arc::new(Uneven))).description(7);
+        let replayed = Trace::replay(&trace.take()).avatars(None).description(7);
+        let look = |dom: WeakDom| {
+            let root = dom.root_refs()[0];
+            let parts = dom.get(root).unwrap().children().to_vec();
+            (parts.iter())
+                .map(|p| format!("{:?}", dom.get(*p).unwrap().properties()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(look(recorded.unwrap()), look(replayed.unwrap()));
     }
 }

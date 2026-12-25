@@ -293,12 +293,6 @@ local function list(key)
 	end
 end
 
-local register = given(function(_, sequence)
-	instance(sequence, 1)
-	local id = string.gsub(string.lower(game:GetService("HttpService"):GenerateGUID(false)), "-", "")
-	return id
-end)
-
 -- What Studio's edit mode takes and does nothing with: there is no player,
 -- no running game and no loading screen for it to act on.
 local function nothing() end
@@ -312,7 +306,7 @@ end
 
 local function scriptOf(value)
 	if not instance(value, 1):IsA("LuaSourceContainer") then
-		fail("Unable to cast value to Object")
+		fail("Attempt to get editor source of nil script")
 	end
 	return value
 end
@@ -336,6 +330,16 @@ local ScriptEditorService = {
 	end,
 }
 
+local studio = host.studio({
+	host = host,
+	fail = fail,
+	need = need,
+	instance = instance,
+	always = always,
+	given = given,
+	nothing = nothing,
+})
+
 local MEMBERS = {
 	Motor = MotorOwn,
 	ScriptEditorService = ScriptEditorService,
@@ -349,11 +353,11 @@ local MEMBERS = {
 	JointsService = { ShowPermissibleJoints = nothing },
 	ProximityPrompt = { InputHoldBegin = nothing, InputHoldEnd = nothing },
 	ReplicatedFirst = { RemoveDefaultLoadingScreen = nothing },
-	RunService = { SetPredictionMode = nothing },
 	TeleportService = {
 		GetArrivingTeleportGui = always(nil),
 		GetLocalPlayerTeleportData = always(nil),
 		SetTeleportGui = nothing,
+		Teleport = given(nothing),
 	},
 	TextBox = { CaptureFocus = nothing, ReleaseFocus = nothing },
 	Tool = { Activate = nothing, Deactivate = nothing },
@@ -397,13 +401,11 @@ local MEMBERS = {
 			return Vector3.zero, Vector3.zero
 		end,
 	},
-	KeyframeSequenceProvider = { RegisterKeyframeSequence = register },
-	AnimationClipProvider = { RegisterAnimationClip = register },
 }
 
 function M.member(class, key)
-	local members = MEMBERS[class]
-	return members and members[key]
+	local members, more = MEMBERS[class], studio[class]
+	return members and members[key] or more and more[key]
 end
 
 return M

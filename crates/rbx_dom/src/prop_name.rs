@@ -6,10 +6,11 @@
 //! instance.
 
 use std::borrow::Borrow;
-use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{OnceLock, RwLock};
+
+use rustc_hash::FxHashSet as HashSet;
 
 /// A property's name. Compares, orders and hashes as the `str` it is.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

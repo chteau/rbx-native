@@ -28,12 +28,23 @@ use super::{QualityLevel, LOW_END_SCALE};
 /// the warm-up is what estimates the machine from there: 20 frames is a third of
 /// a second at 60 Hz, long enough for a driver's first-frame costs (pipeline
 /// compilation, texture uploads) to fall out of the average.
-const WARMUP_FRAMES: u32 = 20;
+const WARMUP: Skip = Skip {
+    frames: 20,
+    least: LEAST_SKIPPED,
+    span: Duration::from_secs(1),
+};
 /// Frames ignored after a level change. Applying one rebinds and, across the
 /// multisampling boundary, recompiles pipelines on the same thread that draws, so
 /// the frames straight after a step are the step's own cost and say nothing about
 /// the new level.
-const SETTLE_FRAMES: u32 = 5;
+const SETTLE: Skip = Skip {
+    frames: 5,
+    least: LEAST_SKIPPED,
+    span: Duration::from_millis(300),
+};
+/// However slow they are, this many frames of a [`Skip`] go by: the very
+/// first one alone may stand a second still in the driver.
+const LEAST_SKIPPED: u32 = 2;
 /// How much history the average is taken over. Short enough to react to walking
 /// into a dense part of a map, long enough that one stalled frame is not a verdict.
 const WINDOW: Duration = Duration::from_secs(1);
@@ -54,6 +65,17 @@ const LEAP_LEVELS: i16 = 4;
 /// frames, never for one stall, which a single step answers.
 const LEAP_DOWN_BUDGET: f32 = 2.0;
 const LEAP_DOWN_FRAMES: usize = 8;
+/// A run is shorter where every frame in it is that slow: [`WINDOW`] never
+/// holds eight frames of a machine at 5 fps, which walked down the levels one
+/// at a time, half a minute and more, where one at 15 leapt.
+const LEAP_DOWN_ALL: usize = 3;
+/// At five times the budget no four levels will do.
+const FAR_BUDGET: f32 = 5.0;
+const FAR_LEVELS: i16 = 8;
+/// And at eight, 7 fps where 60 were asked for, only the bottom will: straight
+/// to the level above [`LOW_END`], which halves the resolution and is worth
+/// going to only once that one turned out too much.
+const HOPELESS_BUDGET: f32 = 8.0;
 /// Falling is deliberately faster than climbing: a level too high is frames the
 /// user is already losing, a level too low is detail they may not notice.
 const DOWN_AFTER: Duration = Duration::from_millis(500);
@@ -69,8 +91,10 @@ const HOLD_AFTER_DOWN: Duration = Duration::from_secs(5);
 /// renderer's CPU side) costs the same at every level, and lowering the
 /// picture for it is detail lost for nothing.
 const MIN_GAIN: f32 = 0.04;
-/// Never asked for more than this, however many profiles a descent crosses.
-const MOST_GAIN: f32 = 0.5;
+/// Never asked for more than this, however many profiles a descent crosses. A
+/// laptop slow at everything gains a third from the top to the bottom, its
+/// CPU keeping the rest: at 10 fps that is worth all the detail.
+const MOST_GAIN: f32 = 0.2;
 /// How long a level a descent proved useless below stays the floor, doubled
 /// every time the next try proves the same, up to `LONGEST_FLOOR`: a scene
 /// can turn GPU-bound later, but probing every few seconds would flicker.
@@ -79,6 +103,28 @@ const LONGEST_FLOOR: Duration = Duration::from_secs(300);
 /// Same clamps as the frame budget elsewhere: keeps the arithmetic clear of zero
 /// and of infinity when a caller passes a rate a display never had.
 const TARGET_HZ: (f32, f32) = (1.0, 1000.0);
+
+/// Frames left out of a decision: `frames` of them, or as few as `least`
+/// where they are slow enough to fill `span` sooner.
+#[derive(Clone, Copy)]
+struct Skip {
+    frames: u32,
+    least: u32,
+    span: Duration,
+}
+
+impl Skip {
+    /// Whether `frame` is one to leave out.
+    fn takes(&mut self, frame: Duration) -> bool {
+        if self.frames == 0 || (self.least == 0 && self.span.is_zero()) {
+            return false;
+        }
+        self.frames -= 1;
+        self.least = self.least.saturating_sub(1);
+        self.span = self.span.saturating_sub(frame);
+        true
+    }
+}
 
 /// Picks a quality level from the frame times it is fed, one step at a time.
 ///
@@ -94,7 +140,7 @@ pub struct FrameRateManager {
     windowed: Duration,
     /// Frames left to ignore before the next decision: the warm-up, then the
     /// settling after every step.
-    skip: u32,
+    skip: Skip,
     /// How long the average has stayed over budget, and under the climbing
     /// threshold. Only one of the two is ever non-zero.
     over: Duration,
@@ -115,6 +161,15 @@ pub struct FrameRateManager {
 
 impl FrameRateManager {
     pub fn new(target_hz: f32) -> Self {
+        // The top level is the honest probe: the first frames have to be
+        // drawn at some level, and starting low would mean a machine that
+        // can manage everything spends its first seconds looking worse than
+        // it has to.
+        Self::starting(target_hz, QualityLevel::MAX)
+    }
+
+    /// Starts at `level`, one a manager settled on before on this machine.
+    pub fn starting(target_hz: f32, level: u8) -> Self {
         let hz = if target_hz.is_finite() {
             target_hz.clamp(TARGET_HZ.0, TARGET_HZ.1)
         } else {
@@ -123,14 +178,10 @@ impl FrameRateManager {
 
         FrameRateManager {
             budget: Duration::from_secs_f32(1.0 / hz),
-            // The top level is the honest probe: the first frames have to be
-            // drawn at some level, and starting low would mean a machine that
-            // can manage everything spends its first seconds looking worse than
-            // it has to.
-            level: QualityLevel::MAX,
+            level: level.clamp(QualityLevel::MIN, QualityLevel::MAX),
             window: VecDeque::new(),
             windowed: Duration::ZERO,
-            skip: WARMUP_FRAMES,
+            skip: WARMUP,
             over: Duration::ZERO,
             under: Duration::ZERO,
             hold: Duration::ZERO,
@@ -151,8 +202,7 @@ impl FrameRateManager {
         if self.floor_left.is_zero() {
             self.floor = QualityLevel::MIN;
         }
-        if self.skip > 0 {
-            self.skip -= 1;
+        if self.skip.takes(frame) {
             return;
         }
 
@@ -179,9 +229,7 @@ impl FrameRateManager {
                 return;
             }
             self.descent.get_or_insert((self.level, average));
-            let leap = average > self.budget.mul_f32(LEAP_DOWN_BUDGET)
-                && self.window.len() >= LEAP_DOWN_FRAMES;
-            self.step(if leap { -LEAP_LEVELS } else { -1 });
+            self.step(-self.fall(average));
         } else if self.under >= UP_AFTER && self.hold.is_zero() {
             let leap = if average <= self.budget.mul_f32(LEAP_BUDGET) {
                 LEAP_LEVELS
@@ -205,6 +253,23 @@ impl FrameRateManager {
             UNDER_BUDGET * LOW_END_SCALE * LOW_END_SCALE
         } else {
             UNDER_BUDGET
+        }
+    }
+
+    /// How many levels frames costing `average`, over their budget, call for
+    /// coming down at once.
+    fn fall(&self, average: Duration) -> i16 {
+        let slow = self.budget.mul_f32(LEAP_DOWN_BUDGET);
+        let run = self.window.len() >= LEAP_DOWN_FRAMES
+            || (self.window.len() >= LEAP_DOWN_ALL && self.window.iter().all(|f| *f > slow));
+        if !run || average <= slow {
+            1
+        } else if average > self.budget.mul_f32(HOPELESS_BUDGET) {
+            (i16::from(self.level) - i16::from(LOW_END) - 1).max(1)
+        } else if average > self.budget.mul_f32(FAR_BUDGET) {
+            FAR_LEVELS
+        } else {
+            LEAP_LEVELS
         }
     }
 
@@ -273,7 +338,7 @@ impl FrameRateManager {
         self.windowed = Duration::ZERO;
         self.over = Duration::ZERO;
         self.under = Duration::ZERO;
-        self.skip = SETTLE_FRAMES;
+        self.skip = SETTLE;
         if by < 0 {
             self.hold = HOLD_AFTER_DOWN;
         }

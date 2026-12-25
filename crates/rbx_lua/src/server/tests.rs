@@ -189,3 +189,71 @@ fn log_history_is_this_vms_output() {
         assert!(lines.iter().any(|l| l == expected), "{expected}: {lines:?}");
     }
 }
+
+#[test]
+fn an_instance_is_the_same_value_however_it_is_reached() {
+    let (dom, refs) = place(&[(
+        "Script",
+        "S",
+        "local seen = { [script] = 'me', [script.Parent] = 'parent' }
+         local kids = script.Parent:GetChildren()
+         print(seen[kids[1]], seen[script.Parent.S], seen[kids[1].Parent], seen[workspace])
+         print(rawequal(workspace.Part, workspace:GetChildren()[1]), workspace.Part == script)",
+    )]);
+    let mut vm = vm(dom);
+    vm.start_script(refs[0]).unwrap();
+    vm.resume();
+    assert_eq!(vm.take_output().lines(), ["me me parent nil", "true false"]);
+}
+
+/// Instances nobody connected to are passed over when something moves;
+/// whoever did connect, above or on it, once or by a property, still hears.
+#[test]
+fn a_move_is_heard_past_ancestors_nobody_listens_to() {
+    let (dom, refs) = place(&[(
+        "Script",
+        "S",
+        "local top = Instance.new('Folder')
+         local middle = Instance.new('Folder', top)
+         local parent = Instance.new('Folder', middle)
+         local part = Instance.new('Part')
+         local inside = Instance.new('Part', part)
+         inside.Name = 'Inside'
+         top.Parent = workspace
+         task.wait()
+         local heard = {}
+         local function hear(name)
+             return function(what)
+                 table.insert(heard, name .. ':' .. (typeof(what) == 'Instance' and what.Name or tostring(what)))
+             end
+         end
+         top.DescendantAdded:Connect(hear('top'))
+         parent.ChildAdded:Once(hear('child'))
+         inside.AncestryChanged:Connect(hear('inside'))
+         part:GetPropertyChangedSignal('Parent'):Connect(hear('parent'))
+         middle.DescendantAdded:Connect(hear('middle')):Disconnect()
+         part.Parent = parent
+         task.wait()
+         print(table.concat(heard, ' '))
+         table.clear(heard)
+         top.DescendantRemoving:Connect(hear('leaving'))
+         part.Parent = nil
+         task.wait()
+         print(table.concat(heard, ' '))",
+    )]);
+    let mut vm = vm(dom);
+    vm.start_script(refs[0]).unwrap();
+    vm.resume();
+    for frame in 1..=6 {
+        vm.set_time(frame as f64 / 60.0);
+        vm.fire(Event::RunService("Heartbeat", vec![1.0 / 60.0]));
+        vm.resume();
+    }
+    assert_eq!(
+        vm.take_output().lines(),
+        [
+            "top:Part top:Inside child:Part inside:Part parent:nil",
+            "leaving:Part leaving:Inside inside:Part parent:nil"
+        ]
+    );
+}

@@ -24,8 +24,7 @@
 //! A part's model is the outermost `Model` holding it below the `Workspace`;
 //! a part in no model is a row of its own.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::Vec3;
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
 
@@ -258,11 +257,11 @@ impl Metrics {
     }
 
     /// Every part's [`Breakdown`].
-    pub(super) fn breakdowns(&self) -> HashMap<Ref, Breakdown> {
+    pub(super) fn breakdowns(&self) -> FastMap<Ref, Breakdown> {
         let triangles = self.triangles().0;
         let textures = self.texture_memory().0;
         let simulated = self.assemblies();
-        let mut constraints: HashMap<Ref, f32> = HashMap::new();
+        let mut constraints: FastMap<Ref, f32> = FastMap::default();
         for parts in self.constraints.values() {
             let present: Vec<&Ref> = parts
                 .iter()
@@ -321,8 +320,8 @@ impl Metrics {
     pub(super) fn physics(&self) -> Figures {
         let costs = self.breakdowns();
         let mut sum = Breakdown::default();
-        let mut details = HashMap::new();
-        let mut values = HashMap::new();
+        let mut details = FastMap::default();
+        let mut values = FastMap::default();
         for (&referent, cost) in &costs {
             sum.add(cost);
             let mut notes = Vec::new();
@@ -356,7 +355,7 @@ impl Metrics {
             Metric::Physics => Breakdown::physics,
             _ => return Vec::new(),
         };
-        let mut rows: HashMap<Ref, ModelCost> = HashMap::new();
+        let mut rows: FastMap<Ref, ModelCost> = FastMap::default();
         for (referent, cost) in self.breakdowns() {
             let entry = &self.entries[&referent];
             let owner = entry.model.filter(|model| self.models.contains_key(model));

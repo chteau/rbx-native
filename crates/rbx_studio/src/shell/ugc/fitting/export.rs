@@ -152,7 +152,7 @@ impl FittingWindow {
             shell.push_history();
             let accessory = generate::generate(&mut shell.dom, source.part, ws, &out);
             let changes = shell.dom.take_changes();
-            shell.rebuild_explorer(cx);
+            shell.sync_explorer(&changes, cx);
             shell.reselect(vec![accessory], cx);
             shell.reflect_changes(&changes, cx);
             shell.record_history_change(changes);

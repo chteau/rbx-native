@@ -311,7 +311,7 @@ impl Shell {
             viewport.set_isolation(Some(vec![model]));
         });
         self.anim.staged = Some(model);
-        self.sync_snap_neighbours(cx);
+        self.forget_snap_neighbours();
     }
 
     /// Sends the skeleton view for the rig as `world` lays it out (nothing
@@ -417,7 +417,7 @@ impl Shell {
                 viewport.set_joint_markers(Vec::new(), None);
                 viewport.set_isolation(None);
             });
-            self.sync_snap_neighbours(cx);
+            self.forget_snap_neighbours();
         }
     }
 
@@ -682,7 +682,6 @@ impl Shell {
         let changes = self.dom.take_changes();
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
-        self.rebuild_explorer(cx);
         self.keep_draft(true);
         self.anim
             .say(t!("animation-saved", name = clip.name, class = class));

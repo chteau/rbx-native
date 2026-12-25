@@ -23,9 +23,7 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::*;
 use rbx_dom::WeakDom;
 
-use crate::properties::{
-    self, edit::NAME_PROPERTY, slider_range, EditKind, Field, FieldGroup, FieldKind, PropertyRow,
-};
+use crate::properties::{self, slider_range, EditKind, Field, FieldGroup, FieldKind, PropertyRow};
 
 use super::Shell;
 
@@ -716,10 +714,6 @@ impl Shell {
         }
         result?;
 
-        // A new `ExplorerIconContent` is a new row icon.
-        if name == NAME_PROPERTY || name == "ExplorerIconContent" {
-            self.rebuild_explorer(cx);
-        }
         // Nothing scrolls the panel: it keeps its offset across the rebuild
         // this edit causes, and no row above the edited one changes height
         // (a row that grows, a ticked Custom box say, grows downwards), so

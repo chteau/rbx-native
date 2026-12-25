@@ -1,3 +1,4 @@
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -98,7 +99,7 @@ fn meshes_are_empty_by_default_and_shared_once_built() {
     let mesh = Arc::new(corner_tetrahedron());
     let meshes = Meshes::new(
         HashMap::from([(asset.clone(), mesh.clone())]),
-        HashMap::new(),
+        FastMap::default(),
     );
     let found = meshes.get(&asset).expect("the mesh that was put in");
     assert!(Arc::ptr_eq(found, &mesh), "no copy was made");

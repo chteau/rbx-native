@@ -4,16 +4,14 @@
 //! preconfigured `Fire`/`Smoke`/`Sparkles` classes included, which
 //! [`legacy`](super::legacy) reads into emitters of this same shape.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
+use crate::scene::beam::{world_cframe, ParentMap};
+use crate::scene::{self, Placement};
+use crate::textures::{asset_uri, NormalId};
 use glam::{Mat3, Mat4, Vec3};
 use rbx_assets::AssetRef;
 use rbx_dom::{ColorSequence, NumberSequence, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-
-use crate::scene::beam::{world_cframe, ParentMap};
-use crate::scene::{self, Placement};
-use crate::textures::{asset_uri, NormalId};
 
 use super::layers::Layers;
 use super::legacy;
@@ -180,7 +178,7 @@ impl Emitter {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
 ) -> Vec<Emitter> {
     plan_among(dom, database, placements, &candidates(dom, database))
 }
@@ -203,7 +201,7 @@ pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Re
 pub(crate) fn plan_among(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
     among: &[Ref],
 ) -> Vec<Emitter> {
     let parents = ParentMap::build(dom);
@@ -244,7 +242,7 @@ pub(crate) fn plan_among(
 fn origin_of(
     dom: &WeakDom,
     parents: &ParentMap<'_>,
-    placements: &HashMap<Ref, Placement>,
+    placements: &FastMap<Ref, Placement>,
     referent: Ref,
 ) -> Option<Origin> {
     let parent = dom.parent(referent)?;

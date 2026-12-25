@@ -34,6 +34,8 @@ mod join;
 mod join_tests;
 mod park;
 #[cfg(test)]
+mod posed_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vram_tests;
@@ -702,6 +704,12 @@ impl Headless {
         if bands_changed {
             self.offscreen.set_quality(&self.profile());
         }
+    }
+
+    /// The level Automatic quality opens at on a machine it knows nothing
+    /// about but the GPU: the top one, but on a GPU sure to be weak.
+    pub fn opening_level(&self) -> u8 {
+        gpu::opening_level()
     }
 
     /// The level drawn: what [`Headless::set_quality`] last set, or lower

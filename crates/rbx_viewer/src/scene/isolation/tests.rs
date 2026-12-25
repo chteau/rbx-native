@@ -1,7 +1,8 @@
 //! Unit tests for [`super`]: which parts an isolation hides, and that the
 //! answer holds across edits, landings and the isolation's end.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::FastSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -137,7 +138,7 @@ fn resync(scene: &mut Scene, dom: &WeakDom, referent: u32) -> Drawn {
 #[test]
 fn a_root_and_everything_under_it_is_within_and_nothing_else_is() {
     let (dom, _) = place();
-    let roots = HashSet::from([Ref::new(RIG)]);
+    let roots = FastSet::from_iter([Ref::new(RIG)]);
     let parent = |at| dom.parent(at);
 
     assert!(within(&roots, Ref::new(RIG), parent), "the root itself");
@@ -145,7 +146,7 @@ fn a_root_and_everything_under_it_is_within_and_nothing_else_is() {
     assert!(within(&roots, Ref::new(HEAD), parent));
     assert!(!within(&roots, Ref::new(WALL), parent), "a sibling");
     assert!(!within(&roots, Ref::new(WORKSPACE), parent), "an ancestor");
-    assert!(!within(&HashSet::new(), Ref::new(TORSO), parent));
+    assert!(!within(&FastSet::default(), Ref::new(TORSO), parent));
 }
 
 #[test]

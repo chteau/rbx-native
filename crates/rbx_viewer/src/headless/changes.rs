@@ -72,6 +72,7 @@ impl Headless {
             gui_owed: &mut self.gui_owed,
             dressing: &mut self.dressing,
             pending: Pending::default(),
+            above: None,
         }
     }
 
@@ -133,6 +134,8 @@ struct Patcher<'a> {
     /// Filled where clothing is owed a join, see `Headless::dressing`.
     dressing: &'a mut Dressing,
     pending: Pending,
+    /// What `posed::Patcher::above` last answered, and for which parent.
+    above: Option<(Option<Ref>, bool)>,
 }
 
 impl Patcher<'_> {
@@ -541,16 +544,22 @@ impl Patcher<'_> {
         &mut self,
         referent: Ref,
         with_children: bool,
-        faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
+        faces: Option<MovedFaces>,
     ) -> Result<(), Rebuild> {
         self.pending.parts = true;
         // A canvas adorned to this part hangs off it from anywhere in the
         // tree, so the children below are not the only thing that moved.
-        for canvas in self.loaded.scene().adorning(self.dom, referent) {
-            if with_children {
-                self.pending.hung.insert(canvas);
-            } else {
-                self.pending.spaces.root(canvas);
+        let scene = self.loaded.scene();
+        if faces.is_some() {
+            // Those hung off what the part is in, `Patcher::above` saw to.
+            (self.pending.hung).extend(scene.hanging_off(referent));
+        } else {
+            for canvas in scene.adorning(self.dom, referent) {
+                if with_children {
+                    self.pending.hung.insert(canvas);
+                } else {
+                    self.pending.spaces.root(canvas);
+                }
             }
         }
         // A 3D adornment is placed against the part it adorns in the same
@@ -647,34 +656,48 @@ impl Patcher<'_> {
         }
     }
 
-    fn sync_children(
-        &mut self,
-        referent: Ref,
-        mut faces: Option<Vec<(AssetRef, textures::FaceInstance)>>,
-    ) -> Result<(), Rebuild> {
+    fn sync_children(&mut self, referent: Ref, faces: Option<MovedFaces>) -> Result<(), Rebuild> {
         let dom = self.dom;
         let Some(instance) = dom.get(referent) else {
             return Ok(());
         };
         // Clothing cut onto a limb hangs off no child of it.
+        let moved = faces.is_some();
         if self.toggles.textures {
-            for (reference, face) in self.loaded.cuts_on(referent) {
-                self.painter().paint(&reference, &face);
+            match &faces {
+                Some(moved) => {
+                    for (reference, face) in &moved.cuts {
+                        self.painter().repaint(reference, face);
+                    }
+                }
+                None => {
+                    for (reference, face) in self.loaded.cuts_on(referent) {
+                        self.painter().paint(&reference, &face);
+                    }
+                }
             }
         }
+        let mut faces = faces.map(|moved| moved.own);
         // `sync_part` has just replanned this part's faces, so its decals
         // only need projecting again, from one reading of the lot.
         for &child in instance.children() {
-            let Some(instance) = dom.get(child) else {
-                continue;
+            // What it was when the picture last had it, which its class
+            // settles for good: next to every child of a moving part is a
+            // joint or an attachment, told apart by one look.
+            let role = match self.roles.get(child) {
+                Some(known) => known.role,
+                None => match dom.get(child) {
+                    Some(instance) => Role::of(self.database, instance.class()),
+                    None => continue,
+                },
             };
-            match Role::of(self.database, instance.class()) {
+            match role {
                 Role::Face => {
                     let faces = faces.get_or_insert_with(|| match self.toggles.textures {
                         true => self.faces_of(referent),
                         false => Vec::new(),
                     });
-                    self.project_face(child, faces)?
+                    self.project_face(child, faces, moved)?
                 }
                 // A part that held lights moved: they're read off the parts
                 // that hold lights alone, not the whole workspace.
@@ -770,7 +793,7 @@ impl Patcher<'_> {
             self.loaded.replan_faces(dom, self.database, parent);
         }
         let faces = painted.map_or_else(Vec::new, |parent| self.faces_of(parent));
-        self.project_face(referent, &faces)
+        self.project_face(referent, &faces, false)
     }
 
     /// Every face `part` projects, where the scene now draws it: what
@@ -800,24 +823,34 @@ impl Patcher<'_> {
     }
 
     /// Puts `referent`'s entry of `faces` on the GPU, or takes its
-    /// projection out when it has none.
+    /// projection out when it has none. `moved` where going along with the
+    /// part is all it did.
     fn project_face(
         &mut self,
         referent: Ref,
         faces: &[(AssetRef, textures::FaceInstance)],
+        moved: bool,
     ) -> Result<(), Rebuild> {
-        let face = faces
-            .iter()
-            .find(|(_, face)| face.id() == (referent, 0))
-            .cloned();
+        let face = (faces.iter()).find(|(_, face)| face.id() == (referent, 0));
         let Some((reference, face)) = face else {
             self.offscreen
                 .with_renderer(|renderer, _, _| renderer.remove_face((referent, 0)));
             return Ok(());
         };
-        self.painter().paint(&reference, &face);
+        match moved {
+            true => self.painter().repaint(reference, face),
+            false => self.painter().paint(reference, face),
+        }
         Ok(())
     }
+}
+
+/// The faces of a part that only moved, as they project now.
+struct MovedFaces {
+    /// Its own decals, on the mesh it is drawn as, if it is.
+    own: Vec<(AssetRef, textures::FaceInstance)>,
+    /// The clothing cut onto it.
+    cuts: Vec<(AssetRef, textures::FaceInstance)>,
 }
 
 /// Whether `referent` is a `ViewportFrame` or sits somewhere under one.

@@ -121,7 +121,7 @@ impl Shell {
 
         self.dom = dom;
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
         let installed = match graph.packages.len() {

@@ -5,11 +5,47 @@
 
 use rbx_sim::conformance::{self, TESTS};
 
-#[test]
-fn matches_the_recorded_goldens() {
-    let ours = conformance::run_in_sim(2400.0).expect("the suite runs in rbx_sim");
+/// How many tests the recorded ones are dealt out over. All in one, they ran
+/// one after another for most of the time the whole workspace's tests took.
+const HANDS: usize = 12;
+
+macro_rules! matches_the_recorded_goldens {
+    ($($name:ident $hand:literal)*) => {
+        $(#[test]
+        fn $name() {
+            matches_goldens($hand);
+        })*
+
+        /// A hand nobody holds would be recordings nobody checks.
+        #[test]
+        fn every_golden_is_in_a_hand() {
+            assert_eq!([$($hand),*], std::array::from_fn::<usize, HANDS, _>(|i| i));
+        }
+    };
+}
+
+matches_the_recorded_goldens! {
+    matches_the_recorded_goldens_a 0
+    matches_the_recorded_goldens_b 1
+    matches_the_recorded_goldens_c 2
+    matches_the_recorded_goldens_d 3
+    matches_the_recorded_goldens_e 4
+    matches_the_recorded_goldens_f 5
+    matches_the_recorded_goldens_g 6
+    matches_the_recorded_goldens_h 7
+    matches_the_recorded_goldens_i 8
+    matches_the_recorded_goldens_j 9
+    matches_the_recorded_goldens_k 10
+    matches_the_recorded_goldens_l 11
+}
+
+fn matches_goldens(hand: usize) {
+    let dealt = || TESTS.iter().skip(hand).step_by(HANDS);
+    let names: Vec<String> = dealt().map(|test| test.name.to_owned()).collect();
+    let ours =
+        conformance::run_some_in_sim(2400.0, &names, None).expect("the suite runs in rbx_sim");
     let mut failures = Vec::new();
-    for test in TESTS {
+    for test in dealt() {
         let Some(golden) = conformance::golden(test.name).filter(|g| g["status"] == "recorded")
         else {
             continue;

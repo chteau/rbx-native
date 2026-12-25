@@ -1,10 +1,9 @@
 //! Unit tests for [`super`]: the canvas sizes a container asks for, where its
 //! quad lands, and which instance it hangs off.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::{Mat4, Quat, Vec3};
-use rbx_dom::{UDim, UDim2, Vector2Data, Vector3Data, WeakDom};
+use rbx_dom::{UDim, UDim2, Variant, Vector2Data, Vector3Data, WeakDom};
 
 use super::*;
 use crate::scene::gui::resolve_canvas;
@@ -47,7 +46,7 @@ fn placement(size: Vec3) -> Placement {
 /// A `SurfaceGui` comes `PixelsPerStud`, as Studio's Insert makes one: its
 /// class default, what a file that leaves `SizingMode` out loads as, is
 /// `FixedSize`.
-fn fixture(class: &str, size: Vec3) -> (WeakDom, Ref, HashMap<Ref, Placement>) {
+fn fixture(class: &str, size: Vec3) -> (WeakDom, Ref, FastMap<Ref, Placement>) {
     let mut dom = WeakDom::new();
     let part = dom.new_instance("Part", "Part", None);
     let gui = dom.new_instance(class, class, Some(part));
@@ -55,7 +54,7 @@ fn fixture(class: &str, size: Vec3) -> (WeakDom, Ref, HashMap<Ref, Placement>) {
         dom.set_property(gui, "SizingMode", Variant::Enum(1))
             .unwrap();
     }
-    let placements = HashMap::from([(part, placement(size))]);
+    let placements = FastMap::from_iter([(part, placement(size))]);
     (dom, gui, placements)
 }
 
@@ -72,7 +71,7 @@ fn filled(dom: &mut WeakDom, parent: Ref) {
     .unwrap();
 }
 
-fn planned(dom: &WeakDom, placements: &HashMap<Ref, Placement>) -> Vec<SpaceGui> {
+fn planned(dom: &WeakDom, placements: &FastMap<Ref, Placement>) -> Vec<SpaceGui> {
     let database = DATABASE();
     plan(
         dom,
@@ -343,7 +342,7 @@ fn a_billboard_takes_its_adornees_own_position() {
         .unwrap();
     dom.set_property(gui, "StudsOffsetWorldSpace", vector3_of(0.0, 3.0, 0.0))
         .unwrap();
-    let placements = HashMap::from([(
+    let placements = FastMap::from_iter([(
         part,
         Placement {
             kind: ShapeKind::Box,
@@ -381,7 +380,7 @@ fn extents_offsets_count_in_half_the_adornees_size() {
     dom.set_property(gui, "ExtentsOffset", vector3_of(1.0, 0.0, 0.0))
         .unwrap();
     let size = Vec3::new(2.0, 1.2, 1.0);
-    let placements = HashMap::from([(
+    let placements = FastMap::from_iter([(
         part,
         Placement {
             kind: ShapeKind::Box,
@@ -439,7 +438,7 @@ fn a_billboard_on_an_attachment_composes_the_parts_cframe() {
     dom.set_property(gui, "Size", udim2(1.0, 0, 1.0, 0))
         .unwrap();
 
-    let planned = planned(&dom, &HashMap::new());
+    let planned = planned(&dom, &FastMap::default());
     let Anchor::Billboard { origin, .. } = planned[0].anchor else {
         panic!("a BillboardGui faces the camera");
     };
@@ -648,7 +647,7 @@ fn a_hidden_starter_gui_takes_only_its_own_canvases_out() {
     let mut dom = WeakDom::new();
     let workspace = dom.new_instance("Workspace", "Workspace", None);
     let part = dom.new_instance("Part", "Part", Some(workspace));
-    let placements = HashMap::from([(part, placement(Vec3::splat(2.0)))]);
+    let placements = FastMap::from_iter([(part, placement(Vec3::splat(2.0)))]);
     let on_the_part = dom.new_instance("SurfaceGui", "SurfaceGui", Some(part));
     filled(&mut dom, on_the_part);
     let starter = dom.new_instance("StarterGui", "StarterGui", None);

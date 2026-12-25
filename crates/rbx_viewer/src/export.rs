@@ -33,16 +33,16 @@ mod packed;
 mod part;
 mod surface;
 
+use crate::hash::FastMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-use glam::{Mat4, Vec3};
-use rbx_dom::{Ref, WeakDom};
-use rbx_reflection::ReflectionDatabase;
 
 use crate::assets::Image;
 use crate::pick::Meshes;
 use crate::scene::{descendants_of, is_drawable};
+use glam::{Mat4, Vec3};
+use rbx_dom::{Ref, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 pub use fbx::fbx;
 pub use gltf::{gltf, gltf_files};
@@ -224,7 +224,7 @@ fn collect(
 /// Which node each instance became, so a model's parts share its node.
 #[derive(Default)]
 struct Tree {
-    nodes: HashMap<Ref, usize>,
+    nodes: FastMap<Ref, usize>,
 }
 
 impl Tree {
@@ -272,11 +272,11 @@ struct Textures {
     by_key: HashMap<Key, Option<usize>>,
     /// Each bake once, by a hash of everything it depends on (see
     /// [`packed::bake_key`]).
-    bakes: HashMap<u64, Arc<Vec<packed::Bake>>>,
+    bakes: FastMap<u64, Arc<Vec<packed::Bake>>>,
     /// The first of [`within`]'s two passes: bakes are listed in
     /// `planned`, not made.
     measuring: bool,
-    planned: HashMap<u64, packed::Planned>,
+    planned: FastMap<u64, packed::Planned>,
     /// The density factor every bake is made at (1 below the budget).
     scale: f32,
 }

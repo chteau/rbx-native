@@ -21,16 +21,29 @@ impl ReflectionDatabase {
         name: &'a str,
     ) -> Option<(&'a str, &'a Variant)> {
         let class = instance.class();
-        let stored = self.with_stored_names(class, name, |names| {
-            names
-                .iter()
-                .find_map(|key| instance.properties().get_key_value(key))
-        });
+        let Some(stored) = self.stored(class, name) else {
+            return self.stored_or_default_plainly(instance, name);
+        };
+        let properties = instance.properties();
+        if let Some(found) = stored.names.iter().find_map(|key| properties.find_key(key)) {
+            return Some((found.0.as_str(), found.1));
+        }
+        let (saved, default) = stored.default.as_ref()?;
+        Some((saved, default))
+    }
+
+    /// [`Self::stored_or_default`] with nothing remembered.
+    fn stored_or_default_plainly<'a>(
+        &'a self,
+        instance: &'a Instance,
+        name: &'a str,
+    ) -> Option<(&'a str, &'a Variant)> {
+        let class = instance.class();
+        let stored = (self.stored_names(class, name).into_iter())
+            .find_map(|key| instance.properties().get_key_value(key));
         if let Some((key, value)) = stored {
             return Some((key.as_str(), value));
         }
-        // A few defaults are kept only under the hidden property that
-        // saves them (`Humanoid.Health` as `Health_XML`).
         let canonical = self.canonical_name(class, name);
         let default = self
             .default_value(class, canonical)

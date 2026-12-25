@@ -8,7 +8,7 @@ use crate::command_bar::Feedback;
 use crate::shell::Shell;
 
 impl Shell {
-    /// Applies one dispatch's outcome: changes via `rebuild_explorer` +
+    /// Applies one dispatch's outcome: changes via `sync_explorer` +
     /// `reflect_changes` (the undo step is `plugin_input`'s), selection via
     /// `reselect`, output lines, requests, and UI and adornment refreshes.
     ///
@@ -27,7 +27,7 @@ impl Shell {
             || outcome.adornments_changed;
         if !outcome.changes.is_empty() {
             self.plugins.applying = true;
-            self.rebuild_explorer(cx);
+            self.sync_explorer(&outcome.changes, cx);
             self.reflect_changes(&outcome.changes, cx);
             self.plugins.applying = false;
             redraw = true;

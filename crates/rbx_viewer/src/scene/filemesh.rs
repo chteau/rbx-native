@@ -13,17 +13,17 @@ mod makeup;
 pub(crate) mod skinned;
 mod wrap;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
+use std::collections::HashMap;
 use std::sync::Arc;
-
-use glam::{Mat4, Vec3};
-use rbx_assets::AssetRef;
-use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_reflection::ReflectionDatabase;
 
 use crate::assets::Image;
 use crate::textures::asset_uri;
 use crate::textures::clothing::Limb;
+use glam::{Mat4, Vec3};
+use rbx_assets::AssetRef;
+use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 pub(crate) use appearance::{of as appearance_of, AlphaMode, Appearance};
 pub(crate) use fit::{
@@ -85,7 +85,7 @@ pub(crate) struct Plan {
     pub(crate) poses: skinned::Poses,
     /// Mesh parts whose model's parts changed since their rig was bound:
     /// re-patched at the end of the batch (see `Scene::take_skin_rebinds`).
-    pub(crate) rebinds: HashSet<Ref>,
+    pub(crate) rebinds: FastSet<Ref>,
     /// Derived meshes rebuilt by a patch, whose GPU copy is stale.
     pub(crate) rebound: Vec<AssetRef>,
     /// The `HiddenSurfaceRemovalAsset`s read so far, see `wrap::hsr`.
@@ -162,11 +162,11 @@ pub(crate) struct Resolved {
     /// [`Resolved::remove`], the only two places the list changes length.
     /// A referent with two entries (two `SpecialMesh` children on one part)
     /// answers with its first, the same one a scan would find.
-    slot_of: HashMap<Ref, usize>,
+    slot_of: FastMap<Ref, usize>,
     /// Every skinned instance, by the part it draws, whose bones bind to
     /// parts of its model (see [`skinned`]); it draws through
     /// `skinned::key(referent, mesh)` in `meshes`.
-    pub(crate) rigs: HashMap<Ref, skinned::Rig>,
+    pub(crate) rigs: FastMap<Ref, skinned::Rig>,
     /// Whether the renderer deforms the rigs on the GPU: `meshes` then holds
     /// each rig's rest mesh under its key, and [`skinned::Rig::posed`]
     /// answers for the pose on the CPU. Off, `meshes` holds the posed copy.
@@ -182,7 +182,7 @@ impl Resolved {
     /// (the unions' own, put back after every file mesh pass), indexed like
     /// every other instance so an edit or a delete finds them.
     pub(crate) fn replace(&mut self, instances: &[ResolvedInstance]) {
-        let referents: HashSet<Ref> = instances.iter().map(|i| i.referent).collect();
+        let referents: FastSet<Ref> = instances.iter().map(|i| i.referent).collect();
         self.instances.retain(|i| !referents.contains(&i.referent));
         self.instances.extend(instances.iter().cloned());
         self.slot_of.clear();
@@ -428,7 +428,7 @@ pub(crate) fn resolve(
     plan: &Plan,
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
-) -> (Resolved, HashSet<Ref>) {
+) -> (Resolved, FastSet<Ref>) {
     plan.kept.pass();
     resolve_entries(plan, &plan.entries, meshes, images)
 }
@@ -439,11 +439,11 @@ fn resolve_entries(
     entries: &[Entry],
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
-) -> (Resolved, HashSet<Ref>) {
+) -> (Resolved, FastSet<Ref>) {
     let mut instances = Vec::new();
     let mut appearances: Vec<Appearance> = Vec::new();
-    let mut hidden = HashSet::new();
-    let mut rigs = HashMap::new();
+    let mut hidden = FastSet::default();
+    let mut rigs = FastMap::default();
 
     let mut meshes = meshes;
     let mut images = images;
@@ -555,7 +555,7 @@ fn resolve_entries(
         });
     }
 
-    let mut slot_of = HashMap::new();
+    let mut slot_of = FastMap::default();
     for (index, instance) in instances.iter().enumerate() {
         slot_of.entry(instance.referent).or_insert(index);
     }

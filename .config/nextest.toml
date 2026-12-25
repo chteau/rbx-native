@@ -5,3 +5,10 @@
 filter = 'package(rbx_sim) and (test(=a_slow_client_frame_keeps_the_fall_on_the_wall_clock) or test(=streaming_default))'
 threads-required = "num-test-threads"
 retries = { backoff = "fixed", count = 2, delay = "5s" }
+
+# Four minutes of clock-watching on several cores however it is run: it goes
+# first, or everything else is done and waits for it.
+[[profile.default.overrides]]
+filter = 'package(rbx_sim) and test(=matches_the_recorded_goldens_k)'
+threads-required = 4
+priority = 100

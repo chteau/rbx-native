@@ -7,6 +7,7 @@
 //! and how they stand to one another, so a character none of that changed for
 //! takes the fit it had.
 
+use crate::hash::FastMap;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -49,7 +50,7 @@ struct Fit {
 struct Fits {
     pass: u64,
     /// By [`Print::made_of`].
-    known: HashMap<u64, Vec<Fit>>,
+    known: FastMap<u64, Vec<Fit>>,
 }
 
 /// Shared by the clones of a plan.

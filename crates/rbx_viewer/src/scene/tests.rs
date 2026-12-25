@@ -1,7 +1,8 @@
 //! Unit tests for [`super`]: DOM extraction, CFrame conversion and bounds.
-
 use super::*;
+use crate::hash::FastSet;
 use rbx_dom::Vector3Data;
+use std::collections::HashMap;
 
 fn test_place() -> WeakDom {
     let path =
@@ -260,7 +261,7 @@ fn union_landing(referent: Ref, asset: &str) -> union::Resolution {
     let reference = AssetRef::Native(asset.to_string());
     union::Resolution {
         parts: Vec::new(),
-        hidden: HashSet::from([referent]),
+        hidden: FastSet::from_iter([referent]),
         meshes: HashMap::from([(reference.clone(), Arc::new(carved_mesh()))]),
         instances: vec![ResolvedInstance {
             referent,

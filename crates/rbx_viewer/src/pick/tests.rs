@@ -1,3 +1,4 @@
+use crate::hash::FastMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -307,7 +308,7 @@ pub(super) fn corner_tetrahedron() -> rbx_mesh::SkinnedMesh {
 pub(super) fn tetrahedron_meshes(asset: AssetRef) -> Meshes {
     Meshes::new(
         HashMap::from([(asset, Arc::new(corner_tetrahedron()))]),
-        HashMap::new(),
+        FastMap::default(),
     )
 }
 

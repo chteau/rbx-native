@@ -1,6 +1,7 @@
 //! Geometry: what each part exports as, where, and how the formats index it.
-
 use super::*;
+use crate::hash::FastMap;
+use std::collections::HashMap;
 
 #[test]
 fn a_unit_cube_is_twelve_triangles_around_its_position() {
@@ -86,7 +87,7 @@ fn a_mesh_part_exports_its_own_triangles_scaled_to_its_size() {
         .unwrap();
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(42), Arc::new(triangle()))]),
-        HashMap::new(),
+        FastMap::default(),
     );
 
     let exported = export(&dom, &meshes, &[rock]);
@@ -200,7 +201,7 @@ fn a_union_exports_its_computed_boolean() {
         .unwrap();
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(77), Arc::new(triangle()))]),
-        HashMap::new(),
+        FastMap::default(),
     );
 
     let exported = export(&dom, &meshes, &[union]);

@@ -17,7 +17,7 @@ use crate::dragger::{handle_scale, Guides, MAX_SOFT_SNAPS};
 impl WorkspaceView {
     /// A handle press: the soft-snap search Studio runs once at the press
     /// (see `dragger::sweep`), over every part but the selection.
-    pub(in crate::workspace_view) fn grab_guides(&mut self, drag: Drag, ray: Ray) {
+    pub(in crate::workspace_view) fn grab_guides(&mut self, drag: Drag, ray: Ray, cx: &App) {
         let Some(pose) = self.view else {
             return;
         };
@@ -72,10 +72,11 @@ impl WorkspaceView {
             | Drag::Model
             | Drag::Joint { .. } => return,
         };
+        let neighbours = (self.neighbours)(cx);
         self.guides.snaps = sweep::soft_snaps(
             &slab,
             &offsets,
-            &self.neighbours,
+            &neighbours,
             MAX_SOFT_SNAPS,
             started + sweep::BUDGET,
             pose,
@@ -84,7 +85,7 @@ impl WorkspaceView {
         if std::env::var_os("RBX_STUDIO_STATS").is_some() {
             eprintln!(
                 "rbxstudio: soft-snap search over {} parts: {} snaps in {:?}",
-                self.neighbours.len(),
+                neighbours.len(),
                 self.guides.snaps.len(),
                 started.elapsed()
             );

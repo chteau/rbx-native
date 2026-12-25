@@ -132,7 +132,7 @@ impl FittingWindow {
                 let _ = shell.dom.set_property(part, key, value);
             }
             let changes = shell.dom.take_changes();
-            shell.rebuild_explorer(cx);
+            shell.sync_explorer(&changes, cx);
             shell.reflect_changes(&changes, cx);
             shell.record_history_change(changes);
             Some(part)

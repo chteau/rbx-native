@@ -30,10 +30,25 @@ impl Mesh {
         pass: &mut wgpu::RenderPass<'_>,
         instances: std::ops::Range<u32>,
     ) {
+        self.draw_runs(pass, [instances]);
+    }
+
+    /// [`Mesh::draw_range`] for several slices, the mesh bound once.
+    pub(super) fn draw_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        runs: impl IntoIterator<Item = std::ops::Range<u32>>,
+    ) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        super::submitted::count(self.index_count, instances.clone());
-        pass.draw_indexed(0..self.index_count, 0, instances);
+        for instances in runs {
+            super::submitted::count(self.index_count, instances.clone());
+            pass.draw_indexed(0..self.index_count, 0, instances);
+        }
+    }
+
+    pub(super) fn index_count(&self) -> u32 {
+        self.index_count
     }
 }
 

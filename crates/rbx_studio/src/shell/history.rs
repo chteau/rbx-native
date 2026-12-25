@@ -105,7 +105,9 @@ impl Shell {
             }
         }
         if refreshed {
-            changes.extend(self.dom.take_changes());
+            let rebuilt = self.dom.take_changes();
+            self.note_explorer(&rebuilt);
+            changes.extend(rebuilt);
         }
         self.history.record_changes(changes);
     }
@@ -183,7 +185,7 @@ impl Shell {
         self.dom = dom;
         self.dom.raise_next_ref(floor);
         self.history_installs += 1;
-        self.rebuild_explorer(cx);
+        self.sync_explorer(changes, cx);
         let kept: Vec<rbx_dom::Ref> = self
             .selected_all()
             .iter()

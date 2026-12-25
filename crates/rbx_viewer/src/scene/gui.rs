@@ -56,7 +56,7 @@ pub use plan::{
 };
 pub use pseudo::{pseudo_localize, PseudoLocale, Translations};
 pub(crate) use space::{
-    placed_again, plan as plan_space, plan_one as plan_space_one, Anchor, SpaceGui,
+    placed_again, plan as plan_space, plan_one as plan_space_one, Anchor, SpaceGui, Unlisted,
 };
 pub(crate) use wheel::{scroll_target, ScrollWindow};
 pub use wheel::{GuiScrolls, ScrollTarget, ThumbGrab};

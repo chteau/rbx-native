@@ -194,7 +194,7 @@ impl Shell {
             self.stamp_import(root, path);
         }
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         if let Some(root) = root {
             self.reselect(vec![root], cx);
         }
@@ -274,7 +274,7 @@ impl Shell {
             &format!("rbxassetid://{id}"),
         );
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(vec![decal], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

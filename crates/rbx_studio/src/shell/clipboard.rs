@@ -450,7 +450,7 @@ impl Shell {
         };
         self.dom = dom;
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(touched, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -577,7 +577,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(pasted, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);
@@ -612,7 +612,7 @@ impl Shell {
         self.dom = dom;
         let changes = self.dom.take_changes();
 
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(duplicated, cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

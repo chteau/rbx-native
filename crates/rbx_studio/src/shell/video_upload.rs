@@ -106,7 +106,7 @@ impl Shell {
             uploaded.asset_id,
         );
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         if let Ok(frame) = placed {
             self.reselect(vec![frame], cx);
         }
