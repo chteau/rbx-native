@@ -107,6 +107,7 @@ impl Scene {
                 PartSync {
                     drawn,
                     dropped: 0..0,
+                    moved: false,
                 },
             ));
         }

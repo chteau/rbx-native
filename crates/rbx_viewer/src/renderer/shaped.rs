@@ -26,6 +26,11 @@ pub(super) struct Shaped {
 }
 
 impl Shaped {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        self.batches.records()
+    }
+
     pub(super) fn new(device: &wgpu::Device, parts: &[Part]) -> Self {
         let mut batches = Keyed::new("rbxview part instances");
         for kind in kinds(parts) {

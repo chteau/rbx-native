@@ -146,6 +146,16 @@ pub(super) fn sync_mesh(
     })
 }
 
+/// [`sync_mesh`] for an instance that only moved, to the sphere given.
+/// `false` when no batch holds one that casts.
+pub(super) fn move_mesh(
+    batches: &mut MeshBatches,
+    instance: &ResolvedInstance,
+    sphere: Sphere,
+) -> bool {
+    !casts(instance) || batches.rewrite(instance.referent, raw(instance.model), sphere)
+}
+
 /// A mesh asset's positions and indices, uploaded on their own: the only
 /// thing a pass that draws silhouettes rather than surfaces needs of it.
 /// Shared with `renderer::highlight`, which re-draws geometry into a mask for

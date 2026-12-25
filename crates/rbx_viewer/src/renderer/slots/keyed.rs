@@ -64,6 +64,25 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
         &self.groups
     }
 
+    /// Every record held, one line each, sorted: what two passes that ought
+    /// to draw the same are compared by.
+    #[cfg(test)]
+    pub(in crate::renderer) fn records(&self) -> Vec<String>
+    where
+        Id: std::fmt::Debug,
+        S: std::fmt::Debug,
+    {
+        let mut all: Vec<String> = (self.index.iter())
+            .map(|(id, &(group, offset))| {
+                let roster = &self.groups[group].slots.roster;
+                let raw = bytemuck::bytes_of(&roster.raw()[offset as usize]);
+                format!("{id:?} {:?} {raw:?}", roster.side(offset as usize))
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
     #[cfg(test)]
     pub(in crate::renderer) fn holds(&self, id: Id) -> bool {
         self.index.contains_key(&id)
@@ -146,6 +165,16 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
             (None, Some(wanted)) => self.insert(device, id, wanted, extra),
             (None, None) => true,
         }
+    }
+
+    /// Rewrites the record of an instance that only moved, in the batch that
+    /// has it; `false`, with nothing written, when none does.
+    pub(in crate::renderer) fn rewrite(&mut self, id: Id, raw: T, side: S) -> bool {
+        let Some(&(position, offset)) = self.index.get(&id) else {
+            return false;
+        };
+        self.groups[position].slots.set(offset, raw, side);
+        true
     }
 
     /// Takes `id` out of whichever batch holds it; a no-op if none does.

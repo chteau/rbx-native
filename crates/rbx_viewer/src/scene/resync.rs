@@ -29,6 +29,8 @@ pub(crate) struct PartSync {
     /// changed under it, or one that stopped being drawn as pieces at all.
     /// Empty for everything else, which is nearly every edit.
     pub(crate) dropped: Range<u32>,
+    /// Where it stands is all that differs from what was last drawn of it.
+    pub(crate) moved: bool,
 }
 
 /// What one referent draws as now.
@@ -67,6 +69,7 @@ impl PartSync {
         PartSync {
             drawn: Drawn::Gone,
             dropped,
+            moved: false,
         }
     }
 }
@@ -259,6 +262,7 @@ impl Scene {
         Ok(PartSync {
             drawn,
             dropped: kept.min(held_pieces)..held_pieces,
+            moved: false,
         })
     }
 
@@ -448,6 +452,7 @@ impl Scene {
         Some(PartSync {
             drawn,
             dropped: 0..0,
+            moved: true,
         })
     }
 

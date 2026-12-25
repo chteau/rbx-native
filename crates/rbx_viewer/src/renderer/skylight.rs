@@ -62,6 +62,9 @@ pub(super) struct SkyGrid {
     /// keeps what it last saw until the camera carries it somewhere else.
     follows_edits: bool,
     last_fill: Option<Instant>,
+    /// When the parts changed since the last frame did: one reading of the
+    /// clock for all of them.
+    changed_at: Option<Instant>,
     /// Parts changed lately, by when they last changed, and whether they
     /// have been changing long enough to be left out of the grid.
     moving: FastMap<PartId, (Instant, bool)>,
@@ -110,6 +113,7 @@ impl SkyGrid {
             stale: false,
             follows_edits: true,
             last_fill: None,
+            changed_at: None,
             moving: FastMap::default(),
             occupancy: None,
             sky: Vec::new(),
@@ -156,7 +160,7 @@ impl SkyGrid {
         if old == new {
             return;
         }
-        let now = Instant::now();
+        let now = *self.changed_at.get_or_insert_with(Instant::now);
         let was_out = self.left_out(&part.id);
         // Changed again before it settled: it is moving, and leaves the
         // grid with one last refill.
@@ -243,6 +247,7 @@ impl SkyGrid {
     ) -> [[f32; 4]; 2] {
         let toward = toward.normalize_or(Vec3::Y);
         let now = Instant::now();
+        self.changed_at = None;
         self.settle(now);
         let settled = self.follows_edits
             && self

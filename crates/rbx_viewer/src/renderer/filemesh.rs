@@ -93,6 +93,11 @@ pub(super) struct FileMeshes {
 }
 
 impl FileMeshes {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        self.opaque.records()
+    }
+
     pub(super) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

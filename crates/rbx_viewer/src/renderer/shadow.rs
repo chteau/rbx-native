@@ -136,6 +136,11 @@ pub(super) struct Shadows {
 }
 
 impl Shadows {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> [Vec<String>; 2] {
+        [self.mesh_batches.records(), self.shape_batches.records()]
+    }
+
     pub(super) fn new(device: &wgpu::Device, scene: &Scene, quality: &QualityProfile) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rbxview shadow light"),
@@ -286,6 +291,16 @@ impl Shadows {
             instance,
             &mut self.extents,
         )
+    }
+
+    /// See `casters::move_mesh`.
+    pub(super) fn move_mesh_caster(
+        &mut self,
+        instance: &crate::scene::ResolvedInstance,
+        sphere: super::cull::Sphere,
+    ) -> bool {
+        self.point_state = None;
+        casters::move_mesh(&mut self.mesh_batches, instance, sphere)
     }
 
     /// Drops a file-mesh caster whose instance the scene no longer draws at

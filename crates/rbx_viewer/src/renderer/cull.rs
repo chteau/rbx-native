@@ -7,13 +7,13 @@
 //! (see their own `patch`), so culling has to omit whole runs of the
 //! *existing* order rather than reorder it.
 
-use std::collections::HashMap;
 use std::ops::Range;
 
 use glam::Vec3;
 use rbx_assets::AssetRef;
 
 use crate::camera::Frustum;
+use crate::hash::FastMap;
 use crate::scene::{of_box, Resolved, ResolvedInstance};
 
 /// One world-space bounding sphere (center, radius), what every cull test
@@ -26,13 +26,25 @@ const EVERYWHERE: Sphere = (Vec3::ZERO, f32::INFINITY);
 /// Each mesh asset's own box, in its own units, worked out once per mesh
 /// rather than once per instance drawing it.
 #[derive(Default)]
-pub(super) struct Extents(HashMap<AssetRef, Option<(Vec3, Vec3)>>);
+pub(super) struct Extents(FastMap<AssetRef, Option<(Vec3, Vec3)>>);
 
 impl Extents {
     pub(super) fn forget(&mut self, meshes: &[AssetRef]) {
         for mesh in meshes {
             self.0.remove(mesh);
         }
+    }
+
+    fn measure(resolved: &Resolved, mesh: &AssetRef) -> Option<(Vec3, Vec3)> {
+        let mesh = resolved.meshes.get(mesh)?;
+        let mut points = mesh
+            .vertices
+            .iter()
+            .map(|vertex| Vec3::from(vertex.position));
+        let first = points.next()?;
+        Some(points.fold((first, first), |(min, max), point| {
+            (min.min(point), max.max(point))
+        }))
     }
 
     /// Where `instance` can draw, in world space.
@@ -45,17 +57,14 @@ impl Extents {
         if resolved.rigs.contains_key(&instance.referent) {
             return EVERYWHERE;
         }
-        let extent = *self.0.entry(instance.mesh.clone()).or_insert_with(|| {
-            let mesh = resolved.meshes.get(&instance.mesh)?;
-            let mut points = mesh
-                .vertices
-                .iter()
-                .map(|vertex| Vec3::from(vertex.position));
-            let first = points.next()?;
-            Some(points.fold((first, first), |(min, max), point| {
-                (min.min(point), max.max(point))
-            }))
-        });
+        let extent = match self.0.get(&instance.mesh) {
+            Some(extent) => *extent,
+            None => {
+                let extent = Self::measure(resolved, &instance.mesh);
+                self.0.insert(instance.mesh.clone(), extent);
+                extent
+            }
+        };
         let Some((min, max)) = extent else {
             return EVERYWHERE;
         };
@@ -132,6 +141,8 @@ pub(super) fn visible_runs(len: u32, mut visible: impl FnMut(u32) -> bool) -> Ve
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]
