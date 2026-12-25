@@ -46,13 +46,14 @@ impl Quality {
     }
 
     /// Switches mode, applying the level it implies at once. `Automatic` starts
-    /// the manager over, from the level it last settled on: the top one, the
-    /// only honest probe, on a machine nothing is yet known about.
+    /// the manager over, from the level it last settled on, or the one the
+    /// GPU suggests on a machine nothing is yet known about.
     pub(super) fn set(&mut self, mode: QualityLevel, viewer: &mut Headless) {
         self.settling = SETTLE_FRAMES;
         match mode {
             QualityLevel::Automatic => {
-                let manager = FrameRateManager::starting(self.target_hz, crate::auto_level::get());
+                let opening = opening(crate::auto_level::get(), viewer.opening_level());
+                let manager = FrameRateManager::starting(self.target_hz, opening);
                 viewer.set_quality(QualityLevel::Level(manager.level()));
                 // The level it opens on, so a level that never moves is in
                 // the session log too.
@@ -104,6 +105,17 @@ impl Quality {
     }
 }
 
+/// Where Automatic starts: `settled`, the level it last found, but for the top
+/// one. That is also what it says before it ever ran (see `auto_level`), and
+/// then the GPU's own `suggested` knows better.
+fn opening(settled: u8, suggested: u8) -> u8 {
+    if settled == QualityLevel::MAX {
+        suggested
+    } else {
+        settled
+    }
+}
+
 fn change_line(level: u8, switched_in: Option<Duration>) -> String {
     match switched_in {
         Some(cost) => format!(
@@ -128,7 +140,7 @@ fn target_hz(budget: Duration) -> f32 {
 mod tests {
     use std::time::Duration;
 
-    use super::{change_line, target_hz};
+    use super::{change_line, opening, target_hz};
 
     #[test]
     fn a_level_change_reads_as_one_session_log_line() {
@@ -137,6 +149,14 @@ mod tests {
             change_line(14, Some(Duration::from_micros(1_500))),
             "rbxstudio: automatic quality now Q14 (switched in 1.50 ms)"
         );
+    }
+
+    #[test]
+    fn a_level_found_before_beats_what_the_gpu_suggests() {
+        assert_eq!(opening(21, 7), 7, "nothing found yet, or no limit");
+        assert_eq!(opening(12, 7), 12);
+        assert_eq!(opening(2, 7), 2);
+        assert_eq!(opening(21, 21), 21);
     }
 
     #[test]
