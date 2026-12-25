@@ -56,6 +56,11 @@ impl Mirror {
         self.written.contains_key(&reference).then_some(reference)
     }
 
+    /// A script's text as the server read it.
+    pub(crate) fn source_of(&self, reference: Ref) -> Option<&str> {
+        self.written.get(&reference).map(String::as_str)
+    }
+
     /// Brings the folder in line with `dom`, returning every file it created,
     /// changed or deleted, what the server has to be told about, since it
     /// only rereads a file it has not opened when told the file moved.
