@@ -13,6 +13,9 @@ pub struct Select {
     /// The shape named so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// Any of the shapes named so.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
     /// Faces that look this way.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facing: Option<[f64; 3]>,
@@ -44,22 +47,38 @@ impl Select {
         *self == Select::default()
     }
 
+    /// The shapes of these names, whole.
+    pub fn shapes(mut names: Vec<String>) -> Select {
+        match names.len() {
+            1 => Select {
+                part: names.pop(),
+                ..Select::default()
+            },
+            _ => Select {
+                parts: names,
+                ..Select::default()
+            },
+        }
+    }
+
     /// The faces picked, and an error when that's none: a step that quietly
     /// does nothing is the hardest mistake to find.
     pub(crate) fn pick(&self, mesh: &Mesh) -> Result<Vec<usize>, String> {
-        let found: Vec<usize> = (0..mesh.faces.len())
-            .filter(|&f| self.holds(mesh, f))
-            .collect();
-        if !found.is_empty() {
-            return Ok(found);
-        }
-        if let Some(name) = &self.part {
+        // Said even when the others are there: a bone short of one shape
+        // looks right until it moves.
+        for name in self.part.iter().chain(&self.parts) {
             if !mesh.parts.contains(name) {
                 return Err(format!(
                     "no shape is named \"{name}\" (there is: {})",
                     mesh.parts.join(", ")
                 ));
             }
+        }
+        let found: Vec<usize> = (0..mesh.faces.len())
+            .filter(|&f| self.holds(mesh, f))
+            .collect();
+        if !found.is_empty() {
+            return Ok(found);
         }
         Err(format!(
             "`faces` picks none of the {} faces",
@@ -75,8 +94,9 @@ impl Select {
         if !self.ids.is_empty() && !self.ids.contains(&at) {
             return false;
         }
-        if let Some(name) = &self.part {
-            if mesh.parts.get(face.part as usize) != Some(name) {
+        if self.part.is_some() || !self.parts.is_empty() {
+            let own = mesh.parts.get(face.part as usize);
+            if !self.part.iter().chain(&self.parts).any(|n| Some(n) == own) {
                 return false;
             }
         }

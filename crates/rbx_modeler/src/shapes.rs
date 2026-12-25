@@ -251,25 +251,31 @@ pub(crate) fn tube(path: &[[f64; 3]], radius: &Radius, sides: u32) -> Result<She
     Ok((points, rings))
 }
 
+/// A shape with nothing said about its faces yet.
+pub(crate) fn bare(points: Vec<DVec3>, rings: Vec<Vec<u32>>) -> Mesh {
+    let faces = rings.into_iter().map(|ring| Face {
+        ring,
+        color: rbx_csg::DEFAULT_COLOR,
+        part: 0,
+        step: 0,
+        bone: 0,
+        last: true,
+    });
+    Mesh {
+        points,
+        faces: faces.collect(),
+        ..Mesh::default()
+    }
+}
+
 /// Adds a shape to the mesh where its `look` puts it, as the step's result.
 pub(crate) fn place(mesh: &mut Mesh, shell: Shell, look: &Look, word: &str) {
     let (points, rings) = shell;
     let turn = turned(look.turn);
     let at = DVec3::from(look.at);
-    let mut made = Mesh {
-        points: points.into_iter().map(|p| turn * p + at).collect(),
-        faces: rings
-            .into_iter()
-            .map(|ring| Face {
-                ring,
-                color: look.color.unwrap_or(rbx_csg::DEFAULT_COLOR),
-                part: 0,
-                step: 0,
-                last: true,
-            })
-            .collect(),
-        parts: Vec::new(),
-    };
+    let mut made = bare(points.into_iter().map(|p| turn * p + at).collect(), rings);
+    let color = look.color.unwrap_or(rbx_csg::DEFAULT_COLOR);
+    made.faces.iter_mut().for_each(|f| f.color = color);
     // Welded on its own: two boxes side by side stay two shapes.
     made.weld();
     let part = mesh.part_id(if look.name.is_empty() {

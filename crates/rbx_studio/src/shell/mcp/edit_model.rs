@@ -51,9 +51,13 @@ impl Shell {
         let dom = dom.as_ref().unwrap_or(&self.dom);
         let mut said = match (looked_only, edit.save) {
             (true, _) => format!("{name}, as it is in the place.\n"),
-            (_, true) => {
+            (_, true) if model.pieces.is_empty() => {
                 format!("Saved in the place as the union {name}, one undo step.\n")
             }
+            (_, true) => format!(
+                "Saved in the place as the rig {name}, a Model with a union for each bone, one \
+                 undo step. edit_animation moves it.\n"
+            ),
             (_, false) => {
                 "Not saved: call again with save true to write it into the place.\n".to_owned()
             }
@@ -76,8 +80,10 @@ impl Shell {
         };
         let found = render_sheet::find(dom, name)
             .or_else(|| render_sheet::find(dom, &format!("Workspace.{name}")));
+        // A piece of a rig means the rig.
+        let own = found.and_then(|r| modeling::owner(dom, r));
         match found {
-            Some(r) if modeling::text_of(dom, r).is_some() => Ok(Some(r)),
+            Some(_) if own.is_some() => Ok(own),
             // A new model may share a name with something else.
             _ if edit.recipe.is_some() => Ok(None),
             Some(_) => Err(format!(
@@ -122,7 +128,7 @@ fn pictured(
             .and_then(|text| Recipe::parse(&text).ok())
             .and_then(|recipe| Model::make(recipe).ok())
             .map_or([0.0; 3], |model| model.corners.middle);
-        modeling::write(&mut dom, db, r, model, before);
+        let r = modeling::write(&mut dom, db, r, model, before);
         return (dom, r);
     }
     let workspace = modeling::workspace(&mut dom);
@@ -140,6 +146,15 @@ fn told(model: &Model, whole: bool) -> String {
     );
     if !model.mesh.parts.is_empty() {
         said.push_str(&format!("Shapes in it: {}.\n", model.mesh.parts.join(", ")));
+    }
+    for piece in &model.pieces {
+        let [x, y, z] = piece.at;
+        let on = piece.parent.map_or("the root", |p| &model.pieces[p].name);
+        said.push_str(&format!(
+            "Bone {}, on {on}, turns about [{x:.2}, {y:.2}, {z:.2}], {} triangles.\n",
+            piece.name,
+            piece.corners.triangles.len()
+        ));
     }
     for note in &model.notes {
         said.push_str(&format!("- {note}\n"));
@@ -196,6 +211,21 @@ mod tests {
         };
         let err = changed(Some(recipe), &wrong).unwrap_err();
         assert!(err.contains("twirl") && err.contains("step 1"), "{err}");
+    }
+
+    #[test]
+    fn a_rig_is_told_bone_by_bone() {
+        let recipe = r#"[{"do":"box","name":"body","size":[2,2,4]},
+            {"do":"box","name":"head","size":[1,1,1],"at":[0,1.4,-2]},
+            {"do":"bone","name":"Body"},
+            {"do":"bone","name":"Head","at":[0,1,-1.8],"faces":{"part":"head"}}]"#;
+        let model = Model::make(Recipe::parse(recipe).unwrap()).unwrap();
+        let said = told(&model, false);
+        assert!(said.contains("Bone Body, on the root"), "{said}");
+        assert!(
+            said.contains("Bone Head, on Body, turns about [0.00, 1.00, -1.80], 12 triangles"),
+            "{said}"
+        );
     }
 
     #[test]

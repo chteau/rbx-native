@@ -1,6 +1,6 @@
 ---
 name: build-model-in-steps
-description: Making 3D models with edit_model, rbx-native's own modeling tool, no Blender and no upload. Covers the step recipe (shapes, push, inset, bevel, slice, mirror, repeat, carve, bend, rough, paint, and body, spike, wing and scale steps for animals and monsters), baked soft shadows, picking faces by rule, reading the six-side picture sheet, tested recipes for a mug, a sword, a barrel and a fox, budgets, collision and saving. Pull it for any prop, weapon, furniture, rock, crystal, vehicle, building piece, animal or monster that parts can't make well. For creatures with bones and baked textures use build-3d-modeling.
+description: Making 3D models with edit_model, rbx-native's own modeling tool, no Blender and no upload. Covers the step recipe (shapes, push, inset, bevel, slice, mirror, repeat, carve, bend, rough, paint, and body, spike, wing and scale steps for animals and monsters), baked soft shadows, picking faces by rule, reading the six-side picture sheet, tested recipes for a mug, a sword, a barrel and a fox, budgets, collision and saving. Pull it for any prop, weapon, furniture, rock, crystal, vehicle, building piece, animal or monster that parts can't make well. Also gives a model bones so it can be animated (animate-with-poses). For baked textures and skinned meshes use build-3d-modeling.
 ---
 
 # Modeling in steps
@@ -33,6 +33,7 @@ description: Making 3D models with edit_model, rbx-native's own modeling tool, n
 | Wings, fins, sails, flags | `sheet` through its corners |
 | Scales, fur tufts, roof tiles | one small shape, `cover` a surface with it |
 | Both sides alike | `"mirror": "x"` on the shape itself, or the `mirror` step |
+| Something that will move | `bone` steps after its shapes, one for each part that moves (`animate-with-poses`) |
 | Spokes, planks, teeth, stairs | build one, `repeat` it (`turn` with `about` goes round) |
 
 - **Bevel nearly everything a camera gets close to:** 1 to 3% of the size, `rounds` 2. The line of light along an edge is what makes a model look finished.

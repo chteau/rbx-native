@@ -13,10 +13,10 @@ impl Shell {
         let Some(text) = keep::text_of(&self.dom, r) else {
             return;
         };
-        let corners = model.corners.clone();
+        let (corners, pieces) = (model.corners.clone(), model.pieces.clone());
         let work = cx
             .background_executor()
-            .spawn(async move { keep::collision(&corners) });
+            .spawn(async move { keep::collision(&corners, &pieces) });
         let task = cx.spawn(async move |shell, cx| {
             let collision = work.await;
             let _ = shell.update(cx, |shell, cx| {

@@ -43,6 +43,9 @@ impl Shell {
             ("turn", _) => self.modeling.grip = Grip::Turn,
             ("size", _) => self.modeling.grip = Grip::Size,
             ("symmetry", _) => self.modeling.symmetry = true,
+            ("animate", _) => self.animate_model(cx),
+            ("bone", _) => self.modeling_tool(super::tools::Tool::Bone, cx),
+            ("shift", [step]) => self.shift_shape(*step as usize, cx),
             ("parts", _) => {
                 let r = first_named(&self.dom, rest);
                 self.reselect(r.into_iter().collect(), cx);

@@ -20,6 +20,7 @@ use super::chrome::Document;
 use super::Shell;
 use crate::modeling::{self as keep, Model};
 
+mod bones;
 mod debug;
 mod drag;
 mod edit;
@@ -54,6 +55,8 @@ pub(super) enum Pick {
 pub(super) struct Modeling {
     /// The union in the place.
     target: Option<Ref>,
+    /// What it was before its first bone or after its last, for Ctrl+Z.
+    was: Option<Ref>,
     /// Its recipe as last read or written, to tell when somebody else
     /// (Ctrl+Z, an assistant) changed it.
     text: String,
@@ -101,6 +104,7 @@ impl Modeling {
     pub(super) fn new(focus: FocusHandle) -> Modeling {
         Modeling {
             target: None,
+            was: None,
             text: String::new(),
             model: Model::default(),
             faces: BTreeSet::new(),
@@ -187,7 +191,7 @@ impl Shell {
 
     fn selected_model(&self) -> Option<Ref> {
         let r = *self.selected_all().first()?;
-        keep::text_of(&self.dom, r).map(|_| r)
+        keep::owner(&self.dom, r)
     }
 
     /// The model `edit_model` is about when it names none.
@@ -236,7 +240,14 @@ impl Shell {
             return;
         }
         match keep::text_of(&self.dom, r) {
-            None => self.modeling.clear(),
+            // Undone back to one piece, or done again to several.
+            None => match self.modeling.was {
+                Some(was) if keep::text_of(&self.dom, was).is_some() => {
+                    self.open_model(was);
+                    self.modeling.was = Some(r);
+                }
+                _ => self.modeling.clear(),
+            },
             Some(text) if text != self.modeling.text => {
                 let step = self.modeling.step;
                 self.open_model(r);
@@ -266,8 +277,11 @@ impl Shell {
         let (r, new) = match target.filter(|r| self.dom.get(*r).is_some()) {
             Some(r) => {
                 let middle = self.middle_of(r);
-                keep::write(&mut self.dom, &self.database, r, model, middle);
-                (r, false)
+                let now = keep::write(&mut self.dom, &self.database, r, model, middle);
+                if now != r {
+                    self.modeling.was = Some(r);
+                }
+                (now, now != r)
             }
             None => {
                 let workspace = keep::workspace(&mut self.dom);

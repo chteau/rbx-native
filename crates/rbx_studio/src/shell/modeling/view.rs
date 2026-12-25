@@ -2,6 +2,7 @@
 //! steps beside it and its size below.
 
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::handles::Grip;
@@ -139,8 +140,19 @@ impl Shell {
             .children(grips)
             .child(line())
             .child(symmetry);
+        let bones = !self.modeling.model.mesh.bones.is_empty();
         let trailing = h_flex()
             .gap(px(4.))
+            .child(
+                toggle(
+                    "modeling-animate",
+                    t!("modeling-animate"),
+                    t!("modeling-animate-tip"),
+                    bones,
+                )
+                .when(!bones, |this| this.opacity(0.45))
+                .on_click(cx.listener(|shell, _, _, cx| shell.animate_model(cx))),
+            )
             .child(
                 toggle(
                     "modeling-new",
@@ -262,6 +274,7 @@ impl Shell {
         let empty = model.corners.triangles.is_empty();
         let hint = match self.modeling.pick {
             _ if empty => t!("modeling-hint-empty"),
+            _ if self.modeling.shown_bone().is_some() => t!("modeling-hint-bone"),
             Pick::Shapes => t!("modeling-hint-shapes"),
             Pick::Faces => t!("modeling-hint-faces"),
             Pick::Points => t!("modeling-hint-points"),
@@ -270,7 +283,7 @@ impl Shell {
             "modeling-size",
             size = format!("{x:.2} × {y:.2} × {z:.2}"),
             count = model.corners.triangles.len(),
-            most = rbx_modeler::MAX_TRIANGLES
+            most = rbx_modeler::MAX_TRIANGLES * model.pieces.len().max(1)
         );
         h_flex()
             .flex_none()

@@ -147,7 +147,7 @@ fn refusal(errors: Vec<String>) -> String {
     )
 }
 
-fn path(dom: &rbx_dom::WeakDom, target: Ref) -> String {
+pub(super) fn path(dom: &rbx_dom::WeakDom, target: Ref) -> String {
     let mut names = Vec::new();
     let mut at = Some(target);
     while let Some((r, instance)) = at.and_then(|r| Some((r, dom.get(r)?))) {
@@ -160,7 +160,7 @@ fn path(dom: &rbx_dom::WeakDom, target: Ref) -> String {
         .iter()
         .enumerate()
         .map(
-            |(n, name)| match (n, name.contains(|c: char| !c.is_alphanumeric())) {
+            |(n, name)| match (n, name.contains(|c: char| !c.is_alphanumeric() && c != '_')) {
                 (0, _) => name.clone(),
                 (_, true) => format!("[\"{name}\"]"),
                 (_, false) => format!(".{name}"),

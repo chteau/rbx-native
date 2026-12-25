@@ -22,8 +22,9 @@ pub(super) struct Lay {
     pub seed: u32,
 }
 
-/// Where a copy goes: the point, and the way out of the surface there.
-type Spot = (DVec3, DVec3);
+/// Where a copy goes: the point, the way out of the surface there, and the
+/// bone the surface moves with.
+type Spot = (DVec3, DVec3, u32);
 
 /// The same numbers every time, from 0 to 1.
 pub(super) fn chance(seed: &mut u64) -> f64 {
@@ -50,7 +51,7 @@ pub(super) fn cover(mesh: &mut Mesh, with: &str, on: &[usize], lay: &Lay) -> Res
     let copies = Vec::from_iter(copied.iter().map(|&f| mesh.faces[f].clone()));
     let mut seed = u64::from(lay.seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
     mesh.faces.iter_mut().for_each(|f| f.last = false);
-    for &(at, out) in &spots {
+    for &(at, out, bone) in &spots {
         let up = (along - out * along.dot(out)).normalize_or(out.any_orthonormal_vector());
         let size = 1.0 + (chance(&mut seed) - 0.5) * lay.vary;
         let turn = DMat3::from_axis_angle(out, (chance(&mut seed) - 0.5) * lay.vary * 0.8);
@@ -69,6 +70,8 @@ pub(super) fn cover(mesh: &mut Mesh, with: &str, on: &[usize], lay: &Lay) -> Res
             let ring = ring.collect();
             mesh.faces.push(Face {
                 ring,
+                // Fur goes where the skin under it does.
+                bone: if bone == 0 { face.bone } else { bone },
                 last: true,
                 ..face.clone()
             });
@@ -95,7 +98,8 @@ fn rows(mesh: &Mesh, on: &[usize], along: DVec3, lay: &Lay) -> Result<Vec<Spot>,
             let far = mesh.points[p as usize].dot(along);
             (low, high) = (low.min(far), high.max(far));
         }
-        triangles.extend((1..ring.len() - 1).map(|i| [ring[0], ring[i], ring[i + 1]]));
+        let bone = mesh.faces[f].bone;
+        triangles.extend((1..ring.len() - 1).map(|i| ([ring[0], ring[i], ring[i + 1]], bone)));
     }
     if (high - low) / lay.rows * (triangles.len() as f64).sqrt() / lay.spacing > 1e6 {
         return Err(format!(
@@ -107,7 +111,7 @@ fn rows(mesh: &Mesh, on: &[usize], along: DVec3, lay: &Lay) -> Result<Vec<Spot>,
     let mut far = low + lay.rows * 0.5;
     while far < high {
         let mut lines: Vec<[Spot; 2]> = Vec::new();
-        for t in &triangles {
+        for (t, bone) in &triangles {
             let mut ends = Vec::new();
             for i in 0..3 {
                 let (p, q) = (t[i], t[(i + 1) % 3]);
@@ -116,7 +120,7 @@ fn rows(mesh: &Mesh, on: &[usize], along: DVec3, lay: &Lay) -> Result<Vec<Spot>,
                 if (da < 0.0) != (db < 0.0) {
                     let part = da / (da - db);
                     let out = looks[&p].lerp(looks[&q], part).normalize_or_zero();
-                    ends.push((a.lerp(b, part), out));
+                    ends.push((a.lerp(b, part), out, *bone));
                 }
             }
             if let [a, b] = ends[..] {
@@ -188,7 +192,7 @@ fn walk(line: &[Spot], spacing: f64, odd: bool, spots: &mut Vec<Spot>) {
         while next <= gone + part && next < end {
             let t = (next - gone) / part.max(1e-12);
             let out = w[0].1.lerp(w[1].1, t).normalize_or_zero();
-            spots.push((w[0].0.lerp(w[1].0, t), out));
+            spots.push((w[0].0.lerp(w[1].0, t), out, w[0].2));
             next += step;
         }
         gone += part;

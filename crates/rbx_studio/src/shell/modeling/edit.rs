@@ -132,7 +132,10 @@ impl Modeling {
 
     /// The points of the picked step, in the mode that shows them.
     pub(super) fn shown_points(&self) -> Option<(usize, Vec<[f64; 3]>)> {
-        let at = self.shape_step().filter(|_| self.pick == Pick::Points)?;
+        // A joint is one point, there to be dragged whatever is picked.
+        let at = self
+            .bone_step_shown()
+            .or_else(|| self.shape_step().filter(|_| self.pick == Pick::Points))?;
         let points = self.model.recipe.steps[at].points();
         (!points.is_empty()).then_some((at, points))
     }
@@ -147,6 +150,11 @@ impl Modeling {
 
     /// Picks the faces of the shape whose step is picked.
     pub(super) fn light_shape(&mut self) {
+        if let Some(bone) = self.shown_bone() {
+            let moves = |f: &usize| self.model.mesh.bone_of(*f) == Some(bone);
+            self.faces = (0..self.model.mesh.faces.len()).filter(moves).collect();
+            return;
+        }
         let step = self.shape_step();
         let faces = self.model.mesh.faces.iter().enumerate();
         self.faces = faces

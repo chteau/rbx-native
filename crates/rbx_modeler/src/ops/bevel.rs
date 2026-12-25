@@ -41,6 +41,7 @@ pub(super) fn bevel(
         points: whole.points.clone(),
         faces: taken.iter().map(|&f| whole.faces[f].clone()).collect(),
         parts: whole.parts.clone(),
+        bones: whole.bones.clone(),
     };
     let picked: HashSet<usize> = (0..taken.len())
         .filter(|&at| wanted.contains(&taken[at]))

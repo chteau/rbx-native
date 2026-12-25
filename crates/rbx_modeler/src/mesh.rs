@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use glam::DVec3;
 
+use crate::rig::Bone;
+
 /// Points closer than this are the same point.
 const WELD: f64 = 1e-5;
 
@@ -16,6 +18,8 @@ pub struct Face {
     pub part: u32,
     /// The step that shape is, by its place in the list, from 0.
     pub step: u32,
+    /// The bone it moves with, into [`Mesh::bones`] from 1, 0 for none.
+    pub bone: u32,
     /// Made or moved by the last step: what `{"last": true}` picks.
     pub last: bool,
 }
@@ -26,6 +30,7 @@ pub struct Mesh {
     pub faces: Vec<Face>,
     /// The names shapes were given.
     pub parts: Vec<String>,
+    pub bones: Vec<Bone>,
 }
 
 impl Mesh {

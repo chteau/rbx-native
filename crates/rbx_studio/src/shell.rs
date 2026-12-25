@@ -59,6 +59,8 @@ mod loren_dupes;
 mod loren_panel;
 mod luau_lsp;
 mod mcp;
+#[cfg(test)]
+pub(crate) use mcp::VIEWS;
 mod menu;
 mod menu_commands;
 mod modeling;

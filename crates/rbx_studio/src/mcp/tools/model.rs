@@ -30,7 +30,7 @@ pub(super) fn edit(arguments: &Value, session: &mut Session) -> Outcome {
 }
 
 /// A JSON argument, which some clients send as text.
-fn json(arguments: &Value, key: &str) -> Result<Option<Value>, String> {
+pub(super) fn json(arguments: &Value, key: &str) -> Result<Option<Value>, String> {
     match arguments.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => serde_json::from_str(text)
@@ -50,7 +50,7 @@ fn number(arguments: &Value, key: &str) -> Result<Option<f64>, String> {
     }
 }
 
-fn list(arguments: &Value, key: &str) -> Result<Vec<Value>, String> {
+pub(super) fn list(arguments: &Value, key: &str) -> Result<Vec<Value>, String> {
     match json(arguments, key)? {
         None => Ok(Vec::new()),
         Some(Value::Array(steps)) => Ok(steps),

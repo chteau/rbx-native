@@ -20,7 +20,7 @@ impl Step {
 
     /// The word `do` holds, and every field that kind takes: a field
     /// misspelled has to be said, not passed over.
-    pub(crate) const KINDS: [(&'static str, &'static [&'static str], bool); 29] = [
+    pub(crate) const KINDS: [(&'static str, &'static [&'static str], bool); 30] = [
         ("box", &["size"], true),
         ("cylinder", &["radius", "height", "top", "sides"], true),
         ("ball", &["size", "detail"], true),
@@ -67,6 +67,11 @@ impl Step {
             &[
                 "with", "faces", "spacing", "rows", "along", "lift", "vary", "seed",
             ],
+            false,
+        ),
+        (
+            "bone",
+            &["name", "at", "parent", "faces", "cut", "mirror"],
             false,
         ),
         ("remove", &["part"], false),
@@ -164,6 +169,7 @@ impl Step {
             Step::Rough { .. } => "rough",
             Step::Paint { .. } => "paint",
             Step::Cover { .. } => "cover",
+            Step::Bone { .. } => "bone",
             Step::Remove { .. } => "remove",
         }
     }

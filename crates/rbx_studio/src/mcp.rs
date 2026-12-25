@@ -196,6 +196,8 @@ pub(crate) enum Job {
     EditModel(Box<ModelEdit>),
     /// `edit_effect`, ours.
     EditEffect(Box<EffectEdit>),
+    /// `edit_animation`, ours.
+    EditAnimation(Box<AnimationEdit>),
 }
 
 /// What `edit_model` was asked. With nothing to change it is a look.
@@ -227,6 +229,24 @@ pub(crate) struct EffectEdit {
     /// Empty: moments picked over the effect's length.
     pub times: Vec<f32>,
     pub camera: Option<([f32; 3], [f32; 3])>,
+}
+
+/// An `edit_animation` call: the rig, the animation and what changes in it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct AnimationEdit {
+    /// The rig the Animation Editor shows without.
+    pub rig: Option<String>,
+    pub name: Option<String>,
+    pub motion: Option<serde_json::Value>,
+    pub settings: Option<serde_json::Value>,
+    pub pose_changes: Vec<serde_json::Value>,
+    pub save: bool,
+    /// Also what a game needs to play it with nothing uploaded.
+    pub playable: bool,
+    pub show_motion: bool,
+    /// Empty: moments picked over its length.
+    pub times: Vec<f32>,
+    pub view: Option<String>,
 }
 
 /// What `render_effect` films: `code` run on the client of a scratch copy

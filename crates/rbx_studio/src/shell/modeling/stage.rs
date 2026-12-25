@@ -27,6 +27,8 @@ pub(super) struct Lit {
     hover: Option<usize>,
     frame: DMat4,
     handles: Option<Handles>,
+    /// The bone whose settings show, drawn in another colour.
+    bone: Option<usize>,
     over: Option<Way>,
     /// The points shown, the one under the cursor and the one picked.
     points: Vec<[f64; 3]>,
@@ -195,6 +197,7 @@ impl Shell {
             hover: self.modeling.hover,
             frame,
             handles: self.model_handles().map(steady),
+            bone: self.modeling.shown_bone(),
             over: self.modeling.over,
             points: points.map_or(Vec::new(), |(_, points)| points),
             dot: [self.modeling.dot, self.modeling.point],
@@ -207,6 +210,7 @@ impl Shell {
         if let Some(handles) = &now.handles {
             lines.extend(handles.lines(frame, now.over));
         }
+        lines.extend(self.modeling.skeleton(frame));
         lines.extend(dots(&now.points, now.dot, frame));
         // A whole shape is tinted, a face picked to be worked on is lit.
         let strength = match self.modeling.pick {

@@ -73,7 +73,9 @@ At 24 to 30 frames a second a fast limb jumps from place to place. A smear fills
 - Animations can't swap meshes by themselves. Show and hide the smear parts from an animation marker (`GetMarkerReachedSignal`), and always hide them again when the track stops, whatever stopped it.
 - A mesh needs an asset to work in a live game, so ask before uploading.
 
-## 6. Build it by script
+## 6. Build it
+
+With rbx-native's `edit_animation` the table from step 1 goes in as poses, feet as `reach`, and it answers the pictures to compare (`animate-with-poses`). Without it, by script:
 
 Tables at the top, one build function, so a refit is a rerun:
 

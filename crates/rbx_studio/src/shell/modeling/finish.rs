@@ -255,11 +255,8 @@ impl Shell {
     }
 
     fn modeling_materials(&self, cx: &mut Context<Self>) -> AnyElement {
-        let made_of = self.modeling.target.and_then(|r| self.dom.get(r));
-        let now = made_of.and_then(|i| match i.properties().get("Material") {
-            Some(Variant::Enum(n)) => Some(*n),
-            _ => None,
-        });
+        let target = self.modeling.target;
+        let now = target.and_then(|r| crate::modeling::made_of(&self.dom, r));
         let chips = materials().map(|(name, material)| {
             chrome::button(
                 ("modeling-material", material as usize),
@@ -289,9 +286,11 @@ impl Shell {
                 .say(ToastKind::Warning, t!("modeling-running"));
         }
         self.push_history();
-        let _ = self
-            .dom
-            .set_property(r, "Material", Variant::Enum(material));
+        for (_, r) in crate::modeling::unions(&self.dom, r) {
+            let _ = self
+                .dom
+                .set_property(r, "Material", Variant::Enum(material));
+        }
         let changes = self.dom.take_changes();
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

@@ -36,6 +36,7 @@ pub(super) enum Tool {
     Twist,
     Taper,
     Rough,
+    Bone,
 }
 
 pub(super) const SHAPES: [Tool; 11] = [
@@ -70,6 +71,8 @@ pub(super) const WHOLE: [Tool; 10] = [
     Tool::Taper,
     Tool::Rough,
 ];
+
+pub(super) const RIG: [Tool; 1] = [Tool::Bone];
 
 const ROCK: [[f64; 3]; 10] = [
     [-0.45, -0.4, -0.3],
@@ -124,6 +127,15 @@ impl Modeling {
         (!name.is_empty()).then(|| name.clone())
     }
 
+    /// The names of every shape a picked face is of.
+    pub(super) fn picked_parts(&self) -> Vec<String> {
+        let mesh = &self.model.mesh;
+        let faces = self.faces.iter().filter_map(|&f| mesh.faces.get(f));
+        let of: std::collections::BTreeSet<u32> = faces.map(|f| f.part).collect();
+        let names = of.iter().filter_map(|&p| mesh.parts.get(p as usize));
+        names.cloned().collect()
+    }
+
     /// Whether `tool` has what it needs picked, else why not.
     pub(super) fn ready(&self, tool: Tool) -> Result<(), &'static str> {
         if SHAPES.contains(&tool) {
@@ -135,6 +147,10 @@ impl Modeling {
         match tool {
             Tool::Push | Tool::Inset if self.faces.is_empty() || self.pick != Pick::Faces => {
                 Err(t!("modeling-need-face"))
+            }
+            // The first one takes everything, the others from it.
+            Tool::Bone if self.faces.is_empty() && !self.model.mesh.bones.is_empty() => {
+                Err(t!("modeling-need-bone"))
             }
             Tool::Carve | Tool::Cover
                 if self.picked_part().is_none() || self.model.mesh.parts.len() < 2 =>
@@ -348,6 +364,7 @@ impl Modeling {
                 part,
             },
             Tool::Taper => Step::Taper { top: 0.6, part },
+            Tool::Bone => self.bone_step(),
             Tool::Rough => Step::Rough {
                 by: some,
                 size: round(unit * 0.5),

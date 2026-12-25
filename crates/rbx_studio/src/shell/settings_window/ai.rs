@@ -428,7 +428,7 @@ const GROUPS: [(&str, &str, &str, usize); 10] = [
         key!("settingswindow-ai-group-making"),
         "shapes",
         key!("settingswindow-ai-group-making-describe"),
-        4,
+        5,
     ),
     (
         key!("settingswindow-ai-group-docs"),

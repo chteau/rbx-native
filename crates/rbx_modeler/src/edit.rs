@@ -170,6 +170,9 @@ impl Step {
     /// The points this step is drawn from, where they stand in the model:
     /// an outline's corners, a tube's path, a body's sections.
     pub fn points(&self) -> Vec<[f64; 3]> {
+        if let Step::Bone { at, .. } = self {
+            return at.iter().copied().collect();
+        }
         let own: Vec<DVec3> = match self {
             Step::Outline { points, .. }
             | Step::Lathe {
@@ -196,6 +199,10 @@ impl Step {
     /// The step with one of its [`points`](Step::points) at `to`.
     pub fn with_point(&self, index: usize, to: [f64; 3]) -> Option<Step> {
         let mut step = self.clone();
+        if let Step::Bone { at, .. } = &mut step {
+            *at = Some(rounded(DVec3::from(to)));
+            return Some(step);
+        }
         let look = step.look()?;
         let own = turned(look.turn).transpose() * (DVec3::from(to) - DVec3::from(look.at));
         let [x, y, z] = rounded(own);

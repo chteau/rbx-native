@@ -120,7 +120,7 @@ impl Shell {
         let what = self
             .press_handle(from, way)
             .or_else(|| self.press_point(from, way))
-            .or_else(|| self.press_face(ray, way, shift));
+            .or_else(|| self.press_face(ray, way, shift, cx));
         self.modeling.held = what.map(|what| Held {
             frame,
             base: match &what {
@@ -162,7 +162,13 @@ impl Shell {
         })
     }
 
-    fn press_face(&mut self, ray: Ray, way: DVec3, shift: bool) -> Option<What> {
+    fn press_face(
+        &mut self,
+        ray: Ray,
+        way: DVec3,
+        shift: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<What> {
         let Some((face, at)) = self.model_face(ray) else {
             if !shift {
                 self.modeling.faces.clear();
@@ -176,6 +182,10 @@ impl Shell {
         let mesh = &self.modeling.model.mesh;
         if self.modeling.pick != Pick::Faces {
             let step = mesh.faces.get(face)?.step as usize;
+            if shift {
+                self.shift_shape(step, cx);
+                return None;
+            }
             self.modeling.pick_shape(step);
             // Over the ground, or seen from low down, over the view.
             let out = if way.y.abs() > 0.3 { DVec3::Y } else { way };
@@ -259,7 +269,7 @@ impl Shell {
                 held.moved = true;
             }
             let before = self.modeling.model.corners.middle;
-            keep::write(&mut self.dom, &self.database, r, &model, before);
+            let r = keep::write(&mut self.dom, &self.database, r, &model, before);
             let changes = self.dom.take_changes();
             self.reflect_changes(&changes, cx);
             self.record_history_change(changes);

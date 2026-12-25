@@ -1,6 +1,6 @@
 ---
 name: animate-procedural
-description: Characters that react instead of replaying a clip - look-at and foot IK with IKControl, leaning and springs on joints, layered tracks with weights, active ragdolls that try to stay up, hits that move only the limb they land on, stumbles, falls and getting back up, NPC body language and level of detail for crowds. Pull it for ragdolls, GTA-like physics, hit reactions, recoil, aiming, head tracking, or when animations look stiff or slide on the floor. For keyframed moves use animate-from-reference; for tracks and priorities use animation.
+description: Characters that react instead of replaying a clip - look-at and foot IK with IKControl, leaning and springs on joints, layered tracks with weights, active ragdolls that try to stay up, hits that move only the limb they land on, stumbles, falls and getting back up, NPC body language and level of detail for crowds. Pull it for ragdolls, GTA-like physics, hit reactions, recoil, aiming, head tracking, or when animations look stiff or slide on the floor. For keyframed moves use animate-with-poses; for tracks and priorities use animation.
 ---
 
 # Procedural character motion

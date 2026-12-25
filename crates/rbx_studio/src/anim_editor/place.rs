@@ -22,7 +22,7 @@ pub(crate) fn rig_of(dom: &WeakDom, selected: Ref) -> Option<Ref> {
     None
 }
 
-fn child(dom: &WeakDom, of: Ref, name: &str) -> Option<Ref> {
+pub(super) fn child(dom: &WeakDom, of: Ref, name: &str) -> Option<Ref> {
     dom.get(of)?
         .children()
         .iter()
@@ -30,7 +30,7 @@ fn child(dom: &WeakDom, of: Ref, name: &str) -> Option<Ref> {
         .find(|&c| dom.get(c).is_some_and(|i| i.name() == name))
 }
 
-fn root_service(dom: &WeakDom, class: &str) -> Option<Ref> {
+pub(super) fn root_service(dom: &WeakDom, class: &str) -> Option<Ref> {
     dom.root_refs()
         .iter()
         .copied()
@@ -58,6 +58,15 @@ pub(crate) fn save_folder(dom: &mut WeakDom, rig: Ref) -> Ref {
     folder
 }
 
+/// The folder the rig's `AnimSaves` points at.
+pub(super) fn held_folder(dom: &WeakDom, rig: Ref) -> Option<Ref> {
+    let pointer = child(dom, rig, "AnimSaves")?;
+    match dom.get(pointer)?.properties().get("Value")? {
+        Variant::Ref(folder) => Some(*folder).filter(|&f| dom.get(f).is_some()),
+        _ => None,
+    }
+}
+
 fn descendants_of_class(dom: &WeakDom, of: Ref, class: &str, out: &mut Vec<Ref>) {
     let Some(instance) = dom.get(of) else { return };
     for &c in instance.children() {
@@ -78,12 +87,7 @@ pub(crate) fn all_of_class(dom: &WeakDom, class: &str, rig: Option<Ref>) -> Vec<
         }
         descendants_of_class(dom, root, class, &mut found);
     }
-    let preferred = rig.and_then(|r| child(dom, r, "AnimSaves")).and_then(|p| {
-        match dom.get(p)?.properties().get("Value")? {
-            Variant::Ref(f) => Some(*f),
-            _ => None,
-        }
-    });
+    let preferred = rig.and_then(|r| held_folder(dom, r));
     let in_folder = |r: Ref| preferred.is_some() && dom.parent(r) == preferred;
     found.sort_by_key(|&r| !in_folder(r));
     found
@@ -111,12 +115,7 @@ pub(crate) fn saved_animations(
                 .map(|(r, n)| (r, n, class)),
         );
     }
-    let preferred = rig.and_then(|r| child(dom, r, "AnimSaves")).and_then(|p| {
-        match dom.get(p)?.properties().get("Value")? {
-            Variant::Ref(f) => Some(*f),
-            _ => None,
-        }
-    });
+    let preferred = rig.and_then(|r| held_folder(dom, r));
     all.sort_by_key(|(r, _, _)| !(preferred.is_some() && dom.parent(*r) == preferred));
     all
 }

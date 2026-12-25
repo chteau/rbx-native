@@ -14,10 +14,12 @@ use crate::tokens;
 /// What a step does, in a few words beside its name.
 fn gist(step: &Step) -> String {
     let json = serde_json::to_value(step).unwrap_or_default();
-    ["name", "part", "tool", "by", "width", "at", "degrees"]
-        .iter()
-        .find_map(|key| json.get(key))
-        .map_or(String::new(), |value| shown(Some(value)))
+    [
+        "name", "part", "parts", "tool", "by", "width", "at", "degrees",
+    ]
+    .iter()
+    .find_map(|key| json.get(key))
+    .map_or(String::new(), |value| shown(Some(value)))
 }
 
 impl Shell {

@@ -5,7 +5,7 @@
 use rbx_permissions::Capability;
 use serde_json::Value;
 
-use super::{effect, input, luau, model, snapshots, text_argument, Session};
+use super::{animation, effect, input, luau, model, snapshots, text_argument, Session};
 
 /// What `name` called with `arguments` needs. Tools that only describe
 /// the editor, read Roblox's own documentation or catalogue, or refuse
@@ -14,7 +14,9 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
     use Capability::*;
     let has = |key: &str| text_argument(arguments, key).is_some_and(|v| !v.trim().is_empty());
     match name {
-        model::NAME if super::flag_argument(arguments, "save") == Some(true) => vec![EditPlace],
+        model::NAME | animation::NAME if super::flag_argument(arguments, "save") == Some(true) => {
+            vec![EditPlace]
+        }
         "search_game_tree"
         | "inspect_instance"
         | "script_read"
@@ -25,6 +27,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         | luau::UI_CHECK
         | luau::RENDER_SHEET
         | model::NAME
+        | animation::NAME
         | snapshots::SNAPSHOT
         | snapshots::LIST
         | snapshots::DELETE => vec![ReadPlace],

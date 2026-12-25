@@ -12,6 +12,7 @@ mod forms;
 mod mesh;
 mod ops;
 mod recipe;
+pub mod rig;
 mod save;
 mod select;
 mod shade;
@@ -22,6 +23,7 @@ mod words;
 pub use corners::Corners;
 pub use mesh::{Face, Mesh};
 pub use recipe::Recipe;
+pub use rig::{Bone, Piece};
 pub use select::Select;
 pub use shapes::turned;
 pub use step::{Axis, Look, Radius, Step};
@@ -100,5 +102,6 @@ pub fn build_until(recipe: &Recipe, count: usize) -> Result<Built, Problem> {
                 .into(),
         );
     }
+    built.notes.extend(rig::loose(&built.mesh));
     Ok(built)
 }

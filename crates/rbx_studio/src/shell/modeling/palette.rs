@@ -6,7 +6,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::tools::{Tool, FACES, SHAPES, WHOLE};
+use super::tools::{Tool, FACES, RIG, SHAPES, WHOLE};
 use super::{Pick, Shell, ToastKind};
 use crate::tokens;
 
@@ -45,14 +45,16 @@ fn face(tool: Tool) -> Face {
         Tool::Twist => ("modeling-add-twist", I::RotateCw, t!("modeling-twist"), t!("modeling-tip-twist")),
         Tool::Taper => ("modeling-add-taper", I::Minus, t!("modeling-taper"), t!("modeling-tip-taper")),
         Tool::Rough => ("modeling-add-rough", I::Sparkles, t!("modeling-rough"), t!("modeling-tip-rough")),
+        Tool::Bone => ("modeling-add-bone", I::Bone, t!("modeling-bone"), t!("modeling-tip-bone")),
     }
 }
 
 impl Shell {
     pub(super) fn modeling_palette(&self, cx: &mut Context<Self>) -> AnyElement {
-        let groups: [(&'static str, &[Tool]); 3] = [
+        let groups: [(&'static str, &[Tool]); 4] = [
             (t!("modeling-group-shapes"), &SHAPES),
             (t!("modeling-group-faces"), &FACES),
+            (t!("modeling-group-rig"), &RIG),
             (t!("modeling-group-whole"), &WHOLE),
         ];
         v_flex()

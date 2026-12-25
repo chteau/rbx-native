@@ -330,6 +330,25 @@ pub enum Step {
         #[serde(default = "one", skip_serializing_if = "is_one")]
         seed: u32,
     },
+    /// Says which faces move together, as one piece of a rig that turns
+    /// about `at`. Taken from an earlier bone, they hang off it.
+    Bone {
+        name: String,
+        /// The joint. Where the piece meets its parent when not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<[f64; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+        #[serde(default, skip_serializing_if = "Select::is_all")]
+        faces: Select,
+        /// Cuts through a shape where the pick ends. Otherwise a shape goes
+        /// whole, to the bone that picks most of it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cut: bool,
+        /// The same on the other side, `Left` and `Right` swapped.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mirror: Option<Axis>,
+    },
     /// Takes a whole shape out again.
     Remove { part: String },
 }

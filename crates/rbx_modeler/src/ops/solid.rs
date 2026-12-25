@@ -10,24 +10,27 @@ use crate::corners::triangulate;
 use crate::mesh::{Face, Mesh};
 use crate::shapes::append;
 
+/// Colour, part, step and bone.
+type Origin = ([u8; 3], u32, u32, u32);
+
 /// What a face was before it went through the boolean, whose polygons only
 /// carry three bytes of colour along.
 #[derive(Default)]
 struct Origins {
-    seen: Vec<([u8; 3], u32, u32)>,
+    seen: Vec<Origin>,
 }
 
 impl Origins {
-    fn put(&mut self, color: [u8; 3], part: u32, step: u32) -> [u8; 3] {
-        let at = self.seen.iter().position(|s| *s == (color, part, step));
+    fn put(&mut self, origin: Origin) -> [u8; 3] {
+        let at = self.seen.iter().position(|s| *s == origin);
         let at = at.unwrap_or_else(|| {
-            self.seen.push((color, part, step));
+            self.seen.push(origin);
             self.seen.len() - 1
         });
         [at as u8, (at >> 8) as u8, (at >> 16) as u8]
     }
 
-    fn get(&self, [a, b, c]: [u8; 3]) -> ([u8; 3], u32, u32) {
+    fn get(&self, [a, b, c]: [u8; 3]) -> Origin {
         self.seen[usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16]
     }
 }
@@ -36,7 +39,7 @@ fn solid(mesh: &Mesh, faces: &[usize], origins: &mut Origins) -> Solid {
     let mut polygons = Vec::new();
     for &f in faces {
         let face = &mesh.faces[f];
-        let color = origins.put(face.color, face.part, face.step);
+        let color = origins.put((face.color, face.part, face.step, face.bone));
         for triangle in triangulate(mesh, f) {
             let [a, b, c] = triangle.map(|p| mesh.points[p as usize]);
             if let Some(plane) = Plane::from_points(a, b, c) {
@@ -51,13 +54,14 @@ fn solid(mesh: &Mesh, faces: &[usize], origins: &mut Origins) -> Solid {
     Solid { polygons }
 }
 
-fn back(solid: &Solid, origins: &Origins, parts: &[String]) -> Result<Mesh, String> {
+fn back(solid: &Solid, origins: &Origins, of: &Mesh) -> Result<Mesh, String> {
     let mut mesh = Mesh {
-        parts: parts.to_vec(),
+        parts: of.parts.clone(),
+        bones: of.bones.clone(),
         ..Mesh::default()
     };
     for polygon in &solid.polygons {
-        let (color, part, step) = origins.get(polygon.color);
+        let (color, part, step, bone) = origins.get(polygon.color);
         let ring = polygon
             .vertices
             .iter()
@@ -68,6 +72,7 @@ fn back(solid: &Solid, origins: &Origins, parts: &[String]) -> Result<Mesh, Stri
             color,
             part,
             step,
+            bone,
             last: true,
         });
     }
@@ -140,7 +145,7 @@ pub(super) fn carve(mesh: &mut Mesh, tool: &str, from: Option<&str>) -> Result<N
         gone.extend(&shell);
         match left.finish(None) {
             Ok(solid) => {
-                let mut cut = back(&solid, &origins, &mesh.parts)?;
+                let mut cut = back(&solid, &origins, mesh)?;
                 // The hole's walls are part of what it was cut from, in the
                 // tool's colour: picking the shape has to pick all of it.
                 let own = mesh.faces[shell[0]].part;
@@ -181,6 +186,6 @@ pub(super) fn join(mesh: &mut Mesh) -> Result<Note, String> {
         whole = whole.union(next).map_err(why)?;
     }
     let joined = whole.finish(None).map_err(why)?;
-    *mesh = back(&joined, &origins, &mesh.parts)?;
+    *mesh = back(&joined, &origins, mesh)?;
     Ok(None)
 }

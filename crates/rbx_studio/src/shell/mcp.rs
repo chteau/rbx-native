@@ -21,10 +21,12 @@ use super::play::Phase;
 use super::{clipboard, Shell};
 
 mod capture;
+mod edit_animation;
 mod edit_effect;
 mod edit_model;
 mod jobs;
 pub(super) mod render_effect;
+mod render_poses;
 mod render_sheet;
 mod sheet;
 mod snapshots;
@@ -33,6 +35,8 @@ mod tests;
 mod ui_check;
 
 pub(super) use jobs::Jobs;
+#[cfg(test)]
+pub(crate) use render_poses::VIEWS;
 
 /// Whether `err` is this machine having nothing to draw on, software
 /// included: a test about a picture has nothing to look at there.

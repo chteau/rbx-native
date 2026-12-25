@@ -44,8 +44,10 @@ pub(super) fn mirror(
             });
         }
         ring.reverse();
+        let bone = crate::rig::across(mesh, mesh.faces[f].bone, axis, at);
         let face = Face {
             ring,
+            bone,
             last: true,
             ..mesh.faces[f].clone()
         };

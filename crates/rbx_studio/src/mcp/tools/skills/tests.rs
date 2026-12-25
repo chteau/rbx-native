@@ -164,3 +164,37 @@ fn a_guides_effect_recipe_is_a_good_one() {
         assert!(read.notes.is_empty(), "{:?}", read.notes);
     }
 }
+
+/// The motions a guide shows do what it says: no foot slides, sinks or
+/// falls short. The fox is the starter, the person `insert_rig`'s.
+#[test]
+fn a_guides_motions_are_good_ones() {
+    use rbx_animation::motion::{Body, Motion};
+    use rbx_animation::Rig;
+
+    let mut dom = rbx_dom::WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let db = rbx_reflection::ReflectionDatabase::embedded();
+    let options = crate::shell::rig::RigOptions::rig_builder_block();
+    let person = crate::shell::rig::build_rig(&mut dom, &options, workspace);
+    let fox = include_str!("../../../shell/modeling/starters/fox.json");
+    let fox = crate::modeling::Model::make(rbx_modeler::Recipe::parse(fox).unwrap()).unwrap();
+    let fox = crate::modeling::create(&mut dom, &db, workspace, "Fox", &fox, None);
+
+    let (_, body) = text(call(&json!({ "name": "animate-with-poses" })));
+    let mut seen = 0;
+    for (word, model) in [("r15", person), ("fox", fox)] {
+        let rig = Rig::read(&dom, model);
+        let measured = Body::new(&rig, crate::anim_editor::motion::sizes(&dom, &rig));
+        for block in body.split(&format!("```json {word}\n")).skip(1) {
+            let block = block.split("```").next().unwrap_or_default();
+            let motion = Motion::parse(block).unwrap();
+            let made = motion.make("Guide", &measured).unwrap();
+            let bad = made.notes.iter();
+            let bad: Vec<_> = bad.filter(|n| !n.contains("stay planted")).collect();
+            assert!(bad.is_empty(), "{word}: {bad:?}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 4);
+}

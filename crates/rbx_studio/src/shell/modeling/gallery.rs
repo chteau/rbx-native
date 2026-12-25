@@ -163,7 +163,8 @@ mod tests {
     fn a_coat_of_fur_can_be_collided_with() {
         let fox = STARTERS.iter().find(|starter| starter.id == "fox").unwrap();
         let model = crate::modeling::Model::draft(Recipe::parse(fox.recipe).unwrap()).unwrap();
-        let blob = crate::modeling::collision(&model.corners);
-        assert!(!blob.is_empty() && !blob.ends_with(b"BLOCK"));
+        for (bone, blob) in crate::modeling::collision(&model.corners, &model.pieces) {
+            assert!(!blob.is_empty() && !blob.ends_with(b"BLOCK"), "{bone}");
+        }
     }
 }

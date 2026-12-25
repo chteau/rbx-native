@@ -1,6 +1,6 @@
 use super::panel::{nudged, shown, typed};
 use super::stage::{edges, face_at, fills};
-use super::tools::{Tool, FACES, SHAPES, WHOLE};
+use super::tools::{Tool, FACES, RIG, SHAPES, WHOLE};
 use super::{Modeling, Pick};
 use crate::modeling::Model;
 use glam::{DMat4, DVec3, Vec3};
@@ -117,7 +117,7 @@ fn add(modeling: &mut Modeling, tool: Tool) {
 
 #[gpui_kit::test]
 fn every_tool_makes_a_model_that_holds(cx: &mut TestAppContext) {
-    for tool in SHAPES.into_iter().chain(FACES).chain(WHOLE) {
+    for tool in SHAPES.into_iter().chain(FACES).chain(WHOLE).chain(RIG) {
         let mut modeling = empty(cx);
         add(&mut modeling, Tool::Box);
         add(&mut modeling, Tool::Ball);

@@ -34,10 +34,10 @@ fn selected_bone_color() -> [f32; 4] {
 /// One bone: where its joint is, where it points, and whether it is the
 /// joint being edited.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Bone {
-    pub(super) head: Vec3,
-    pub(super) tail: Vec3,
-    pub(super) selected: bool,
+pub(in crate::shell) struct Bone {
+    pub(in crate::shell) head: Vec3,
+    pub(in crate::shell) tail: Vec3,
+    pub(in crate::shell) selected: bool,
 }
 
 /// The bones of `rig` laid out as `world` places its parts.
@@ -77,7 +77,7 @@ pub(super) fn bones(rig: &Rig, world: &HashMap<Ref, Frame>, selected: Option<&st
 /// The line segments that draw `bones`: four edges out from the head to
 /// the waist, four on to the tail, the waist's square, and a dot on the
 /// joint.
-pub(super) fn segments(bones: &[Bone]) -> Vec<Segment> {
+pub(in crate::shell) fn segments(bones: &[Bone]) -> Vec<Segment> {
     let mut out = Vec::with_capacity(bones.len() * 13);
     for bone in bones {
         let axis = bone.tail - bone.head;

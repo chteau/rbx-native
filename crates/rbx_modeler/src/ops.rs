@@ -1,6 +1,7 @@
 //! One step done to the mesh.
 
 mod bevel;
+mod bone;
 mod copy;
 mod cover;
 mod deform;
@@ -185,6 +186,22 @@ pub(crate) fn apply(mesh: &mut Mesh, step: &Step) -> Result<Note, String> {
                 seed: *seed,
             };
             cover::cover(mesh, with, &picked, &lay)
+        }
+        Step::Bone {
+            name,
+            at,
+            parent,
+            faces,
+            cut,
+            mirror,
+        } => {
+            let ask = bone::Ask {
+                name,
+                at: at.map(DVec3::from),
+                parent: parent.as_deref(),
+                cut: *cut,
+            };
+            bone::bone(mesh, faces, &ask, *mirror)
         }
         Step::Remove { part } => {
             let gone = of_part(mesh, Some(part))?;

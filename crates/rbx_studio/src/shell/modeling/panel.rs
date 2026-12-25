@@ -45,6 +45,7 @@ pub(super) fn word_name(word: &'static str) -> &'static str {
         "taper" => t!("modeling-taper"),
         "rough" => t!("modeling-rough"),
         "paint" => t!("modeling-paint"),
+        "bone" => t!("modeling-bone"),
         "remove" => t!("modeling-remove"),
         other => other,
     }
@@ -97,6 +98,10 @@ fn shown_faces(value: Option<&Value>) -> String {
     let only = value.and_then(Value::as_object).filter(|of| of.len() == 1);
     match only.and_then(|of| of.iter().next()) {
         Some((key, of)) if key == "ids" || key == "part" => shown(Some(of)),
+        Some((key, Value::Array(names))) if key == "parts" => {
+            let names: Vec<_> = names.iter().map(|name| shown(Some(name))).collect();
+            names.join(", ")
+        }
         _ => shown(value),
     }
 }
@@ -104,6 +109,13 @@ fn shown_faces(value: Option<&Value>) -> String {
 /// [`shown_faces`] backwards.
 fn typed_faces(text: &str) -> Value {
     match typed(text) {
+        Value::String(part) if part.contains(',') => {
+            let names = part
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            serde_json::json!({ "parts": names.collect::<Vec<_>>() })
+        }
         Value::String(part) => serde_json::json!({ "part": part }),
         id @ Value::Number(_) => serde_json::json!({ "ids": [id] }),
         ids @ Value::Array(_) => serde_json::json!({ "ids": ids }),
@@ -159,6 +171,8 @@ pub(super) fn field_name(name: &'static str) -> &'static str {
         "at" => t!("modeling-field-at"),
         "turn" => t!("modeling-field-turn"),
         "mirror" => t!("modeling-field-mirror"),
+        "parent" => t!("modeling-field-parent"),
+        "cut" => t!("modeling-field-cut"),
         other => other,
     }
 }
@@ -289,8 +303,19 @@ impl Shell {
                 this.child(
                     chrome::button("modeling-use-faces", t!("modeling-use-faces"), false).on_click(
                         cx.listener(move |shell, _, _, cx| {
-                            let ids: Vec<_> = shell.modeling.faces.iter().copied().collect();
-                            let value = serde_json::json!({ "ids": ids });
+                            // Whole shapes by name, which outlives an edit
+                            // that numbers the faces anew.
+                            let value = match shell.modeling.pick {
+                                super::Pick::Faces => {
+                                    let ids = Vec::from_iter(&shell.modeling.faces);
+                                    serde_json::json!({ "ids": ids })
+                                }
+                                _ => {
+                                    let of =
+                                        rbx_modeler::Select::shapes(shell.modeling.picked_parts());
+                                    serde_json::to_value(of).unwrap_or_default()
+                                }
+                            };
                             shell.modeling_set(at, "faces", value, cx);
                         }),
                     ),
@@ -367,6 +392,7 @@ mod tests {
             (json!({ "ids": [1, 3] }), "1, 3"),
             (json!({ "ids": [4] }), "4"),
             (json!({ "part": "lid" }), "lid"),
+            (json!({ "parts": ["lid", "jaw"] }), "lid, jaw"),
             (json!({ "last": true }), r#"{"last":true}"#),
         ] {
             assert_eq!(shown_faces(Some(&value)), text);
