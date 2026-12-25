@@ -1613,19 +1613,27 @@ impl Client {
             HashSet::default()
         };
         let mut order = Vec::new();
+        if !in_scope(sdom, r, self.player) {
+            return order;
+        }
         let mut stack = vec![r];
         while let Some(at) = stack.pop() {
             let Some(source) = sdom.get(at) else {
                 continue;
             };
-            if !in_scope(sdom, at, self.player)
+            // What holds it is in scope, or it wouldn't be here: only the
+            // instance itself is left to ask about, not the way up from
+            // each of a whole place's.
+            if !in_scope_under(source, sdom.parent(at), self.player)
                 || replicates_not(sdom, at)
                 || self.streamed_out(sdom, server.db(), at, &characters)
             {
                 continue;
             }
             let mut properties = source.properties().clone();
-            properties.retain(|name, _| !face_channel(source.class(), name));
+            if source.class() == "FaceControls" {
+                properties.retain(|name, _| !face_channel(source.class(), name));
+            }
             order.push((
                 at,
                 source.class().to_owned(),
@@ -2696,15 +2704,22 @@ fn in_scope(dom: &WeakDom, r: Ref, player: Ref) -> bool {
         let Some(instance) = dom.get(at) else {
             return false;
         };
-        match dom.parent(at) {
-            None => return !SERVER_ONLY.contains(&instance.class()),
-            Some(parent) => {
-                if instance.class() == "PlayerGui" && parent != player {
-                    return false;
-                }
-                at = parent;
-            }
+        let parent = dom.parent(at);
+        if !in_scope_under(instance, parent, player) {
+            return false;
         }
+        match parent {
+            Some(parent) => at = parent,
+            None => return true,
+        }
+    }
+}
+
+/// [`in_scope`] for an instance whose `parent`, when it has one, is.
+fn in_scope_under(instance: &rbx_dom::Instance, parent: Option<Ref>, player: Ref) -> bool {
+    match parent {
+        None => !SERVER_ONLY.contains(&instance.class()),
+        Some(parent) => instance.class() != "PlayerGui" || parent == player,
     }
 }
 
@@ -2778,5 +2793,43 @@ fn keep_area(recent: &mut Vec<([f32; 3], u64)>, at: [f32; 3], until: u64) {
     match recent.iter_mut().find(|(p, _)| *p == at) {
         Some((_, kept)) => *kept = (*kept).max(until),
         None => recent.push((at, until)),
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    /// A join asks this of a whole place, going down it.
+    #[test]
+    fn what_a_client_gets_is_the_same_asked_from_the_top_or_from_each() {
+        let mut dom = WeakDom::new();
+        let players = dom.new_instance("Players", "Players", None);
+        let me = dom.new_instance("Player", "Me", Some(players));
+        let other = dom.new_instance("Player", "Other", Some(players));
+        let mut tops = vec![players];
+        for class in ["Workspace", "ServerStorage", "ServerScriptService"] {
+            tops.push(dom.new_instance(class, class, None));
+        }
+        for under in [me, other, tops[1], tops[2], tops[3]] {
+            let gui = dom.new_instance("PlayerGui", "PlayerGui", Some(under));
+            let folder = dom.new_instance("Folder", "Folder", Some(gui));
+            dom.new_instance("Part", "Part", Some(folder));
+        }
+        let mut all = tops.clone();
+        let mut down = HashSet::default();
+        let mut at = 0;
+        while let Some(&r) = all.get(at) {
+            let instance = dom.get(r).unwrap();
+            let parent = dom.parent(r);
+            if parent.is_none_or(|p| down.contains(&p)) && in_scope_under(instance, parent, me) {
+                down.insert(r);
+            }
+            all.extend(instance.children());
+            at += 1;
+        }
+        for r in all {
+            assert_eq!(in_scope(&dom, r, me), down.contains(&r), "{r:?}");
+        }
     }
 }
