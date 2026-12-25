@@ -15,8 +15,8 @@ use std::str::FromStr;
 
 pub use auto::FrameRateManager;
 pub(crate) use paced::Automatic;
-pub(crate) use table::MAX_TEXTURE_SIZE;
 pub use table::TUNED_BAND_ENDS;
+pub(crate) use table::MAX_TEXTURE_SIZE;
 
 /// A graphics quality setting: Roblox's own `Automatic`, or one of its 21
 /// discrete levels.
@@ -210,28 +210,18 @@ pub(crate) struct QualityProfile {
     /// `table::future_lights`).
     pub(crate) future_lights: bool,
     /// The lowest level alone, drawn as cheaply as this renderer can for a
-    /// GPU that cannot hold the frame rate at any other: the scene at
-    /// [`LOW_END_SCALE`] of the viewport's width and height, stretched to
-    /// fill it, with the screen GUI drawn over it at full size; a
-    /// sky-occlusion grid that edits no longer refill; no copy of the scene
-    /// behind glass and water to refract; materials from one projection,
-    /// without their normal map. See `table::LOW_END`.
+    /// GPU that cannot hold the frame rate at any other: a sky-occlusion
+    /// grid that edits no longer refill, and no copy of the scene behind
+    /// glass and water to refract. See `table::LOW_END`.
     pub(crate) low_end: bool,
-}
-
-/// The share of the viewport's width and height the low-end level draws the
-/// scene at: a quarter of the pixels to shade.
-pub(crate) const LOW_END_SCALE: f32 = 0.5;
-
-impl QualityProfile {
-    /// The share of the viewport's width and height the scene is drawn at.
-    pub(crate) fn render_scale(&self) -> f32 {
-        if self.low_end {
-            LOW_END_SCALE
-        } else {
-            1.0
-        }
-    }
+    /// Drawn with the lean shaders (see `renderer::lean`): the same lighting
+    /// and colours, with materials from one projection and no normal map.
+    /// See `table::LEAN`.
+    pub(crate) lean: bool,
+    /// The share of the viewport's width and height the scene is drawn at,
+    /// stretched to fill it with the screen GUI over it at full size. See
+    /// `table::render_scale`.
+    pub(crate) render_scale: f32,
 }
 
 /// Studio's three looks for an opaque Neon part's glow.

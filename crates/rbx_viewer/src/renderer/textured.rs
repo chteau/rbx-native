@@ -11,6 +11,7 @@ use bytemuck::{Pod, Zeroable};
 use rbx_assets::AssetRef;
 
 use super::geometry::Meshes;
+use super::lean;
 use super::mesh::Vertex;
 use super::pipeline::{self, Surface, Target, DECAL_SHADER};
 use super::slots::keyed::Keyed;
@@ -513,6 +514,15 @@ impl Textured {
         self.blended_pipeline = create(device, target, &layouts, true);
     }
 
+    /// The opaque one and the blended one, for [`Textured::use_pipelines`].
+    pub(super) fn pipelines(&self) -> [wgpu::RenderPipeline; 2] {
+        [&self.opaque_pipeline, &self.blended_pipeline].map(Clone::clone)
+    }
+
+    pub(super) fn use_pipelines(&mut self, pipelines: [wgpu::RenderPipeline; 2]) {
+        [self.opaque_pipeline, self.blended_pipeline] = pipelines;
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         !has_instances(&self.opaque) && !has_instances(&self.blended)
     }
@@ -625,6 +635,7 @@ fn create(
             blend: Some(PREMULTIPLIED),
             bias: DEPTH_BIAS,
             compare: wgpu::CompareFunction::GreaterEqual,
+            lean: Some(lean::DECALS),
             ..Surface::new("rbxview decals", DECAL_SHADER, bind_group_layouts, &buffers)
         },
     )

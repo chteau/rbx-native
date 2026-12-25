@@ -893,6 +893,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -1025,6 +1026,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut quality = QualityLevel::Automatic.profile();
         quality.gui = true;
@@ -1151,6 +1153,7 @@ mod tests {
             Target {
                 format: crate::renderer::post::HDR_FORMAT,
                 samples: 1,
+                look: crate::renderer::lean::Look::FULL,
             },
             (&screens(&dom), &[]),
             (&material_layout, &materials.bind_group),
@@ -1211,6 +1214,7 @@ mod tests {
         let target = Target {
             format: crate::renderer::post::HDR_FORMAT,
             samples: 1,
+            look: crate::renderer::lean::Look::FULL,
         };
         let mut on = QualityLevel::Automatic.profile();
         on.gui = true;

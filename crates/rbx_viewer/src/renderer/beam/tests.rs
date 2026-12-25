@@ -45,6 +45,7 @@ fn a_rebuild_follows_the_quality_toggle_it_is_given() {
     let target = Target {
         format: crate::renderer::post::HDR_FORMAT,
         samples: 1,
+        look: crate::renderer::lean::Look::FULL,
     };
     let mut on = QualityLevel::Automatic.profile();
     on.beams = true;

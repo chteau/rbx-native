@@ -396,6 +396,7 @@ impl Highlights {
         let color = Target {
             format: frame.format().remove_srgb_suffix(),
             samples: 1,
+            look: super::lean::Look::FULL,
         };
         if gpu
             .composite

@@ -329,13 +329,28 @@ fn water_ripples_at_seven_and_reflects_the_scene_from_ten() {
     assert!(profile(QualityLevel::MAX).water_reflections);
 }
 
-// The lowest level alone draws as cheaply as the renderer can: a quarter of
-// the pixels, stretched to the viewport.
+// The lowest level alone draws as cheaply as the renderer can; the two above
+// it share its shaders, and the pixels come back one step at a time.
 #[test]
-fn only_the_lowest_level_is_low_end() {
+fn the_lowest_levels_are_lean_and_drawn_small() {
     let profile = |level| QualityLevel::Level(level).profile();
     assert!(profile(1).low_end);
-    assert_eq!(profile(1).render_scale(), LOW_END_SCALE);
     assert!(!profile(2).low_end);
-    assert_eq!(profile(2).render_scale(), 1.0);
+    assert_eq!(
+        [1, 2, 3, 4].map(|l| profile(l).lean),
+        [true, true, true, false]
+    );
+    assert_eq!(
+        [1, 2, 3, 4].map(|l| profile(l).render_scale),
+        [0.5, 0.75, 1.0, 1.0]
+    );
+}
+
+// The lean shaders read no shadow map: a user whose own band ends bring the
+// shadowed band down to level 3 still gets the shadows.
+#[test]
+fn a_shadowed_band_is_never_lean() {
+    let moved = QualityLevel::Level(3).profile_in(&[1, 2, 3, 4, 5, 6, 7]);
+    assert!(moved.shadows);
+    assert!(!moved.lean);
 }
