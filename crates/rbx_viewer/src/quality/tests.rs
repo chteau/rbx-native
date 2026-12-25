@@ -19,8 +19,18 @@ fn tuned_ends_give_the_same_profile_at_every_level() {
 fn moving_an_end_moves_which_band_a_level_gets() {
     let moved = [3, 4, 6, 7, 8, 9, 15];
     let level = QualityLevel::Level(3);
-    assert_eq!(level.profile_in(&moved), QualityLevel::Level(2).profile());
-    assert_eq!(level.profile(), QualityLevel::Level(4).profile());
+    // The bands alone: how small it is drawn, and with which shaders, goes by
+    // the level itself.
+    let second = QualityProfile {
+        render_scale: 1.0,
+        ..QualityLevel::Level(2).profile()
+    };
+    let fourth = QualityProfile {
+        lean: true,
+        ..QualityLevel::Level(4).profile()
+    };
+    assert_eq!(level.profile_in(&moved), second);
+    assert_eq!(level.profile(), fourth);
     assert_ne!(level.profile_in(&moved), level.profile());
 }
 
