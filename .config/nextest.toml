@@ -1,8 +1,8 @@
-# These two hold Local Run to the wall clock, so a machine busy with the rest
+# These three hold Local Run to the wall clock, so a machine busy with the rest
 # of the suite fails them with nothing wrong. They run with nothing beside
 # them, and get another go: a real slowdown fails them all.
 [[profile.default.overrides]]
-filter = 'package(rbx_sim) and (test(=a_slow_client_frame_keeps_the_fall_on_the_wall_clock) or test(=streaming_default))'
+filter = 'package(rbx_sim) and (test(=a_slow_client_frame_keeps_the_fall_on_the_wall_clock) or test(=streaming_default) or test(=task_wait_is_one_frame_on_a_light_place))'
 threads-required = "num-test-threads"
 retries = { backoff = "fixed", count = 2, delay = "5s" }
 
@@ -12,3 +12,9 @@ retries = { backoff = "fixed", count = 2, delay = "5s" }
 filter = 'package(rbx_sim) and test(=matches_the_recorded_goldens_k)'
 threads-required = 4
 priority = 100
+
+# The other hands run several servers each, which counted as one thread kept a
+# runner of three cores several times over full.
+[[profile.default.overrides]]
+filter = 'package(rbx_sim) and test(/^matches_the_recorded_goldens_/) - test(=matches_the_recorded_goldens_k)'
+threads-required = 2
