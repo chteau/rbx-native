@@ -10,8 +10,7 @@
 
 mod role;
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use rbx_dom::{Change, Ref};
 
 pub(crate) use role::{holds_gui, Known, Role, Roles};
@@ -110,7 +109,7 @@ pub(crate) fn fold(changes: &[Change]) -> Vec<Touched> {
     let mut touched: Vec<Touched> = Vec::new();
     // Where each referent's entry sits, so a log of a thousand writes folds
     // in a thousand lookups rather than a scan per write.
-    let mut slots: HashMap<Ref, usize> = HashMap::new();
+    let mut slots: FastMap<Ref, usize> = FastMap::default();
     for change in changes {
         let moved =
             matches!(change, Change::Property { name, .. } if MOVES.contains(&name.as_str()));

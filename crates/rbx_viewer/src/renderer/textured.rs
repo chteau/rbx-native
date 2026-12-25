@@ -3,7 +3,8 @@
 
 mod meshes;
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::FastSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -45,7 +46,7 @@ fn reuse_plan(
     still_pending: &[usize],
     groups: &[Group],
 ) -> Vec<Option<usize>> {
-    let still_pending: HashSet<usize> = still_pending.iter().copied().collect();
+    let still_pending: FastSet<usize> = still_pending.iter().copied().collect();
     // `or_insert`: a key never sits in two slots (see `Decor::assemble`),
     // but were it to, the first is the one a linear search would have found.
     let mut slot_of: HashMap<&ImageKey, usize> = HashMap::new();
@@ -412,6 +413,19 @@ impl Textured {
             self.blended
                 .sync(device, face.id(), Some((key, raw, ())), |_| Some(()))
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        [self.opaque.records(), self.blended.records()].concat()
+    }
+
+    /// [`Textured::sync`] for a face that only went along with its part,
+    /// which leaves it in the batch it is in. `false` where it is in none:
+    /// its image never came, or was not asked for yet.
+    pub(super) fn moved(&mut self, face: &FaceInstance) -> bool {
+        let raw = DecalRaw::new(face);
+        self.opaque.rewrite(face.id(), raw, ()) || self.blended.rewrite(face.id(), raw, ())
     }
 
     /// Makes room for an image no face was drawn with yet, so

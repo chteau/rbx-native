@@ -9,9 +9,9 @@
 //! a new image every rebuild, and keeping them all held on to every
 //! version's texture for the rest of the session.
 
-use std::collections::{HashMap, HashSet};
-
+use crate::hash::FastSet;
 use rbx_assets::AssetRef;
+use std::collections::HashMap;
 
 use super::super::texture::Uploaded;
 use super::pipelines::Skin;
@@ -101,7 +101,7 @@ impl Images {
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         binding: Binding<'_>,
-        used: &HashSet<usize>,
+        used: &FastSet<usize>,
     ) {
         let gone: Vec<usize> = self
             .slots

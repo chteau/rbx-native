@@ -31,32 +31,52 @@ pub(in crate::scene::gui) fn billboard_canvas(size: Span) -> [f32; 2] {
     })
 }
 
-/// The pixel size of a `SurfaceGui`'s canvas: the face's stud size at
-/// `PixelsPerStud` by default, `CanvasSize` under `SizingMode.FixedSize`.
-/// Either way the canvas is stretched over the whole face, so the two only
-/// differ in how many pixels a `UDim2` offset comes to.
-///
-/// Falls back to [`DEFAULT_CANVAS`] per axis where the result is degenerate,
-/// a zero axis would ask for a texture no adapter will allocate.
+/// The pixel size of a `SurfaceGui`'s canvas, see [`Pixels::canvas`].
 pub(in crate::scene::gui) fn surface_canvas(
     properties: &rbx_dom::Properties,
     face_studs: [f32; 2],
 ) -> [f32; 2] {
-    let raw = match properties.get("SizingMode") {
-        Some(&Variant::Enum(FIXED_SIZE)) => vector2(properties, "CanvasSize"),
-        _ => {
-            let density = float(properties, "PixelsPerStud", PIXELS_PER_STUD);
-            face_studs.map(|studs| studs * density)
+    Pixels::of(properties).canvas(face_studs)
+}
+
+/// How many pixels a `SurfaceGui` asks its canvas to be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Pixels {
+    /// `CanvasSize`, under `SizingMode.FixedSize`.
+    Fixed([f32; 2]),
+    /// `PixelsPerStud` of the face, the default.
+    PerStud(f32),
+}
+
+impl Pixels {
+    pub(super) fn of(properties: &rbx_dom::Properties) -> Self {
+        match properties.get("SizingMode") {
+            Some(&Variant::Enum(FIXED_SIZE)) => Pixels::Fixed(vector2(properties, "CanvasSize")),
+            _ => Pixels::PerStud(float(properties, "PixelsPerStud", PIXELS_PER_STUD)),
         }
-    };
-    let axis = |value: f32, default: f32| match value.is_finite() && value >= 1.0 {
-        true => value.min(MAX_CANVAS).round(),
-        false => default,
-    };
-    [
-        axis(raw[0], DEFAULT_CANVAS[0]),
-        axis(raw[1], DEFAULT_CANVAS[1]),
-    ]
+    }
+
+    /// The canvas over a face of `face_studs`. It is stretched over the whole
+    /// face either way, so the two only differ in how many pixels a `UDim2`
+    /// offset comes to.
+    ///
+    /// Falls back to [`DEFAULT_CANVAS`] per axis where the result is
+    /// degenerate, a zero axis would ask for a texture no adapter will
+    /// allocate.
+    pub(super) fn canvas(self, face_studs: [f32; 2]) -> [f32; 2] {
+        let raw = match self {
+            Pixels::Fixed(size) => size,
+            Pixels::PerStud(density) => face_studs.map(|studs| studs * density),
+        };
+        let axis = |value: f32, default: f32| match value.is_finite() && value >= 1.0 {
+            true => value.min(MAX_CANVAS).round(),
+            false => default,
+        };
+        [
+            axis(raw[0], DEFAULT_CANVAS[0]),
+            axis(raw[1], DEFAULT_CANVAS[1]),
+        ]
+    }
 }
 
 /// The scale half of a `BillboardGui.Size`: its world width and height in

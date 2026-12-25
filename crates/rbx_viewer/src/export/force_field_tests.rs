@@ -1,7 +1,8 @@
 //! A ForceField: a shell whose look depends on the angle it is seen at, and
 //! a mesh whose image is a moving pattern rather than paint.
-
 use super::*;
+use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// Half-solid at most whatever its `Transparency`, as the viewport caps
 /// it; faint face-on through transmission, which a viewer's Fresnel makes
@@ -10,7 +11,7 @@ use super::*;
 fn a_force_field_is_a_shell_clear_face_on_and_lit_at_its_rim() {
     let mut dom = WeakDom::new();
     let shield = part(&mut dom, "Part", [4.0, 4.0, 4.0]);
-    let meshes = Meshes::default().with_kinds(HashMap::from([(shield, Kind::ForceField)]));
+    let meshes = Meshes::default().with_kinds(FastMap::from_iter([(shield, Kind::ForceField)]));
 
     let exported = export(&dom, &meshes, shield);
     let document = document(&exported);
@@ -70,9 +71,9 @@ fn a_force_field_meshs_pattern_is_kept_as_a_still() {
     });
     let meshes = Meshes::new(
         HashMap::from([(AssetRef::Id(42), Arc::new(mesh))]),
-        HashMap::from([(shield, image)]),
+        FastMap::from_iter([(shield, image)]),
     )
-    .with_kinds(HashMap::from([(shield, Kind::ForceField)]));
+    .with_kinds(FastMap::from_iter([(shield, Kind::ForceField)]));
 
     let exported = export(&dom, &meshes, shield);
     let maps = exported.meshes[0].maps;

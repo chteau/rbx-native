@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::{Mat4, Vec3};
 use rbx_dom::{CFrameData, Color3Data, Instance, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -43,7 +42,7 @@ fn insert(
 
 /// A place holding one part with `class` parented to it, and the placements
 /// the plan resolves the part through.
-fn place(class: &str, properties: Vec<(&str, Variant)>) -> (WeakDom, HashMap<Ref, Placement>) {
+fn place(class: &str, properties: Vec<(&str, Variant)>) -> (WeakDom, FastMap<Ref, Placement>) {
     let mut dom = WeakDom::new();
     let workspace = insert(&mut dom, 1, "Workspace", None, vec![]);
     let part = insert(
@@ -65,7 +64,7 @@ fn place(class: &str, properties: Vec<(&str, Variant)>) -> (WeakDom, HashMap<Ref
     );
     insert(&mut dom, EFFECT, class, Some(part), properties);
 
-    let placements = HashMap::from([(
+    let placements = FastMap::from_iter([(
         part,
         Placement {
             kind: ShapeKind::Box,

@@ -8,7 +8,9 @@ use rbx_dom::Ref;
 use super::{highlight, lighting, shadow, Renderer, World};
 use crate::lighting::{Lighting, LocalLight};
 use crate::load::Answered;
-use crate::scene::{Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, Scene, SpaceGui};
+use crate::scene::{
+    Bounds, Drawn, EffectKind, Part, PartId, PartSync, Resolved, ResolvedInstance, Scene, SpaceGui,
+};
 use crate::textures::{FaceId, FaceInstance};
 
 impl Renderer {
@@ -47,10 +49,13 @@ impl Renderer {
                 self.sync_box(device, part);
                 self.selection.place(referent, part.placement());
                 self.hover.place(device, referent, part.placement());
-                self.filemesh.remove(referent);
-                self.shadows.remove_mesh_caster(referent);
-                self.highlights.remove_mesh(referent);
-                self.cues.remove_mesh(referent);
+                // A box that only moved was a box before, and no mesh.
+                if !sync.moved {
+                    self.filemesh.remove(referent);
+                    self.shadows.remove_mesh_caster(referent);
+                    self.highlights.remove_mesh(referent);
+                    self.cues.remove_mesh(referent);
+                }
                 true
             }
             Drawn::Pieces { placement, pieces } => {
@@ -83,6 +88,12 @@ impl Renderer {
             }
             Drawn::Mesh { index, placement } => {
                 let instance = &resolved.instances[*index];
+                if sync.moved && instance.is_drawn() && self.move_mesh(resolved, instance) {
+                    self.selection.place(referent, *placement);
+                    self.hover.place(device, referent, *placement);
+                    return self.highlights.sync_mesh(device, resolved, instance)
+                        && self.cues.sync_mesh(device, resolved, instance);
+                }
                 self.drop_box(whole);
                 // A mesh part keeps a placement in both outline maps, its own
                 // oriented bounding box, so it still outlines on hover and
@@ -117,6 +128,28 @@ impl Renderer {
                 true
             }
         }
+    }
+
+    /// Puts a mesh that only moved where it stands now, in the batches it is
+    /// in: every limb of a crowd comes through here each frame, and what
+    /// batch it draws in was settled the last time anything else about it
+    /// changed. `false` where one of them does not have it after all.
+    fn move_mesh(&mut self, resolved: &Resolved, instance: &ResolvedInstance) -> bool {
+        (self.filemesh.moved(resolved, instance))
+            .is_some_and(|sphere| self.shadows.move_mesh_caster(instance, sphere))
+    }
+
+    /// Every opaque part, caster and decal this draws, and where.
+    #[cfg(test)]
+    pub(crate) fn drawn_records(&self) -> [Vec<String>; 5] {
+        let [meshes, shapes] = self.shadows.records();
+        [
+            self.filemesh.records(),
+            self.shaped.records(),
+            meshes,
+            shapes,
+            self.textured.records(),
+        ]
     }
 
     /// Re-uploads the vertices of `meshes`: skinned meshes `Scene::pose_skins`
@@ -211,6 +244,11 @@ impl Renderer {
         resolved: &Resolved,
     ) -> bool {
         self.textured.sync(device, reference, face, resolved)
+    }
+
+    /// See `textured::Textured::moved`.
+    pub(crate) fn move_face(&mut self, face: &FaceInstance) -> bool {
+        self.textured.moved(face)
     }
 
     /// Drops one `Decal`/`Texture`'s projection, its part stopped drawing

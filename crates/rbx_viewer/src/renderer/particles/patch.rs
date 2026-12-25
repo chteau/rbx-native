@@ -2,8 +2,7 @@
 //! static definitions under the running simulations, keeping every texture
 //! [`Particles::new`] uploaded and every particle already in the air.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 
@@ -45,7 +44,7 @@ fn carry_over(
     emitters: &[Emitter],
     slot: impl Fn(&AssetRef) -> Option<usize>,
 ) -> Vec<Live> {
-    let mut simulations: HashMap<(Ref, u8), Simulation> = previous
+    let mut simulations: FastMap<(Ref, u8), Simulation> = previous
         .into_iter()
         .map(|live| (live.emitter.id(), live.simulation))
         .collect();

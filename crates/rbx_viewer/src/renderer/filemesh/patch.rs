@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use rbx_dom::Ref;
 
+use super::super::cull::Sphere;
 use super::super::skinning::Layout;
 use super::pipelines::Skin;
 use super::vertex::{AppearanceVertex, TexturedVertex};
@@ -54,6 +55,25 @@ impl FileMeshes {
                 |_| geometry,
             )
         }
+    }
+
+    /// [`FileMeshes::sync`] for an instance that only moved since this pass
+    /// last had it, which is then in the batch it belongs in already. `None`
+    /// where neither pass holds it, otherwise its sphere where it is now.
+    pub(in crate::renderer) fn moved(
+        &mut self,
+        resolved: &Resolved,
+        instance: &ResolvedInstance,
+    ) -> Option<Sphere> {
+        let sphere = self.extents.sphere(resolved, instance);
+        if (self.opaque).rewrite(instance.referent, raw(instance), sphere) {
+            return Some(sphere);
+        }
+        let batch = *self.blended_index.get(&instance.referent)?;
+        let held =
+            (self.blended[batch].items.iter_mut()).find(|(held, ..)| *held == instance.referent)?;
+        *held = (instance.referent, center(instance), raw(instance), sphere);
+        Some(sphere)
     }
 
     /// Drops an instance the scene no longer draws at all (it turned fully

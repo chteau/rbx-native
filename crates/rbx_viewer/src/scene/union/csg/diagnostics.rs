@@ -1,9 +1,9 @@
 //! Test-only looks inside a boolean's result: its connected pieces, and why
 //! it does or does not pass `repair::is_watertight`.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::DVec3;
+use std::collections::HashMap;
 
 use super::repair::{clean, weld_t_junctions, DirectedEdge, WELD_EPSILON};
 use super::{evaluate_node, Node, Solid};
@@ -48,7 +48,7 @@ pub(in crate::scene::union) fn connected_components(solid: &Solid) -> Vec<f64> {
             }
         }
     }
-    let mut volume: HashMap<usize, f64> = HashMap::new();
+    let mut volume: FastMap<usize, f64> = FastMap::default();
     for (i, polygon) in polygons.iter().enumerate() {
         let root = find(&mut parent, i);
         let first = polygon.vertices[0];

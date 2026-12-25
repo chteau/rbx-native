@@ -34,6 +34,8 @@ mod join;
 mod join_tests;
 mod park;
 #[cfg(test)]
+mod posed_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vram_tests;

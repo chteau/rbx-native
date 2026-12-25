@@ -36,6 +36,7 @@
 //! same at `Puffiness` -1, 0.5 and 1 and `ShrinkFactor` -1, 0.5 and 1, alone
 //! on the body or over a second layer. Studio clamps both to -1..1.
 
+use crate::hash::FastMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -289,8 +290,8 @@ pub(super) fn hidden_key(referent: Ref) -> AssetRef {
 /// that has any.
 #[derive(Default)]
 pub(super) struct Wrapped {
-    pub(super) garments: HashMap<Ref, (AssetRef, Arc<rbx_mesh::SkinnedMesh>)>,
-    pub(super) hidden: HashMap<Ref, Vec<bool>>,
+    pub(super) garments: FastMap<Ref, (AssetRef, Arc<rbx_mesh::SkinnedMesh>)>,
+    pub(super) hidden: FastMap<Ref, Vec<bool>>,
 }
 
 /// Every wrapped garment's deformed mesh, by referent, for those whose cages

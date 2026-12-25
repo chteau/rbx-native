@@ -1,6 +1,7 @@
 //! Joining what landed, or what a character put on, into the scene for the
 //! parts it changes alone; [`Scene::resolve_file_meshes`] does it for all.
 
+use crate::hash::FastSet;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -29,7 +30,7 @@ impl Scene {
 
     /// The mesh parts that `assets` landing, `models` changing clothes and
     /// the patches since the last join leave to resolve again.
-    pub(crate) fn reached(&self, assets: &HashSet<&AssetRef>, models: &HashSet<Ref>) -> Reached {
+    pub(crate) fn reached(&self, assets: &HashSet<&AssetRef>, models: &FastSet<Ref>) -> Reached {
         self.file_mesh_plan.reached(assets, models, &self.owed)
     }
 
@@ -52,7 +53,7 @@ impl Scene {
         let fresh = self
             .file_mesh_plan
             .resolve_parts(&reached.parts, meshes, images);
-        let hides: HashSet<Ref> = reached
+        let hides: FastSet<Ref> = reached
             .parts
             .iter()
             .copied()
@@ -106,6 +107,7 @@ impl Scene {
                 PartSync {
                     drawn,
                     dropped: 0..0,
+                    moved: false,
                 },
             ));
         }

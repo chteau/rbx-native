@@ -8,7 +8,7 @@
 
 use glam::Vec3;
 
-use super::cull::{visible_runs, MainCull};
+use super::cull::{bridged, MainCull};
 use super::geometry::Meshes;
 use super::instance::InstanceRaw;
 use super::slots::keyed::Keyed;
@@ -26,6 +26,11 @@ pub(super) struct Shaped {
 }
 
 impl Shaped {
+    #[cfg(test)]
+    pub(super) fn records(&self) -> Vec<String> {
+        self.batches.records()
+    }
+
     pub(super) fn new(device: &wgpu::Device, parts: &[Part]) -> Self {
         let mut batches = Keyed::new("rbxview part instances");
         for kind in kinds(parts) {
@@ -43,7 +48,7 @@ impl Shaped {
 
     /// Draws every batch, skipping whatever `cull` rules out before it ever
     /// costs a draw call: each batch is split into the maximal runs of
-    /// consecutive visible instances (see `super::cull::visible_runs`) and
+    /// consecutive visible instances (see `slots::Slots::visible_runs`) and
     /// only those are drawn, in the buffer's existing order, reordering it
     /// would break the per-instance slots [`Shaped::sync`] writes into.
     ///
@@ -59,18 +64,18 @@ impl Shaped {
             let Some(mesh) = meshes.get(batch.key) else {
                 continue;
             };
-            let runs = visible_runs(batch.slots.count(), |index| {
-                let (center, radius) = batch.slots.side(index);
-                cull.visible(center, radius)
+            let slots = &batch.slots;
+            let runs = slots.visible_runs(|center, radius| cull.visible(center, radius));
+            let runs = bridged(runs, mesh.index_count(), |index| {
+                let (center, radius) = slots.side(index);
+                cull.near_enough(center, radius)
             });
             if runs.is_empty() {
                 continue;
             }
 
             pass.set_vertex_buffer(1, batch.slots.buffer().slice(..));
-            for run in runs {
-                mesh.draw_range(pass, run);
-            }
+            mesh.draw_runs(pass, runs);
         }
     }
 

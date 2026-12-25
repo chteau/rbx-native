@@ -8,13 +8,11 @@
 //! tracks a list of parts, not one: hovering a `Model` outlines every part it
 //! covers, the way a plain click selects the whole model.
 
-use std::collections::HashMap;
-
-use rbx_dom::Ref;
-
 use crate::gpu::BufferInit;
+use crate::hash::FastMap;
 use crate::pick::Selected;
 use crate::scene::Placement;
+use rbx_dom::Ref;
 
 use super::cue::{overlay_pipeline, OverlayColors};
 use super::outline::{box_edges, Vertex};
@@ -37,7 +35,7 @@ pub(super) struct Hover {
     /// second copy of what [`super::selection::Selection`] already tracks,
     /// traded for keeping the two outlines' GPU state independent rather than
     /// threading a shared placements map through both.
-    placements: HashMap<Ref, Placement>,
+    placements: FastMap<Ref, Placement>,
     /// What [`Hover::set`] last outlined, the instance(s) the hover covers,
     /// each drawn as one box (a model's aggregate bounds, a part's own), so a
     /// placement that moves under the cursor (see [`Hover::place`]) can redraw
@@ -52,7 +50,7 @@ impl Hover {
         device: &wgpu::Device,
         target: Target,
         frame_layout: &wgpu::BindGroupLayout,
-        placements: HashMap<Ref, Placement>,
+        placements: FastMap<Ref, Placement>,
     ) -> Self {
         let color = OverlayColors::default().hover;
 
@@ -203,7 +201,7 @@ mod tests {
         let inside = dom.new_instance("Part", "Part", Some(model));
         let database = rbx_reflection::ReflectionDatabase::embedded();
 
-        let mut placements = HashMap::new();
+        let mut placements = FastMap::default();
         placements.insert(Ref::new(1), placement(Mat4::IDENTITY));
         placements.insert(inside, placement(Mat4::IDENTITY));
 

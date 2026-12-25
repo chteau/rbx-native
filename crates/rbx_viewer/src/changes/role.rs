@@ -1,13 +1,12 @@
 //! What each instance is to the picture, see [`Role`], and the memory of
 //! it that outlives the instance, see [`Roles`].
 
+use crate::hash::FastMap;
 use std::cell::RefCell;
-use std::collections::HashMap;
-
-use rbx_dom::{Ref, WeakDom};
-use rbx_reflection::ReflectionDatabase;
 
 use crate::scene::{descendants, descendants_of, EffectKind};
+use rbx_dom::{Ref, WeakDom};
+use rbx_reflection::ReflectionDatabase;
 
 /// What one instance is to the picture: which of the renderer's passes an
 /// edit to it has to reach. Decided by class alone, so it can be decided
@@ -63,10 +62,12 @@ pub(crate) enum Role {
     Inert,
 }
 
+/// What [`Role::work_out`] said of each class, for one database.
+type ClassRoles = (*const ReflectionDatabase, FastMap<String, Role>);
+
 thread_local! {
-    /// What [`Role::work_out`] said of each class, per database.
-    static KNOWN: RefCell<HashMap<*const ReflectionDatabase, HashMap<String, Role>>> =
-        RefCell::default();
+    /// Next to always the one database, so a list rather than a map.
+    static KNOWN: RefCell<Vec<ClassRoles>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Role {
@@ -74,7 +75,15 @@ impl Role {
     /// frame, for the same two dozen classes: worked out once for each.
     pub(crate) fn of(database: &ReflectionDatabase, class: &str) -> Self {
         KNOWN.with_borrow_mut(|known| {
-            let known = known.entry(std::ptr::from_ref(database)).or_default();
+            let database_at = std::ptr::from_ref(database);
+            let at = match known.iter().position(|(held, _)| *held == database_at) {
+                Some(at) => at,
+                None => {
+                    known.push((database_at, FastMap::default()));
+                    known.len() - 1
+                }
+            };
+            let known = &mut known[at].1;
             if let Some(role) = known.get(class) {
                 return *role;
             }
@@ -190,7 +199,7 @@ pub(crate) struct Known {
 /// full reload.
 #[derive(Debug, Default)]
 pub(crate) struct Roles {
-    known: HashMap<Ref, Known>,
+    known: FastMap<Ref, Known>,
     /// How many of them are of the styling family, see
     /// [`Roles::any_styling`].
     styling: usize,
@@ -202,8 +211,8 @@ impl Roles {
     /// of thousands of instances, and `is_subclass_of` is a chain of hash
     /// lookups each time.
     pub(crate) fn of_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Self {
-        let mut by_class: HashMap<String, Role> = HashMap::new();
-        let mut known = HashMap::new();
+        let mut by_class: FastMap<String, Role> = FastMap::default();
+        let mut known = FastMap::default();
         let mut styling = 0;
         for referent in descendants(dom) {
             let Some(instance) = dom.get(referent) else {

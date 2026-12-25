@@ -4,7 +4,7 @@
 //! the same elements, at the same sizes, against the same images, keeps the
 //! texture it was baked into.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::Arc;
 
 use rbx_dom::Ref;
@@ -36,7 +36,7 @@ impl Baked {
 
 /// The last rebuild's bakes, by the canvas they were baked for.
 #[derive(Default)]
-pub(super) struct Kept(HashMap<Ref, (Baked, Canvas)>);
+pub(super) struct Kept(FastMap<Ref, (Baked, Canvas)>);
 
 impl Kept {
     pub(super) fn new(bakes: impl Iterator<Item = (Baked, Canvas)>) -> Kept {

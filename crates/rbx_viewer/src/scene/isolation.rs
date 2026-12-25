@@ -10,9 +10,8 @@
 //! false and the very same scene draws everything again. Only the shaded
 //! passes read the flag; the selection outline, the gizmo and the hover cue
 //! stand on [`Scene::all_placements`], which ignores it.
-
+use crate::hash::FastSet;
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 use glam::Vec3;
 use rbx_dom::{Ref, WeakDom};
@@ -32,9 +31,9 @@ pub(crate) struct Isolation {
     /// What draws is limited to these and what hangs under them; `None`
     /// leaves every instance eligible (an editor layer filter that only
     /// hides things).
-    roots: Option<HashSet<Ref>>,
+    roots: Option<FastSet<Ref>>,
     /// These and everything beneath them never draw, whatever the roots say.
-    hidden: HashSet<Ref>,
+    hidden: FastSet<Ref>,
     /// Whether this is the Animation Editor's isolation, which owns the stage
     /// floor under the rig, rather than an editor layer filter, which must
     /// leave the sun's shadow fitted to the whole place.
@@ -43,18 +42,18 @@ pub(crate) struct Isolation {
     /// landing re-resolves the file meshes (see [`Scene::resolve_file_meshes`])
     /// with no DOM in hand to walk, and the sweep after it still has to know
     /// which of the fresh instances stand under a root.
-    inside: HashSet<Ref>,
+    inside: FastSet<Ref>,
     /// The particle emitters, beams, trails and in-world GUIs that belong to
     /// the isolated roots and so still draw, see [`Scene::sweep_effects`].
-    effects: HashSet<Ref>,
+    effects: FastSet<Ref>,
 }
 
 impl Isolation {
-    pub(crate) fn roots(&self) -> Option<&HashSet<Ref>> {
+    pub(crate) fn roots(&self) -> Option<&FastSet<Ref>> {
         self.roots.as_ref()
     }
 
-    pub(crate) fn hidden(&self) -> &HashSet<Ref> {
+    pub(crate) fn hidden(&self) -> &FastSet<Ref> {
         &self.hidden
     }
 
@@ -72,7 +71,7 @@ impl Isolation {
 /// following `parent_of` up the tree. Walks up rather than down from the
 /// roots, so it costs the instance's depth and not the size of the rig.
 pub(crate) fn within(
-    roots: &HashSet<Ref>,
+    roots: &FastSet<Ref>,
     referent: Ref,
     parent_of: impl Fn(Ref) -> Option<Ref>,
 ) -> bool {
@@ -110,8 +109,8 @@ impl Scene {
                 roots: roots.map(|roots| roots.iter().copied().collect()),
                 hidden: hidden.iter().copied().collect(),
                 stage,
-                inside: HashSet::new(),
-                effects: HashSet::new(),
+                inside: FastSet::default(),
+                effects: FastSet::default(),
             };
             isolation.inside = self
                 .parts

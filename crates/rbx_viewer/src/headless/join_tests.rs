@@ -120,6 +120,9 @@ fn a_mesh_that_only_moves_stands_where_a_reload_puts_it() {
     };
     headless.apply_changes(&dom, &[write]).expect("patches");
     assert_eq!(drawn(&headless), drawn(&opened(&dom)));
+    let records =
+        |headless: &mut Headless| (headless.offscreen).with_renderer(|r, _, _| r.drawn_records());
+    assert_eq!(records(&mut headless), records(&mut opened(&dom)));
     // And a whole swap-in later on still finds it there.
     let _ = headless.loaded.resolve(&mut headless.resident);
     assert_eq!(drawn(&headless), drawn(&opened(&dom)));

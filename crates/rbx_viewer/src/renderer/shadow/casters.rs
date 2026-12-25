@@ -12,7 +12,7 @@ use super::super::cull::Extents;
 pub(super) use super::super::cull::Sphere;
 use super::super::rebuild::take_spare;
 use super::super::slots::keyed::Keyed;
-use super::super::slots::Roster;
+use super::super::slots::{Roster, Side};
 use crate::gpu::BufferInit;
 use crate::scene::{of_part, Part, PartId, Resolved, ResolvedInstance, Scene, ShapeKind};
 
@@ -146,6 +146,16 @@ pub(super) fn sync_mesh(
     })
 }
 
+/// [`sync_mesh`] for an instance that only moved, to the sphere given.
+/// `false` when no batch holds one that casts.
+pub(super) fn move_mesh(
+    batches: &mut MeshBatches,
+    instance: &ResolvedInstance,
+    sphere: Sphere,
+) -> bool {
+    !casts(instance) || batches.rewrite(instance.referent, raw(instance.model), sphere)
+}
+
 /// A mesh asset's positions and indices, uploaded on their own: the only
 /// thing a pass that draws silhouettes rather than surfaces needs of it.
 /// Shared with `renderer::highlight`, which re-draws geometry into a mask for
@@ -182,7 +192,7 @@ pub(in crate::renderer) fn geometry(
 /// from what `resolved` now holds for it, a skinned mesh's new pose. The
 /// highlight and selection masks hold the same batches and go through here
 /// too.
-pub(in crate::renderer) fn refresh<T: Pod, S: Copy>(
+pub(in crate::renderer) fn refresh<T: Pod, S: Side>(
     queue: &wgpu::Queue,
     batches: &Keyed<AssetRef, MeshGeometry, T, S>,
     resolved: &Resolved,
@@ -205,7 +215,7 @@ pub(in crate::renderer) fn refresh<T: Pod, S: Copy>(
 
 /// Uploads `meshes` again for the batches already drawing them, whose keys
 /// stand for another shape now.
-pub(in crate::renderer) fn reshape<T: Pod, S: Copy>(
+pub(in crate::renderer) fn reshape<T: Pod, S: Side>(
     device: &wgpu::Device,
     batches: &mut Keyed<AssetRef, MeshGeometry, T, S>,
     resolved: &Resolved,
@@ -221,7 +231,7 @@ pub(in crate::renderer) fn reshape<T: Pod, S: Copy>(
 
 /// Every caster batch's positions buffer, for `renderer::skinning`. The
 /// masks' batches go through here too.
-pub(in crate::renderer) fn skinning_targets<T: Pod, S: Copy>(
+pub(in crate::renderer) fn skinning_targets<T: Pod, S: Side>(
     batches: &Keyed<AssetRef, MeshGeometry, T, S>,
 ) -> impl Iterator<Item = (&AssetRef, &wgpu::Buffer, crate::renderer::skinning::Layout)> {
     batches.groups().iter().map(|group| {

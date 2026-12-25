@@ -4,15 +4,15 @@
 //! in. Until then, and for good where one never arrives, the part's box
 //! stands in, as it does in the workspace.
 
-use std::collections::{HashMap, HashSet};
+use crate::hash::FastSet;
+use std::collections::HashMap;
 use std::sync::Arc;
-
-use rbx_assets::AssetRef;
-use rbx_dom::Ref;
 
 use crate::assets::Image;
 use crate::scene::filemesh::{self, Appearance, Plan};
 use crate::scene::{Part, Resolved, ResolvedInstance};
+use rbx_assets::AssetRef;
+use rbx_dom::Ref;
 
 #[derive(Clone, Default)]
 pub(crate) struct ViewportMeshes {
@@ -38,7 +38,7 @@ pub(crate) struct ViewportMeshes {
 struct Joined {
     meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     images: HashMap<AssetRef, Arc<Image>>,
-    hidden: HashSet<Ref>,
+    hidden: FastSet<Ref>,
 }
 
 impl ViewportMeshes {

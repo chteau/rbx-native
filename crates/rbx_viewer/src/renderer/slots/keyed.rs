@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use bytemuck::Pod;
 use rbx_dom::Ref;
 
-use super::{Roster, Slots};
+use super::{Roster, Side, Slots};
 
 /// One batch: its key, whatever else drawing it needs (a file mesh's
 /// geometry; nothing for a unit shape), and its instances.
-pub(in crate::renderer) struct Group<K, G, T: Pod, S: Copy, Id = Ref> {
+pub(in crate::renderer) struct Group<K, G, T: Pod, S: Side, Id = Ref> {
     pub(in crate::renderer) key: K,
     pub(in crate::renderer) extra: G,
     pub(in crate::renderer) slots: Slots<T, S, Id>,
@@ -23,7 +23,7 @@ pub(in crate::renderer) struct Group<K, G, T: Pod, S: Copy, Id = Ref> {
 /// its last instance leaves, an empty batch draws nothing and costs one
 /// small buffer, and keeping it means group positions are stable enough to
 /// index by.
-pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Copy, Id = Ref> {
+pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Side, Id = Ref> {
     groups: Vec<Group<K, G, T, S, Id>>,
     /// Which group, and which slot in it, holds each instance's record, by
     /// whatever identifies one to this pass (see [`Roster`]'s own `Id`).
@@ -31,7 +31,7 @@ pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Copy, Id = Ref> {
     label: &'static str,
 }
 
-impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K, G, T, S, Id> {
+impl<K: PartialEq, G, T: Pod, S: Side, Id: Copy + Eq + std::hash::Hash> Keyed<K, G, T, S, Id> {
     pub(in crate::renderer) fn new(label: &'static str) -> Self {
         Keyed {
             groups: Vec::new(),
@@ -62,6 +62,25 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
 
     pub(in crate::renderer) fn groups(&self) -> &[Group<K, G, T, S, Id>] {
         &self.groups
+    }
+
+    /// Every record held, one line each, sorted: what two passes that ought
+    /// to draw the same are compared by.
+    #[cfg(test)]
+    pub(in crate::renderer) fn records(&self) -> Vec<String>
+    where
+        Id: std::fmt::Debug,
+        S: std::fmt::Debug,
+    {
+        let mut all: Vec<String> = (self.index.iter())
+            .map(|(id, &(group, offset))| {
+                let roster = &self.groups[group].slots.roster;
+                let raw = bytemuck::bytes_of(&roster.raw()[offset as usize]);
+                format!("{id:?} {:?} {raw:?}", roster.side(offset as usize))
+            })
+            .collect();
+        all.sort();
+        all
     }
 
     #[cfg(test)]
@@ -146,6 +165,16 @@ impl<K: PartialEq, G, T: Pod, S: Copy, Id: Copy + Eq + std::hash::Hash> Keyed<K,
             (None, Some(wanted)) => self.insert(device, id, wanted, extra),
             (None, None) => true,
         }
+    }
+
+    /// Rewrites the record of an instance that only moved, in the batch that
+    /// has it; `false`, with nothing written, when none does.
+    pub(in crate::renderer) fn rewrite(&mut self, id: Id, raw: T, side: S) -> bool {
+        let Some(&(position, offset)) = self.index.get(&id) else {
+            return false;
+        };
+        self.groups[position].slots.set(offset, raw, side);
+        true
     }
 
     /// Takes `id` out of whichever batch holds it; a no-op if none does.

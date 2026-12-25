@@ -1,7 +1,8 @@
 use super::*;
-use rbx_dom::{CFrameData, Instance, Vector3Data};
-
+use crate::hash::FastSet;
 use crate::scene::material::Kind;
+use rbx_dom::{CFrameData, Instance, Vector3Data};
+use std::collections::HashMap;
 
 const IDENTITY_ROTATION: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
@@ -334,7 +335,7 @@ fn resolve_hides_only_referents_whose_mesh_actually_downloaded() {
 
     assert_eq!(resolved.instances.len(), 1);
     assert_eq!(resolved.instances[0].mesh, AssetRef::Id(1));
-    assert_eq!(hidden, HashSet::from([Ref::new(1)]));
+    assert_eq!(hidden, FastSet::from_iter([Ref::new(1)]));
 }
 
 #[test]

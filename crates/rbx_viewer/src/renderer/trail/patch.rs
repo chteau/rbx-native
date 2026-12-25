@@ -2,10 +2,10 @@
 //! definitions under the running recorders, keeping every texture
 //! [`Trails::new`] uploaded and every ribbon already laid down.
 
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
+use std::collections::HashMap;
 
 use super::Trails;
 use crate::scene::{Trail, TrailRecorder};
@@ -49,7 +49,7 @@ fn carry_over(
     trails: &[Trail],
     slot: impl Fn(&AssetRef) -> usize,
 ) -> Vec<(Trail, TrailRecorder, usize)> {
-    let mut recorders: HashMap<Ref, TrailRecorder> = previous
+    let mut recorders: FastMap<Ref, TrailRecorder> = previous
         .into_iter()
         .map(|(trail, recorder, _)| (trail.referent, recorder))
         .collect();

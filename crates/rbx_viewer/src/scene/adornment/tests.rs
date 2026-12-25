@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use crate::hash::FastMap;
 use glam::Vec3;
 use rbx_dom::{Axes, CFrameData, Color3Data, Faces, Instance, Variant, Vector3Data, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -47,7 +46,7 @@ fn place(
     class: &str,
     properties: Vec<(&str, Variant)>,
     adornee: bool,
-) -> (WeakDom, HashMap<Ref, Placement>) {
+) -> (WeakDom, FastMap<Ref, Placement>) {
     let mut dom = WeakDom::new();
     let workspace = insert(&mut dom, WORKSPACE, "Workspace", None, vec![]);
     let part = insert(
@@ -73,7 +72,7 @@ fn place(
     }
     insert(&mut dom, ADORNMENT, class, Some(workspace), properties);
 
-    let placements = HashMap::from([(
+    let placements = FastMap::from_iter([(
         part,
         Placement {
             kind: ShapeKind::Box,
@@ -473,7 +472,7 @@ fn a_container_adornee_takes_the_box_around_its_parts() {
         Some(workspace),
         vec![("Adornee", Variant::Ref(model))],
     );
-    let placements = HashMap::from([
+    let placements = FastMap::from_iter([
         (
             first,
             Placement {

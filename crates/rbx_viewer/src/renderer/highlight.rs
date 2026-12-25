@@ -21,7 +21,7 @@
 mod batches;
 mod pipelines;
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Range;
 
 use rbx_assets::AssetRef;
@@ -60,11 +60,13 @@ type MeshBatches = Keyed<AssetRef, MeshGeometry, MaskInstance, Claim>;
 /// is allowed to show on.
 type Claim = (u32, DepthMode);
 
+impl super::slots::Side for Claim {}
+
 /// Every `Highlight` in the scene, as the two passes that draw them need it.
 pub(super) struct Highlights {
     /// The highlight covering each referent. Empty in a place with no
     /// highlights at all, which is what makes the whole pass free there.
-    claims: HashMap<Ref, Claim>,
+    claims: FastMap<Ref, Claim>,
     shapes: ShapeBatches,
     meshes: MeshBatches,
     /// One [`Paint`] per highlight, at the index the mask names.
@@ -151,7 +153,7 @@ impl Highlights {
         scene: Source<'_>,
     ) -> Self {
         let mut pass = Highlights {
-            claims: HashMap::new(),
+            claims: FastMap::default(),
             shapes: Keyed::new("rbxview highlight shapes"),
             meshes: Keyed::new("rbxview highlight meshes"),
             paints: device.create_buffer(&wgpu::BufferDescriptor {
@@ -208,7 +210,11 @@ impl Highlights {
     /// is never in these batches to begin with, so this is a no-op for all
     /// but a handful of the edits a drag reports.
     pub(super) fn sync_part(&mut self, device: &wgpu::Device, part: &Part) {
-        // A part no highlight claims is in no batch, now or after.
+        // A part no highlight claims is in no batch, now or after, and in
+        // most places none is claimed at all.
+        if self.claims.is_empty() {
+            return;
+        }
         if self.claims.contains_key(&part.referent()) {
             self.runs = None;
         }
@@ -249,6 +255,9 @@ impl Highlights {
         resolved: &Resolved,
         instance: &ResolvedInstance,
     ) -> bool {
+        if self.claims.is_empty() {
+            return true;
+        }
         if self.claims.contains_key(&instance.referent) {
             self.runs = None;
         }
