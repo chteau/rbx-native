@@ -67,7 +67,7 @@ mod tests {
             .unwrap();
         let source = PluginSource {
             name: "My copy".into(),
-            body: SourceBody::Model(dom),
+            body: SourceBody::Model(Box::new(dom)),
             origin: Origin::Roblox {
                 path: "My copy.rbxm".into(),
             },

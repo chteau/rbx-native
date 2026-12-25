@@ -113,9 +113,9 @@ pub type IterMut<'a> = std::iter::Map<
 /// few dozen are a handful of comparisons.
 #[inline]
 fn position(tags: &[u32], wanted: u32) -> Option<usize> {
-    let mut eights = tags.chunks_exact(8);
+    let (eights, _) = tags.as_chunks::<8>();
     let mut before = 0;
-    for eight in &mut eights {
+    for eight in eights {
         if eight.iter().fold(false, |any, &tag| any | (tag == wanted)) {
             break;
         }
@@ -407,7 +407,9 @@ mod tests {
         let base = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         for len in 0..base.len() {
             let name = &base[..len];
-            assert!(same(name, &name.to_owned()));
+            // The same text somewhere else in memory.
+            let elsewhere = String::from(name);
+            assert!(same(name, &elsewhere));
             assert!(!same(name, &base[..len + 1]));
             for at in 0..len {
                 let mut other = name.to_owned();

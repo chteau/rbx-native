@@ -434,7 +434,7 @@ impl Shell {
                 Event::Paused(pause) => self.on_debug_pause(pause, cx),
                 Event::Inspected(inspection) => self.on_inspected(inspection),
                 Event::Finished(finished) => {
-                    self.finish_debugging(finished, cx);
+                    self.finish_debugging(*finished, cx);
                     cx.notify();
                     return false;
                 }

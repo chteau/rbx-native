@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(plan.faces.iter().count(), 2);
         // The tiled one covers 8/4 = 2 tiles per axis, the stretched one covers 1.
         assert_eq!(
-            plan.faces.iter().nth(0).unwrap().face.projection.uv_scale,
+            plan.faces.iter().next().unwrap().face.projection.uv_scale,
             [2.0, 2.0]
         );
         assert_eq!(
@@ -392,7 +392,7 @@ mod tests {
     fn an_instance_carries_its_part_own_shape_and_model_matrix() {
         let dom = dom_with([2.0, 6.0, 2.0], &[("Decal", "rbxassetid://5", 1, None)]);
 
-        let face = planned(&dom).faces.iter().nth(0).unwrap().face;
+        let face = planned(&dom).faces.iter().next().unwrap().face;
 
         // Face 1 is Top, and the model matrix is the one the part is drawn with:
         // the unit mesh scaled to 2x6x2 at the origin.
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn faces_re_derives_the_same_decal_against_a_patched_placement() {
         let dom = dom_with([2.0, 6.0, 2.0], &[("Decal", "rbxassetid://5", 1, None)]);
-        let original = planned(&dom).faces.iter().nth(0).unwrap().face;
+        let original = planned(&dom).faces.iter().next().unwrap().face;
 
         let moved = Placement {
             kind: ShapeKind::Box,

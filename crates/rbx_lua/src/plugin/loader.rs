@@ -59,12 +59,16 @@ pub fn read_source(path: &Path) -> Result<PluginSource, String> {
         ),
         "rbxm" => {
             let bytes = std::fs::read(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
-            SourceBody::Model(rbx_binary::deserialize(&bytes).map_err(|e| format!("{shown}: {e}"))?)
+            SourceBody::Model(Box::new(
+                rbx_binary::deserialize(&bytes).map_err(|e| format!("{shown}: {e}"))?,
+            ))
         }
         "rbxmx" => {
             let text =
                 std::fs::read_to_string(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
-            SourceBody::Model(rbx_xml::deserialize(&text).map_err(|e| format!("{shown}: {e}"))?)
+            SourceBody::Model(Box::new(
+                rbx_xml::deserialize(&text).map_err(|e| format!("{shown}: {e}"))?,
+            ))
         }
         _ => {
             return Err(format!(

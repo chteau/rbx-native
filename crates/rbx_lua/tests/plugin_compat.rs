@@ -185,7 +185,7 @@ fn model_plugin(tag: &str, scripts: &[(&str, &str, &str)]) -> (Host, Vec<String>
     let (mut h, _) = run(tag, "");
     h.host.add(PluginSource {
         name: "Model".to_string(),
-        body: SourceBody::Model(model),
+        body: SourceBody::Model(Box::new(model)),
         origin: Origin::Roblox {
             path: PathBuf::from("Model.rbxm"),
         },
