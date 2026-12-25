@@ -77,6 +77,19 @@ pub(crate) fn of_part(part: &Part) -> Bounds {
 /// [`of_part`] without needing a whole [`Part`], what a caller holding only a
 /// model matrix (a shadow caster's patched transform, say) can still use.
 pub(crate) fn of_transform(transform: Mat4) -> Bounds {
+    let half = [transform.x_axis, transform.y_axis, transform.z_axis]
+        .map(|axis| (axis.truncate() * 0.5).abs());
+    let centre = transform.w_axis.truncate();
+    // The corner furthest along each axis takes every term with the same
+    // sign, and rounding keeps the order of what it rounds: summed in the
+    // order a corner is, this is the corners' own answer to the last bit.
+    let bounds = Bounds {
+        min: -half[0] - half[1] - half[2] + centre,
+        max: half[0] + half[1] + half[2] + centre,
+    };
+    if bounds.min.is_finite() && bounds.max.is_finite() {
+        return bounds;
+    }
     unit_cube_corners(transform)
         .fold(None, grow)
         .expect("a unit cube always has eight corners")
@@ -128,5 +141,26 @@ pub(crate) mod tests_support {
 
     pub(crate) fn bounds_from(min: Vec3, max: Vec3) -> Bounds {
         Bounds { min, max }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The short sum has to be the corners' own extent to the last bit: a
+    // cull test or a shadow fit off by one of them is another picture.
+    #[test]
+    fn a_boxs_extent_is_exactly_that_of_its_corners() {
+        for step in 0..500 {
+            let t = step as f32;
+            let transform = Mat4::from_scale_rotation_translation(
+                Vec3::new(0.3 + t * 0.07, 11.0 / (t + 1.0), 4.1),
+                glam::Quat::from_euler(glam::EulerRot::XYZ, t * 0.37, t * 1.3, t * 0.11),
+                Vec3::new(t * 91.7, -t * 0.013, 1e4 / (t + 3.0)),
+            );
+            let corners = unit_cube_corners(transform).fold(None, grow).unwrap();
+            assert_eq!(of_transform(transform), corners, "{transform}");
+        }
     }
 }
