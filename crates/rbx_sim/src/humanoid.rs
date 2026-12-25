@@ -4,12 +4,13 @@
 //! Humanoid goldens recorded on a real server; numbers are cited where
 //! they're used.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rbx_dom::{CFrameData, Change, Ref, Variant, Vector3Data, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::physics::{Drive, DriveMode, SwimDrive, World};
 

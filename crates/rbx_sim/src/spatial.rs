@@ -10,7 +10,7 @@ use rapier3d::parry::partitioning::{Bvh, BvhBuildStrategy, BvhNode};
 use rapier3d::parry::query::{cast_shapes, intersection_test, Ray, ShapeCastOptions};
 use rapier3d::parry::shape::Shape;
 use rapier3d::prelude::*;
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use rbx_dom::{Change, Instance, Ref, Variant, WeakDom};
 use rbx_lua::server::{CollisionGroups, QueryFilter, QueryHit, QueryShape};
@@ -659,7 +659,7 @@ mod tests {
 
     fn filter() -> QueryFilter {
         QueryFilter {
-            parts: HashSet::new(),
+            parts: HashSet::default(),
             under: Default::default(),
             include: false,
             respect_can_collide: false,
@@ -802,9 +802,9 @@ mod tests {
             for _ in 0..roll(4) {
                 dom.remove(parts.swap_remove(roll(parts.len() as u32) as usize));
             }
-            kept.refresh(&dom, db, HashSet::new());
+            kept.refresh(&dom, db, HashSet::default());
             let mut new = Spatial::default();
-            new.refresh(&dom, db, HashSet::new());
+            new.refresh(&dom, db, HashSet::default());
             for _ in 0..20 {
                 let from = [0; 3].map(|_| f64::from(roll(800)) / 10.0 - 40.0);
                 let way = [0; 3].map(|_| f64::from(roll(800)) / 5.0 - 80.0);

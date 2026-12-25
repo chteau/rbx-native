@@ -4,12 +4,12 @@
 //! (HumanoidStand, HumanoidSensor, HumanoidWalk, HumanoidWalkScale,
 //! HumanoidTurn, HumanoidJump, HumanoidJumpScale, HumanoidClimb).
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use rbx_dom::Ref;
+use rustc_hash::FxHashSet as HashSet;
 
 use super::World;
 

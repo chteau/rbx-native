@@ -1,10 +1,10 @@
 //! A client's streaming units kept from one look to the next.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use rbx_dom::{Change, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet, FxHashSet as HashSet};
 
 use super::grid::Grid;
 use super::{

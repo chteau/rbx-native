@@ -7,11 +7,10 @@
 //! the parts only it has; everything else moves where the server says.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashMap as HashMap, FxHashSet as HashSet};
 
 /// Roblox's error for the ownership API on an anchored assembly.
 pub(crate) const ANCHORED: &str =

@@ -26,14 +26,12 @@
 
 pub mod snapshot;
 
-use std::collections::{HashMap, HashSet};
-
 /// Where an instance keeps its attributes.
 const ATTRIBUTES_SERIALIZE: &str = "AttributesSerialize";
 
 use rbx_dom::{Change, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, Outgoing, Packet, To, Wire};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet, FxHashSet as HashSet};
 
 use crate::animation::TrackOp;
 use crate::humanoid::State;
@@ -444,11 +442,11 @@ impl Session {
             kicked: Vec::new(),
             left: Vec::new(),
             relayed: Vec::new(),
-            moving: HashSet::new(),
+            moving: HashSet::default(),
             fetcher: None,
             avatars: None,
             services: None,
-            arriving: std::collections::HashMap::new(),
+            arriving: std::collections::HashMap::default(),
             script_timeout: None,
             warming: None,
             network: Network::default(),
@@ -780,7 +778,7 @@ impl Session {
         }
         let stream = settings.map(|settings| Stream {
             settings,
-            have: HashSet::new(),
+            have: HashSet::default(),
             requests: Vec::new(),
             due: 0,
             started: false,
@@ -801,16 +799,16 @@ impl Session {
             up: Pipe::new(2 * index as u64 + 2),
             carry_down: Vec::new(),
             carry_up: Vec::new(),
-            newest_down: HashMap::new(),
-            newest_up: HashMap::new(),
+            newest_down: HashMap::default(),
+            newest_up: HashMap::default(),
             burst: (0, 0),
             meters: Default::default(),
-            moving: HashSet::new(),
+            moving: HashSet::default(),
             overruled: Vec::new(),
             stream,
             inputs: Default::default(),
             predicts: Vec::new(),
-            server_attributes: HashMap::new(),
+            server_attributes: HashMap::default(),
         });
         Ok(index)
     }
@@ -1006,7 +1004,7 @@ impl Session {
                 let owned = server.ownership_mut().owned_by(client.player);
                 // Paused, the client stops simulating its character.
                 let paused = client.stream.as_ref().is_some_and(|s| s.paused);
-                client.sim.ownership_mut().owned = if paused { HashSet::new() } else { owned };
+                client.sim.ownership_mut().owned = if paused { HashSet::default() } else { owned };
             }
             client.sim.sync_collision_groups(server);
             let mut unreliable = Vec::new();
@@ -1234,7 +1232,7 @@ impl Session {
     /// Keeps the last few argument lists each remote reaches the server
     /// with, for [`Session::remote_args`].
     pub fn keep_remote_args(&mut self) {
-        self.remote_args.get_or_insert_with(HashMap::new);
+        self.remote_args.get_or_insert_with(HashMap::default);
     }
 
     /// What clients fired `remote` with lately, newest last (empty unless
@@ -1612,7 +1610,7 @@ impl Client {
         let characters = if self.stream.is_some() {
             streaming::characters(sdom)
         } else {
-            HashSet::new()
+            HashSet::default()
         };
         let mut order = Vec::new();
         let mut stack = vec![r];
@@ -2616,7 +2614,7 @@ fn network_items(dom: &mut WeakDom) {
 /// sees the rename arrive after the value, and its player list sorts those
 /// by name.
 fn renamed_stats(dom: &WeakDom, stream: &[(u64, Change)]) -> Vec<Ref> {
-    let mut parented: HashSet<Ref> = HashSet::new();
+    let mut parented: HashSet<Ref> = HashSet::default();
     let mut renamed = Vec::new();
     for (_, change) in stream {
         match change {
@@ -2655,7 +2653,7 @@ fn renamed_stats(dom: &WeakDom, stream: &[(u64, Change)]) -> Vec<Ref> {
 /// then the unreliable ones.
 fn frame_ops(stream: Vec<(u64, Change)>, packets: Vec<Outgoing>) -> Vec<Op> {
     let mut ops = Vec::new();
-    let mut seen: HashSet<(Ref, String)> = HashSet::new();
+    let mut seen: HashSet<(Ref, String)> = HashSet::default();
     let (reliable, unreliable): (Vec<_>, Vec<_>) = packets.into_iter().partition(|o| {
         !matches!(
             o.packet,

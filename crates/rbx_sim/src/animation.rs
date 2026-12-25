@@ -7,7 +7,6 @@
 //! and `DidLoop` together and keeps posing its last frame.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use rbx_assets::AssetFetcher;
 use rbx_dom::{CFrameData, Content, Ref, Variant, WeakDom};
 use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::humanoid::{inverse, mul, reference, set};
 
