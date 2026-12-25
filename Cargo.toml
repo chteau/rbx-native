@@ -81,8 +81,10 @@ unicode-linebreak = { opt-level = 3 }
 # work on. The tests simulate minutes of play, most of the suite's time when
 # these were unoptimised. The dependencies rarely rebuild; the workspace's own
 # crates stay at 1, most of the speed for little of level 3's rebuild time.
-rapier3d-f64 = { opt-level = 3 }
-parry3d-f64 = { opt-level = 3 }
+# Rapier goes without its debug assertions, which walk every body and contact of the world each substep and
+# were two thirds of its time there.
+rapier3d-f64 = { opt-level = 3, debug-assertions = false }
+parry3d-f64 = { opt-level = 3, debug-assertions = false }
 glamx = { opt-level = 3 }
 simba = { opt-level = 3 }
 nalgebra = { opt-level = 3 }
