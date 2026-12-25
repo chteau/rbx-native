@@ -16,7 +16,7 @@ use std::str::FromStr;
 pub use auto::FrameRateManager;
 pub(crate) use paced::Automatic;
 pub use table::TUNED_BAND_ENDS;
-pub(crate) use table::MAX_TEXTURE_SIZE;
+pub(crate) use table::{LEAN, MAX_TEXTURE_SIZE};
 
 /// A graphics quality setting: Roblox's own `Automatic`, or one of its 21
 /// discrete levels.
