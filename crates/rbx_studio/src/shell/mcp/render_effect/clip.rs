@@ -143,6 +143,7 @@ mod tests {
                     frames += 1;
                 }
                 News::Done(lines) => break lines,
+                News::Failed(err) if crate::shell::mcp::no_gpu(&err) => return,
                 News::Failed(err) => panic!("{err}"),
             }
         };

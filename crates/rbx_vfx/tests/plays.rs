@@ -24,6 +24,8 @@ fn play(effect: &Effect, code: &str, seconds: f64) -> Vec<String> {
     };
     compile::write(&effect, &mut dom, Some(storage));
     let mut session = Session::new(dom).unwrap();
+    // No downloads: whether one answers, and when, is not what is tested.
+    session.set_fetcher(std::sync::Arc::new(rbx_assets::MemoryFetcher::new()));
     session.set_stepped_clock(1);
     session.start();
     session.join("Player1", 1, None).unwrap();
@@ -50,7 +52,10 @@ fn play(effect: &Effect, code: &str, seconds: f64) -> Vec<String> {
                 "{}: {line}",
                 effect.layers[0].name
             );
-            lines.push(line.to_string());
+            // The character's own idle, not the effect's.
+            if !line.starts_with("Failed to load animation") {
+                lines.push(line.to_string());
+            }
         }
     }
     lines

@@ -13,4 +13,5 @@ serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]
 # The generated script is only right if a game can run it.
+rbx_assets = { path = "../rbx_assets" }
 rbx_sim = { path = "../rbx_sim" }

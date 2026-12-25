@@ -1,6 +1,7 @@
 use rbx_dom::Instance;
 
 use super::*;
+use crate::shell::mcp::no_gpu;
 
 /// Only what a player needs to stand.
 fn bare_place() -> WeakDom {
@@ -25,15 +26,19 @@ fn shot(code: &str, times: &[f32]) -> EffectShot {
     }
 }
 
-fn film_it(shot: &EffectShot) -> (String, RgbaImage) {
-    let answer = run(stage(&bare_place(), shot.empty), shot).expect("render_effect to succeed");
+/// `None` on a machine that can't draw at all, as CI's Linux runners.
+fn film_it(shot: &EffectShot) -> Option<(String, RgbaImage)> {
+    let answer = match run(stage(&bare_place(), shot.empty), shot) {
+        Err(err) if no_gpu(&err) => return None,
+        answer => answer.expect("render_effect to succeed"),
+    };
     let text = answer[0]["text"].as_str().unwrap().to_owned();
     let data = answer[1]["data"].as_str().unwrap();
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .unwrap();
-    (text, image::load_from_memory(&bytes).unwrap().to_rgba8())
+    Some((text, image::load_from_memory(&bytes).unwrap().to_rgba8()))
 }
 
 /// How bright the middle of the picture at `column` is.
@@ -58,7 +63,9 @@ fn a_picture_shows_the_moment_it_was_asked_for() {
         p.Color = Color3.new(1, 1, 1)
         warn("turned")
     "#;
-    let (text, sheet) = film_it(&shot(code, &[0.2, 0.8]));
+    let Some((text, sheet)) = film_it(&shot(code, &[0.2, 0.8])) else {
+        return;
+    };
     assert!(text.contains("0.20 s, 0.80 s"), "{text}");
     assert!(text.contains("started true"), "{text}");
     assert!(text.contains("warning: turned"), "{text}");
@@ -76,9 +83,13 @@ fn every_clock_a_script_reads_keeps_the_pictures_time() {
         print(string.format("%.1f %.1f %.1f", os.clock() - clock, tick() - wall, time() - game_time))
         print("drew", math.random(1, 1000000))
     "#;
-    let (text, _) = film_it(&shot(code, &[1.7]));
+    let Some((text, _)) = film_it(&shot(code, &[1.7])) else {
+        return;
+    };
     assert!(text.contains("1.5 1.5 1.5"), "{text}");
-    let (again, _) = film_it(&shot(code, &[1.7]));
+    let Some((again, _)) = film_it(&shot(code, &[1.7])) else {
+        return;
+    };
     assert_eq!(text, again);
 }
 
@@ -98,8 +109,12 @@ fn the_same_burst_gives_the_same_picture() {
         e:Emit(20)
     "#;
     let shot = shot(code, &[0.4, 2.0]);
-    let (_, first) = film_it(&shot);
-    let (_, again) = film_it(&shot);
+    let Some((_, first)) = film_it(&shot) else {
+        return;
+    };
+    let Some((_, again)) = film_it(&shot) else {
+        return;
+    };
     let far = first
         .pixels()
         .zip(again.pixels())
@@ -110,7 +125,9 @@ fn the_same_burst_gives_the_same_picture() {
 
 #[test]
 fn a_script_that_fails_says_so() {
-    let (text, _) = film_it(&shot("error('no such spell')", &[0.1]));
+    let Some((text, _)) = film_it(&shot("error('no such spell')", &[0.1])) else {
+        return;
+    };
     assert!(text.contains("no such spell"), "{text}");
 }
 

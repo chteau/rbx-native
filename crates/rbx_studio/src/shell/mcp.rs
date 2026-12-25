@@ -34,6 +34,17 @@ mod ui_check;
 
 pub(super) use jobs::Jobs;
 
+/// Whether `err` is this machine having nothing to draw on, software
+/// included: a test about a picture has nothing to look at there.
+#[cfg(test)]
+fn no_gpu(err: &str) -> bool {
+    let none = err.contains("no GPU adapter");
+    if none {
+        eprintln!("skipped: {err}");
+    }
+    none
+}
+
 /// How long a client waits at most for the next drain: short enough that a
 /// chain of tool calls does not crawl, long enough to cost nothing idle.
 const POLL_INTERVAL: Duration = Duration::from_millis(30);

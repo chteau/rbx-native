@@ -46,7 +46,10 @@ fn a_stored_model_stands_alone_in_the_copy() {
 fn six_sides_come_back_with_the_size() {
     let (dom, model) = place();
     let (copy, centre, size) = alone(&dom, model).unwrap();
-    let answer = run(&copy, model, "ServerStorage.Crate", centre, size).unwrap();
+    let answer = match run(&copy, model, "ServerStorage.Crate", centre, size) {
+        Err(err) if crate::shell::mcp::no_gpu(&err) => return,
+        answer => answer.unwrap(),
+    };
     let text = answer[0]["text"].as_str().unwrap();
     assert!(text.contains("4.00 x 2.00 x 6.00 studs"), "{text}");
     assert_eq!(answer[1]["type"], "image");
