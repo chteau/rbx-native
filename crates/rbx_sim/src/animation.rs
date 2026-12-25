@@ -110,8 +110,20 @@ struct JointsUnder {
     found: RefCell<Found>,
 }
 
-/// The joints found under a model, by model and whether welds count.
-type Found = HashMap<(Ref, bool), Rc<[Ref]>>;
+/// The joints found under a model: those a track poses, and with the welds.
+type Found = HashMap<Ref, [Rc<[Ref]>; 2]>;
+
+const POSED: &[&str] = &["Motor6D", "AnimationConstraint"];
+const HOLDING: &[&str] = &[
+    "Motor6D",
+    "AnimationConstraint",
+    "Weld",
+    "ManualWeld",
+    "Snap",
+    "Glue",
+    "Motor",
+    "RigidConstraint",
+];
 
 impl JointsUnder {
     /// The Motor6Ds and `AnimationConstraint`s under `model`, or with
@@ -122,23 +134,16 @@ impl JointsUnder {
             self.at.set(Some(dom.tree_version()));
         }
         let mut found = self.found.borrow_mut();
-        let joints = found.entry((model, welds)).or_insert_with(|| {
-            let classes: &[&str] = match welds {
-                true => &[
-                    "Motor6D",
-                    "AnimationConstraint",
-                    "Weld",
-                    "ManualWeld",
-                    "Snap",
-                    "Glue",
-                    "Motor",
-                    "RigidConstraint",
-                ],
-                false => &["Motor6D", "AnimationConstraint"],
-            };
-            of_classes(dom, model, classes).into()
+        // One walk for both: a frame that asks for the one asks for the
+        // other, and a game that spawns things makes it every frame.
+        let both = found.entry(model).or_insert_with(|| {
+            let all = of_classes(dom, model, HOLDING);
+            let posed = (all.iter().copied())
+                .filter(|j| dom.get(*j).is_some_and(|i| POSED.contains(&i.class())))
+                .collect();
+            [posed, all.into()]
         });
-        Rc::clone(joints)
+        Rc::clone(&both[usize::from(welds)])
     }
 }
 
@@ -928,35 +933,43 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
                 ) {
                     return None;
                 }
-                let frame = |at: Ref, key: &str| match dom.get(at)?.properties().get(key) {
+                // A crowd has thousands of joints: each is looked up once.
+                let get = |key: &str| match instance.properties().get(key) {
+                    Some(Variant::CFrame(c)) => Some(*c),
+                    _ => None,
+                };
+                let end = |key: &str| match instance.properties().get(key) {
+                    Some(Variant::Ref(r)) if dom.get(*r).is_some() => Some(*r),
+                    _ => None,
+                };
+                let frame = |at: Ref| match dom.get(at)?.properties().get("CFrame") {
                     Some(Variant::CFrame(c)) => Some(*c),
                     _ => None,
                 };
                 // A drive's parts are where physics puts them.
                 let animated = instance.class() == "AnimationConstraint";
-                let kinematic = instance.properties().get("IsKinematic");
-                if animated && !matches!(kinematic, Some(Variant::Bool(true))) {
+                let kinematic = || instance.properties().get("IsKinematic");
+                if animated && !matches!(kinematic(), Some(Variant::Bool(true))) {
                     return None;
                 }
                 // `Humanoid:AddAccessory`'s RigidConstraint holds its
                 // attachments' parts with the attachments together, an
                 // upgraded rig's joint a `Transform` apart.
                 if animated || instance.class() == "RigidConstraint" {
-                    let a0 = reference(dom, j, "Attachment0")?;
-                    let a1 = reference(dom, j, "Attachment1")?;
+                    let a0 = end("Attachment0")?;
+                    let a1 = end("Attachment1")?;
                     let (p0, p1) = (dom.parent(a0)?, dom.parent(a1)?);
-                    let c0 = frame(a0, "CFrame").unwrap_or(IDENTITY);
-                    let c1 = frame(a1, "CFrame").unwrap_or(IDENTITY);
+                    let c0 = frame(a0).unwrap_or(IDENTITY);
+                    let c1 = frame(a1).unwrap_or(IDENTITY);
                     let t = match animated {
-                        true => frame(j, "Transform").unwrap_or(IDENTITY),
+                        true => get("Transform").unwrap_or(IDENTITY),
                         false => IDENTITY,
                     };
                     let offset = mul(&mul(&c0, &t), &inverse(&c1));
                     return Some((p0, p1, offset, animated));
                 }
-                let p0 = reference(dom, j, "Part0")?;
-                let p1 = reference(dom, j, "Part1")?;
-                let get = |key: &str| frame(j, key);
+                let p0 = end("Part0")?;
+                let p1 = end("Part1")?;
                 let motor = instance.class() == "Motor6D";
                 let c0 = get("C0").unwrap_or(IDENTITY);
                 let c1 = get("C1").unwrap_or(IDENTITY);
@@ -977,12 +990,9 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
         frontier.dedup();
         let mut done: HashSet<Ref> = frontier.iter().copied().collect();
         while let Some(at) = frontier.pop() {
-            let Some(Variant::CFrame(base)) = dom
-                .get(at)
-                .and_then(|i| i.properties().get("CFrame"))
-                .cloned()
-            else {
-                continue;
+            let base = match dom.get(at).and_then(|i| i.properties().get("CFrame")) {
+                Some(Variant::CFrame(base)) => *base,
+                _ => continue,
             };
             for (p0, p1, offset, _) in &joints {
                 let (next, frame) = if *p0 == at {
@@ -996,9 +1006,7 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
                     continue;
                 }
                 if let Some(i) = dom.get_mut(next) {
-                    let old = i
-                        .properties_mut()
-                        .insert("CFrame".into(), Variant::CFrame(frame));
+                    let old = i.properties_mut().set("CFrame", Variant::CFrame(frame));
                     if old != Some(Variant::CFrame(frame)) {
                         posed.push(next);
                     }
@@ -1008,6 +1016,73 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
         }
     }
     posed
+}
+
+#[cfg(test)]
+mod joint_tests {
+    use super::*;
+
+    #[test]
+    fn one_walk_finds_what_a_walk_for_each_would_until_the_tree_changes() {
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Rig", None);
+        for class in HOLDING.iter().chain(&["Part", "WeldConstraint", "Motor6D"]) {
+            let part = dom.new_instance("Part", "Part", Some(model));
+            dom.new_instance(class, class, Some(part));
+        }
+        let joints = JointsUnder::default();
+        for _ in 0..2 {
+            for (welds, classes) in [(true, HOLDING), (false, POSED)] {
+                let found = joints.under(&dom, model, welds);
+                assert_eq!(*found, *of_classes(&dom, model, classes));
+            }
+            dom.new_instance("Motor6D", "Neck", Some(model));
+        }
+    }
+
+    /// `Part1 = Part0 * C0 * Transform * C1⁻¹`, down a chain, whichever
+    /// joint is listed first.
+    #[test]
+    fn limbs_hang_from_the_part_no_motor_moves() {
+        let mut dom = WeakDom::new();
+        let world = dom.new_instance("Workspace", "Workspace", None);
+        let model = dom.new_instance("Model", "Rig", Some(world));
+        let at = |x: f32| {
+            let mut frame = IDENTITY;
+            frame.position.x = x;
+            Variant::CFrame(frame)
+        };
+        let part = |dom: &mut WeakDom, x: f32| {
+            let part = dom.new_instance("Part", "Part", Some(model));
+            let _ = dom.set_property(part, "CFrame", at(x));
+            part
+        };
+        let (root, arm, hand) = (
+            part(&mut dom, 1.0),
+            part(&mut dom, 0.0),
+            part(&mut dom, 0.0),
+        );
+        let mut animations = Animations::default();
+        for (p0, p1) in [(arm, hand), (root, arm)] {
+            let joint = dom.new_instance("Motor6D", "Joint", Some(model));
+            for (key, value) in [
+                ("Part0", Variant::Ref(p0)),
+                ("Part1", Variant::Ref(p1)),
+                ("C0", at(2.0)),
+                ("C1", at(0.5)),
+                ("Transform", at(0.25)),
+            ] {
+                let _ = dom.set_property(joint, key, value);
+            }
+            animations.scripted.insert(joint);
+        }
+        let mut moved = lay_out(&mut dom, &animations);
+        moved.sort_unstable();
+        assert_eq!(moved, [arm, hand]);
+        let held = |r: Ref| dom.get(r).unwrap().properties()["CFrame"].clone();
+        assert_eq!((held(arm), held(hand)), (at(2.75), at(4.5)));
+        assert!(lay_out(&mut dom, &animations).is_empty(), "already there");
+    }
 }
 
 #[cfg(test)]

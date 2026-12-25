@@ -201,6 +201,15 @@ impl Properties {
         None
     }
 
+    /// [`Properties::insert`] by a name not looked up yet, which a property
+    /// already there never needs.
+    pub fn set(&mut self, name: &str, value: Variant) -> Option<Variant> {
+        match self.get_mut(name) {
+            Some(held) => Some(std::mem::replace(held, value)),
+            None => self.insert(name.into(), value),
+        }
+    }
+
     pub fn remove(&mut self, name: &str) -> Option<Variant> {
         let at = self.find(name)?;
         self.tags.remove(at);
@@ -374,6 +383,22 @@ mod tests {
                 props.get_key_value(name)
             );
             assert_eq!(props.contains_key(name), *name != names[0]);
+        }
+    }
+
+    #[test]
+    fn set_is_insert_by_name() {
+        let (mut set, mut inserted) = (Properties::new(), Properties::new());
+        for (n, name) in ["Size", "CFrame", "Size", "Anchored", "CFrame"]
+            .iter()
+            .enumerate()
+        {
+            let value = Variant::Int32(n as i32);
+            assert_eq!(
+                set.set(name, value.clone()),
+                inserted.insert((*name).into(), value)
+            );
+            assert_eq!(set, inserted);
         }
     }
 
