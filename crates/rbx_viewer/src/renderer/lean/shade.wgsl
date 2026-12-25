@@ -74,15 +74,19 @@ fn lean_locals(receiver: Receiver, count: u32) -> LeanLocals {
         let color_face = local_lights[index].color_face;
         let face = local_lights[index].cone_face;
         let from_centre = position - position_range.xyz;
-        let range = position_range.w * VOXEL_REACH;
+        let axis = local_lights[index].direction_cone;
+        let pointed = dot(axis.xyz, axis.xyz) > 0.5;
         let extent_u = length(face.yzw);
+        let spot = pointed && extent_u <= 0.0;
+        var range = position_range.w * VOXEL_REACH;
+        if spot {
+            range = voxel_spot_reach(position_range.w);
+        }
         let reach_out = range + extent_u + color_face.w;
         if dot(from_centre, from_centre) >= reach_out * reach_out {
             continue;
         }
 
-        let axis = local_lights[index].direction_cone;
-        let pointed = dot(axis.xyz, axis.xyz) > 0.5;
         if extent_u > 0.0 {
             let across_u = face.yzw / extent_u;
             let across_v = cross(axis.xyz, across_u);
@@ -108,12 +112,18 @@ fn lean_locals(receiver: Receiver, count: u32) -> LeanLocals {
             continue;
         }
         let from_light = from_centre / max(distance, 1e-4);
-        var strength = VOXEL_POINT;
-        if pointed {
-            strength = VOXEL_SPOT
-                * smoothstep(axis.w - VOXEL_CONE_SOFTENING, face.x, dot(from_light, axis.xyz));
+        var strength: f32;
+        if spot {
+            // Read a voxel out from the surface but not along the beam, as
+            // `local_terms` does.
+            let lift = normal - axis.xyz * dot(normal, axis.xyz);
+            let read = from_centre + lift * SURFACE_FACE_LIFT;
+            let away = length(read);
+            strength = voxel_spot(away, dot(read, axis.xyz) / max(away, 1e-4), axis.w, position_range.w);
+        } else {
+            strength = VOXEL_POINT * voxel_falloff(distance / range);
         }
-        lean_lamp(&sum, receiver, -from_light, color_face.rgb * (strength * voxel_falloff(distance / range)));
+        lean_lamp(&sum, receiver, -from_light, color_face.rgb * strength);
     }
     return sum;
 }
