@@ -80,7 +80,7 @@ impl Shell {
         let folder = write(&mut self.dom, effect, target);
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        self.rebuild_explorer(cx);
+        self.sync_explorer(&changes, cx);
         self.reselect(vec![folder], cx);
         self.reflect_changes(&changes, cx);
         self.record_history_change(changes);

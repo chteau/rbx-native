@@ -276,9 +276,7 @@ impl Shell {
         };
         self.push_history_snapshot(before);
         let changes = self.dom.take_changes();
-        if new {
-            self.rebuild_explorer(cx);
-        }
+        self.sync_explorer(&changes, cx);
         if new && select {
             self.reselect(vec![r], cx);
         }
