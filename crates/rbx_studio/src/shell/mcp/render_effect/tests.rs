@@ -86,11 +86,19 @@ fn every_clock_a_script_reads_keeps_the_pictures_time() {
     let Some((text, _)) = film_it(&shot(code, &[1.7])) else {
         return;
     };
-    assert!(text.contains("1.5 1.5 1.5"), "{text}");
+    // Without a network the character's own animations fail to load, at a
+    // moment of their own, so only what the script printed is compared.
+    let said = |text: &str| -> Vec<String> {
+        let own = |line: &&str| !line.starts_with("warning: Failed to load animation");
+        text.lines().filter(own).map(str::to_owned).collect()
+    };
+    let first = said(&text);
+    assert!(first.iter().any(|line| line == "1.5 1.5 1.5"), "{text}");
+    assert!(first.iter().any(|line| line.starts_with("drew ")), "{text}");
     let Some((again, _)) = film_it(&shot(code, &[1.7])) else {
         return;
     };
-    assert_eq!(text, again);
+    assert_eq!(first, said(&again));
 }
 
 /// Particles age by the game's step, not by how long drawing took.
