@@ -215,6 +215,7 @@ impl Shell {
     fn model_from_parts(&mut self, cx: &mut Context<Self>) {
         let roots = self.selected_all().to_vec();
         let Some((recipe, at)) = parts::recipe_of(&self.dom, &self.database, &roots) else {
+            self.ask_explorer();
             self.modeling
                 .say(ToastKind::Warning, t!("modeling-open-none"));
             return;

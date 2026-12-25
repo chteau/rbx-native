@@ -159,6 +159,7 @@ impl Shell {
         let progress = self.vfx.preview.busy().then(|| self.vfx.preview.progress());
         let error = self.vfx.preview.error.clone();
         let own_camera = self.vfx.editor.effect.has_camera();
+        let pane = self.vfx.pane.clone();
         div()
             .id("vfx-picture")
             .relative()
@@ -182,8 +183,15 @@ impl Shell {
                     }))
             })
             .when_some(image, |this, image| {
-                this.child(img(image).size_full().object_fit(ObjectFit::Contain))
+                // Filmed in the tab's own shape: this only covers the moment
+                // between pulling the window and the new clip.
+                this.child(img(image).size_full().object_fit(ObjectFit::Cover))
             })
+            .child(
+                canvas(move |b, _, _| pane.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
             .when(empty, |this| this.child(note(t!("vfx-empty").into())))
             .when_some(progress, |this, done| {
                 this.child(

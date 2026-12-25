@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::RenderImage;
+use gpui_kit::{Pixels, RenderImage, Size};
 use rbx_dom::WeakDom;
 use rbx_vfx::Effect;
 
@@ -16,6 +16,30 @@ use crate::shell::mcp::render_effect::clip::{self, ClipShot, News, FPS};
 /// How long an edit rests before the clip is filmed: a drag or a few
 /// keystrokes are one clip, not twenty.
 const REST: Duration = Duration::from_millis(250);
+
+/// How many pixels one picture has at most: sharp across a wide tab, and
+/// still filmed faster than it plays.
+const PIXELS: f32 = 960.0 * 540.0;
+/// How far the tab's shape goes from the clip's before it is filmed again.
+const SHAPE: f32 = 0.03;
+
+/// The size of the pictures that fill `pane`, whatever its shape.
+pub(super) fn size_for(pane: Option<Size<Pixels>>) -> (u32, u32) {
+    let (width, height) = pane.map_or((16.0, 9.0), |pane| {
+        (f32::from(pane.width), f32::from(pane.height))
+    });
+    if width < 1.0 || height < 1.0 {
+        return (960, 540);
+    }
+    let shape = (width / height).clamp(0.4, 4.0);
+    let height = (PIXELS / shape).sqrt();
+    let even = |side: f32| (side / 2.0).round() as u32 * 2;
+    (even(height * shape), even(height))
+}
+
+fn shape((width, height): (u32, u32)) -> f32 {
+    width as f32 / height as f32
+}
 
 /// Where the camera stands when the effect brings none.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,6 +72,8 @@ pub(super) struct Preview {
     /// The last picture decoded, and which one.
     shown: Option<((usize, usize), Arc<RenderImage>)>,
     clips: usize,
+    /// The size of the newest clip's pictures.
+    size: Option<(u32, u32)>,
     /// What went wrong in the newest clip, if anything did.
     pub(super) error: Option<String>,
 }
@@ -79,11 +105,19 @@ impl Preview {
     }
 
     /// Starts a clip that is due and takes in what one has sent.
-    pub(super) fn poll(&mut self, place: &WeakDom, effect: &Effect, orbit: Orbit) {
+    pub(super) fn poll(
+        &mut self,
+        place: &WeakDom,
+        effect: &Effect,
+        orbit: Orbit,
+        size: (u32, u32),
+    ) {
+        self.reshape(size);
         if self.due.is_some_and(|due| Instant::now() >= due) {
             self.due = None;
             self.cancel();
-            self.start(place, effect, orbit);
+            self.size = Some(size);
+            self.start(place, effect, orbit, size);
         }
         while let Some(news) = &self.incoming {
             match news.try_recv() {
@@ -103,6 +137,18 @@ impl Preview {
         }
     }
 
+    /// Films again when the tab has taken another shape than the clip's: a
+    /// window pulled wider would crop it. Filmed once the pulling stops.
+    fn reshape(&mut self, size: (u32, u32)) {
+        let Some(filmed) = self.size else {
+            return;
+        };
+        if (shape(size) / shape(filmed) - 1.0).abs() > SHAPE {
+            self.size = Some(size);
+            self.touch();
+        }
+    }
+
     fn end(&mut self) {
         self.incoming = None;
         self.stop = None;
@@ -110,13 +156,14 @@ impl Preview {
         self.expected = self.frames.len();
     }
 
-    fn start(&mut self, place: &WeakDom, effect: &Effect, orbit: Orbit) {
+    fn start(&mut self, place: &WeakDom, effect: &Effect, orbit: Orbit, size: (u32, u32)) {
         let camera = (!effect.has_camera())
             .then(|| stage::eye(effect, stage::ORIGIN, orbit.yaw, orbit.pitch, orbit.zoom));
         let shot = ClipShot {
             code: stage::code(stage::ORIGIN, stage::aside(effect)),
             camera,
             seconds: effect.total(),
+            size,
         };
         self.expected = (shot.seconds * FPS) as usize + 1;
         // A clip cut short by the next edit still beats the one before it
@@ -221,6 +268,30 @@ mod tests {
         // Past both: the newest there is.
         assert_eq!(preview.jpeg(5.0), Some(&[1u8][..]));
         assert_eq!(with(0, 0).jpeg(0.0), None);
+    }
+
+    #[test]
+    fn the_pictures_have_the_shape_of_the_tab() {
+        use gpui_kit::{px, size};
+        assert_eq!(size_for(None), (960, 540));
+        assert_eq!(size_for(Some(size(px(0.), px(400.)))), (960, 540));
+        for (width, height) in [(1300., 560.), (700., 700.), (400., 900.)] {
+            let (w, h) = size_for(Some(size(px(width), px(height))));
+            assert!((shape((w, h)) / (width / height) - 1.0).abs() < 0.01);
+            assert!((w * h) as f32 <= PIXELS * 1.01, "{w} x {h}");
+        }
+    }
+
+    #[test]
+    fn a_tab_that_changes_shape_is_filmed_again() {
+        let mut preview = with(5, 0);
+        preview.reshape((960, 540));
+        assert!(!preview.busy(), "nothing has been filmed yet");
+        preview.size = Some((960, 540));
+        preview.reshape((968, 536));
+        assert!(!preview.busy());
+        preview.reshape((1200, 440));
+        assert!(preview.busy());
     }
 
     #[test]

@@ -2190,6 +2190,12 @@ impl Shell {
         if let layout::Panel::Plugin(dock) = panel {
             return self.close_plugin_dock(dock, cx);
         }
+        // Shut beside a document that sets it aside: it goes back to that,
+        // and is still where it was in the others.
+        if self.ui_rehide(panel) {
+            cx.notify();
+            return;
+        }
         self.layout.close(panel);
         self.save_settings();
         cx.notify();
@@ -2210,14 +2216,11 @@ impl Shell {
             };
         }
         // Asked for by name, so the canvas stops setting it aside.
-        if open {
-            self.ui_unhide(panel);
+        if !open {
+            return self.close_panel(panel, cx);
         }
-        if open {
-            self.layout.open(panel);
-        } else {
-            self.layout.close(panel);
-        }
+        self.ui_unhide(panel);
+        self.layout.open(panel);
         self.save_settings();
         cx.notify();
     }

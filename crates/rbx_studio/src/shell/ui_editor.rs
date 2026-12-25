@@ -284,6 +284,10 @@ impl Shell {
         }
         let entered = document != self.document;
         self.document = document;
+        if entered {
+            // A fresh visit sets the docks aside again.
+            self.ui.unhidden.clear();
+        }
         match document {
             Document::Modeling if entered => self.enter_modeling(cx),
             Document::Vfx if entered => self.enter_vfx(cx),
@@ -355,11 +359,13 @@ impl Shell {
         // view, and the editor's own panel the place Properties would (a
         // posed part's raw CFrame is no help while animating); asking for
         // either by name brings it back, as on the canvas.
-        if matches!(
-            self.document,
-            Document::Animation | Document::Modeling | Document::Vfx
-        ) {
+        if self.document == Document::Animation {
             hidden.extend([Panel::Output, Panel::Properties]);
+        }
+        // What is being made here is the whole of the work, so every dock
+        // steps aside for it, whichever ones somebody keeps around.
+        if matches!(self.document, Document::Modeling | Document::Vfx) {
+            hidden.extend(self.layout.docked());
         }
         hidden.extend(self.document_hides());
         hidden
@@ -387,11 +393,26 @@ impl Shell {
         }
     }
 
-    /// A dock asked back by name while the canvas has it set aside.
+    /// The Explorer brought up beside a document that sets it aside, for
+    /// something that has to be picked there first.
+    pub(super) fn ask_explorer(&mut self) {
+        self.ui_unhide(Panel::Explorer);
+        self.layout.open(Panel::Explorer);
+    }
+
+    /// A dock asked back by name while the document has it set aside.
     pub(super) fn ui_unhide(&mut self, panel: Panel) {
         if self.hidden_panels().contains(&panel) {
             self.ui.unhidden.push(panel);
         }
+    }
+
+    /// Puts a dock that was asked back by name aside again, instead of
+    /// shutting it for every other document too. Whether it was one.
+    pub(super) fn ui_rehide(&mut self, panel: Panel) -> bool {
+        let before = self.ui.unhidden.len();
+        self.ui.unhidden.retain(|asked| *asked != panel);
+        self.ui.unhidden.len() < before && self.hidden_panels().contains(&panel)
     }
 
     /// Swaps the Explorer's rows when the canvas has just come up or gone,

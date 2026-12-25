@@ -77,6 +77,8 @@ pub(super) struct Vfx {
     timeline: Timeline,
     /// Where the bars are drawn, as last laid out.
     bars: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the picture is drawn, which the clip is filmed to fill.
+    pane: Rc<Cell<Option<Bounds<Pixels>>>>,
     fields: HashMap<(usize, Vec<String>), (Entity<InputState>, Subscription)>,
     pickers: HashMap<(usize, Vec<String>), steps::Picker>,
     /// The layer the fields are of.
@@ -110,6 +112,7 @@ impl Vfx {
                 ..Timeline::default()
             },
             bars: Rc::default(),
+            pane: Rc::default(),
             fields: HashMap::new(),
             pickers: HashMap::new(),
             fields_of: None,
@@ -187,7 +190,10 @@ impl Shell {
     fn open_selected_effect(&mut self, cx: &mut Context<Self>) {
         match self.selected_effect() {
             Some((folder, effect)) => self.vfx.open(effect, Some(folder)),
-            None => self.vfx.say(ToastKind::Warning, t!("vfx-open-none")),
+            None => {
+                self.ask_explorer();
+                self.vfx.say(ToastKind::Warning, t!("vfx-open-none"));
+            }
         }
         cx.notify();
     }
@@ -286,7 +292,8 @@ impl Shell {
     fn vfx_frame(&mut self, cx: &mut Context<Self>) {
         let place = edit_dom_of(&self.dom, &self.play.live);
         let vfx = &mut self.vfx;
-        vfx.preview.poll(place, &vfx.editor.effect, vfx.orbit);
+        let size = preview::size_for(vfx.pane.get().map(|pane| pane.size));
+        vfx.preview.poll(place, &vfx.editor.effect, vfx.orbit, size);
         let now = Instant::now();
         if vfx.playing {
             let passed = vfx.stepped.map_or(0.0, |at| (now - at).as_secs_f32());

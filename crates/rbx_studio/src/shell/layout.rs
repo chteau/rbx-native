@@ -504,6 +504,14 @@ impl Layout {
         &self.edges[edge.index()]
     }
 
+    /// The panels parked on an edge, showing or behind another tab.
+    pub(crate) fn docked(&self) -> impl Iterator<Item = Panel> + '_ {
+        Edge::ALL
+            .into_iter()
+            .flat_map(|edge| self.groups(edge))
+            .flat_map(|group| group.panels().iter().copied())
+    }
+
     /// The panels in windows of their own.
     pub(crate) fn floating(&self) -> &[Panel] {
         &self.floating

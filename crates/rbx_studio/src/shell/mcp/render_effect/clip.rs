@@ -14,7 +14,6 @@ use rbx_sim::Peer;
 
 use super::{stage, Rig};
 
-pub(in crate::shell) const SIZE: (u32, u32) = (640, 360);
 /// One picture every other step of 1/60 s.
 const EVERY: u32 = 2;
 pub(in crate::shell) const FPS: f32 = 60.0 / EVERY as f32;
@@ -29,6 +28,8 @@ pub(in crate::shell) struct ClipShot {
     pub code: String,
     pub camera: Option<([f32; 3], [f32; 3])>,
     pub seconds: f32,
+    /// How wide and high the pictures are.
+    pub size: (u32, u32),
 }
 
 pub(in crate::shell) enum News {
@@ -84,12 +85,12 @@ fn run(
             continue;
         }
         rig.aim(shot.camera);
-        let mut pixels = rig.step_at(SIZE)?;
+        let mut pixels = rig.step_at(shot.size)?;
         if rig.viewer.assets_in_flight() > 0 && waited < ASSET_WAIT {
             rig.wait_for_assets(&mut waited, ASSET_WAIT);
-            pixels = rig.viewer.capture(SIZE.0, SIZE.1, None)?.pixels;
+            pixels = rig.viewer.capture(shot.size.0, shot.size.1, None)?.pixels;
         }
-        let picture = encode(pixels)?;
+        let picture = encode(pixels, shot.size)?;
         bytes += picture.len();
         if sender.send(News::Frame(picture)).is_err() {
             break;
@@ -98,9 +99,9 @@ fn run(
     Ok(std::mem::take(&mut rig.lines))
 }
 
-fn encode(pixels: Vec<u8>) -> Result<Vec<u8>, String> {
+fn encode(pixels: Vec<u8>, (width, height): (u32, u32)) -> Result<Vec<u8>, String> {
     let picture =
-        RgbaImage::from_raw(SIZE.0, SIZE.1, pixels).ok_or("a picture came back the wrong size")?;
+        RgbaImage::from_raw(width, height, pixels).ok_or("a picture came back the wrong size")?;
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, 85)
         .encode_image(&image::DynamicImage::from(picture).into_rgb8())
@@ -127,6 +128,7 @@ mod tests {
             code: code.to_owned(),
             camera: Some(([0.0, 60.0, 30.0], [0.0, 60.0, 0.0])),
             seconds: 0.5,
+            size: (320, 180),
         }
     }
 
@@ -139,7 +141,7 @@ mod tests {
             match news.recv().unwrap() {
                 News::Frame(jpeg) => {
                     let picture = image::load_from_memory(&jpeg).unwrap();
-                    assert_eq!((picture.width(), picture.height()), SIZE);
+                    assert_eq!((picture.width(), picture.height()), (320, 180));
                     frames += 1;
                 }
                 News::Done(lines) => break lines,
