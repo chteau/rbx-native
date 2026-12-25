@@ -657,6 +657,7 @@ pub(crate) fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("rbxview"),
+        required_features: crate::renderer::gpu_times::features(adapter),
         // Small allocator blocks rather than wgpu's default 128-256 MB ones:
         // the renderer's own allocations are a few large textures made at
         // load, and the default left a small place holding ~4x what it

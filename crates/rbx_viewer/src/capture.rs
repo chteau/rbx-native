@@ -452,6 +452,8 @@ impl Offscreen {
                 });
         }
         let pending = target.copy(&self.device, &self.queue);
+        self.renderer.mark(&self.device, &self.queue, "readback");
+        self.renderer.finish_marks(&self.device, &self.queue);
         let render = queued.elapsed();
 
         // Counted from here, once the frame is queued: what queuing it took
