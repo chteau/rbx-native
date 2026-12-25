@@ -1041,6 +1041,7 @@ impl PhysicsHooks for Mixer<'_> {
 
 pub struct World {
     pipeline: PhysicsPipeline,
+    turns: pool::Turns,
     params: IntegrationParameters,
     islands: IslandManager,
     broad: BroadPhaseBvh,
@@ -1124,6 +1125,7 @@ impl World {
         };
         World {
             pipeline: PhysicsPipeline::new(),
+            turns: pool::Turns::default(),
             params,
             islands: IslandManager::new(),
             broad: BroadPhaseBvh::new(),
@@ -2603,6 +2605,12 @@ impl World {
         })
     }
 
+    /// This thread's CPU time in the solver since the last call, see
+    /// [`pool::Turns::take_cpu`].
+    pub(crate) fn take_solver_cpu(&mut self) -> std::time::Duration {
+        self.turns.take_cpu()
+    }
+
     /// One frame of physics: `steps` solver steps of 1/240 s under
     /// `gravity` (studs/s², down), with the impulses scripts queued applied
     /// first. Returns the touches that began or ended.
@@ -2791,7 +2799,7 @@ impl World {
                 ghosts: &self.ghosts,
             };
             let mixer = Mixer(&self.surfaces, &free_bodies, quiet, unnoticed, &driven);
-            pool::install(|| {
+            self.turns.run(|| {
                 self.pipeline.step(
                     g,
                     &self.params,
