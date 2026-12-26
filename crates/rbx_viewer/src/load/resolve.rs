@@ -25,7 +25,7 @@ use crate::scene::{Scene, UnionEvaluations};
 const NESTED_ROUNDS: usize = 4;
 use std::collections::{HashMap, HashSet};
 
-use crate::fonts::Family;
+use crate::fonts::{Face, Family};
 use crate::textures::clothing::Wardrobe;
 use crate::textures::Decor;
 use rbx_dom::Ref;
@@ -355,7 +355,9 @@ impl Loaded {
     /// Warnings are dropped like the effect images' are. A face file that is
     /// gone for good is struck from its family, so the request lands on the
     /// family's next nearest face instead of the typesetter's fallback (a
-    /// Roblox family can name a face its own packages don't ship).
+    /// Roblox family can name a face its own packages don't ship). A family
+    /// that is gone for good altogether is set in the default one, at the
+    /// weight and style asked for, which is what Studio 0.751 draws.
     pub(crate) fn resolve_fonts(&mut self, resident: &mut Resident) {
         let faces = self.scene.gui_fonts();
         let families: Vec<AssetRef> = faces
@@ -370,6 +372,7 @@ impl Loaded {
                 self.fonts.families.insert(reference, family);
             }
         }
+        self.stand_in(resident.failed_bytes(&families), resident);
 
         let files: Vec<AssetRef> = faces
             .iter()
@@ -392,6 +395,27 @@ impl Loaded {
             // Each round strikes at least one face, so this ends.
             self.resolve_fonts(resident);
         }
+    }
+
+    /// Serves every family of `gone` with the faces of the default one.
+    fn stand_in(&mut self, mut gone: Vec<AssetRef>, resident: &mut Resident) {
+        let default = Face::default().family;
+        gone.retain(|family| *family != default);
+        if gone.is_empty() {
+            return;
+        }
+        if !self.fonts.families.contains_key(&default) {
+            let wanted = [default.clone()];
+            self.want(&wanted);
+            let (answered, _) = resident.bytes(&wanted);
+            let parsed = (answered.get(&default)).and_then(|bytes| Family::parse(bytes));
+            let Some(family) = parsed else { return };
+            self.fonts.families.insert(default.clone(), family);
+        }
+        let family = self.fonts.families[&default].clone();
+        self.fonts.nowhere.extend(gone.iter().cloned());
+        let stand_ins = gone.into_iter().map(|missing| (missing, family.clone()));
+        self.fonts.families.extend(stand_ins);
     }
 
     fn want(&mut self, references: &[AssetRef]) {
