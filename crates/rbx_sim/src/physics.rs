@@ -2185,7 +2185,7 @@ impl World {
     }
 
     /// The joints that name `part`, whether it is built or not.
-    fn joints_of(&self, part: Ref) -> Vec<Ref> {
+    pub(crate) fn joints_of(&self, part: Ref) -> Vec<Ref> {
         if !self.jointed.contains(&part) {
             return Vec::new();
         }
