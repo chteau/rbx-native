@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A font Roblox can't find looks the same as in Studio.** Text whose `FontFace` names a family that doesn't exist was drawn in whatever sans-serif the computer had. It's now Source Sans Pro, in the weight and style you asked for, so a typo in the name shows up here too and not only once you publish (@chteau)
 - **Local Run: unions and decals fade with `LocalTransparencyModifier`.** Only plain parts and meshes did, so a script that makes a wall or a tree see-through when it hides the player did nothing on a union, and a decal stayed on a faded part (@chteau)
 - **Sober takes clicks and keys again on dwm.** Older versions of dwm (before 6.4) took the keyboard back from the embedded game each time it got it, so the game thought it was in the background and ignored everything. It's handled now, for any window manager that does this (@chteau)
 - **Test in real Roblox, in its own window if you like.** The Play client setting said "Legacy: Sober / Roséline" on every system, so nobody on Windows or macOS could tell it's the real Roblox client. It's called Real Roblox now. A new switch under it, Keep Roblox in its own window, opens the game next to the editor on Linux and Windows instead of inside the 3D view, and keeps it from going full screen on macOS. Both are in Settings › Files & recovery › Play (@chteau)

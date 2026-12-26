@@ -311,7 +311,8 @@ impl Loaded {
     }
 
     /// The faces the GUI text wants that never landed, whose text the
-    /// typesetter sets in the system's sans-serif instead. A family missing
+    /// typesetter sets in the default family instead, or in the system's
+    /// sans-serif where that one is missing too. A family missing
     /// from every source (Builder Sans is in no Studio content package, only
     /// in an installed client) lands here, not in the warnings.
     pub(crate) fn missing_fonts(&self) -> Vec<Face> {
@@ -319,9 +320,9 @@ impl Loaded {
             .gui_fonts()
             .into_iter()
             .filter(|face| {
-                self.fonts
-                    .entry_of(face)
-                    .is_none_or(|entry| !self.fonts.faces.contains_key(&entry.asset))
+                self.fonts.nowhere.contains(&face.family)
+                    || (self.fonts.entry_of(face))
+                        .is_none_or(|entry| !self.fonts.faces.contains_key(&entry.asset))
             })
             .collect()
     }

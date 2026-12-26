@@ -39,11 +39,14 @@ impl Loaded {
         }
         let hit = |refs: &[AssetRef]| refs.iter().any(|reference| landed.contains(reference));
         let (meshes, textures) = self.scene.viewport_mesh_assets();
+        // The default family lands on behalf of one that is nowhere.
+        let default = landed.contains(&crate::fonts::Face::default().family);
         hit(&self.scene.gui_assets())
             || hit(&meshes)
             || hit(&textures)
             || self.scene.gui_fonts().iter().any(|face| {
                 landed.contains(&face.family)
+                    || (default && !self.fonts.families.contains_key(&face.family))
                     || (self.fonts.entry_of(face))
                         .is_some_and(|entry| landed.contains(&entry.asset))
             })
