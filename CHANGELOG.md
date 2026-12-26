@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`AnimationConstraint` follows its strength and damping.** `AngularStrength`, `LinearStrength` and both dampings did nothing in Local Run, so a loose joint was as stiff as a tight one. They now pull like Studio's, at every strength I measured there (@chteau)
 - **Letting go of a prompt with your own look doesn't error any more.** With `Style` set to Custom, releasing the key (or `InputHoldEnd`) threw an error in Local Run, and stopped the script that called it (@chteau)
 - **Beams, trails, highlights and handles start out like Studio's.** One a script makes without setting everything looked wrong: a beam repeated its texture twice and took light it shouldn't, beams and trails were solid instead of half see-through, a `Highlight` was solid white instead of see-through red, and selection boxes and handle adornments had the wrong color, thickness or size (@chteau)
 

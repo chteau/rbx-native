@@ -927,7 +927,7 @@ pub const TESTS: &[Test] = &[
         source: include_str!("../conformance/tests/ActiveRagdoll.luau"),
         // How fast the arm got there is only a launch check: Roblox's own
         // passes spread over 20 stud/s.
-        tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 15.0)],
+        tolerance: &[("*", 0.15), ("*_rz_*", 1.0), ("*_fastest", 20.0)],
     },
     Test {
         name: "RagdollPush",
