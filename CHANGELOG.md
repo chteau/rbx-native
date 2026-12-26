@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Beams, trails, highlights and handles start out like Studio's.** One a script makes without setting everything looked wrong: a beam repeated its texture twice and took light it shouldn't, beams and trails were solid instead of half see-through, a `Highlight` was solid white instead of see-through red, and selection boxes and handle adornments had the wrong color, thickness or size (@chteau)
+
 ## v0.5.0
 
 - **A 3D Modeling tab, in beta.** Made for people who never opened Blender. Start from one of ten models (a dragon, a treasure chest, a cottage...) or from a box, add shapes by name, drag them where you want, and turn or resize them with handles. Click a face to push it out, drag the points of a pipe, a rock or a wing to reshape it, and switch Symmetry on to do both sides at once. Soft shadows, rounded edges, any color and ten materials are a click each, and you can lay a drawing over the view to build from. Already built something out of parts? Select them and Open selected makes them one model. Everything you do is a step in a list, and any step can be changed or taken out later. The model is an ordinary union in your place, so Ctrl+Z works, Studio draws it the same and nothing gets uploaded. Turn it on in Settings, Beta Features. The tab takes the whole window: your panels step aside and are back when you leave, and the ribbon still brings one up beside it (@chteau)

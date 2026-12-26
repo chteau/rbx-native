@@ -113,7 +113,10 @@ fn a_selection_box_outlines_its_adornee_and_hides_its_surfaces() {
             panic!("an edge is a bar");
         };
         let long = size.max_element();
-        assert!(PART_SIZE.to_array().contains(&(long - 0.05)));
+        assert!(PART_SIZE
+            .to_array()
+            .iter()
+            .any(|side| (long - side - 0.15).abs() < 1e-4));
     }
     assert_eq!(planned[0].covers, vec![Ref::new(PART)]);
 }
@@ -504,7 +507,7 @@ fn a_container_adornee_takes_the_box_around_its_parts() {
             _ => 0.0,
         })
         .fold(0.0f32, f32::max);
-    assert!((longest - 12.05).abs() < 1e-4, "{longest}");
+    assert!((longest - 12.15).abs() < 1e-4, "{longest}");
 }
 
 /// An adornment naming nothing has nothing to wrap.
@@ -634,4 +637,34 @@ fn a_small_selection_sphere_outline_closes_into_a_disc() {
         |(a, b): (f32, f32), (c, d): (f32, f32)| (a - c).abs() < 1e-6 && (b - d).abs() < 1e-6;
     assert!(close(selection::ring_band(0.25), (0.0, 0.45)));
     assert!(close(selection::ring_band(4.0), (3.2, 4.2)));
+}
+
+/// A value the file leaves out draws as the one Studio starts with. All but
+/// `ZIndex`: Studio's -1 only matters next to `AlwaysOnTop`, which is off.
+#[test]
+fn a_missing_property_reads_as_studios_default() {
+    let database = ReflectionDatabase::embedded();
+    for class in [
+        "BoxHandleAdornment",
+        "SphereHandleAdornment",
+        "CylinderHandleAdornment",
+        "ConeHandleAdornment",
+        "PyramidHandleAdornment",
+        "LineHandleAdornment",
+        "SelectionBox",
+        "SelectionSphere",
+    ] {
+        let written = database
+            .default_values(class)
+            .filter(|(name, _)| *name != "ZIndex")
+            .map(|(name, value)| (name, value.clone()))
+            .collect();
+        let bare = plan_of(class, vec![]);
+        assert!(!bare.is_empty(), "{class}");
+        assert_eq!(
+            format!("{bare:?}"),
+            format!("{:?}", plan_of(class, written)),
+            "{class}"
+        );
+    }
 }
