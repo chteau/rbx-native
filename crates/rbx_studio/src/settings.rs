@@ -168,6 +168,10 @@ pub(crate) struct Settings {
     /// What Play starts: Local Run, or the legacy Sober / Roséline client
     /// (see `shell::play::PlayClient`).
     pub(crate) play_client: crate::shell::PlayClient,
+    /// The real client stays in a window of its own instead of being
+    /// embedded in the 3D view (Linux, Windows) or going full screen
+    /// (macOS).
+    pub(crate) play_own_window: bool,
     /// Samples per second Play records playtests at; 0 is off. See
     /// `shell::playtests`.
     pub(crate) playtest_rate_hz: f32,
@@ -293,6 +297,7 @@ impl Default for Settings {
             play_sandbox: None,
             play_copy_name: crate::shell::PLAY_COPY_NAME_DEFAULT.to_owned(),
             play_client: crate::shell::PlayClient::default(),
+            play_own_window: false,
             playtest_rate_hz: crate::shell::PLAYTEST_RATE_DEFAULT,
             network_presets: Vec::new(),
             anim_sheet_height: None,
@@ -571,6 +576,10 @@ fn load_from(path: &Path) -> Settings {
             .and_then(|v| v.as_str())
             .map(crate::shell::PlayClient::from_key)
             .unwrap_or_default(),
+        play_own_window: value
+            .get("play_own_window")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
         playtest_rate_hz: value
             .get("playtest_rate_hz")
             .and_then(|v| v.as_f64())
@@ -869,6 +878,7 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
     // Outside the literal: `json!` hits the macro recursion limit at this size.
     value["play_copy_name"] = settings.play_copy_name.clone().into();
     value["play_client"] = settings.play_client.key().into();
+    value["play_own_window"] = settings.play_own_window.into();
     value["icon_pack_picked"] = settings.icon_pack_picked.unwrap_or(false).into();
     value["insert_anchored"] = settings.insert_anchored.into();
     value["mcp_server"] = settings.mcp_server.into();
@@ -1041,12 +1051,15 @@ mod tests {
             std::fs::write(&path, stored).unwrap();
             assert_eq!(load_from(&path).play_client, expected, "{stored}");
         }
+        assert!(!load_from(&path).play_own_window);
         let settings = Settings {
             play_client: PlayClient::Legacy,
+            play_own_window: true,
             ..Settings::default()
         };
         save_to(&settings, &path).unwrap();
         assert_eq!(load_from(&path).play_client, PlayClient::Legacy);
+        assert!(load_from(&path).play_own_window);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

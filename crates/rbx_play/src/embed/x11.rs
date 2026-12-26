@@ -9,9 +9,11 @@
 //! ([`Before`]).
 
 mod focus;
+mod follow;
 mod input;
 mod keys;
 
+pub use follow::FocusFollow;
 pub use input::Input;
 pub use keys::Key;
 
@@ -294,6 +296,68 @@ impl Before {
     }
 }
 
+/// The new client's window, waited for as [`Embedded::attach`] says.
+fn wait_for_client(
+    conn: &RustConnection,
+    root: u32,
+    before: &Before,
+    timeout: Duration,
+    give_up: &dyn Fn() -> Option<EmbedError>,
+) -> Result<u32, EmbedError> {
+    let net_wm_name = conn
+        .intern_atom(false, b"_NET_WM_NAME")
+        .map_err(x11)?
+        .reply()
+        .map_err(x11)?
+        .atom;
+    let deadline = Instant::now() + timeout;
+    let mut fresh = std::collections::HashSet::new();
+    let mut hidden: Vec<u32> = Vec::new();
+    let give_back = |hidden: &[u32], err: EmbedError| {
+        for &w in hidden {
+            let _ = conn.map_window(w);
+        }
+        let _ = conn.flush();
+        Err(err)
+    };
+    loop {
+        before.note_created(&mut fresh);
+        let new = |w: u32| before.is_new(w, &fresh);
+        if let Some(w) = scan(conn, root, |w| is_viewable_client(conn, w))
+            .into_iter()
+            .find(|&w| new(w))
+        {
+            return Ok(w);
+        }
+        for w in scan(conn, root, |w| {
+            new(w)
+                && is_viewable(conn, w)
+                && is_launcher_window(&property(conn, w, AtomEnum::WM_CLASS))
+        }) {
+            if withdraw(conn, root, w).is_ok() {
+                hidden.push(w);
+            }
+        }
+        if let Some(err) = give_up() {
+            return give_back(&hidden, err);
+        }
+        if !scan(conn, root, |w| {
+            new(w) && is_viewable_unavailable_dialog(conn, w, net_wm_name)
+        })
+        .is_empty()
+        {
+            return give_back(
+                &hidden,
+                EmbedError::Unavailable(UNAVAILABLE_TITLE.to_owned()),
+            );
+        }
+        if Instant::now() >= deadline {
+            return give_back(&hidden, EmbedError::NotFound);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// A client window living inside the editor.
 pub struct Embedded {
     conn: RustConnection,
@@ -323,58 +387,7 @@ impl Embedded {
         give_up: &dyn Fn() -> Option<EmbedError>,
     ) -> Result<Self, EmbedError> {
         let (conn, root) = connect()?;
-        let net_wm_name = conn
-            .intern_atom(false, b"_NET_WM_NAME")
-            .map_err(x11)?
-            .reply()
-            .map_err(x11)?
-            .atom;
-        let deadline = Instant::now() + timeout;
-        let mut fresh = std::collections::HashSet::new();
-        let mut hidden: Vec<u32> = Vec::new();
-        let give_back = |hidden: &[u32], err: EmbedError| {
-            for &w in hidden {
-                let _ = conn.map_window(w);
-            }
-            let _ = conn.flush();
-            Err(err)
-        };
-        let window = loop {
-            before.note_created(&mut fresh);
-            let new = |w: u32| before.is_new(w, &fresh);
-            if let Some(w) = scan(&conn, root, |w| is_viewable_client(&conn, w))
-                .into_iter()
-                .find(|&w| new(w))
-            {
-                break w;
-            }
-            for w in scan(&conn, root, |w| {
-                new(w)
-                    && is_viewable(&conn, w)
-                    && is_launcher_window(&property(&conn, w, AtomEnum::WM_CLASS))
-            }) {
-                if withdraw(&conn, root, w).is_ok() {
-                    hidden.push(w);
-                }
-            }
-            if let Some(err) = give_up() {
-                return give_back(&hidden, err);
-            }
-            if !scan(&conn, root, |w| {
-                new(w) && is_viewable_unavailable_dialog(&conn, w, net_wm_name)
-            })
-            .is_empty()
-            {
-                return give_back(
-                    &hidden,
-                    EmbedError::Unavailable(UNAVAILABLE_TITLE.to_owned()),
-                );
-            }
-            if Instant::now() >= deadline {
-                return give_back(&hidden, EmbedError::NotFound);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
+        let window = wait_for_client(&conn, root, before, timeout, give_up)?;
 
         let motif = conn
             .intern_atom(false, b"_MOTIF_WM_HINTS")
@@ -408,6 +421,17 @@ impl Embedded {
         this.conn.map_window(window).map_err(x11)?;
         this.conn.flush().map_err(x11)?;
         Ok(this)
+    }
+
+    /// Waits for the client's window like [`Embedded::attach`], with the same
+    /// errors, and leaves it alone: for a playtest in its own window.
+    pub fn wait_in_own_window(
+        before: &Before,
+        timeout: Duration,
+        give_up: &dyn Fn() -> Option<EmbedError>,
+    ) -> Result<(), EmbedError> {
+        let (conn, root) = connect()?;
+        wait_for_client(&conn, root, before, timeout, give_up).map(drop)
     }
 
     /// Starts watching for new top-level windows, before the client is
@@ -577,208 +601,6 @@ impl Drop for Embedded {
         if self.alive() {
             let _ = self.conn.reparent_window(self.window, self.root, 0, 0);
             let _ = self.conn.flush();
-        }
-    }
-}
-
-/// Keyboard focus for an embedded client. A child window gets no focus
-/// from the window manager, so this watches every pointer press (XInput2
-/// raw events on the root, which every client may select) and moves X
-/// focus itself: a press over the client gives it the keyboard, a press
-/// anywhere else in the editor window takes it back. It also follows raw
-/// motion, to tell whether the pointer is over the client
-/// (`pointer_inside`): Sober reads the wheel wherever the pointer is.
-/// Runs on its own thread and connection; dropping it stops the thread
-/// within ~50 ms.
-pub struct FocusFollow {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// `POINTER_*`.
-    pointer: std::sync::Arc<std::sync::atomic::AtomicU8>,
-    /// See [`FocusFollow::keep_client_focus_in`].
-    keep: std::sync::Arc<std::sync::Mutex<Option<Rect>>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-const POINTER_UNKNOWN: u8 = 0;
-const POINTER_INSIDE: u8 = 1;
-const POINTER_OUTSIDE: u8 = 2;
-
-/// XI2's `XIAllMasterDevices`.
-const ALL_MASTER_DEVICES: u16 = 1;
-
-impl FocusFollow {
-    /// Starts following for `client`, embedded in the editor's top-level
-    /// `editor` window, and gives `client` the keyboard right away.
-    pub fn start(editor: u32, client: u32) -> Result<Self, EmbedError> {
-        use x11rb::protocol::xinput::{self, ConnectionExt as _};
-
-        let (conn, root) = connect()?;
-        conn.xinput_xi_query_version(2, 2)
-            .map_err(x11)?
-            .reply()
-            .map_err(|e| EmbedError::X11(format!("XInput 2.2 is not available: {e}")))?;
-        conn.xinput_xi_select_events(
-            root,
-            &[xinput::EventMask {
-                deviceid: ALL_MASTER_DEVICES,
-                mask: vec![xinput::XIEventMask::RAW_BUTTON_PRESS | xinput::XIEventMask::RAW_MOTION],
-            }],
-        )
-        .map_err(x11)?;
-        conn.set_input_focus(InputFocus::PARENT, client, x11rb::CURRENT_TIME)
-            .map_err(x11)?;
-        conn.flush().map_err(x11)?;
-
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stopping = stop.clone();
-        let pointer = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(POINTER_UNKNOWN));
-        let pointing = pointer.clone();
-        let keep = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let keeping = keep.clone();
-        let thread = std::thread::Builder::new()
-            .name("embed-focus".into())
-            .spawn(move || {
-                use std::sync::atomic::Ordering;
-                let mut moved = true;
-                while !stopping.load(Ordering::Relaxed) {
-                    let mut pressed = false;
-                    while let Ok(Some(event)) = conn.poll_for_event() {
-                        match event {
-                            x11rb::protocol::Event::XinputRawButtonPress(_) => pressed = true,
-                            x11rb::protocol::Event::XinputRawMotion(_) => moved = true,
-                            _ => {}
-                        }
-                    }
-                    if moved || pressed {
-                        moved = false;
-                        if let Ok(path) = pointer_path(&conn, root) {
-                            let inside = path.contains(&client);
-                            pointing.store(
-                                if inside {
-                                    POINTER_INSIDE
-                                } else {
-                                    POINTER_OUTSIDE
-                                },
-                                Ordering::Relaxed,
-                            );
-                        }
-                    }
-                    if pressed {
-                        // After the window manager's own click-to-focus, so
-                        // ours is the focus change that sticks.
-                        std::thread::sleep(Duration::from_millis(30));
-                        let kept = *keeping.lock().unwrap_or_else(|e| e.into_inner());
-                        let _ = route_focus(&conn, root, editor, client, kept);
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-            })
-            .map_err(|e| EmbedError::X11(e.to_string()))?;
-        Ok(FocusFollow {
-            stop,
-            pointer,
-            keep,
-            thread: Some(thread),
-        })
-    }
-
-    /// A press inside `rect` (editor-window pixels) leaves the keyboard with
-    /// the client, `None` for nowhere. For the keyboard cover drawn over
-    /// the client: the macOS client under Roséline drops a TextBox's focus
-    /// when its window loses the keyboard, so typing on the cover must not
-    /// hand it to the editor.
-    pub fn keep_client_focus_in(&self, rect: Option<Rect>) {
-        *self.keep.lock().unwrap_or_else(|e| e.into_inner()) = rect;
-    }
-
-    /// Whether the pointer was over the client at its last move; `None`
-    /// before the first reading.
-    pub fn pointer_inside(&self) -> Option<bool> {
-        match self.pointer.load(std::sync::atomic::Ordering::Relaxed) {
-            POINTER_INSIDE => Some(true),
-            POINTER_OUTSIDE => Some(false),
-            _ => None,
-        }
-    }
-}
-
-/// The windows under the pointer, outermost first, below `root`.
-fn pointer_path(conn: &RustConnection, root: u32) -> Result<Vec<u32>, EmbedError> {
-    let mut window = root;
-    let mut path = Vec::new();
-    loop {
-        let reply = conn
-            .query_pointer(window)
-            .map_err(x11)?
-            .reply()
-            .map_err(x11)?;
-        if reply.child == x11rb::NONE {
-            return Ok(path);
-        }
-        window = reply.child;
-        path.push(window);
-    }
-}
-
-/// Which window is under the pointer decides: the client (or anything
-/// inside it) takes focus; elsewhere in the editor's top-level, the editor,
-/// unless the press is inside `keep` (editor-window pixels).
-fn route_focus(
-    conn: &RustConnection,
-    root: u32,
-    editor: u32,
-    client: u32,
-    keep: Option<Rect>,
-) -> Result<(), EmbedError> {
-    let path = pointer_path(conn, root)?;
-    let target = if path.contains(&client) {
-        client
-    } else if path.contains(&editor) || path.iter().any(|&w| is_ancestor(conn, w, editor)) {
-        if let Some(keep) = keep {
-            let at = conn
-                .query_pointer(editor)
-                .map_err(x11)?
-                .reply()
-                .map_err(x11)?;
-            let (x, y) = (i32::from(at.win_x), i32::from(at.win_y));
-            let inside = (keep.x..keep.x + keep.width as i32).contains(&x)
-                && (keep.y..keep.y + keep.height as i32).contains(&y);
-            if inside {
-                return Ok(());
-            }
-        }
-        editor
-    } else {
-        return Ok(());
-    };
-    conn.set_input_focus(InputFocus::PARENT, target, x11rb::CURRENT_TIME)
-        .map_err(x11)?;
-    conn.flush().map_err(x11)
-}
-
-/// Whether `window` is `editor` or contains it (a WM frame around it).
-fn is_ancestor(conn: &RustConnection, window: u32, editor: u32) -> bool {
-    let mut current = editor;
-    for _ in 0..8 {
-        if current == window {
-            return true;
-        }
-        match conn.query_tree(current).ok().and_then(|c| c.reply().ok()) {
-            Some(tree) if tree.parent != tree.root && tree.parent != x11rb::NONE => {
-                current = tree.parent;
-            }
-            Some(tree) => return tree.parent == window,
-            None => return false,
-        }
-    }
-    false
-}
-
-impl Drop for FocusFollow {
-    fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
         }
     }
 }

@@ -174,11 +174,12 @@ impl Typist {
             if first {
                 claim_keyboard(&self.conn, self.root, window)?;
                 first = false;
-            } else {
-                self.conn
-                    .set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)
-                    .map_err(x11)?;
             }
+            // In the same batch as the key, so a window manager that takes
+            // the focus back (`Keyboard` in `follow`) comes too late.
+            self.conn
+                .set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)
+                .map_err(x11)?;
             let shift = shift.filter(|_| shifted);
             if let Some(shift) = shift {
                 self.fake(KEY_PRESS_EVENT, shift)?;

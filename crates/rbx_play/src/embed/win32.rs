@@ -120,6 +120,27 @@ fn scan() -> Result<Vec<WindowId>, EmbedError> {
     Ok(found)
 }
 
+/// The new client's window, waited for as [`Embedded::attach`] says.
+fn wait_for_client(
+    ignore: &[WindowId],
+    timeout: Duration,
+    give_up: &dyn Fn() -> Option<EmbedError>,
+) -> Result<WindowId, EmbedError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(w) = scan()?.into_iter().find(|w| !ignore.contains(w)) {
+            return Ok(w);
+        }
+        if let Some(why) = give_up() {
+            return Err(why);
+        }
+        if Instant::now() >= deadline {
+            return Err(EmbedError::NotFound);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// A client window living inside the editor.
 pub struct Embedded {
     window: WindowId,
@@ -139,19 +160,7 @@ impl Embedded {
         timeout: Duration,
         give_up: &dyn Fn() -> Option<EmbedError>,
     ) -> Result<Self, EmbedError> {
-        let deadline = Instant::now() + timeout;
-        let window = loop {
-            if let Some(w) = scan()?.into_iter().find(|w| !ignore.contains(w)) {
-                break w;
-            }
-            if let Some(why) = give_up() {
-                return Err(why);
-            }
-            if Instant::now() >= deadline {
-                return Err(EmbedError::NotFound);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
+        let window = wait_for_client(ignore, timeout, give_up)?;
         let h = hwnd(window);
         // SAFETY: plain Win32 calls on window handles; invalid handles make
         // them fail, which is checked.
@@ -192,6 +201,16 @@ impl Embedded {
         };
         this.place(rect, SWP_FRAMECHANGED | SWP_SHOWWINDOW)?;
         Ok(this)
+    }
+
+    /// Waits for the client's window like [`Embedded::attach`], with the same
+    /// errors, and leaves it alone: for a playtest in its own window.
+    pub fn wait_in_own_window(
+        ignore: &[WindowId],
+        timeout: Duration,
+        give_up: &dyn Fn() -> Option<EmbedError>,
+    ) -> Result<(), EmbedError> {
+        wait_for_client(ignore, timeout, give_up).map(drop)
     }
 
     /// Top-level client windows already on screen, to pass as `ignore`.

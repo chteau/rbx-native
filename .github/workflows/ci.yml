@@ -52,6 +52,11 @@ jobs:
       - name: cargo nextest
         run: cargo nextest run --workspace --no-fail-fast
 
+      # What embedding the Roblox client needs an X server for. One at a
+      # time: there is a single pointer and a single focus.
+      - name: embedding tests (X11)
+        run: xvfb-run -a cargo test -p rbx_play --test embed -- --ignored --test-threads=1
+
       - name: doctests
         run: cargo test --workspace --doc
 

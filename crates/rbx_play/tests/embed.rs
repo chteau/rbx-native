@@ -191,3 +191,141 @@ fn only_roselines_own_window_is_its_launcher() {
     assert!(!is_launcher_window(b"sober\0Sober\0"));
     assert!(!is_launcher_window(b""));
 }
+
+/// Whether a client that reads its focus the way SDL does (`Pointer` and
+/// `Inferior` details ignored) has it, and the keycodes it got as real
+/// events, from `conn`'s queue.
+fn read_input(conn: &x11rb::rust_connection::RustConnection, focused: &mut bool) -> Vec<u8> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::NotifyDetail;
+    use x11rb::protocol::Event;
+
+    let counts = |detail| !matches!(detail, NotifyDetail::POINTER | NotifyDetail::INFERIOR);
+    let mut keys = Vec::new();
+    while let Some(event) = conn.poll_for_event().unwrap() {
+        let sent = event.sent_event();
+        match event {
+            Event::FocusIn(e) if counts(e.detail) => *focused = true,
+            Event::FocusOut(e) if counts(e.detail) => *focused = false,
+            Event::KeyPress(e) if !sent => keys.push(e.detail),
+            _ => {}
+        }
+    }
+    keys
+}
+
+/// Clicks on the embedded client, presses a key, clicks on the editor next
+/// to it, presses a key again. `(client focused, its keys)` after each key.
+/// `takes_back`: with a window manager like dwm before 6.4, which gives the
+/// focus back to the editor at each `FocusIn` of the client.
+fn play_with(takes_back: bool) -> [(bool, Vec<u8>); 2] {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt, EventMask, InputFocus,
+        BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+        MOTION_NOTIFY_EVENT,
+    };
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    use x11rb::protocol::Event;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    let (editor_conn, editor) = sober_window();
+    editor_conn
+        .configure_window(editor, &ConfigureWindowAux::new().width(400).height(300))
+        .unwrap();
+    editor_conn.sync().unwrap();
+    let before = Embedded::existing_clients().unwrap();
+    let (client_conn, client) = sober_window();
+    let watch = |mask| ChangeWindowAttributesAux::new().event_mask(mask);
+    client_conn
+        .change_window_attributes(
+            client,
+            &watch(EventMask::KEY_PRESS | EventMask::BUTTON_PRESS | EventMask::FOCUS_CHANGE),
+        )
+        .unwrap();
+    client_conn.sync().unwrap();
+
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        if takes_back {
+            let (wm, _) = x11rb::connect(None).unwrap();
+            wm.change_window_attributes(client, &watch(EventMask::FOCUS_CHANGE))
+                .unwrap();
+            wm.sync().unwrap();
+            let stop = &stop;
+            // Ends by itself too, or a failed attach would hang the test.
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            scope.spawn(move || {
+                while !stop.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                    while let Some(event) = wm.poll_for_event().unwrap() {
+                        if matches!(event, Event::FocusIn(_)) {
+                            wm.set_input_focus(
+                                InputFocus::POINTER_ROOT,
+                                editor,
+                                x11rb::CURRENT_TIME,
+                            )
+                            .unwrap();
+                            wm.sync().unwrap();
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+        }
+
+        let embedded = Embedded::attach(
+            editor,
+            r(100, 100, 200, 100),
+            &before,
+            Duration::from_secs(5),
+            &|| None,
+        )
+        .unwrap();
+        assert_eq!(embedded.window(), client);
+        let follow = rbx_play::embed::FocusFollow::start(editor, client).unwrap();
+
+        let (hands, screen) = x11rb::connect(None).unwrap();
+        let root = hands.setup().roots[screen].root;
+        let send = |kind, detail, x, y| {
+            hands
+                .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, root, x, y, 0)
+                .unwrap();
+            hands.sync().unwrap();
+        };
+        // The keycode of W on an evdev keyboard.
+        const W: u8 = 25;
+        let mut focused = false;
+        let results = [(150, 150), (20, 20)].map(|(x, y)| {
+            send(MOTION_NOTIFY_EVENT, 0, x, y);
+            send(BUTTON_PRESS_EVENT, 1, 0, 0);
+            send(BUTTON_RELEASE_EVENT, 1, 0, 0);
+            std::thread::sleep(Duration::from_millis(1000));
+            read_input(&client_conn, &mut focused);
+            send(KEY_PRESS_EVENT, W, 0, 0);
+            send(KEY_RELEASE_EVENT, W, 0, 0);
+            std::thread::sleep(Duration::from_millis(200));
+            let keys = read_input(&client_conn, &mut focused);
+            (focused, keys)
+        });
+        drop(follow);
+        drop(embedded);
+        stop.store(true, Ordering::Relaxed);
+        results
+    })
+}
+
+/// The game reads keys after a click on it, and stops after one beside it,
+/// also under a window manager that never lets it keep the focus.
+#[test]
+#[ignore = "needs a running X display ($DISPLAY) with no window manager"]
+fn a_clicked_client_gets_the_keyboard_whatever_the_window_manager_does() {
+    for takes_back in [false, true] {
+        assert_eq!(
+            play_with(takes_back),
+            [(true, vec![25]), (false, vec![])],
+            "window manager takes the focus back: {takes_back}"
+        );
+    }
+}

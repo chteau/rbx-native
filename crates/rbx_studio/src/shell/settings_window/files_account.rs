@@ -502,7 +502,14 @@ impl SettingsWindow {
                     PlayClient::LocalRun,
                     t!("settingswindow3-play-client-local"),
                 ),
-                (PlayClient::Legacy, t!("settingswindow3-play-client-legacy")),
+                (
+                    PlayClient::Legacy,
+                    if cfg!(target_os = "linux") {
+                        t!("settingswindow3-play-client-sober")
+                    } else {
+                        t!("settingswindow3-play-client-roblox")
+                    },
+                ),
             ]
             .into_iter()
             .map(|(each, label)| {
@@ -511,6 +518,7 @@ impl SettingsWindow {
             })
             .collect(),
         );
+        let own_window = self.shell.read(cx).play.own_window;
         let updates = self.updates_section(cx);
         vec![
             Section::new(
@@ -575,6 +583,20 @@ impl SettingsWindow {
                         .changed(client != PlayClient::LocalRun, |shell, cx| {
                             shell.set_play_client(PlayClient::LocalRun, cx)
                         }),
+                    Row::new(
+                        t!("settingswindow3-play-own-window"),
+                        toggle(
+                            "play-own-window",
+                            own_window,
+                            self.set(move |shell, cx| shell.set_play_own_window(!own_window, cx)),
+                        ),
+                    )
+                    .describe(if cfg!(target_os = "macos") {
+                        t!("settingswindow3-play-own-window-describe-mac")
+                    } else {
+                        t!("settingswindow3-play-own-window-describe")
+                    })
+                    .changed(own_window, |shell, cx| shell.set_play_own_window(false, cx)),
                     Row::new(
                         t!("settingswindow3-copy-name"),
                         div().w(px(200.)).child(Input::new(&copy_input)),
