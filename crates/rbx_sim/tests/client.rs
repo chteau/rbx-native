@@ -348,6 +348,54 @@ end)
     );
 }
 
+// The default camera goes on from wherever a script turned it, and keeps
+// its distance: a chase camera swings a bit every frame, a cutscene hands
+// the view back.
+#[test]
+fn a_script_turns_the_default_camera() {
+    let mut sim = Play::new(place(
+        r#"
+local cam = workspace.CurrentCamera
+local function say(when)
+	local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
+	local far = (cam.CFrame.Position - cam.Focus.Position).Magnitude
+	print(string.format("%s: %.0f %.0f, %.1f away", when, math.deg(pitch), math.deg(yaw), far))
+end
+task.wait(1)
+say("start")
+cam.CFrame = CFrame.lookAt(cam.Focus.Position + Vector3.new(5, 5, 0), cam.Focus.Position)
+task.wait(0.5)
+say("set once")
+local RunService = game:GetService("RunService")
+RunService:BindToRenderStep("Turn", Enum.RenderPriority.Camera.Value - 1, function()
+	cam.CFrame = CFrame.Angles(0, math.rad(0.1), 0) * cam.CFrame.Rotation + cam.CFrame.Position
+end)
+local before = select(2, cam.CFrame:ToEulerAnglesYXZ())
+task.wait(1)
+RunService:UnbindFromRenderStep("Turn")
+print("a little every frame:", select(2, cam.CFrame:ToEulerAnglesYXZ()) - before > math.rad(3))
+cam.CameraType = Enum.CameraType.Scriptable
+cam.CFrame = CFrame.lookAt(Vector3.new(0, 50, 0), Vector3.new(50, 0, 0))
+task.wait(0.2)
+cam.CameraType = Enum.CameraType.Custom
+task.wait(0.5)
+say("after a cutscene")
+"#,
+    ));
+    sim.run_for(3.5);
+    let mut out = lines(&mut sim);
+    out.retain(|l| !common::animation_warning(l));
+    assert_eq!(
+        out,
+        [
+            "start: -15 0, 12.5 away",
+            "set once: -45 90, 12.5 away",
+            "a little every frame: true",
+            "after a cutscene: -45 -90, 12.5 away",
+        ]
+    );
+}
+
 #[test]
 fn a_wall_behind_pulls_the_camera_in() {
     let mut dom = place("");
