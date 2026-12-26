@@ -255,3 +255,48 @@ print(string.format("%.1f %.1f %.1f, car %.0f", at.X, at.Y, at.Z, car.Position.X
     session.run_for(2.0);
     assert_eq!(lines(&mut session), ["0.0 3.0 0.0, car 300"]);
 }
+
+/// What an assembly's moved part takes along stays with it when something
+/// else is welded on before the next step.
+#[test]
+fn an_assembly_moved_while_another_part_is_welded_on_stays_whole() {
+    let dom = place(
+        r#"
+workspace.Gravity = 0
+local function part(size, at, parent)
+	local p = Instance.new("Part")
+	p.Size = size
+	p.CFrame = at
+	p.Parent = parent
+	return p
+end
+local car = part(Vector3.new(8, 2, 12), CFrame.new(0, 50, 0), workspace)
+local rider = part(Vector3.one, CFrame.new(0, 53, 0), workspace)
+local w = Instance.new("Weld")
+w.Part0 = car
+w.Part1 = rider
+w.C0 = CFrame.new(0, 3, 0)
+w.Parent = car
+task.wait(0.5)
+car.CFrame = CFrame.new(300, 80, 0)
+local bag = part(Vector3.one, CFrame.new(300, 82, 0), nil)
+local with = Instance.new("WeldConstraint")
+with.Part0 = car
+with.Part1 = bag
+with.Parent = bag
+bag.Parent = workspace
+task.wait(0.5)
+for _, p in { rider, bag } do
+	local at = car.CFrame:PointToObjectSpace(p.Position)
+	print(string.format("%.1f %.1f %.1f, car %.0f", at.X, at.Y, at.Z, car.Position.X))
+end
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(2.0);
+    assert_eq!(
+        lines(&mut session),
+        ["0.0 3.0 0.0, car 300", "0.0 2.0 0.0, car 300"]
+    );
+}

@@ -1121,6 +1121,9 @@ pub struct World {
     /// each with whether it already asked for the pair filter (see
     /// [`Unnoticed`]).
     moved_anchored: HashMap<ColliderHandle, bool>,
+    /// Parts moved since the last step and where to, their loose assembly
+    /// with them: the DOM doesn't say so of its other parts until then.
+    moved_loose: Vec<(Ref, CFrameData)>,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
     ghosts: Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
@@ -1188,6 +1191,7 @@ impl World {
             constraints: Vec::new(),
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
+            moved_loose: Vec::new(),
             ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
@@ -2107,6 +2111,36 @@ impl World {
         carried
     }
 
+    /// A script or the server moved `part` to `to`: what holds to it went
+    /// along, see [`World::took_along`].
+    pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
+        self.moved_loose.push((part, to));
+    }
+
+    /// Where the parts belong of loose assemblies moved since the last step,
+    /// by the last move of each. Asked once: before they are built again
+    /// from the DOM.
+    pub fn took_along(&mut self) -> Vec<(Ref, CFrameData)> {
+        let mut once = HashSet::default();
+        let mut along = Vec::new();
+        for (part, to) in std::mem::take(&mut self.moved_loose).iter().rev() {
+            let Some(placed) = self.parts.get(part) else {
+                continue;
+            };
+            let assembly = &self.assemblies[placed.assembly];
+            if assembly.anchored || !once.insert(placed.assembly) {
+                continue;
+            }
+            let pose = pose_of(to) * placed.offset.inverse();
+            for other in &assembly.parts {
+                if let Some(placed) = self.parts.get(other) {
+                    along.push((*other, cframe_of(&(pose * placed.offset))));
+                }
+            }
+        }
+        along
+    }
+
     /// Has the pair filter look at `handle`'s colliders' new contacts this
     /// step (see [`Unnoticed`]).
     fn note_moved_anchored(&mut self, handle: RigidBodyHandle) {
@@ -2666,6 +2700,7 @@ impl World {
         adaptive: bool,
         drives: &mut [Drive],
     ) -> Vec<Touch> {
+        self.moved_loose.clear();
         self.shared.borrow_mut().generation += 1;
         self.sync_terrain();
         self.wake_touched();

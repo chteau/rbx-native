@@ -2441,6 +2441,7 @@ impl Simulation {
     /// Builds the world again, or only what was added and removed when
     /// that is enough.
     fn rebuild(&mut self) {
+        self.bring_along();
         let joints = std::mem::take(&mut self.unbuilt_joints);
         self.pull(&joints);
         let added = std::mem::take(&mut self.added);
@@ -2684,6 +2685,7 @@ impl Simulation {
         if joints.is_empty() {
             return false;
         }
+        self.bring_along();
         let pulled = {
             let dom = self.dom.borrow();
             let unbuilt = || match self.dirty {
@@ -2899,6 +2901,7 @@ impl Simulation {
                         self.world.place_alone(referent, &cf);
                     } else if !self.world.stands_at(referent, &cf) {
                         let carried = self.world.teleport(referent, &cf);
+                        self.world.note_moved(referent, cf);
                         self.carry(carried);
                     }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);
@@ -2912,6 +2915,20 @@ impl Simulation {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The DOM catches up with loose assemblies moved since the last step,
+    /// whose parts are about to be read from it.
+    fn bring_along(&mut self) {
+        let mut dom = self.dom.borrow_mut();
+        let along = self.world.took_along();
+        // Unlogged, as a step writes it: nobody moved these themselves.
+        for (part, cf) in along {
+            if let Some(instance) = dom.get_mut(part) {
+                (instance.properties_mut()).insert("CFrame".into(), Variant::CFrame(cf));
+                self.shared.borrow_mut().moved.insert(part);
+            }
         }
     }
 
