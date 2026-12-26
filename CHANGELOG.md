@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Local Run: welds pull their parts together.** A script that made a `Weld`, `Motor6D`, `Motor` or `Snap`, or changed its `C0` or `C1`, left both parts where they were. They now snap together like in Studio, with everything attached coming along, and the anchored side stays put. That also covers a server moving a seated player by the `SeatWeld` (@chteau)
 - **Local Run: poses a script adds to an animation show.** A `Transform` written in `PreSimulation`, over a playing walk or idle, was wiped just before the picture was drawn, so nods, waves and aiming arms never showed. They do now, and one written in `RenderStepped` still gives way to the animation like in Studio (@chteau)
 - **`AnimationConstraint` follows its strength and damping.** `AngularStrength`, `LinearStrength` and both dampings did nothing in Local Run, so a loose joint was as stiff as a tight one. They now pull like Studio's, at every strength I measured there (@chteau)
 - **Letting go of a prompt with your own look doesn't error any more.** With `Style` set to Custom, releasing the key (or `InputHoldEnd`) threw an error in Local Run, and stopped the script that called it (@chteau)

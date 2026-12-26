@@ -24,6 +24,7 @@ pub(crate) struct Placed {
 }
 use crate::players::{Avatars, Due};
 use crate::scripts;
+use crate::snap;
 
 mod authority;
 
@@ -94,6 +95,12 @@ pub struct Simulation {
     /// Joints whose parts changed: only the assemblies they join or
     /// joined are built again.
     rejoined: Vec<Ref>,
+    /// Joints that came or hold their parts another way since the last
+    /// changes were applied: they pull them together (`snap.rs`).
+    pulling: Vec<Ref>,
+    /// Those the world hasn't built yet: a part moved until then left
+    /// behind what they hold.
+    unbuilt_joints: Vec<Ref>,
     /// Constraints whose attachments or switches changed: built again
     /// on their own.
     rerig: Vec<Ref>,
@@ -204,6 +211,8 @@ impl Simulation {
             removed: Vec::new(),
             refit: Vec::new(),
             rejoined: Vec::new(),
+            pulling: Vec::new(),
+            unbuilt_joints: Vec::new(),
             rerig: Vec::new(),
             full_rebuilds: 0,
             output: Output::default(),
@@ -1233,6 +1242,11 @@ impl Simulation {
         if self.role != Role::Client {
             crate::chat::setup(&mut self.dom.borrow_mut(), self.db);
             crate::input::server_camera(&mut self.dom.borrow_mut());
+        }
+        if self.role != Role::Client {
+            self.pulling = self.dom.borrow().joints().collect();
+            self.pulling.sort_unstable();
+            self.pull_together();
         }
         let roots = self.dom.borrow().root_refs().to_vec();
         for root in roots {
@@ -2431,6 +2445,9 @@ impl Simulation {
     /// Builds the world again, or only what was added and removed when
     /// that is enough.
     fn rebuild(&mut self) {
+        self.bring_along();
+        let joints = std::mem::take(&mut self.unbuilt_joints);
+        self.pull(&joints);
         let added = std::mem::take(&mut self.added);
         let removed = std::mem::take(&mut self.removed);
         let refit = std::mem::take(&mut self.refit);
@@ -2651,6 +2668,54 @@ impl Simulation {
             }
         }
         self.shared.borrow_mut().placed_alone.clear();
+        self.pull_together();
+    }
+
+    /// The joints in `pulling` put their parts where they hold them.
+    fn pull_together(&mut self) {
+        let joints = std::mem::take(&mut self.pulling);
+        let built = self.pull(&joints);
+        self.unbuilt_joints.extend(joints);
+        // Now: a built assembly still holds its parts the old way, and the
+        // moves just written would take all of it along.
+        if built {
+            self.rebuild();
+        }
+    }
+
+    /// `joints` put their parts where they hold them: whether that moved any
+    /// the world has built.
+    fn pull(&mut self, joints: &[Ref]) -> bool {
+        if joints.is_empty() {
+            return false;
+        }
+        self.bring_along();
+        let pulled = {
+            let dom = self.dom.borrow();
+            let unbuilt = || match self.dirty {
+                true => dom.joints().collect(),
+                false => {
+                    let roots = self.added.iter().filter(|r| dom.get(**r).is_some());
+                    let mut new: Vec<Ref> =
+                        roots.flat_map(|&r| scripts::subtree(&dom, r)).collect();
+                    new.extend(&self.rejoined);
+                    new.extend(joints);
+                    let mut once = HashSet::default();
+                    new.retain(|&r| once.insert(r));
+                    new
+                }
+            };
+            let posed = || crate::animation::posed_models(&dom, &self.shared.borrow().animations);
+            snap::pull(&dom, self.db, &self.world, joints, unbuilt, posed)
+        };
+        if pulled.is_empty() {
+            return false;
+        }
+        self.rejoined
+            .extend(joints.iter().filter(|j| self.world.is_joint(**j)));
+        let built = pulled.iter().any(|(part, _)| self.world.is_part(*part));
+        self.carry(pulled);
+        built
     }
 
     /// A `MaterialVariant`, also one just destroyed: the parts that use it
@@ -2690,6 +2755,9 @@ impl Simulation {
             return;
         };
         let class = instance.class();
+        if snap::CLASSES.contains(&class) && snap::PROPERTIES.contains(&name) {
+            self.pulling.push(referent);
+        }
         // The player's own settings, outside the DataModel: shift lock and
         // first person ask for the character to turn with the camera.
         if class == "UserGameSettings" {
@@ -2837,6 +2905,7 @@ impl Simulation {
                         self.world.place_alone(referent, &cf);
                     } else if !self.world.stands_at(referent, &cf) {
                         let carried = self.world.teleport(referent, &cf);
+                        self.world.note_moved(referent, cf);
                         self.carry(carried);
                     }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);
@@ -2850,6 +2919,20 @@ impl Simulation {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The DOM catches up with loose assemblies moved since the last step,
+    /// whose parts are about to be read from it.
+    fn bring_along(&mut self) {
+        let mut dom = self.dom.borrow_mut();
+        let along = self.world.took_along();
+        // Unlogged, as a step writes it: nobody moved these themselves.
+        for (part, cf) in along {
+            if let Some(instance) = dom.get_mut(part) {
+                (instance.properties_mut()).insert("CFrame".into(), Variant::CFrame(cf));
+                self.shared.borrow_mut().moved.insert(part);
+            }
         }
     }
 
@@ -2938,14 +3021,17 @@ impl Simulation {
         }
     }
 
-    /// Kinematic `AnimationConstraint`s under `root` whose parts stand apart
-    /// pull them together from now on, as a rig's do (the golden's bar is in
+    /// The joints under `root` pull their parts together (`snap.rs`).
+    /// Kinematic `AnimationConstraint`s whose parts stand apart pull them together from now on, as a rig's do (the golden's bar is in
     /// place frames after it was put 2 studs off). A rig built in place
     /// needs nothing.
     fn snap(&mut self, root: Ref) {
         let dom = self.dom.borrow();
         let mut shared = self.shared.borrow_mut();
-        let apart = scripts::subtree(&dom, root)
+        let under = scripts::subtree(&dom, root);
+        let pulls = |r: &&Ref| (dom.get(**r)).is_some_and(|i| snap::CLASSES.contains(&i.class()));
+        self.pulling.extend(under.iter().filter(pulls));
+        let apart = under
             .into_iter()
             .filter(|&r| crate::animation::stands_apart(&dom, r));
         shared.animations.scripted.extend(apart);

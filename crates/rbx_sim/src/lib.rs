@@ -54,6 +54,7 @@ pub mod replay;
 mod scripts;
 pub mod session;
 mod sim;
+mod snap;
 mod sound;
 mod spatial;
 mod speech;

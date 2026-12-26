@@ -27,6 +27,7 @@ mod layout;
 mod pose;
 mod registered;
 
+pub(crate) use layout::holds;
 pub use layout::lay_out;
 pub(crate) use registered::Registered;
 
@@ -935,6 +936,12 @@ const IDENTITY: CFrameData = CFrameData {
     },
     rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
 };
+
+/// The models [`lay_out`] lays out for their animations.
+pub(crate) fn posed_models(dom: &WeakDom, animations: &Animations) -> HashSet<Ref> {
+    let of = |animator: &Ref| model_of(dom, *animator);
+    animations.rigs.keys().filter_map(of).collect()
+}
 
 /// Whether `joint` is a kinematic `AnimationConstraint` whose parts aren't
 /// where it holds them.

@@ -144,6 +144,11 @@ fn cframe(instance: &rbx_dom::Instance, key: &str) -> Option<CFrameData> {
     }
 }
 
+/// The two parts `joint` holds and how the second stands to the first.
+pub(crate) fn holds(dom: &WeakDom, joint: Ref) -> Option<(Ref, Ref, CFrameData)> {
+    held(dom, joint).map(|(part0, part1, offset, _)| (part0, part1, offset))
+}
+
 /// The two parts `joint` holds, how the second stands to the first, and
 /// whether it is one an animation moves.
 fn held(dom: &WeakDom, joint: Ref) -> Option<(Ref, Ref, CFrameData, bool)> {
