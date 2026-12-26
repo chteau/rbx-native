@@ -386,15 +386,16 @@ fn explosion_hits_breaks_and_goes() {
 
 /// An R15-shaped rig whose Motor6Ds are swapped for AnimationConstraint
 /// muscles over limited BallSocketConstraints, its limbs overlapping at
-/// every joint as an R15's do, stands on a baseplate: nothing launches
-/// (it went 190 studs up when the jointed parts collided).
+/// every joint as an R15's do, stands on a floor (well above the place's own
+/// Baseplate, whose top is over this one's): nothing launches (it went 190
+/// studs up when the jointed parts collided).
 #[test]
 fn an_active_ragdoll_rig_stands() {
     expect(
         r#"
         local function part(name, size, y, x)
             local p = Instance.new("Part")
-            p.Name, p.Size, p.Position = name, size, Vector3.new(x or 0, y, 0)
+            p.Name, p.Size, p.Position = name, size, Vector3.new(x or 0, 300 + y, 0)
             p.Anchored = name == "Base"
             p.Parent = workspace
             return p
@@ -403,6 +404,7 @@ fn an_active_ragdoll_rig_stands() {
         local upper = part("UpperTorso", Vector3.new(2, 1.6, 1), 4.2)
         local parts = { upper }
         local function joint(parent, child, at)
+            at += Vector3.new(0, 300, 0)
             local a0 = Instance.new("Attachment")
             a0.Position = parent.CFrame:PointToObjectSpace(at)
             a0.Parent = parent
@@ -440,7 +442,7 @@ fn an_active_ragdoll_rig_stands() {
                 fastest = math.max(fastest, p.AssemblyLinearVelocity.Magnitude)
             end
         end
-        print("launched", highest > 7, fastest > 30)
+        print("launched", highest > 307, fastest > 30)
         "#,
         3.0,
         &["launched false false"],
