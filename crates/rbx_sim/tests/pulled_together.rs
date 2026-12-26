@@ -22,7 +22,11 @@ fn place(server: &str) -> WeakDom {
 
 fn lines(session: &mut Session) -> Vec<String> {
     let output = session.take_output().into_iter();
-    output.flat_map(|(_, o)| o.lines().to_vec()).collect()
+    output
+        .flat_map(|(_, o)| o.lines().to_vec())
+        // A character's clips can't be fetched on every machine.
+        .filter(|l| !l.starts_with("Failed to load animation"))
+        .collect()
 }
 
 /// The server moving a seated character by its `SeatWeld` moves it for the
