@@ -17,8 +17,9 @@
 //!   the attachments, applied as an impulse every substep (the Spring
 //!   golden).
 //! - `AnimationConstraint` holds `Attachment1` at `Attachment0 * Transform`:
-//!   a stiff spring within `MaxForce`/`MaxTorque`; its parts don't collide
-//!   either. An `IsKinematic` one is a rigid joint (`Joint::read`), not one
+//!   a spring of `LinearStrength`/`AngularStrength` times 60 Hz, damped by
+//!   the ratio `LinearDamping`/`AngularDamping`, within `MaxForce`/
+//!   `MaxTorque`; its parts don't collide either. An `IsKinematic` one is a rigid joint (`Joint::read`), not one
 //!   of these.
 //! - `AlignPosition`/`AlignOrientation` pull like a critically damped
 //!   spring whose natural frequency is half the `Responsiveness`, fitted to
@@ -68,9 +69,14 @@ const JOINT_HZ: f64 = 60.0;
 const RIGID_RESPONSIVENESS: Real = 200.0;
 /// Velocity motor gain: high enough to hold a target within a substep.
 const MOTOR_GAIN: Real = 1.0e4;
-/// Natural frequency (rad/s) of a non-kinematic `AnimationConstraint`: a
-/// bar released 2 studs off is in place within 5 frames, as in Roblox.
-const ANIMATION_OMEGA: Real = 240.0;
+/// Natural frequency (rad/s) of a non-kinematic `AnimationConstraint` at a
+/// strength of 1: 60 Hz.
+const ANIMATION_OMEGA: Real = 120.0 * std::f64::consts::PI;
+/// How much harder than that spring Roblox pulls. Measured in Studio with a
+/// part on the joint shoved at strengths 0.02 to 0.1 and dampings 0.5 to 2:
+/// its speed after a step is `1 / (1 + 1.5 (2 d w h + w^2 h^2))` of what it
+/// was, whatever the part's size and shape, turning or sliding.
+const ANIMATION_GAIN: Real = 1.5;
 
 const ANGULAR: [JointAxis; 3] = [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ];
 const LINEAR: [JointAxis; 3] = [JointAxis::LinX, JointAxis::LinY, JointAxis::LinZ];
@@ -81,6 +87,27 @@ const LINEAR: [JointAxis; 3] = [JointAxis::LinX, JointAxis::LinY, JointAxis::Lin
 pub(super) struct End {
     body: RigidBodyHandle,
     frame: Pose,
+}
+
+/// How an `AnimationConstraint` pulls along its linear or angular axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pull {
+    /// Natural frequency, in 60 Hz.
+    strength: Real,
+    /// Damping ratio: 1 is critical.
+    damping: Real,
+    max: Real,
+}
+
+impl Pull {
+    fn read(db: &ReflectionDatabase, instance: &Instance, props: [&str; 3]) -> Self {
+        let [strength, damping, max] = props;
+        Self {
+            strength: num(db, instance, strength, 1.0).max(0.0),
+            damping: num(db, instance, damping, 1.0).max(0.0),
+            max: cap(num(db, instance, max, 10000.0)),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,8 +148,8 @@ enum Drive {
     },
     Animation {
         transform: Pose,
-        max_force: Real,
-        max_torque: Real,
+        linear: Pull,
+        angular: Pull,
     },
     Spring {
         free_length: Real,
@@ -394,8 +421,16 @@ fn read_drive(db: &ReflectionDatabase, instance: &Instance) -> Option<Drive> {
                 Some(Variant::CFrame(cf)) => pose_of(cf),
                 _ => Pose::IDENTITY,
             },
-            max_force: cap(num(db, instance, "MaxForce", 10000.0)),
-            max_torque: cap(num(db, instance, "MaxTorque", 10000.0)),
+            linear: Pull::read(
+                db,
+                instance,
+                ["LinearStrength", "LinearDamping", "MaxForce"],
+            ),
+            angular: Pull::read(
+                db,
+                instance,
+                ["AngularStrength", "AngularDamping", "MaxTorque"],
+            ),
         },
         "RopeConstraint" => Drive::Rope {
             length: num(db, instance, "Length", 5.0),
@@ -621,14 +656,16 @@ fn attachment(instance: &Instance, name: &str) -> Option<Ref> {
 }
 
 /// A non-kinematic animation joint's motors: every axis pulled to its
-/// target by a stiff, critically damped spring, within the caps.
-fn hold(joint: &mut GenericJoint, max_force: Real, max_torque: Real) {
-    let (stiffness, damping) = (ANIMATION_OMEGA * ANIMATION_OMEGA, 2.0 * ANIMATION_OMEGA);
-    for (axes, max) in [(LINEAR, max_force), (ANGULAR, max_torque)] {
+/// target by its spring, within the caps.
+fn hold(joint: &mut GenericJoint, linear: Pull, angular: Pull) {
+    for (axes, pull) in [(LINEAR, linear), (ANGULAR, angular)] {
+        let omega = ANIMATION_OMEGA * pull.strength;
+        let stiffness = ANIMATION_GAIN * omega * omega;
+        let damping = ANIMATION_GAIN * 2.0 * pull.damping * omega;
         for axis in axes {
             joint
                 .set_motor(axis, 0.0, 0.0, stiffness, damping)
-                .set_motor_max_force(axis, max);
+                .set_motor_max_force(axis, pull.max);
         }
     }
 }
@@ -983,14 +1020,14 @@ impl World {
             }
             Drive::Animation {
                 transform,
-                max_force,
-                max_torque,
+                linear,
+                angular,
             } => {
                 let mut joint = GenericJointBuilder::new(JointAxesMask::empty())
                     .local_frame1(ends[0].frame * *transform)
                     .local_frame2(ends[1].frame)
                     .build();
-                hold(&mut joint, *max_force, *max_torque);
+                hold(&mut joint, *linear, *angular);
                 joint
             }
             Drive::Rope { length } => RopeJointBuilder::new(*length)
@@ -1050,8 +1087,8 @@ impl World {
             if let (
                 Drive::Animation {
                     transform,
-                    max_force,
-                    max_torque,
+                    linear,
+                    angular,
                 },
                 Some(handle),
             ) = (drive, constraint.joint)
@@ -1061,7 +1098,7 @@ impl World {
                         joint
                             .data
                             .set_local_frame1(constraint.ends[0].frame * transform);
-                        hold(&mut joint.data, max_force, max_torque);
+                        hold(&mut joint.data, linear, angular);
                     }
                 }
             }

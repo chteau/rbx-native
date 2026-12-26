@@ -21,9 +21,11 @@ const CLASS: &str = "Beam";
 /// Studio's own defaults, so a `Beam` that omits a property lands where the
 /// property sheet shows it rather than at zero.
 const DEFAULT_WIDTH: f32 = 1.0;
-const DEFAULT_TEXTURE_LENGTH: f32 = 2.0;
+const DEFAULT_TEXTURE_LENGTH: f32 = 1.0;
 const DEFAULT_TEXTURE_SPEED: f32 = 1.0;
 const DEFAULT_SEGMENTS: u32 = 10;
+const DEFAULT_LIGHT_INFLUENCE: f32 = 0.0;
+const DEFAULT_TRANSPARENCY: [(f32, f32); 2] = [(0.0, 0.5), (1.0, 0.5)];
 
 /// How `Beam.Texture`/`TextureMode` repeat along the curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,13 +139,14 @@ fn build(
         width0: float_or(properties, "Width0", DEFAULT_WIDTH).max(0.0),
         width1: float_or(properties, "Width1", DEFAULT_WIDTH).max(0.0),
         color: color_sequence_or(properties, "Color", [1.0, 1.0, 1.0]),
-        transparency: number_sequence_or(properties, "Transparency", &[(0.0, 0.0)]),
+        transparency: number_sequence_or(properties, "Transparency", &DEFAULT_TRANSPARENCY),
         texture: texture_ref(properties),
         texture_length: float_or(properties, "TextureLength", DEFAULT_TEXTURE_LENGTH).max(1e-3),
         texture_mode: texture_mode_or(properties, "TextureMode", TextureMode::Stretch),
         texture_speed: float_or(properties, "TextureSpeed", DEFAULT_TEXTURE_SPEED),
         light_emission: float_or(properties, "LightEmission", 0.0).clamp(0.0, 1.0),
-        light_influence: float_or(properties, "LightInfluence", 1.0).clamp(0.0, 1.0),
+        light_influence: float_or(properties, "LightInfluence", DEFAULT_LIGHT_INFLUENCE)
+            .clamp(0.0, 1.0),
         face_camera: bool_or(properties, "FaceCamera", false),
         secondary_axis0: start.y_axis.truncate().normalize_or_zero(),
         secondary_axis1: end.y_axis.truncate().normalize_or_zero(),

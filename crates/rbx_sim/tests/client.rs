@@ -348,6 +348,54 @@ end)
     );
 }
 
+// The default camera goes on from wherever a script turned it, and keeps
+// its distance: a chase camera swings a bit every frame, a cutscene hands
+// the view back.
+#[test]
+fn a_script_turns_the_default_camera() {
+    let mut sim = Play::new(place(
+        r#"
+local cam = workspace.CurrentCamera
+local function say(when)
+	local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
+	local far = (cam.CFrame.Position - cam.Focus.Position).Magnitude
+	print(string.format("%s: %.0f %.0f, %.1f away", when, math.deg(pitch), math.deg(yaw), far))
+end
+task.wait(1)
+say("start")
+cam.CFrame = CFrame.lookAt(cam.Focus.Position + Vector3.new(5, 5, 0), cam.Focus.Position)
+task.wait(0.5)
+say("set once")
+local RunService = game:GetService("RunService")
+RunService:BindToRenderStep("Turn", Enum.RenderPriority.Camera.Value - 1, function()
+	cam.CFrame = CFrame.Angles(0, math.rad(0.1), 0) * cam.CFrame.Rotation + cam.CFrame.Position
+end)
+local before = select(2, cam.CFrame:ToEulerAnglesYXZ())
+task.wait(1)
+RunService:UnbindFromRenderStep("Turn")
+print("a little every frame:", select(2, cam.CFrame:ToEulerAnglesYXZ()) - before > math.rad(3))
+cam.CameraType = Enum.CameraType.Scriptable
+cam.CFrame = CFrame.lookAt(Vector3.new(0, 50, 0), Vector3.new(50, 0, 0))
+task.wait(0.2)
+cam.CameraType = Enum.CameraType.Custom
+task.wait(0.5)
+say("after a cutscene")
+"#,
+    ));
+    sim.run_for(3.5);
+    let mut out = lines(&mut sim);
+    out.retain(|l| !common::animation_warning(l));
+    assert_eq!(
+        out,
+        [
+            "start: -15 0, 12.5 away",
+            "set once: -45 90, 12.5 away",
+            "a little every frame: true",
+            "after a cutscene: -45 -90, 12.5 away",
+        ]
+    );
+}
+
 #[test]
 fn a_wall_behind_pulls_the_camera_in() {
     let mut dom = place("");
@@ -504,10 +552,9 @@ fn after_a_respawn_the_camera_follows_the_new_character_upright() {
 }
 
 /// A torso, an arm on a `Motor6D` and an `AnimationController` playing a
-/// looped swing of the arm (asset 1); a LocalScript moves the shoulder's
-/// `C0` every render step and writes its `Transform`, as an IK solver would.
-#[test]
-fn a_c0_set_in_the_render_step_holds_under_a_playing_animation() {
+/// looped swing of the arm (asset 1). `script` runs with `shoulder`; the
+/// arm is where its joint puts it, whose `Transform` comes back.
+fn swung_arm(script: &str) -> rbx_animation::Frame {
     use rbx_animation::{Clip, Frame, Keyframe, PoseKey};
     use rbx_dom::{CFrameData, Ref, Vector3Data};
     let at = |y: f32| CFrameData {
@@ -530,21 +577,15 @@ fn a_c0_set_in_the_render_step_holds_under_a_playing_animation() {
     let fetcher = rbx_assets::MemoryFetcher::new();
     fetcher.insert(1, rbx_binary::serialize(&asset).unwrap());
 
-    let mut dom = place(
+    let mut dom = place(&format!(
         r#"
 local rig = workspace:WaitForChild("Rig")
 local shoulder = rig:WaitForChild("Arm"):WaitForChild("Shoulder")
 local animation = Instance.new("Animation")
 animation.AnimationId = "rbxassetid://1"
 rig.AnimationController.Animator:LoadAnimation(animation):Play()
-local n = 0
-game:GetService("RunService").RenderStepped:Connect(function()
-    n += 1
-    shoulder.C0 = CFrame.new(1.5, 0.5, 0) * CFrame.Angles(0, 0, n * 0.1)
-    shoulder.Transform = CFrame.new()
-end)
-"#,
-    );
+{script}"#
+    ));
     let workspace = dom
         .root_refs()
         .iter()
@@ -605,6 +646,7 @@ end)
     let frame = |r: Ref, key: &str| -> Frame {
         match dom.get(r).unwrap().properties().get(key) {
             Some(Variant::CFrame(c)) => Frame::from_data(c),
+            None => Frame::IDENTITY,
             other => panic!("{key}: {other:?}"),
         }
     };
@@ -616,9 +658,39 @@ end)
         .mul(&frame(shoulder, "C1").inverse());
     let got = frame(arm, "CFrame");
     assert!(got.approx_eq(&want, 1e-3), "arm {got:?}, want {want:?}");
+    transform
+}
+
+/// A `C0` moved every render step holds, the `Transform` written with it (as
+/// an IK solver would) gives way to the animator's.
+#[test]
+fn a_c0_set_in_the_render_step_holds_under_a_playing_animation() {
+    let transform = swung_arm(
+        r#"local n = 0
+game:GetService("RunService").RenderStepped:Connect(function()
+    n += 1
+    shoulder.C0 = CFrame.new(1.5, 0.5, 0) * CFrame.Angles(0, 0, n * 0.1)
+    shoulder.Transform = CFrame.new()
+end)
+"#,
+    );
     // The animator's swing, not the script's identity.
     assert!(
-        !transform.approx_eq(&Frame::IDENTITY, 1e-3),
+        !transform.approx_eq(&rbx_animation::Frame::IDENTITY, 1e-3),
         "{transform:?}"
     );
+}
+
+/// `PreSimulation` comes after the animator: a pose written there is drawn.
+#[test]
+fn a_transform_written_in_pre_simulation_shows_over_a_playing_animation() {
+    let transform = swung_arm(
+        r#"
+game:GetService("RunService").PreSimulation:Connect(function()
+    shoulder.Transform = CFrame.Angles(0, 0, 0.7)
+end)
+"#,
+    );
+    let want = rbx_animation::Frame::angles(0.0, 0.0, 0.7);
+    assert!(transform.approx_eq(&want, 1e-3), "{transform:?}");
 }

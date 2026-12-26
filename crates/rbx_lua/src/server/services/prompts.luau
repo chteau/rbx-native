@@ -203,8 +203,9 @@ local function endHold()
 		fire(hold.prompt, "PromptButtonHoldEnded", player)
 		remote("prompt_hold_end", hold.prompt)
 	end
+	-- `true` for a prompt of Style Custom, whose card is the place's own.
 	local ui = shown[hold.prompt]
-	local bar = ui and ui:FindFirstChild("Progress", true)
+	local bar = typeof(ui) == "Instance" and ui:FindFirstChild("Progress", true)
 	if bar then
 		bar.Size = UDim2.fromOffset(0, 3)
 	end
