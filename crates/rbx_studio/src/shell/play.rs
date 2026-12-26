@@ -1,6 +1,6 @@
 //! The legacy Play client, kept until 1.0.0: Play starts Local Run
 //! (`shell::local_run`) unless Settings › Files & recovery › Play client picks
-//! "Legacy: Sober / Roséline" ([`PlayClient::Legacy`]).
+//! the real Roblox client ([`PlayClient::Legacy`]).
 //!
 //! Play/Test without Roblox Studio (`docs/research/play-sandbox/README.md`,
 //! live-tested 2026-10-14): publish a probed copy of the place over the
@@ -194,6 +194,10 @@ pub(super) struct Play {
     pub(super) copy_name: String,
     /// What Play starts; persisted in settings.
     pub(super) client: PlayClient,
+    /// The real client stays in a window of its own instead of being
+    /// embedded in the 3D view (Linux, Windows) or going full screen
+    /// (macOS); persisted in settings.
+    pub(super) own_window: bool,
     /// The last test-copy name applied to the sandbox this session.
     named: Option<String>,
     pub(super) phase: Phase,
@@ -259,6 +263,7 @@ impl Play {
         sandbox: Option<PlaySandbox>,
         copy_name: String,
         client: PlayClient,
+        own_window: bool,
         network_presets: Vec<crate::settings::SavedNetworkPreset>,
     ) -> Self {
         Play {
@@ -266,6 +271,7 @@ impl Play {
             sandbox,
             copy_name,
             client,
+            own_window,
             named: None,
             phase: Phase::Idle,
             confirm_close: false,
@@ -790,33 +796,43 @@ impl Shell {
                         #[cfg(any(target_os = "linux", windows))]
                         hidden: false,
                     });
-                    Ok(shell.play_embed_target(cx))
+                    Ok((shell.play_embed_target(cx), shell.play.own_window))
                 });
-                let Ok(Ok(target)) = target else {
+                let Ok(Ok((target, own_window))) = target else {
                     return;
                 };
 
                 // macOS can't embed the game: it goes full screen instead.
                 #[cfg(target_os = "macos")]
-                {
-                    let _ = target;
+                if !own_window {
                     let _ = this.update(cx, |shell, cx| shell.play_mac_full_screen(cx));
                 }
 
                 #[cfg(any(target_os = "linux", windows))]
                 if let Some(target) = target {
-                    if !step(&this, cx, attempt, t!("play-step-embedding")) {
+                    if !own_window && !step(&this, cx, attempt, t!("play-step-embedding")) {
                         return;
                     }
                     let attached = cx
                         .background_spawn(async move {
-                            rbx_play::embed::Embedded::attach(
+                            use rbx_play::embed::Embedded;
+                            let give_up = || embed_give_up(&watch);
+                            if own_window {
+                                return Embedded::wait_in_own_window(
+                                    &ignore,
+                                    EMBED_TIMEOUT,
+                                    &give_up,
+                                )
+                                .map(|()| None);
+                            }
+                            Embedded::attach(
                                 target.window,
                                 target.rect,
                                 &ignore,
                                 EMBED_TIMEOUT,
-                                &|| embed_give_up(&watch),
+                                &give_up,
                             )
+                            .map(Some)
                         })
                         .await;
                     let reason = match &attached {
@@ -859,7 +875,7 @@ impl Shell {
                             return;
                         }
                         match attached {
-                            Ok(embedded) => {
+                            Ok(Some(embedded)) => {
                                 let focus = rbx_play::embed::FocusFollow::start(
                                     target.window,
                                     embedded.window(),
@@ -877,6 +893,9 @@ impl Shell {
                                     running.corner = target.corner;
                                 }
                             }
+                            // Its own window is what was asked for.
+                            Ok(None) => {}
+                            Err(_) if own_window => {}
                             Err(err) => shell.output.push(
                                 PLAY_SOURCE,
                                 Feedback::Warning(t!("play-embed-own-window", err = err)),
@@ -1441,6 +1460,14 @@ impl Shell {
     /// Settings › Files › Play › Play client: stores it and saves settings.
     pub(in crate::shell) fn set_play_client(&mut self, client: PlayClient, cx: &mut Context<Self>) {
         self.play.client = client;
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Settings › Files › Play › Keep Roblox in its own window: stores it and
+    /// saves settings. A running test keeps the window it has.
+    pub(in crate::shell) fn set_play_own_window(&mut self, own: bool, cx: &mut Context<Self>) {
+        self.play.own_window = own;
         self.save_settings();
         cx.notify();
     }
