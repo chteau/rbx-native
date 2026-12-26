@@ -58,10 +58,7 @@ fn layer(dom: &WeakDom, decal: &Instance) -> Option<(i32, Makeup)> {
     };
     let (min, max) = (bound("UVMinBound", [0.0; 2]), bound("UVMaxBound", [1.0; 2]));
     let tile = min[0].floor();
-    let alpha = match properties.get("Transparency") {
-        Some(&Variant::Float32(t)) => 1.0 - t.clamp(0.0, 1.0),
-        _ => 1.0,
-    };
+    let alpha = crate::scene::opacity(properties);
     let z = match properties.get("ZIndex") {
         Some(&Variant::Int32(z)) => z,
         _ => 1,

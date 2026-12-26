@@ -347,7 +347,7 @@ fn from_operation(
         initial_size,
         material: materials.slot_for(properties, database),
         color,
-        alpha: 1.0 - super::number(properties.get("Transparency")).clamp(0.0, 1.0),
+        alpha: super::opacity(properties),
         reflectance: super::number(properties.get("Reflectance")).clamp(0.0, 1.0),
         casts_shadow: super::casts_shadow(properties),
     })

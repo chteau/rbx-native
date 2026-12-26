@@ -1213,14 +1213,19 @@ pub(super) fn assemble_part(
     }
 }
 
-/// `1 - Transparency`, faded further by `LocalTransparencyModifier` (the
-/// client's own see-through, a character up close to the camera), except on
-/// a ForceField: Roblox draws one as a shell however solid the part claims
+/// `1 - Transparency`, faded further by `LocalTransparencyModifier`: the
+/// client's own see-through, on parts and decals alike (a character up close
+/// to the camera, a wall in the way).
+pub(crate) fn opacity(properties: &rbx_dom::Properties) -> f32 {
+    let shown = |name| 1.0 - number(properties.get(name)).clamp(0.0, 1.0);
+    shown("Transparency") * shown("LocalTransparencyModifier")
+}
+
+/// The [`opacity`] a part is drawn with, except on a ForceField: Roblox draws one as a shell however solid the part claims
 /// to be, so it is capped at half-opaque, which also routes it through the
 /// renderer's blended pass, a file mesh's as much as a box's.
 pub(super) fn alpha(properties: &rbx_dom::Properties, kind: Kind) -> f32 {
-    let local = 1.0 - number(properties.get("LocalTransparencyModifier")).clamp(0.0, 1.0);
-    let alpha = (1.0 - number(properties.get("Transparency")).clamp(0.0, 1.0)) * local;
+    let alpha = opacity(properties);
     match kind {
         Kind::ForceField => alpha.min(FORCE_FIELD_ALPHA),
         _ => alpha,
