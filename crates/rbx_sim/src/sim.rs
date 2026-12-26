@@ -454,8 +454,9 @@ impl Simulation {
         self.apply(changes);
         // Roblox animates after the render step, then draws: the joints'
         // `C0`/`C1` scripts set there hold, their `Transform` gives way to
-        // the animators'. The view poses from the `Transform`s it has, so
-        // those scripts wrote follow the animators' there too.
+        // the animators', or to what `PreSimulation` laid over it. The view
+        // poses from the `Transform`s it has, so those scripts wrote follow
+        // there too.
         let own = self.played();
         let scripted: Vec<Ref> = {
             let mut dom = self.dom.borrow_mut();
@@ -1450,6 +1451,9 @@ impl Simulation {
         crate::laps::lap("animations");
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
+        if self.inputs.is_some() {
+            self.shared.borrow_mut().animations.hold(&self.dom.borrow());
+        }
         // CPU time, not wall: the radius follows what the step costs, not
         // how busy the rest of the machine is.
         let simulation_started = rbx_lua::profiler::thread_cpu();
