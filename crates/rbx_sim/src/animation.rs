@@ -108,6 +108,9 @@ pub struct Animations {
     pub events: Vec<Event>,
     /// Motor6Ds whose `Transform` a script wrote: laid out like a rig's.
     pub(crate) scripted: HashSet<Ref>,
+    /// What `scripted` joints read once `PreSimulation` has run: the pose
+    /// the frame is drawn with.
+    held: HashMap<Ref, CFrameData>,
     /// The `FaceControls` channels the tracks moved since the last take.
     pub(crate) faced: Vec<(Ref, String)>,
     joints: JointsUnder,
@@ -835,28 +838,53 @@ impl Animations {
                 }
                 self.events.push(Event::Signal { owner, name, args });
             }
-            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
+            pose::write(
+                dom,
+                &self.joints,
+                *animator,
+                Some(&rig.animator),
+                own,
+                &HashMap::default(),
+            );
             if let Some(model) = model_of(dom, *animator).filter(|_| faces) {
                 faces::pose(dom, model, &rig.animator, &mut self.faced);
             }
         }
-        self.rest_own(dom, own);
+        self.rest_own(dom, own, &HashMap::default());
+    }
+
+    /// Keeps what scripts left on the joints once `PreSimulation` has run.
+    pub(crate) fn hold(&mut self, dom: &WeakDom) {
+        self.held.clear();
+        self.held.extend(self.scripted.iter().filter_map(|&joint| {
+            match dom.get(joint)?.properties().get("Transform") {
+                Some(Variant::CFrame(at)) => Some((joint, *at)),
+                _ => None,
+            }
+        }));
     }
 
     /// Writes every rig's current pose to its joints' `Transform`s again,
-    /// without stepping: over what scripts wrote since the last step.
+    /// without stepping: over what scripts wrote since [`Self::hold`].
     pub(crate) fn repose(&self, dom: &mut WeakDom, own: Option<Ref>) {
         for (animator, rig) in &self.rigs {
-            pose::write(dom, &self.joints, *animator, Some(&rig.animator), own);
+            pose::write(
+                dom,
+                &self.joints,
+                *animator,
+                Some(&rig.animator),
+                own,
+                &self.held,
+            );
         }
-        self.rest_own(dom, own);
+        self.rest_own(dom, own, &self.held);
     }
 
     /// The played character's joints, when its `Animator` never had a track.
-    fn rest_own(&self, dom: &mut WeakDom, own: Option<Ref>) {
+    fn rest_own(&self, dom: &mut WeakDom, own: Option<Ref>, held: &HashMap<Ref, CFrameData>) {
         let animator = own.and_then(|model| pose::animator_of(dom, model));
         if let Some(animator) = animator.filter(|a| !self.rigs.contains_key(a)) {
-            pose::write(dom, &self.joints, animator, None, own);
+            pose::write(dom, &self.joints, animator, None, own, held);
         }
     }
 }
