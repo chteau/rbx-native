@@ -640,7 +640,7 @@ fn parallel_csg_evaluation_matches_evaluating_each_asset_alone() {
     for _ in 0..5 {
         let resolution = resolve(
             &plan,
-            assets.clone(),
+            &assets,
             &database,
             &mut materials,
             &mut Evaluations::default(),
@@ -673,14 +673,8 @@ fn a_second_resolve_reuses_every_boolean_already_carved() {
     let (plan, assets) = synthetic_plan(4, 3, &materials);
     let mut evaluations = Evaluations::default();
 
-    let first = resolve(
-        &plan,
-        assets.clone(),
-        &database,
-        &mut materials,
-        &mut evaluations,
-    );
-    let second = resolve(&plan, assets, &database, &mut materials, &mut evaluations);
+    let first = resolve(&plan, &assets, &database, &mut materials, &mut evaluations);
+    let second = resolve(&plan, &assets, &database, &mut materials, &mut evaluations);
 
     assert_eq!(first.meshes.len(), 2 * plan.entries.len());
     assert_eq!(second.instances.len(), first.instances.len());
@@ -708,10 +702,10 @@ fn a_known_asset_resolves_without_its_bytes() {
     let (plan, assets) = synthetic_plan(3, 3, &materials);
     let mut evaluations = Evaluations::default();
 
-    let first = resolve(&plan, assets, &database, &mut materials, &mut evaluations);
+    let first = resolve(&plan, &assets, &database, &mut materials, &mut evaluations);
     let second = resolve(
         &plan,
-        HashMap::new(),
+        &HashMap::new(),
         &database,
         &mut materials,
         &mut evaluations,
@@ -744,7 +738,7 @@ fn profile_synthetic_csg_heavy_place() {
     let start = std::time::Instant::now();
     let resolution = resolve(
         &plan,
-        assets,
+        &assets,
         &database,
         &mut materials,
         &mut Evaluations::default(),

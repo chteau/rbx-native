@@ -291,7 +291,7 @@ fn a_union_whose_asset_holds_only_a_baked_mesh_draws_that_mesh() {
     let assets = HashMap::from([(key.clone(), mesh_only_asset(scrambled(&two_triangles())))]);
     let resolution = resolve(
         &plan,
-        assets,
+        &assets,
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -325,7 +325,7 @@ fn a_union_carrying_only_a_baked_mesh_inline_draws_it_with_nothing_to_fetch() {
     assert!(plan.assets().is_empty(), "nothing to download");
     let resolution = resolve(
         &plan,
-        HashMap::new(),
+        &HashMap::new(),
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -349,7 +349,7 @@ fn a_union_whose_tree_will_not_carve_draws_its_assets_bake() {
     let assets = HashMap::from([(key.clone(), baked_asset(tree, scrambled(&two_triangles())))]);
     let resolution = resolve(
         &plan,
-        assets,
+        &assets,
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -389,7 +389,7 @@ fn a_union_whose_inline_tree_will_not_carve_draws_its_own_bake() {
     let plan = plan(&dom, &database, &mut materials);
     let resolution = resolve(
         &plan,
-        HashMap::new(),
+        &HashMap::new(),
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -417,7 +417,7 @@ fn a_union_whose_tree_will_not_carve_and_has_no_bake_draws_its_pieces() {
     let assets = HashMap::from([(key.clone(), asset_bytes(&fallback_leaves(2)))]);
     let resolution = resolve(
         &plan,
-        assets,
+        &assets,
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -440,7 +440,7 @@ fn a_baked_union_without_its_own_colour_draws_the_bakes() {
     let assets = HashMap::from([(key, mesh_only_asset(two_triangles()))]);
     let resolution = resolve(
         &plan,
-        assets,
+        &assets,
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -509,7 +509,7 @@ fn an_intersection_draws_its_solid_mesh() {
     let plan = plan(&dom, &database, &mut materials);
     let resolution = resolve(
         &plan,
-        HashMap::new(),
+        &HashMap::new(),
         &database,
         &mut materials,
         &mut Evaluations::default(),

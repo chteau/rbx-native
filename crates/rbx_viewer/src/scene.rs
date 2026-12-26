@@ -652,25 +652,16 @@ impl Scene {
             for part in &mut viewport.parts {
                 part.material = materials.slot(part.material.layer);
             }
-            for instance in &mut viewport.meshes.instances {
+            let meshes = viewport.meshes.instances.iter_mut();
+            for instance in meshes.chain(&mut viewport.unions.instances) {
                 instance.material = materials.slot(instance.material.layer);
             }
         };
-        for screen in &mut self.gui {
-            screen.viewports(&mut reslot);
-        }
-        for gui in self.gui_spaces.iter_mut() {
-            gui.viewports(&mut reslot);
-        }
+        viewports_of(&mut self.gui, &mut self.gui_spaces, &mut reslot);
     }
 
     pub(crate) fn each_viewport(&mut self, apply: &mut impl FnMut(&mut GuiViewport)) {
-        for screen in &mut self.gui {
-            screen.viewports(apply);
-        }
-        for gui in self.gui_spaces.iter_mut() {
-            gui.viewports(apply);
-        }
+        viewports_of(&mut self.gui, &mut self.gui_spaces, apply);
     }
 
     /// `referent`, which a game only moved inside the `ViewportFrame`
@@ -713,6 +704,53 @@ impl Scene {
         self.each_viewport(&mut |viewport| {
             viewport.meshes.resolve(&mut viewport.parts, meshes, images);
         });
+    }
+
+    /// The assets the unions in `ViewportFrame`s are still waiting on, none
+    /// of them for one carrying its own geometry. `None` when no frame has a
+    /// union left to join.
+    pub(crate) fn viewport_union_assets(&mut self) -> Option<Vec<AssetRef>> {
+        let mut wanted: Option<Vec<AssetRef>> = None;
+        self.each_viewport(&mut |viewport| {
+            if let Some(plan) = viewport.unions.pending() {
+                let assets = plan.assets().into_iter().map(|(_, asset)| asset);
+                wanted.get_or_insert_default().extend(assets);
+            }
+        });
+        wanted
+    }
+
+    /// [`Scene::union_nested_assets`] for the unions in `ViewportFrame`s.
+    pub(crate) fn viewport_union_nested_assets(
+        &mut self,
+        assets: &HashMap<AssetRef, Vec<u8>>,
+        evaluations: &UnionEvaluations,
+    ) -> Vec<AssetRef> {
+        let database = &self.database;
+        let mut missing = Vec::new();
+        viewports_of(&mut self.gui, &mut self.gui_spaces, &mut |viewport| {
+            if let Some(plan) = viewport.unions.pending() {
+                missing.extend(union::missing(plan, assets, database, evaluations));
+            }
+        });
+        missing
+    }
+
+    /// Joins every `ViewportFrame`'s unions to what is carved, or can be from
+    /// `assets`, the way [`Scene::resolve_unions`] does the workspace's and
+    /// out of the same `evaluations`: a union drawn in several places is
+    /// carved once.
+    pub(crate) fn resolve_viewport_unions(
+        &mut self,
+        assets: &HashMap<AssetRef, Vec<u8>>,
+        evaluations: &mut UnionEvaluations,
+    ) {
+        let (database, materials) = (&self.database, &mut self.materials);
+        let mut join = |viewport: &mut GuiViewport| {
+            let parts = &mut viewport.parts;
+            (viewport.unions).resolve(parts, assets, database, materials, evaluations);
+        };
+        viewports_of(&mut self.gui, &mut self.gui_spaces, &mut join);
     }
 
     /// Every part's unit-mesh placement, keyed by DOM referent so the texture
@@ -1017,7 +1055,7 @@ impl Scene {
     ) {
         let resolution = union::resolve(
             &self.union_plan,
-            assets,
+            &assets,
             &self.database,
             &mut self.materials,
             evaluations,
@@ -1045,6 +1083,21 @@ impl Scene {
             false => standing.pieces += 1,
         }
         self.parts.push(part);
+    }
+}
+
+/// Every `ViewportFrame` on screens and canvases, for a caller that has the
+/// rest of the scene to read meanwhile.
+fn viewports_of(
+    screens: &mut [GuiScreen],
+    canvases: &mut Canvases,
+    apply: &mut impl FnMut(&mut GuiViewport),
+) {
+    for screen in screens {
+        screen.viewports(apply);
+    }
+    for gui in canvases.iter_mut() {
+        gui.viewports(apply);
     }
 }
 

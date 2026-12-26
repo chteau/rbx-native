@@ -6,13 +6,15 @@
 //! shape pipelines, into a texture of the frame's own pixel size.
 //!
 //! `MeshPart`s and file `SpecialMesh`es under it are planned too (see
-//! [`meshes`]), and draw as their real meshes once those are in.
+//! [`meshes`]), and draw as their real meshes once those are in. So are
+//! unions (see [`unions`]), once they are carved.
 //!
 //! What ends up in that texture is then an image as far as the GUI is
 //! concerned: `ImageColor3`/`ImageTransparency` are read like an
 //! `ImageLabel`'s, and the renderer composites the texture exactly as one.
 
 mod meshes;
+mod unions;
 
 use glam::camera::rh::proj::directx::perspective_infinite_reverse;
 use glam::{Mat4, Vec3};
@@ -21,8 +23,9 @@ use rbx_reflection::ReflectionDatabase;
 
 use super::props::{alpha, color, float};
 use crate::camera::NEAR_PLANE;
-use crate::scene::{self, cframe_matrix, Catalog, Part};
+use crate::scene::{self, cframe_matrix, Catalog, Part, Resolved};
 pub(crate) use meshes::ViewportMeshes;
+pub(crate) use unions::ViewportUnions;
 
 const FRAME_CLASS: &str = "ViewportFrame";
 const CAMERA_CLASS: &str = "Camera";
@@ -91,6 +94,8 @@ pub(crate) struct Viewport {
     pub(crate) parts: Vec<Part>,
     /// The meshes among them.
     pub(crate) meshes: ViewportMeshes,
+    /// The unions among them.
+    pub(crate) unions: ViewportUnions,
 }
 
 /// `None` for any class but a `ViewportFrame`.
@@ -109,7 +114,7 @@ pub(in crate::scene::gui) fn read(
         return None;
     }
 
-    let parts = scene::descendants_of(dom, instance.referent())
+    let parts: Vec<Part> = scene::descendants_of(dom, instance.referent())
         .filter(|&referent| scene::is_drawable(dom, database, referent))
         .filter_map(|referent| scene::build_part(dom, database, referent, materials))
         .collect();
@@ -117,6 +122,12 @@ pub(in crate::scene::gui) fn read(
         dom,
         database,
         instance.referent(),
+        materials,
+    ));
+    let unions = ViewportUnions::new(scene::union::plan_among(
+        dom,
+        database,
+        parts.iter().map(Part::referent),
         materials,
     ));
 
@@ -137,10 +148,23 @@ pub(in crate::scene::gui) fn read(
         alpha: alpha(properties, "ImageTransparency"),
         parts,
         meshes,
+        unions,
     })
 }
 
 impl Viewport {
+    /// Whether anything draws through the mesh pipelines.
+    pub(crate) fn has_meshes(&self) -> bool {
+        !self.meshes.instances.is_empty() || !self.unions.instances.is_empty()
+    }
+
+    /// What the renderer draws the frame's meshes and unions from.
+    pub(crate) fn resolved(&self) -> Resolved {
+        let mut resolved = self.meshes.resolved();
+        self.unions.join(&mut resolved);
+        resolved
+    }
+
     /// What a game only moved inside the frame `frame` (a part's `CFrame`,
     /// the `Camera`), drawn where it is now without planning the frame
     /// again: an animated avatar in a frame moves every part every step,
@@ -170,6 +194,7 @@ impl Viewport {
             part.suppressed = self.parts[slot].suppressed;
             self.parts[slot] = part;
         }
+        self.unions.repose(dom, &mut self.parts, referent)?;
         self.meshes.repose(dom, database, referent)
     }
 }

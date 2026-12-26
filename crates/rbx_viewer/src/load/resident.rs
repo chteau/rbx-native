@@ -192,8 +192,7 @@ impl Resident {
     }
 
     /// [`Resident::images`] for the raw bytes of a legacy union asset. Handed
-    /// out by value: they are a few kilobytes of `.rbxm`, and
-    /// `scene::union::resolve` wants to own them.
+    /// out by value: they are a few kilobytes of `.rbxm`, asked for once.
     pub(crate) fn bytes(
         &mut self,
         references: &[AssetRef],
