@@ -141,20 +141,10 @@ fn an_overrun_frame_stretches_the_next_step_only() {
 }
 
 /// What the server printed once it printed `done`, stepping `session` at
-/// most `steps` times; `pace` sleeps between steps to 60 Hz like the
-/// editor's Local Run thread does.
-fn run_until(session: &mut Session, steps: usize, pace: bool) -> Vec<String> {
-    let span = std::time::Duration::from_secs_f64(1.0 / 60.0);
-    let mut next = std::time::Instant::now();
+/// most `steps` times.
+fn run_until(session: &mut Session, steps: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for _ in 0..steps {
-        if pace {
-            let now = std::time::Instant::now();
-            if now < next {
-                std::thread::sleep(next - now);
-            }
-            next = (next + span).max(std::time::Instant::now() - span * 4);
-        }
         session.step();
         lines.extend(
             session
@@ -240,7 +230,7 @@ fn fall_beside_a_slow_client() -> String {
     session.set_wall_clock(true);
     session.start();
     session.join("Player1", 1, None).expect("joins");
-    let lines = run_until(&mut session, 600, false);
+    let lines = run_until(&mut session, 600);
     lines
         .into_iter()
         .find(|l| l.starts_with("done"))
@@ -248,7 +238,9 @@ fn fall_beside_a_slow_client() -> String {
 }
 
 /// On a light place paced like the editor's Local Run, one `task.wait()`
-/// is a frame: about 1/60 s, as in Studio.
+/// is a frame, as in Studio. Compared with the frames the test really got:
+/// a virtual machine can wake up 30 ms late from a 16 ms sleep, so 1/60 s
+/// on the clock isn't something it can promise.
 #[test]
 fn task_wait_is_one_frame_on_a_light_place() {
     let mut session = Session::new(place(
@@ -267,11 +259,33 @@ fn task_wait_is_one_frame_on_a_light_place() {
     .expect("the place runs");
     session.set_wall_clock(true);
     session.start();
-    let lines = run_until(&mut session, 600, true);
+    let mut starts = Vec::new();
+    let mut lines = Vec::new();
+    for _ in 0..600 {
+        // From this frame, not from a schedule: catching up would run the
+        // next frames back to back.
+        std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 60.0));
+        starts.push(std::time::Instant::now());
+        lines.extend(run_until(&mut session, 1));
+        if lines.iter().any(|l| l.starts_with("done")) {
+            break;
+        }
+    }
     let line = lines
         .iter()
         .find(|l| l.starts_with("done"))
         .expect("printed");
     let median: f64 = line[5..].parse().unwrap();
-    assert!((0.010..0.025).contains(&median), "{line}");
+    let mut frames: Vec<f64> = starts
+        .windows(2)
+        .rev()
+        .take(31)
+        .map(|w| (w[1] - w[0]).as_secs_f64())
+        .collect();
+    frames.sort_by(f64::total_cmp);
+    let frame = frames[frames.len() / 2];
+    assert!(
+        (median / frame - 1.0).abs() < 0.2,
+        "{line}, frames of {frame:.4}"
+    );
 }

@@ -186,15 +186,15 @@ fn colours_arrive_linear_and_transparencies_arrive_inverted() {
 }
 
 #[test]
-fn the_defaults_are_an_opaque_white_fill_and_outline_drawn_on_top() {
+fn the_defaults_are_studios_red_fill_and_white_outline_drawn_on_top() {
     let (mut dom, _, _, _, loose) = place();
     insert(&mut dom, 9, "Highlight", Some(loose), Vec::new());
 
     let planned = plan(&dom, &database());
 
-    assert_eq!(planned[0].fill, [1.0, 1.0, 1.0]);
+    assert_eq!(planned[0].fill, [1.0, 0.0, 0.0]);
     assert_eq!(planned[0].outline, [1.0, 1.0, 1.0]);
-    assert_eq!(planned[0].fill_alpha, 1.0);
+    assert_eq!(planned[0].fill_alpha, 0.5);
     assert_eq!(planned[0].outline_alpha, 1.0);
     assert_eq!(planned[0].depth_mode, DepthMode::AlwaysOnTop);
 }
