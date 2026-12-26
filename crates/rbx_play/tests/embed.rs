@@ -329,3 +329,84 @@ fn a_clicked_client_gets_the_keyboard_whatever_the_window_manager_does() {
         );
     }
 }
+
+/// A window manager that marks a window it lets go of Withdrawn, as dwm
+/// does, instead of deleting `WM_STATE`: the embedded client still ends up
+/// Normal, or Sober takes itself for hidden and ignores all input.
+#[test]
+#[ignore = "needs a running X display ($DISPLAY) with no window manager"]
+fn a_client_the_window_manager_marked_withdrawn_is_normal_once_embedded() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        ChangeWindowAttributesAux, ConnectionExt, EventMask, PropMode, Window,
+    };
+    use x11rb::protocol::Event;
+    use x11rb::rust_connection::RustConnection;
+    use x11rb::wrapper::ConnectionExt as _;
+
+    const WITHDRAWN: u32 = 0;
+    const NORMAL: u32 = 1;
+    let set = |conn: &RustConnection, atom: u32, window: Window, state: u32| {
+        conn.change_property32(PropMode::REPLACE, window, atom, atom, &[state, x11rb::NONE])
+            .unwrap();
+        conn.sync().unwrap();
+    };
+
+    let (_parent_conn, parent) = sober_window();
+    let before = Embedded::existing_clients().unwrap();
+    let (client_conn, client) = sober_window();
+    let wm_state = client_conn
+        .intern_atom(false, b"WM_STATE")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    set(&client_conn, wm_state, client, NORMAL);
+
+    let (wm, screen) = x11rb::connect(None).unwrap();
+    let root = wm.setup().roots[screen].root;
+    wm.change_window_attributes(
+        root,
+        &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
+    )
+    .unwrap();
+    wm.sync().unwrap();
+    let (stop, let_go) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                match wm.poll_for_event().unwrap() {
+                    // Once, as a window manager forgets a window it let go.
+                    Some(Event::UnmapNotify(e)) if e.window == client => {
+                        if !let_go.swap(true, Ordering::Relaxed) {
+                            set(&wm, wm_state, client, WITHDRAWN);
+                        }
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_millis(5)),
+                }
+            }
+        });
+        let embedded = Embedded::attach(
+            parent,
+            r(0, 0, 32, 24),
+            &before,
+            Duration::from_secs(5),
+            &|| None,
+        );
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(embedded.as_ref().unwrap().window(), client);
+        let state: Vec<u32> = client_conn
+            .get_property(false, client, wm_state, wm_state, 0, 2)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()
+            .unwrap()
+            .collect();
+        assert!(let_go.load(Ordering::Relaxed), "it was never withdrawn");
+        assert_eq!(state, [NORMAL, x11rb::NONE]);
+    });
+}
