@@ -758,3 +758,22 @@ fn profile_synthetic_csg_heavy_place() {
     );
     assert!(!resolution.meshes.is_empty());
 }
+
+#[test]
+fn a_union_fades_with_its_local_transparency() {
+    let referent = Ref::new(1);
+    let mut union = operation(referent, "UnionOperation", Some(REAL_ROCK_ASSET_ID));
+    let properties = union.properties_mut();
+    properties.insert("Transparency".into(), Variant::Float32(0.5));
+    properties.insert("LocalTransparencyModifier".into(), Variant::Float32(0.8));
+    let database = database();
+    let dom = dom_with(union);
+    let entry = from_operation(
+        &dom,
+        &database,
+        referent,
+        &mut Catalog::new(&dom, &database),
+    )
+    .unwrap();
+    assert!((entry.alpha - 0.1).abs() < 1e-6, "{}", entry.alpha);
+}

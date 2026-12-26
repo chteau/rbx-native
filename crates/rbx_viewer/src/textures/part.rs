@@ -206,10 +206,7 @@ fn painted(
         _ => Mapping::Stretched,
     };
 
-    let alpha = 1.0
-        - number(properties.get("Transparency"))
-            .unwrap_or(0.0)
-            .clamp(0.0, 1.0);
+    let alpha = scene::opacity(properties);
     // An invisible decal still costs a draw and a texture upload, so it is
     // dropped here rather than blended away to nothing on the GPU.
     if alpha <= 0.0 {
