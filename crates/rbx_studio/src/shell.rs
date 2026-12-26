@@ -1392,6 +1392,7 @@ impl Shell {
         }
         // Reads the stored Roblox sign-in, then starts the pulse if enabled.
         shell.restore_roblox_session(cx);
+        shell.play_look_for_client(cx);
         if live {
             // Team presence: the mock feed, or the relay when turned on.
             shell.init_team_presence(cx);

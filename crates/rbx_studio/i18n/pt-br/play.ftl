@@ -2,6 +2,10 @@
 play-client-updated = { $name } foi atualizado para a versão mais recente.
 play-client-update-failed = Não foi possível atualizar { $name } ({ $why }), então este teste usa a versão instalada.
 play-real-client = Jogar antigo (Sober / Roséline)
+play-local-offline = Você está offline, então Jogar usa o Local Run, aqui mesmo no editor.
+play-local-signed-out = Você não entrou no Roblox, então Jogar usa o Local Run, aqui mesmo no editor.
+play-local-no-client = O cliente do Roblox não está instalado, então Jogar usa o Local Run, aqui mesmo no editor.
+play-local-network-lost = O Roblox não pode mais ser acessado, então este teste roda no Local Run.
 play-step-sandbox = Configurando a sandbox…
 play-sandbox-made = Uma sandbox privada foi criada para o Jogar: uma experiência chamada “{ $name }” na sua conta. Você pode mudar isso em { $setting }.
 play-step-checking = Procurando o Roblox…

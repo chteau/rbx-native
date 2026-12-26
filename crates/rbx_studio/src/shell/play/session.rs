@@ -366,6 +366,9 @@ pub(crate) enum StopReason {
     PlayerLeft,
     /// The server shut down.
     ServerClosed,
+    /// The network went away before the game opened, and the test goes on in
+    /// Local Run.
+    LocalInstead,
     /// Starting failed at some step; the text says which and why.
     Failed(String),
 }
@@ -386,6 +389,7 @@ impl StopReason {
             }
             StopReason::Unavailable(why) => t!("play2-failed-unavailable", why = why),
             StopReason::ClosedEarly => t!("play2-failed-closed-early").to_owned(),
+            StopReason::LocalInstead => t!("play-local-network-lost").to_owned(),
             StopReason::Failed(text) => t!("play2-failed", text = text),
         }
     }

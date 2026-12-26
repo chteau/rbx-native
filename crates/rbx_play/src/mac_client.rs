@@ -13,7 +13,7 @@ use std::ffi::c_void;
 use std::ptr::null;
 use std::time::{Duration, Instant};
 
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_foundation::NSString;
 
 /// The Roblox player's bundle identifier.
@@ -158,6 +158,13 @@ fn size(window: CFTypeRef) -> CGSize {
 fn is_full_screen(window: CFTypeRef) -> bool {
     // SAFETY: AXFullScreen is a CFBoolean.
     copy(window, "AXFullScreen").is_some_and(|value| unsafe { CFBooleanGetValue(value.0) != 0 })
+}
+
+/// Whether macOS knows the Roblox player, wherever it is installed.
+pub fn installed() -> bool {
+    NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&NSString::from_str(BUNDLE))
+        .is_some()
 }
 
 /// The running Roblox player, if any.

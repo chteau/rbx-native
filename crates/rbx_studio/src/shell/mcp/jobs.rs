@@ -219,6 +219,12 @@ impl Shell {
                     let reply = job_reply(id, text_outcome(Ok("Game Stopped".to_owned())));
                     return request.answer(Some(reply));
                 }
+                PlayAction::Start
+                    if self.agent_play_needs_roblox() && crate::offline::blocked() =>
+                {
+                    let refusal = crate::offline::mcp_refusal("start_stop_play");
+                    return request.answer(Some(job_reply(id, Err(refusal))));
+                }
                 PlayAction::Start => {
                     let asked = !self.local_run_stopping();
                     if asked {
@@ -337,7 +343,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let _ = cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |shell, cx| {
-                    shell.play_start(window, cx);
+                    shell.play_start_for_agent(window, cx);
                     for pending in &mut shell.mcp_jobs.pending {
                         if let Wait::PlayStart { begun, asked: true } = &mut pending.wait {
                             *begun = true;

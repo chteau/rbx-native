@@ -26,8 +26,9 @@ const NEEDS: Option<&str> = None;
 #[cfg(not(any(windows, target_os = "macos")))]
 const NEEDS: Option<&str> = Some(key!("play2-net-footnote-sober"));
 
-fn footnote(client: super::super::PlayClient, helper_running: bool) -> String {
-    if client == super::super::PlayClient::LocalRun {
+/// `local`: the next Play is a Local Run.
+fn footnote(local: bool, helper_running: bool) -> String {
+    if local {
         return crate::i18n::text(key!("play2-net-footnote-local")).to_owned();
     }
     let first = super::elevation(helper_running).map(|(sentence, _)| sentence);
@@ -116,7 +117,10 @@ impl Shell {
             saving: None,
             save_error: None,
             status: None,
-            footnote: footnote(self.play.client, self.play.network.helper_running()),
+            footnote: footnote(
+                self.play_starts() != super::super::Starts::Real,
+                self.play.network.helper_running(),
+            ),
             _subscriptions: subscriptions,
         });
         cx.notify();
