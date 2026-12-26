@@ -499,6 +499,10 @@ impl SettingsWindow {
             26.,
             [
                 (
+                    PlayClient::Automatic,
+                    t!("settingswindow3-play-client-auto"),
+                ),
+                (
                     PlayClient::LocalRun,
                     t!("settingswindow3-play-client-local"),
                 ),
@@ -580,8 +584,8 @@ impl SettingsWindow {
                 vec![
                     Row::new(t!("settingswindow3-play-client"), client_picker)
                         .describe(t!("settingswindow3-play-client-describe"))
-                        .changed(client != PlayClient::LocalRun, |shell, cx| {
-                            shell.set_play_client(PlayClient::LocalRun, cx)
+                        .changed(client != PlayClient::Automatic, |shell, cx| {
+                            shell.set_play_client(PlayClient::Automatic, cx)
                         }),
                     Row::new(
                         t!("settingswindow3-play-own-window"),

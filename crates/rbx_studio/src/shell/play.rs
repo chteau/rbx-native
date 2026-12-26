@@ -1,6 +1,6 @@
-//! The legacy Play client, kept until 1.0.0: Play starts Local Run
-//! (`shell::local_run`) unless Settings › Files & recovery › Play client picks
-//! the real Roblox client ([`PlayClient::Legacy`]).
+//! Play in the real Roblox client: what Play starts when it can, and Local
+//! Run (`shell::local_run`) otherwise. `picks` decides, from Settings ›
+//! Files & recovery › Play client ([`PlayClient`]).
 //!
 //! Play/Test without Roblox Studio (`docs/research/play-sandbox/README.md`,
 //! live-tested 2026-10-14): publish a probed copy of the place over the
@@ -50,7 +50,9 @@
 //! Stop (`play_stop`): drops the session (kills the client when the
 //! launcher tracks it, releases the embedded window), keeps the link,
 //! writes `reason.message()` to Output, back to `Phase::Idle`. Any start
-//! step failing stops with `StopReason::Failed`.
+//! step failing stops with `StopReason::Failed`, except that a Play the
+//! editor picked the client for goes on in Local Run when the network went
+//! away (`play_start_failed`).
 
 mod client_options;
 pub(in crate::shell) mod cloudflared;
@@ -61,6 +63,7 @@ pub(crate) mod live;
 mod mac;
 pub(in crate::shell) mod network;
 mod panel;
+mod picks;
 mod server_authority;
 pub(crate) mod session;
 #[cfg(target_os = "linux")]
@@ -86,6 +89,9 @@ use super::{play_sandbox, Shell};
 use crate::command_bar::Feedback;
 use crate::launcher::ui::{self, Weight};
 use crate::settings::PlaySandbox;
+pub(crate) use picks::PlayClient;
+pub(super) use picks::Starts;
+use picks::WhyLocal;
 use session::{StopReason, PLAY_SOURCE};
 
 /// Event/health poll interval while running.
@@ -118,34 +124,6 @@ pub(super) enum Phase {
     /// "Publishing to the sandbox…", "Starting Roblox…".
     Starting(&'static str),
     Running,
-}
-
-/// What Play, the Test tab's main tile, starts. Local Run is the default;
-/// the real Roblox client through the sandbox (Sober or Roséline on Linux)
-/// stays as the legacy choice until 1.0.0.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum PlayClient {
-    #[default]
-    LocalRun,
-    Legacy,
-}
-
-impl PlayClient {
-    /// The name settings.json stores.
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            PlayClient::LocalRun => "local-run",
-            PlayClient::Legacy => "legacy",
-        }
-    }
-
-    /// Anything unknown is the default.
-    pub(crate) fn from_key(key: &str) -> PlayClient {
-        match key {
-            "legacy" => PlayClient::Legacy,
-            _ => PlayClient::LocalRun,
-        }
-    }
 }
 
 /// The channel and the tunnel to it, open from the first Play until quit.
@@ -194,6 +172,12 @@ pub(super) struct Play {
     pub(super) copy_name: String,
     /// What Play starts; persisted in settings.
     pub(super) client: PlayClient,
+    /// Whether a Roblox client is installed, once looked for.
+    client_installed: Option<bool>,
+    /// This start was Automatic's pick, so it may go on in Local Run.
+    automatic: bool,
+    /// The last reason Output gave for playing in Local Run instead.
+    local_said: Option<WhyLocal>,
     /// The real client stays in a window of its own instead of being
     /// embedded in the 3D view (Linux, Windows) or going full screen
     /// (macOS); persisted in settings.
@@ -271,6 +255,9 @@ impl Play {
             sandbox,
             copy_name,
             client,
+            client_installed: None,
+            automatic: false,
+            local_said: None,
             own_window,
             named: None,
             phase: Phase::Idle,
@@ -352,6 +339,7 @@ async fn keep_client_current(
     .unwrap_or(false)
 }
 
+/// A start step that failed. Nothing of the game opened yet.
 fn fail(this: &WeakEntity<Shell>, cx: &mut AsyncApp, attempt: u64, text: String) {
     stop_starting(this, cx, attempt, StopReason::Failed(text));
 }
@@ -359,7 +347,7 @@ fn fail(this: &WeakEntity<Shell>, cx: &mut AsyncApp, attempt: u64, text: String)
 fn stop_starting(this: &WeakEntity<Shell>, cx: &mut AsyncApp, attempt: u64, reason: StopReason) {
     let _ = this.update(cx, |shell, cx| {
         if shell.play.attempt == attempt {
-            shell.play_stop(reason, cx);
+            shell.play_start_failed(reason, false, cx);
         }
     });
 }
@@ -403,37 +391,14 @@ fn session_id() -> String {
 }
 
 impl Shell {
-    /// Play: Local Run, or the legacy client when Settings picks it.
-    pub(in crate::shell) fn play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.play.client {
-            PlayClient::LocalRun => self.play_local(cx),
-            PlayClient::Legacy => self.legacy_play_start(window, cx),
-        }
-    }
-
-    /// The legacy client's Play (Sober / Roséline through the sandbox).
-    fn legacy_play_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.play.phase != Phase::Idle || self.offline_refuses(t!("play-real-client"), cx) {
-            return;
-        }
-        self.play.main_window = crate::pointer_lock::window_id(window);
-        self.play.window_handle = Some(window.window_handle());
-        self.play.gpui_window = Some(window.window_handle().window_id());
-        self.play.scale = window.scale_factor();
-        if self.play.sandbox.is_none() {
-            self.play_make_sandbox(cx);
-            return;
-        }
-        self.play_begin(cx);
-    }
-
     /// No sandbox chosen: finds or makes "RbxNative Sandbox", then carries on.
     fn play_make_sandbox(&mut self, cx: &mut Context<Self>) {
         self.play.attempt += 1;
         let attempt = self.play.attempt;
         self.play.phase = Phase::Starting(t!("play-step-sandbox"));
         cx.notify();
-        let session = self.roblox_session();
+        // The shell's own copy waits on Roblox saying whose it is.
+        let session = self.roblox_session().or_else(rbx_cloud::session::current);
         cx.spawn(async move |this, cx| {
             let made = cx
                 .background_spawn(async move { play_sandbox::provision(session) })
@@ -466,8 +431,7 @@ impl Shell {
                         shell.play_begin(cx);
                     }
                     Err(text) => {
-                        shell.play_stop(StopReason::Failed(text), cx);
-                        shell.open_settings_on("account", cx);
+                        shell.play_start_failed(StopReason::Failed(text), true, cx);
                     }
                 }
             });
@@ -1460,6 +1424,7 @@ impl Shell {
     /// Settings › Files › Play › Play client: stores it and saves settings.
     pub(in crate::shell) fn set_play_client(&mut self, client: PlayClient, cx: &mut Context<Self>) {
         self.play.client = client;
+        self.play_look_for_client(cx);
         self.save_settings();
         cx.notify();
     }

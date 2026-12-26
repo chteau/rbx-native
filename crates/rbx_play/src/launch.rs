@@ -11,6 +11,7 @@ use crate::sober_config::SoberConfigOverlay;
 
 mod client_log;
 mod handoff;
+mod installed;
 mod update;
 pub use client_log::{fatal_treatment, ClientWatch};
 

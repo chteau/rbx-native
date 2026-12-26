@@ -1034,7 +1034,7 @@ impl Shell {
         self.play.live.local.shown()
     }
 
-    fn local_run_can_start(&self) -> bool {
+    pub(crate) fn local_run_can_start(&self) -> bool {
         let local = &self.play.live.local;
         !self.local_run_active()
             && !local.starting
@@ -2559,7 +2559,11 @@ mod tests {
         assert!(!crate::beta::enabled("local-run"));
 
         let modes = crate::shell::play_bar::TestMode::ALL;
-        assert_eq!(modes.len(), 4, "Play, Play Here, Run, Server & Clients");
+        assert_eq!(
+            modes.len(),
+            5,
+            "Play, Play in Local Run, Play Here, Run, Server & Clients"
+        );
         let tiles = test_tile_order();
         for tile in [
             TestTile::Replay,
@@ -2574,17 +2578,13 @@ mod tests {
         for menu in crate::menu_bar::menus(&[], &[]) {
             menu_names(&menu.items, &mut names);
         }
-        // Studio's Test session entries, all Local Run by default.
+        // Studio's Test session entries.
         let test = ["Play", "Play Here", "Run", "Server & Clients", "Stop"];
         let at = names
             .iter()
             .position(|n| n == "Play Here")
             .expect("{names:?}");
         assert_eq!(names[at - 1..at + 4], test, "{names:?}");
-        assert_eq!(
-            crate::shell::PlayClient::default(),
-            crate::shell::PlayClient::LocalRun
-        );
         assert!(crate::shortcuts::Command::MicroProfiler.available());
 
         // The Tests dock lists the integration specs, always.

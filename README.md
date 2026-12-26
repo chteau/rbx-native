@@ -99,7 +99,7 @@ something's broken anyway, open an issue.
 |---|---|
 | Linux (X11) | Main target. I use it on this every day. |
 | Windows | **Supported, the editor runs.** CI runs clippy, the build and the tests on `windows-latest` for every change. Known gaps are listed under [Platform](ROADMAP.md#platform) in the roadmap. If something breaks on your machine, please open an issue. |
-| macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (Local Run) runs in the 3D view like everywhere else, since it's our own runtime. The legacy Play with the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
+| macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (Local Run) runs in the 3D view like everywhere else, since it's our own runtime. Play in the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
 | Wayland | Works, but without pointer lock (the cursor isn't captured). |
 | Graphics | DirectX 12, Vulkan, Metal or OpenGL 4.3. OpenGL is the fallback for older cards; MSAA is off there for now. |
 

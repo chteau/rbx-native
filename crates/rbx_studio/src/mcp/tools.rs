@@ -110,7 +110,7 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
     if let Err(refused) = permissions::check(name, arguments, session) {
         return Ok(Err(refused));
     }
-    if crate::offline::blocked() && needs_roblox(name, arguments) {
+    if crate::offline::blocked() && needs_roblox(name) {
         return Ok(Err(crate::offline::mcp_refusal(name)));
     }
     Ok(match name {
@@ -155,10 +155,8 @@ fn run(name: &str, arguments: &Value, session: &mut Session) -> Result<Outcome, 
 
 /// Whether a tool call can only fail offline: the asset tools and
 /// `http_get` call Roblox, and starting a play test runs Roblox's client.
-fn needs_roblox(name: &str, arguments: &Value) -> bool {
+fn needs_roblox(name: &str) -> bool {
     crate::offline::MCP_TOOLS.contains(&name)
-        || (name == luau::START_STOP_PLAY
-            && arguments.get("is_start").and_then(Value::as_bool) == Some(true))
 }
 
 /// The answer to a tool that reads nothing of an editor's (`skill`,

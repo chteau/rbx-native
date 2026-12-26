@@ -90,7 +90,8 @@ ribbon-fullbright-on-tooltip = Fullbright — luz plana y sin sombras, para ver 
 ribbon-tooltip-with-key = { $what } ({ $key })
 ribbon-manage-templates = Administrar plantillas…
 
+ribbon-play-local = Jugar en Local Run
 ribbon-play-here = Jugar aquí
 ribbon-play-here-tooltip = Jugar desde la cámara: tu personaje empieza en la cámara y luego reaparece en un SpawnLocation como siempre.
 ribbon-play-tooltip = Jugar el lugar en Local Run, aquí mismo en el editor. También funciona sin conexión.
-ribbon-play-legacy-tooltip = Jugar el lugar en el cliente antiguo Sober / Roséline (Configuración › Archivos y copias › Cliente de juego).
+ribbon-play-real-tooltip = Jugar el lugar en el cliente real de Roblox, a través de tu sandbox privado (Configuración › Archivos y copias › Cliente de juego).

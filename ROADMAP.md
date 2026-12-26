@@ -3399,9 +3399,15 @@ both the plain fetch failure and the silent fall back to a default
   shown as "(machine translated)" until reviewed.
 
 ### Play / Test (`rbx_play`, `shell::play`)
-Since 0.3.4 Play is Local Run (below). Everything in this section is the
-legacy client, picked in Settings › Files & recovery › Play client ("Legacy: Sober /
-Roséline"), and stays until 1.0.0.
+Everything in this section is the real Roblox client. Settings › Files &
+recovery › Play client picks it: Automatic (the default) plays there when
+signed in, online and with a client installed, and in Local Run (below)
+otherwise.
+- [x] **Automatic Play client** (`shell/play/picks.rs`): one function decides
+  what Play starts, and the button's tooltip says which and why. A network
+  that goes away before the game opens carries on in Local Run; what Roblox
+  refuses stays an error. Agents (`start_stop_play`) stay in Local Run unless
+  the setting says Real Roblox.
 - [x] **Play without Roblox Studio** (`crates/rbx_play`, `shell/play`):
   Play publishes a probed copy of the place over a private sandbox
   experience (Settings › Account), restarts its servers, opens it in the
