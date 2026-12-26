@@ -201,6 +201,30 @@ fn withdraw(conn: &RustConnection, root: u32, window: u32) -> Result<(), EmbedEr
     }
 }
 
+/// Sets `WM_STATE` to Normal on the embedded window. The window manager left
+/// it at Withdrawn (`withdraw`), and none manages the window any more to
+/// change it. Sober takes Withdrawn as hidden and ignores mouse and keyboard
+/// input, though it still gets the events (measured under dwm 6.8: input
+/// stops and returns as the property is switched).
+fn mark_normal(conn: &RustConnection, window: u32) -> Result<(), EmbedError> {
+    const NORMAL_STATE: u32 = 1;
+    let wm_state = conn
+        .intern_atom(false, b"WM_STATE")
+        .map_err(x11)?
+        .reply()
+        .map_err(x11)?
+        .atom;
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        wm_state,
+        wm_state,
+        &[NORMAL_STATE, x11rb::NONE],
+    )
+    .map_err(x11)?;
+    Ok(())
+}
+
 /// Gives the client the keyboard however the desktop is arranged: the X
 /// focus, which XTest's keys go to, and an `EnterNotify`. Sober drops key
 /// presses (not releases) while it believes the pointer is elsewhere, as it
@@ -378,7 +402,7 @@ impl Embedded {
     /// Then: sets `_MOTIF_WM_HINTS` to
     /// `motif_no_decorations()`, withdraws it from the window manager
     /// (`withdraw`), reparents it under `parent`
-    /// at `rect`, maps it, and flushes.
+    /// at `rect`, maps it, marks it shown (`mark_normal`), and flushes.
     pub fn attach(
         parent: u32,
         rect: Rect,
@@ -419,6 +443,7 @@ impl Embedded {
         let this = Embedded { conn, root, window };
         this.set_rect(rect)?;
         this.conn.map_window(window).map_err(x11)?;
+        mark_normal(&this.conn, window)?;
         this.conn.flush().map_err(x11)?;
         Ok(this)
     }
