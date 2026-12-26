@@ -96,7 +96,7 @@ fn a_union_carrying_its_tree_is_carved_with_nothing_to_download() {
     assert!(plan.assets().is_empty(), "an inline tree is never fetched");
     let resolution = resolve(
         &plan,
-        HashMap::new(),
+        &HashMap::new(),
         &database,
         &mut materials,
         &mut Evaluations::default(),
@@ -181,7 +181,7 @@ fn an_inline_tree_names_its_nested_assets_until_carved() {
     let assets = HashMap::from([(AssetRef::Id(77), asset_bytes(&notched()))]);
     assert!(missing(&plan, &assets, &database, &evaluations).is_empty());
     let mut materials = Catalog::new(&dom, &database);
-    resolve(&plan, assets, &database, &mut materials, &mut evaluations);
+    resolve(&plan, &assets, &database, &mut materials, &mut evaluations);
     assert!(
         missing(&plan, &HashMap::new(), &database, &evaluations).is_empty(),
         "a carved tree asks for nothing more"

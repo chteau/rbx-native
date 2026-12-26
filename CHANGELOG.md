@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Unions show up in a `ViewportFrame`.** Preview a model made of unions in one and the frame stayed empty: a union saved by current Studio was taken for an empty one there, and one that wasn't came out as a plain box. They draw as their real shape now, in the editor and in Local Run, with their colors, material and transparency, and one you use in several frames and in the world is only worked out once (@chteau)
 - **Local Run: unions and decals fade with `LocalTransparencyModifier`.** Only plain parts and meshes did, so a script that makes a wall or a tree see-through when it hides the player did nothing on a union, and a decal stayed on a faded part (@chteau)
 - **Sober takes clicks and keys again on dwm.** Older versions of dwm (before 6.4) took the keyboard back from the embedded game each time it got it, so the game thought it was in the background and ignored everything. It's handled now, for any window manager that does this (@chteau)
 - **Test in real Roblox, in its own window if you like.** The Play client setting said "Legacy: Sober / Roséline" on every system, so nobody on Windows or macOS could tell it's the real Roblox client. It's called Real Roblox now. A new switch under it, Keep Roblox in its own window, opens the game next to the editor on Linux and Windows instead of inside the 3D view, and keeps it from going full screen on macOS. Both are in Settings › Files & recovery › Play (@chteau)

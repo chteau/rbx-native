@@ -11,7 +11,7 @@
 //! bind group 0 in full, so this pass carries stand-ins for the shadow maps,
 //! the probe and the light buffers it never actually reads.
 //!
-//! Its `MeshPart`s and file `SpecialMesh`es draw through the file mesh
+//! Its `MeshPart`s, file `SpecialMesh`es and unions draw through the file mesh
 //! pipelines (see `renderer::filemesh`), textured, after the shapes: the
 //! same batches the workspace's meshes draw in, rebuilt for each frame.
 //!
@@ -196,7 +196,7 @@ impl Viewports {
                 .iter()
                 .filter(|part| part.is_drawn())
                 .collect();
-            if viewport.alpha <= 0.0 || (parts.is_empty() && viewport.meshes.instances.is_empty()) {
+            if viewport.alpha <= 0.0 || (parts.is_empty() && !viewport.has_meshes()) {
                 continue;
             }
             let Some(size) = pixels(&element.rect) else {
@@ -265,8 +265,7 @@ impl Viewports {
             )),
         );
 
-        self.filemesh
-            .rebuild(device, queue, &viewport.meshes.resolved());
+        self.filemesh.rebuild(device, queue, &viewport.resolved());
         self.filemesh.prepare(queue, eye, None);
         let (instances, runs) = batch(parts, eye);
         for run in &runs {

@@ -39,7 +39,9 @@ impl Loaded {
         }
         let hit = |refs: &[AssetRef]| refs.iter().any(|reference| landed.contains(reference));
         let (meshes, textures) = self.scene.viewport_mesh_assets();
+        let unions = self.scene.viewport_union_assets().unwrap_or_default();
         hit(&self.scene.gui_assets())
+            || hit(&unions)
             || hit(&meshes)
             || hit(&textures)
             || self.scene.gui_fonts().iter().any(|face| {
