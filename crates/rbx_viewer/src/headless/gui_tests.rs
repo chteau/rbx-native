@@ -598,3 +598,45 @@ fn a_light_made_changed_or_dropped_reads_its_own_part_and_no_other() {
     assert_eq!(place.patch_lights(&mut headless), 0);
     assert_eq!(headless.loaded.light_holders().len(), 2);
 }
+
+/// What a script does to show a model in a frame: a union kept in storage,
+/// its mesh all it was saved with, cloned into the frame and into the world.
+#[test]
+fn a_union_cloned_from_storage_draws_in_a_frame_and_in_the_world() {
+    let mut place = place();
+    let storage = (place.dom).new_instance("ReplicatedStorage", "ReplicatedStorage", None);
+    let union = |dom: &mut WeakDom, parent| {
+        let union = part(dom, parent, 5.0);
+        dom.set_class(union, "UnionOperation").unwrap();
+        let raw = include_bytes!("../../../../assets/tests/csg/BallMinusCylinder.solidmesh");
+        for (name, raw) in [
+            ("ChildData2", Vec::new()),
+            ("SolidMeshHolder", raw.to_vec()),
+        ] {
+            let value = Variant::Unknown { type_id: 0x1c, raw };
+            dom.set_property(union, name, value).unwrap();
+        }
+        union
+    };
+    union(&mut place.dom, storage);
+    let frame = (place.dom).new_instance("ViewportFrame", "Slot", Some(place.screens[0]));
+    place.dom.take_changes();
+    let mut headless = headless(&place.dom);
+
+    let shown = union(&mut place.dom, frame);
+    let changes = place.dom.take_changes();
+    let applied = headless.apply_changes(&place.dom, &changes);
+    assert_eq!(applied, Ok(Applied::Patched));
+    let mut drawn = Vec::new();
+    (headless.loaded.scene_mut())
+        .each_viewport(&mut |viewport| drawn.extend(viewport.resolved().instances));
+    let drawn: Vec<Ref> = drawn.iter().map(|instance| instance.referent).collect();
+    assert_eq!(drawn, [shown]);
+
+    let placed = union(&mut place.dom, place.workspace);
+    let changes = place.dom.take_changes();
+    headless.apply_changes(&place.dom, &changes).unwrap();
+    let world = headless.loaded.scene().resolved_file_meshes();
+    let slot = world.slot_of(placed).expect("drawn in the world");
+    assert!(world.meshes.contains_key(&world.instances[slot].mesh));
+}

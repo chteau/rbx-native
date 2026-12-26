@@ -7,7 +7,7 @@
 //! the face. Fonts are Roblox content the repository never ships: every byte
 //! here arrives through the asset pipeline at run time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rbx_assets::AssetRef;
@@ -109,6 +109,9 @@ impl Family {
 pub(crate) struct Library {
     pub(crate) families: HashMap<AssetRef, Family>,
     pub(crate) faces: HashMap<AssetRef, Arc<Vec<u8>>>,
+    /// The families no source has, which `families` serves with the default
+    /// one's faces.
+    pub(crate) nowhere: HashSet<AssetRef>,
 }
 
 impl Library {

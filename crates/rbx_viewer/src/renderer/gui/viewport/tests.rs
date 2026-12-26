@@ -488,6 +488,31 @@ fn a_part_moved_in_a_frame_keeps_its_join() {
     assert_eq!(moved[0].2, fresh[0].2);
 }
 
+/// The first frame of `scene`, drawn at [`SIZE`].
+fn bake(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Vec<u8> {
+    let quality = QualityLevel::default().profile();
+    let material_layout = material::layout(device);
+    let materials = Materials::new(device, queue, &material_layout, scene.materials(), &quality);
+    let mut viewports = Viewports::new(device, queue, &material_layout, &quality);
+    let mut atlas = Atlas::new(device, queue, &[], &crate::load::Answered::new(), &quality);
+    let mut fonts = Typesetter::new();
+    let mut elements = gui_layout_with(
+        scene.gui_screens(),
+        [SIZE.0 as f32, SIZE.1 as f32],
+        &mut fonts,
+    );
+    viewports.bake_all(
+        device,
+        queue,
+        &materials.bind_group,
+        &mut atlas,
+        "test",
+        &mut elements,
+    );
+    let image = elements[0].image.as_ref().expect("the frame baked");
+    read_back(device, queue, &viewports.textures[&image.asset])
+}
+
 #[test]
 fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
     let Some((device, queue)) = crate::gpu::for_tests() else {
@@ -501,39 +526,7 @@ fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
     let landed = std::collections::HashMap::from([(AssetRef::Id(7), std::sync::Arc::new(mesh))]);
     scene.resolve_viewport_meshes(&landed, &std::collections::HashMap::new());
 
-    let quality = QualityLevel::default().profile();
-    let material_layout = material::layout(&device);
-    let materials = Materials::new(
-        &device,
-        &queue,
-        &material_layout,
-        scene.materials(),
-        &quality,
-    );
-    let mut viewports = Viewports::new(&device, &queue, &material_layout, &quality);
-    let mut atlas = Atlas::new(
-        &device,
-        &queue,
-        &[],
-        &crate::load::Answered::new(),
-        &quality,
-    );
-    let mut fonts = Typesetter::new();
-    let mut elements = gui_layout_with(
-        scene.gui_screens(),
-        [SIZE.0 as f32, SIZE.1 as f32],
-        &mut fonts,
-    );
-    viewports.bake_all(
-        &device,
-        &queue,
-        &materials.bind_group,
-        &mut atlas,
-        "test",
-        &mut elements,
-    );
-    let image = elements[0].image.as_ref().expect("the frame baked");
-    let pixels = read_back(&device, &queue, &viewports.textures[&image.asset]);
+    let pixels = bake(&device, &queue, &scene);
     let at = |x: u32, y: u32| {
         let start = ((y * SIZE.0 + x) * 4) as usize;
         pixels[start..start + 4].to_vec()
@@ -546,6 +539,52 @@ fn a_mesh_part_in_a_frame_draws_its_mesh_not_its_box() {
         "the triangle is drawn red: {inside:?}"
     );
     assert_eq!(at(SIZE.0 / 2 + 1, SIZE.1 / 2 - 2)[3], 0, "the box is gone");
+}
+
+/// A union saved with its mesh alone (a ball with a cylinder taken out)
+/// draws that mesh, in its own colours.
+#[test]
+fn a_union_in_a_frame_draws_its_mesh_not_its_box() {
+    let Some((device, queue)) = crate::gpu::for_tests() else {
+        return;
+    };
+    let database = ReflectionDatabase::embedded();
+    let (mut dom, _) = mesh_place();
+    let part = (crate::scene::descendants(&dom))
+        .find(|&part| dom.get(part).unwrap().class() == "MeshPart")
+        .unwrap();
+    dom.set_class(part, "UnionOperation").unwrap();
+    let raw = include_bytes!("../../../../../../assets/tests/csg/BallMinusCylinder.solidmesh");
+    let cube = |side: f32| {
+        Variant::Vector3(Vector3Data {
+            x: side,
+            y: side,
+            z: side,
+        })
+    };
+    let mesh = Variant::Unknown {
+        type_id: 0x1c,
+        raw: raw.to_vec(),
+    };
+    for (name, value) in [
+        ("size", cube(6.0)),
+        ("InitialSize", cube(8.0)),
+        ("SolidMeshHolder", mesh),
+    ] {
+        dom.set_property(part, name, value).unwrap();
+    }
+    let mut scene = Scene::from_dom(&dom, &database).unwrap();
+    scene.resolve_viewport_unions(&HashMap::new(), &mut Default::default());
+
+    let pixels = bake(&device, &queue, &scene);
+    let red = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 100 && p[1] < 20 && p[2] < 20 && p[3] == 255);
+    assert!(red.count() > 20, "the ball is drawn red");
+    let corner = (SIZE.1 / 2 + 8) * SIZE.0 + SIZE.0 / 2 + 8;
+    assert_eq!(pixels[corner as usize * 4 + 3], 0, "the box is gone");
 }
 
 /// A camera pose as a `CFrame`, looking from `eye` at `target`.

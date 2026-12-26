@@ -18,16 +18,19 @@
 use rbx_assets::AssetRef;
 
 use super::{Loaded, Resident};
+use crate::scene::{Scene, UnionEvaluations};
 
 /// How many levels of union assets naming further union assets a load
 /// follows; one is all any place seen so far has needed.
 const NESTED_ROUNDS: usize = 4;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crate::fonts::Family;
+use crate::fonts::{Face, Family};
 use crate::textures::clothing::Wardrobe;
 use crate::textures::Decor;
 use rbx_dom::Ref;
+
+type Bytes = HashMap<AssetRef, Vec<u8>>;
 
 impl Loaded {
     /// Re-joins the place to everything `resident` has decoded, and asks it
@@ -129,7 +132,37 @@ impl Loaded {
             .collect();
         // No early return on an empty list: a union carrying its own tree
         // downloads nothing and still has to be carved.
-        self.want(&references);
+        let (bytes, mut warnings) =
+            self.union_bytes(resident, &references, |scene, bytes, unions| {
+                scene.union_nested_assets(bytes, unions)
+            });
+        self.scene.resolve_unions(bytes, &mut resident.unions);
+        warnings.extend(self.resolve_viewport_unions(resident));
+        warnings
+    }
+
+    /// [`Loaded::resolve_unions`] for the unions in `ViewportFrame`s, free
+    /// where none is left to join.
+    fn resolve_viewport_unions(&mut self, resident: &mut Resident) -> Vec<String> {
+        let Some(references) = self.scene.viewport_union_assets() else {
+            return Vec::new();
+        };
+        let (bytes, warnings) =
+            self.union_bytes(resident, &references, Scene::viewport_union_nested_assets);
+        self.scene
+            .resolve_viewport_unions(&bytes, &mut resident.unions);
+        warnings
+    }
+
+    /// The bytes that have landed of the union assets `references`, and of
+    /// the ones `nested` finds named inside those.
+    fn union_bytes(
+        &mut self,
+        resident: &mut Resident,
+        references: &[AssetRef],
+        nested: impl Fn(&mut Scene, &Bytes, &UnionEvaluations) -> Vec<AssetRef>,
+    ) -> (Bytes, Vec<String>) {
+        self.want(references);
         // Only what was never carved needs its bytes: a known asset resolves
         // out of the evaluation an earlier scene left behind (see
         // `scene::union::resolve`), so a tick that has nothing new to carve
@@ -145,7 +178,7 @@ impl Loaded {
         // One that failed for good is handed over empty, so the operation is
         // drawn as its box instead of the whole union waiting on it forever.
         for _ in 0..NESTED_ROUNDS {
-            let nested = self.scene.union_nested_assets(&bytes, &resident.unions);
+            let nested = nested(&mut self.scene, &bytes, &resident.unions);
             if nested.is_empty() {
                 break;
             }
@@ -160,8 +193,7 @@ impl Loaded {
             bytes.extend(more);
             bytes.extend(failed.into_iter().map(|asset| (asset, Vec::new())));
         }
-        self.scene.resolve_unions(bytes, &mut resident.unions);
-        warnings
+        (bytes, warnings)
     }
 
     /// Downloads the texture packs of every `BasePart.Material` the scene
@@ -289,8 +321,8 @@ impl Loaded {
     /// Warnings are dropped like [`Loaded::resolve_fonts`]'s are: a
     /// streaming loader reports those through `Resident::poll`, and this
     /// path only ever runs on one.
-    /// A re-planned `ViewportFrame` starts over with boxes: its meshes are
-    /// asked for and joined here the same way.
+    /// A re-planned `ViewportFrame` starts over with boxes: its meshes and
+    /// unions are asked for and joined here the same way.
     pub(crate) fn resolve_gui_images(&mut self, resident: &mut Resident) {
         let (meshes, textures) = self.scene.viewport_mesh_assets();
         if !meshes.is_empty() {
@@ -303,6 +335,7 @@ impl Loaded {
             };
             self.scene.resolve_viewport_meshes(&meshes, &images);
         }
+        let _warnings = self.resolve_viewport_unions(resident);
         let references = self.scene.gui_assets();
         if references.is_empty() {
             return;
@@ -322,7 +355,9 @@ impl Loaded {
     /// Warnings are dropped like the effect images' are. A face file that is
     /// gone for good is struck from its family, so the request lands on the
     /// family's next nearest face instead of the typesetter's fallback (a
-    /// Roblox family can name a face its own packages don't ship).
+    /// Roblox family can name a face its own packages don't ship). A family
+    /// that is gone for good altogether is set in the default one, at the
+    /// weight and style asked for, which is what Studio 0.751 draws.
     pub(crate) fn resolve_fonts(&mut self, resident: &mut Resident) {
         let faces = self.scene.gui_fonts();
         let families: Vec<AssetRef> = faces
@@ -337,6 +372,7 @@ impl Loaded {
                 self.fonts.families.insert(reference, family);
             }
         }
+        self.stand_in(resident.failed_bytes(&families), resident);
 
         let files: Vec<AssetRef> = faces
             .iter()
@@ -359,6 +395,27 @@ impl Loaded {
             // Each round strikes at least one face, so this ends.
             self.resolve_fonts(resident);
         }
+    }
+
+    /// Serves every family of `gone` with the faces of the default one.
+    fn stand_in(&mut self, mut gone: Vec<AssetRef>, resident: &mut Resident) {
+        let default = Face::default().family;
+        gone.retain(|family| *family != default);
+        if gone.is_empty() {
+            return;
+        }
+        if !self.fonts.families.contains_key(&default) {
+            let wanted = [default.clone()];
+            self.want(&wanted);
+            let (answered, _) = resident.bytes(&wanted);
+            let parsed = (answered.get(&default)).and_then(|bytes| Family::parse(bytes));
+            let Some(family) = parsed else { return };
+            self.fonts.families.insert(default.clone(), family);
+        }
+        let family = self.fonts.families[&default].clone();
+        self.fonts.nowhere.extend(gone.iter().cloned());
+        let stand_ins = gone.into_iter().map(|missing| (missing, family.clone()));
+        self.fonts.families.extend(stand_ins);
     }
 
     fn want(&mut self, references: &[AssetRef]) {

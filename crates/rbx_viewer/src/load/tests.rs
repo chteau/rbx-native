@@ -343,7 +343,15 @@ impl Source for FontShelf {
                 ]
             }"#
             .to_vec()),
+            AssetRef::Native(path) if path == "fonts/families/SourceSansPro.json" => Ok(br#"{
+                "name": "Source Sans Pro",
+                "faces": [
+                    {"name": "Bold", "weight": 700, "style": "normal", "assetId": "rbxasset://fonts/SourceSansPro-Bold.ttf"}
+                ]
+            }"#
+            .to_vec()),
             AssetRef::Native(path) if path == "fonts/Shelf-Bold.ttf" => Ok(vec![7, 0, 0]),
+            AssetRef::Native(path) if path == "fonts/SourceSansPro-Bold.ttf" => Ok(vec![9, 0, 0]),
             _ => Err(not_here(reference)),
         }
     }
@@ -390,6 +398,35 @@ fn dom_with_a_text_label_in(family: &str, weight: u16) -> WeakDom {
     dom.insert(label_instance);
     dom.set_parent(label, Some(screen));
     dom
+}
+
+// Studio sets a family it can't find in Source Sans Pro, bold and italic as
+// asked, so a mistyped family must not end in the system's sans-serif.
+#[test]
+fn a_family_that_is_nowhere_is_set_in_the_default_one() {
+    let database = ReflectionDatabase::embedded();
+    let dom = dom_with_a_text_label_in("Nowhere", 900);
+    let mut resident = Resident::fed_by(std::sync::Arc::new(FontShelf));
+    let nothing = Toggles {
+        textures: false,
+        materials: false,
+        lights: false,
+        clock_time: None,
+        show_development_gui: false,
+    };
+    let asked = crate::fonts::Face::named("Nowhere", 900, false);
+
+    let mut loaded = Loaded::from_dom(&dom, &database, nothing, &mut resident).expect("load");
+    // The missing family, the default one, its face.
+    for _ in 0..3 {
+        let landed = resident.settle(std::time::Duration::from_secs(5));
+        let landed = landed.references.iter().collect();
+        assert!(loaded.gui_shows(&landed), "the text is set again");
+        loaded.resolve(&mut resident);
+    }
+    let fonts = loaded.world().fonts;
+    let (_, bytes) = fonts.bytes_of(&asked).expect("a face stands in");
+    assert_eq!(**bytes, vec![9, 0, 0]);
 }
 
 // A font is two fetches deep, the family's JSON, then the face it names,
@@ -487,6 +524,32 @@ fn an_image_a_gui_edit_first_named_is_asked_for() {
     );
 }
 
+// The same for a union put in a `ViewportFrame`, whose geometry is behind
+// an asset.
+#[test]
+fn a_union_put_in_a_viewport_frame_is_asked_for() {
+    let database = ReflectionDatabase::embedded();
+    let (mut dom, label) = dom_with_an_image_label();
+    let frame = dom.new_instance("ViewportFrame", "ViewportFrame", dom.parent(label));
+    let mut resident = Resident::fed_by(std::sync::Arc::new(FontShelf));
+    let mut loaded =
+        Loaded::from_dom(&dom, &database, textures_only(), &mut resident).expect("load");
+
+    let union = dom.new_instance("UnionOperation", "Union", Some(frame));
+    let asset = Variant::String("rbxassetid://424243".to_string());
+    dom.set_property(union, "AssetId", asset).unwrap();
+    for name in ["CFrame", "size"] {
+        let value = dom.get(Ref::new(9101)).unwrap().properties()[name].clone();
+        dom.set_property(union, name, value).unwrap();
+    }
+    loaded.scene_mut().replan_gui_screens(&dom, &database);
+    loaded.resolve_gui_images(&mut resident);
+
+    let asset = AssetRef::Id(424243);
+    assert!(loaded.wants_any(std::slice::from_ref(&asset)));
+    assert!(loaded.gui_shows(&std::collections::HashSet::from([&asset])));
+}
+
 // A `Decal`'s own properties edited: the renderer is patched with the face
 // straight away, but the decor plan is what every later asset landing
 // re-assembles the decals from, a plan still naming the image the file was
@@ -581,7 +644,7 @@ fn a_face_the_family_names_but_nobody_has_falls_back_to_the_nearest() {
     assert_eq!(asset, &AssetRef::Native("fonts/Shelf-Bold.ttf".to_string()));
 }
 
-// A family no source has sets its text in the system's sans-serif, which
+// A family no source has sets its text in the default one, which
 // says nothing in the warnings; `missing_fonts` is where it shows. A family
 // that landed, even on its nearest face, is not missing.
 #[test]

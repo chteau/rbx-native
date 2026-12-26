@@ -1270,7 +1270,7 @@ impl Headless {
         std::mem::take(&mut self.warnings)
     }
 
-    /// The font families whose text fell back to the system's sans-serif,
+    /// The font families no source has, whose text is set in another one,
     /// as `rbxasset://` references, see `Loaded::missing_fonts`.
     pub(crate) fn missing_fonts(&self) -> Vec<String> {
         let mut families: Vec<String> = Vec::new();
