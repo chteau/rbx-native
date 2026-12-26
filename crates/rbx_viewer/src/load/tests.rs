@@ -524,6 +524,32 @@ fn an_image_a_gui_edit_first_named_is_asked_for() {
     );
 }
 
+// The same for a union put in a `ViewportFrame`, whose geometry is behind
+// an asset.
+#[test]
+fn a_union_put_in_a_viewport_frame_is_asked_for() {
+    let database = ReflectionDatabase::embedded();
+    let (mut dom, label) = dom_with_an_image_label();
+    let frame = dom.new_instance("ViewportFrame", "ViewportFrame", dom.parent(label));
+    let mut resident = Resident::fed_by(std::sync::Arc::new(FontShelf));
+    let mut loaded =
+        Loaded::from_dom(&dom, &database, textures_only(), &mut resident).expect("load");
+
+    let union = dom.new_instance("UnionOperation", "Union", Some(frame));
+    let asset = Variant::String("rbxassetid://424243".to_string());
+    dom.set_property(union, "AssetId", asset).unwrap();
+    for name in ["CFrame", "size"] {
+        let value = dom.get(Ref::new(9101)).unwrap().properties()[name].clone();
+        dom.set_property(union, name, value).unwrap();
+    }
+    loaded.scene_mut().replan_gui_screens(&dom, &database);
+    loaded.resolve_gui_images(&mut resident);
+
+    let asset = AssetRef::Id(424243);
+    assert!(loaded.wants_any(std::slice::from_ref(&asset)));
+    assert!(loaded.gui_shows(&std::collections::HashSet::from([&asset])));
+}
+
 // A `Decal`'s own properties edited: the renderer is patched with the face
 // straight away, but the decor plan is what every later asset landing
 // re-assembles the decals from, a plan still naming the image the file was

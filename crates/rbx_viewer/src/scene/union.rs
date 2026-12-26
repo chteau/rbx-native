@@ -45,6 +45,7 @@ const PART_OPERATION: &str = "PartOperation";
 const MAX_CSG_WORKERS: usize = 8;
 
 /// One legacy union/negate found in the DOM, before its asset exists.
+#[derive(Clone)]
 pub(super) struct Entry {
     /// The real DOM instance this entry stands for, so its fallback box can be
     /// hidden once real geometry resolves, see `Scene::resolve_unions`.
@@ -121,7 +122,7 @@ pub(crate) fn is_painted(mesh: &AssetRef) -> bool {
 
 /// Every legacy union/negate in a DOM, extracted once and reused both to list
 /// the assets a caller must download and to resolve them afterward.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Plan {
     entries: Vec<Entry>,
     /// The operation documents unions carry inline, by their [`inline_key`]:
@@ -138,6 +139,34 @@ impl Plan {
     /// resolve must not carve it back in.
     pub(crate) fn forget(&mut self, referent: Ref) {
         self.entries.retain(|entry| entry.referent != referent);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Whether every union here has its answer, carved or never to be.
+    pub(super) fn is_answered(&self, evaluations: &Evaluations) -> bool {
+        (self.entries.iter()).all(|entry| evaluations.is_known(&entry.asset))
+    }
+
+    /// Lets go of the documents carried inline, once all are carved.
+    pub(super) fn drop_documents(&mut self) {
+        self.inline.clear();
+        self.bakes.clear();
+    }
+
+    /// `referent`'s unit mesh to world.
+    pub(super) fn placement_of(&self, referent: Ref) -> Option<Mat4> {
+        let entry = self.entries.iter().find(|e| e.referent == referent)?;
+        Some(entry.placement())
+    }
+
+    /// Stands `referent` at `cframe`.
+    pub(super) fn place(&mut self, referent: Ref, cframe: Mat4) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.referent == referent) {
+            entry.cframe = cframe;
+        }
     }
 
     /// One `(referent, asset)` pair per union whose tree is behind its
@@ -162,10 +191,21 @@ impl Plan {
 /// Workspace-scoped, same as `Scene::from_dom`'s own part build: a union
 /// staged outside `Workspace` never draws, so there is nothing to plan for it.
 pub(crate) fn plan(dom: &WeakDom, database: &ReflectionDatabase, materials: &mut Catalog) -> Plan {
+    let drawable = super::workspace_descendants(dom, database)
+        .filter(|&referent| super::is_drawable(dom, database, referent));
+    plan_among(dom, database, drawable, materials)
+}
+
+/// [`plan`] for the unions among `referents` alone, wherever they sit: a
+/// `ViewportFrame` draws its own, out of the workspace.
+pub(super) fn plan_among(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    referents: impl IntoIterator<Item = Ref>,
+    materials: &mut Catalog,
+) -> Plan {
     let mut plan = Plan::default();
-    for referent in super::workspace_descendants(dom, database)
-        .filter(|&referent| super::is_drawable(dom, database, referent))
-    {
+    for referent in referents {
         let Some(entry) = from_operation(dom, database, referent, materials) else {
             continue;
         };
@@ -244,6 +284,7 @@ pub(crate) fn is_empty(dom: &WeakDom, database: &ReflectionDatabase, referent: R
         "AssetId",
         "ChildData",
         "ChildData2",
+        "SolidMeshHolder",
         "MeshData",
         "MeshData2",
     ]
@@ -497,18 +538,12 @@ impl Evaluations {
 /// asset it knows is resolved from what it carved before, bytes or not.
 pub(crate) fn resolve(
     plan: &Plan,
-    assets: HashMap<AssetRef, Vec<u8>>,
+    assets: &HashMap<AssetRef, Vec<u8>>,
     database: &ReflectionDatabase,
     materials: &mut Catalog,
     evaluations: &mut Evaluations,
 ) -> Resolution {
-    let mut assets = assets;
-    for (key, raw) in &plan.inline {
-        if !evaluations.is_known(key) {
-            assets.entry(key.clone()).or_insert_with(|| raw.clone());
-        }
-    }
-    let evaluated = evaluate_all(plan, &assets, database, evaluations);
+    let evaluated = evaluate_all(plan, assets, database, evaluations);
     let mut resolution = Resolution::default();
 
     for entry in &plan.entries {
@@ -640,6 +675,7 @@ fn evaluate_all(
     database: &ReflectionDatabase,
     evaluations: &mut Evaluations,
 ) -> HashMap<AssetRef, Option<Arc<Evaluated>>> {
+    let bytes_of = |asset: &AssetRef| assets.get(asset).or_else(|| plan.inline.get(asset));
     let mut seen = HashSet::new();
     // The first union's `InitialSize` stands for every one sharing the
     // asset: it is the extent of the very bake the asset holds.
@@ -648,7 +684,7 @@ fn evaluate_all(
         .iter()
         .map(|entry| (&entry.asset, entry.initial_size))
         .filter(|(asset, _)| {
-            (evaluations.known.contains_key(*asset) || assets.contains_key(*asset))
+            (evaluations.known.contains_key(*asset) || bytes_of(asset).is_some())
                 && seen.insert((*asset).clone())
         })
         .collect();
@@ -667,7 +703,9 @@ fn evaluate_all(
 
         let work = || {
             while let Some(&(asset, bake)) = unique.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let bytes = &assets[asset];
+                let Some(bytes) = bytes_of(asset) else {
+                    continue;
+                };
                 // An inline tree's own bytes hold no bake of the union (only,
                 // maybe, of a union nested in it); an asset's root does.
                 let fallback = match plan.inline.contains_key(asset) {
