@@ -98,6 +98,9 @@ pub struct Simulation {
     /// Joints that came or hold their parts another way since the last
     /// changes were applied: they pull them together (`snap.rs`).
     pulling: Vec<Ref>,
+    /// Those the world hasn't built yet: a part moved until then left
+    /// behind what they hold.
+    unbuilt_joints: Vec<Ref>,
     /// Constraints whose attachments or switches changed: built again
     /// on their own.
     rerig: Vec<Ref>,
@@ -209,6 +212,7 @@ impl Simulation {
             refit: Vec::new(),
             rejoined: Vec::new(),
             pulling: Vec::new(),
+            unbuilt_joints: Vec::new(),
             rerig: Vec::new(),
             full_rebuilds: 0,
             output: Output::default(),
@@ -2437,6 +2441,8 @@ impl Simulation {
     /// Builds the world again, or only what was added and removed when
     /// that is enough.
     fn rebuild(&mut self) {
+        let joints = std::mem::take(&mut self.unbuilt_joints);
+        self.pull(&joints);
         let added = std::mem::take(&mut self.added);
         let removed = std::mem::take(&mut self.removed);
         let refit = std::mem::take(&mut self.refit);
@@ -2662,10 +2668,22 @@ impl Simulation {
 
     /// The joints in `pulling` put their parts where they hold them.
     fn pull_together(&mut self) {
-        if self.pulling.is_empty() {
-            return;
-        }
         let joints = std::mem::take(&mut self.pulling);
+        let built = self.pull(&joints);
+        self.unbuilt_joints.extend(joints);
+        // Now: a built assembly still holds its parts the old way, and the
+        // moves just written would take all of it along.
+        if built {
+            self.rebuild();
+        }
+    }
+
+    /// `joints` put their parts where they hold them: whether that moved any
+    /// the world has built.
+    fn pull(&mut self, joints: &[Ref]) -> bool {
+        if joints.is_empty() {
+            return false;
+        }
         let pulled = {
             let dom = self.dom.borrow();
             let unbuilt = || match self.dirty {
@@ -2675,27 +2693,23 @@ impl Simulation {
                     let mut new: Vec<Ref> =
                         roots.flat_map(|&r| scripts::subtree(&dom, r)).collect();
                     new.extend(&self.rejoined);
-                    new.extend(&joints);
+                    new.extend(joints);
                     let mut once = HashSet::default();
                     new.retain(|&r| once.insert(r));
                     new
                 }
             };
             let posed = || crate::animation::posed_models(&dom, &self.shared.borrow().animations);
-            snap::pull(&dom, self.db, &self.world, &joints, unbuilt, posed)
+            snap::pull(&dom, self.db, &self.world, joints, unbuilt, posed)
         };
         if pulled.is_empty() {
-            return;
+            return false;
         }
         self.rejoined
             .extend(joints.iter().filter(|j| self.world.is_joint(**j)));
         let built = pulled.iter().any(|(part, _)| self.world.is_part(*part));
         self.carry(pulled);
-        // Now: a built assembly still holds its parts the old way, and the
-        // moves just written would take all of it along.
-        if built {
-            self.rebuild();
-        }
+        built
     }
 
     /// A `MaterialVariant`, also one just destroyed: the parts that use it

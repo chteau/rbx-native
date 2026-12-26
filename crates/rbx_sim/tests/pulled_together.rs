@@ -217,3 +217,41 @@ say("weld elsewhere", a, b)
     ];
     assert_eq!(lines(&mut session), want);
 }
+
+/// What a new joint holds, already in its place, comes along when a part is moved in the same
+/// frame, by another event, before physics knows the joint.
+#[test]
+fn a_joint_made_and_moved_in_one_frame_holds() {
+    let dom = place(
+        r#"
+workspace.Gravity = 0
+local function part(size, y)
+	local p = Instance.new("Part")
+	p.Size = size
+	p.CFrame = CFrame.new(0, y, 0)
+	p.Parent = workspace
+	return p
+end
+local car, rider = part(Vector3.new(8, 2, 12), 50), part(Vector3.new(1, 1, 1), 53)
+task.wait(0.5)
+local RS = game:GetService("RunService")
+RS.Stepped:Once(function()
+	local w = Instance.new("Weld")
+	w.Part0 = car
+	w.Part1 = rider
+	w.C0 = CFrame.new(0, 3, 0)
+	w.Parent = car
+end)
+RS.PreSimulation:Once(function()
+	car.CFrame = CFrame.new(300, 80, 0)
+end)
+task.wait(0.5)
+local at = car.CFrame:PointToObjectSpace(rider.Position)
+print(string.format("%.1f %.1f %.1f, car %.0f", at.X, at.Y, at.Z, car.Position.X))
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(2.0);
+    assert_eq!(lines(&mut session), ["0.0 3.0 0.0, car 300"]);
+}
