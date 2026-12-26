@@ -112,7 +112,7 @@ fn width_scale_defaults_to_a_flat_one() {
 }
 
 #[test]
-fn color_and_transparency_default_to_white_and_opaque() {
+fn color_and_transparency_default_to_white_and_half_see_through() {
     let (dom, _) = fixture(vec![]);
     let trails = plan(&dom, &database());
     let trail = &trails[0];
@@ -127,7 +127,7 @@ fn color_and_transparency_default_to_white_and_opaque() {
         );
     }
     for keypoint in &trail.transparency.keypoints {
-        assert_eq!(keypoint.value, 0.0);
+        assert_eq!(keypoint.value, 0.5);
     }
 }
 
@@ -192,4 +192,44 @@ fn a_trail_with_no_attachment_properties_is_dropped() {
     dom.insert(Instance::new(trail, "Trail", "Trail"));
     dom.set_parent(trail, None);
     assert!(plan(&dom, &database()).is_empty());
+}
+
+/// Every value Studio gives a new `Trail`, written out.
+fn studio_defaults() -> Vec<(&'static str, Variant)> {
+    [
+        "TextureLength",
+        "LightInfluence",
+        "LightEmission",
+        "Transparency",
+        "Lifetime",
+        "MinLength",
+    ]
+    .into_iter()
+    .map(|name| {
+        let value = database().default_value("Trail", name).cloned();
+        (
+            name,
+            value.unwrap_or_else(|| panic!("no default for {name}")),
+        )
+    })
+    .collect()
+}
+
+/// A value the file leaves out draws as the one Studio starts with.
+#[test]
+fn a_missing_property_reads_as_studios_default() {
+    let (bare, _) = fixture(vec![]);
+    let (written, _) = fixture(studio_defaults());
+    let (bare, written) = (plan(&bare, &database()), plan(&written, &database()));
+    let (bare, written) = (&bare[0], &written[0]);
+    assert_eq!(bare.texture_length, written.texture_length);
+    assert_eq!(bare.light_emission, written.light_emission);
+    assert_eq!(bare.lifetime, written.lifetime);
+    assert_eq!(bare.min_length, written.min_length);
+    let alphas = |sequence: &NumberSequence| -> Vec<(f32, f32)> {
+        let keypoints = sequence.keypoints.iter();
+        keypoints.map(|k| (k.time, k.value)).collect()
+    };
+    assert_eq!(alphas(&bare.transparency), alphas(&written.transparency));
+    assert_eq!(alphas(&bare.transparency), [(0.0, 0.5), (1.0, 0.5)]);
 }

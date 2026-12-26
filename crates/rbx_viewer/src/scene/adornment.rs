@@ -45,6 +45,9 @@ const RENDERED_UNDER: [&str; 2] = ["Workspace", "StarterGui"];
 /// `ZIndex`'s documented range. `-1` is the special value that gives up
 /// `AlwaysOnTop` and puts the adornment back in the depth-tested scene.
 const Z_INDEX_RANGE: (i32, i32) = (-1, 10);
+/// The blue (13, 105, 172) every new adornment starts with, `Color3` and
+/// `SurfaceColor3` alike.
+const DEFAULT_COLOR: [f32; 3] = [13.0 / 255.0, 105.0 / 255.0, 172.0 / 255.0];
 
 /// One adornment instance, resolved to what draws it.
 #[derive(Debug, Clone, PartialEq)]
@@ -292,7 +295,7 @@ fn build(
     let context = Context {
         properties,
         adornee,
-        color: linear_color_or(properties, "Color3", [1.0, 1.0, 1.0]),
+        color: linear_color_or(properties, "Color3", DEFAULT_COLOR),
         alpha,
     };
 

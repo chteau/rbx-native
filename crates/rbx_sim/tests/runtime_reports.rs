@@ -928,6 +928,54 @@ far:InputHoldEnd()
     ]);
 }
 
+/// Letting go of a prompt of Style Custom ends it like any other. There's
+/// no card of ours to empty then, and looking for one stopped the script
+/// that called `InputHoldEnd`.
+#[test]
+fn letting_go_of_a_custom_styled_prompt_ends_it() {
+    let (out, _) = play(
+        r#"
+for _, name in { "Quick", "Slow" } do
+    local prompt = workspace:WaitForChild(name):WaitForChild("ProximityPrompt")
+    prompt.PromptButtonHoldEnded:Connect(function() print(name, "hold ended") end)
+    prompt.TriggerEnded:Connect(function() print(name, "trigger ended") end)
+    task.wait(1)
+    prompt:InputHoldBegin()
+    task.wait(0.6)
+    prompt:InputHoldEnd()
+    task.wait(0.1)
+    print(name, "script goes on")
+end
+"#,
+        r#"
+local player = game.Players.PlayerAdded:Wait()
+local character = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+for name, hold in { Quick = 0, Slow = 0.3 } do
+    local box = Instance.new("Part")
+    box.Name = name box.Anchored = true
+    box.Position = root.Position + Vector3.new(if name == "Quick" then 3 else -3, 0, -3)
+    local p = Instance.new("ProximityPrompt")
+    p.Style = Enum.ProximityPromptStyle.Custom
+    p.HoldDuration = hold p.RequiresLineOfSight = false
+    p.KeyboardKeyCode = if name == "Quick" then Enum.KeyCode.E else Enum.KeyCode.F
+    p.Parent = box
+    box.Parent = workspace
+end
+"#,
+        6.0,
+    );
+    for line in [
+        "Quick trigger ended",
+        "Quick script goes on",
+        "Slow trigger ended",
+        "Slow hold ended",
+        "Slow script goes on",
+    ] {
+        assert!(out.iter().any(|l| l == line), "{line}: {out:#?}");
+    }
+}
+
 /// A LocalScript holding a model the server then destroys keeps using it
 /// every frame without an error, as in Roblox, where a destroyed instance
 /// still answers its properties and methods: reads, queries, an

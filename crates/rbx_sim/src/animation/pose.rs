@@ -9,6 +9,7 @@ use super::*;
 /// joints keep what they have (AnimationTrack `rest_hip`: a sliver of the
 /// walk's last faded frame, not the rest pose), but for `own`, the character
 /// a client plays: its joints rest all the same (Studio 0.751).
+/// A joint in `held` takes that instead of the animator's pose.
 /// Not logged: `Transform` changes every frame and fires no `Changed`.
 pub(super) fn write(
     dom: &mut WeakDom,
@@ -16,6 +17,7 @@ pub(super) fn write(
     animator: Ref,
     rig: Option<&Animator>,
     own: Option<Ref>,
+    held: &HashMap<Ref, CFrameData>,
 ) {
     let Some(model) = model_of(dom, animator) else {
         return;
@@ -46,7 +48,7 @@ pub(super) fn write(
         let Some(props) = dom.get_mut(joint).map(|i| i.properties_mut()) else {
             continue;
         };
-        let transform = Variant::CFrame(transform);
+        let transform = Variant::CFrame(held.get(&joint).copied().unwrap_or(transform));
         match props.get_mut("Transform") {
             Some(old) => *old = transform,
             None if posed.is_none() => {}

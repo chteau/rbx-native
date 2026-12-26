@@ -123,12 +123,11 @@ fn build(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> Option<
 
     Some(Highlight {
         parts,
-        fill: color_or(properties, "FillColor", WHITE),
-        // Documented default: "any value between the default value of 0
-        // (opaque) and 1 (invisible)". `OutlineTransparency`'s own default is
-        // not documented anywhere Roblox publishes, and opaque is the value
-        // its illustrations are drawn at, so both start opaque here.
-        fill_alpha: 1.0 - float_or(properties, "FillTransparency", 0.0).clamp(0.0, 1.0),
+        // What a new `Highlight` holds in Studio: a red fill, half
+        // see-through, with an opaque white outline. (The docs say the fill
+        // starts opaque; it doesn't.)
+        fill: color_or(properties, "FillColor", RED),
+        fill_alpha: 1.0 - float_or(properties, "FillTransparency", 0.5).clamp(0.0, 1.0),
         outline: color_or(properties, "OutlineColor", WHITE),
         outline_alpha: 1.0 - float_or(properties, "OutlineTransparency", 0.0).clamp(0.0, 1.0),
         depth_mode: depth_mode(properties),
@@ -152,6 +151,7 @@ fn parts_under(dom: &WeakDom, database: &ReflectionDatabase, adornee: Ref) -> Ve
 /// object). The dump this project embeds carries no default values at all, so
 /// this is read off the documentation rather than resolved.
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+const RED: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// `Enum.HighlightDepthMode`: `AlwaysOnTop` is 0 and `Occluded` is 1 (see
 /// `assets/API-Dump.json`). Anything else, including a property stored as

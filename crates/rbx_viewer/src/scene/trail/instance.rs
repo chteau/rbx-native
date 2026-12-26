@@ -24,6 +24,7 @@ const CLASS: &str = "Trail";
 const DEFAULT_LIFETIME: f32 = 2.0;
 const DEFAULT_MIN_LENGTH: f32 = 0.1;
 const DEFAULT_TEXTURE_LENGTH: f32 = 1.0;
+const DEFAULT_TRANSPARENCY: [(f32, f32); 2] = [(0.0, 0.5), (1.0, 0.5)];
 
 /// A `Trail`'s static definition: both attachments' world position, resolved
 /// once at scene-build time, and every appearance property
@@ -123,7 +124,7 @@ fn build(
         min_length: float_or(properties, "MinLength", DEFAULT_MIN_LENGTH).max(0.0),
         width_scale: number_sequence_or(properties, "WidthScale", &[(0.0, 1.0), (1.0, 1.0)]),
         color: color_sequence_or(properties, "Color", [1.0, 1.0, 1.0]),
-        transparency: number_sequence_or(properties, "Transparency", &[(0.0, 0.0)]),
+        transparency: number_sequence_or(properties, "Transparency", &DEFAULT_TRANSPARENCY),
         texture: texture_ref(properties),
         texture_length: float_or(properties, "TextureLength", DEFAULT_TEXTURE_LENGTH).max(1e-3),
         light_emission: float_or(properties, "LightEmission", 0.0).clamp(0.0, 1.0),
