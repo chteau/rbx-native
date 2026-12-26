@@ -328,6 +328,27 @@ fn a_union_that_landed_on_an_earlier_tick_is_not_drawn_twice() {
     assert_eq!(union_referents(&scene), vec![a, b]);
 }
 
+// A player's view drops most of a streamed place in one go, unions among it:
+// none may come back with the next landing, and one streamed back in is drawn
+// again, once.
+#[test]
+fn a_union_taken_out_stays_out_until_it_is_merged_again() {
+    let database = ReflectionDatabase::embedded();
+    let mut scene = Scene::from_dom(&test_place(), &database).unwrap();
+    let a = scene.parts()[0].referent();
+    let b = scene.parts()[1].referent();
+    scene.resolve_file_meshes(HashMap::new(), HashMap::new());
+    absorb_union_landing(&mut scene, union_landing(a, "unions/a.rbxm"));
+
+    scene.remove_part(a);
+    scene.resolve_file_meshes(HashMap::new(), HashMap::new());
+    absorb_union_landing(&mut scene, union_landing(b, "unions/b.rbxm"));
+    assert_eq!(union_referents(&scene), vec![b]);
+
+    absorb_union_landing(&mut scene, union_landing(a, "unions/a.rbxm"));
+    assert_eq!(union_referents(&scene), vec![b, a]);
+}
+
 // The one-union case a cold load with every asset already resident takes,
 // which must come out of the same two passes unchanged.
 #[test]

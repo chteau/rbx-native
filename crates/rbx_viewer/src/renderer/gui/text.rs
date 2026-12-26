@@ -143,13 +143,37 @@ fn hashed(args: std::fmt::Arguments) -> u64 {
     std::hash::Hasher::finish(&hashing.0)
 }
 
+/// The system's fonts, read once for every renderer and each file left
+/// mapped. cosmic-text looks into every one of them the first time a weight
+/// is asked for, which opened hundreds of files in the middle of a frame,
+/// again after each face that landed.
+#[cfg(not(target_arch = "wasm32"))]
+fn system_fonts() -> FontSystem {
+    static READ: std::sync::OnceLock<(String, fontdb::Database)> = std::sync::OnceLock::new();
+    let (locale, db) = READ.get_or_init(|| {
+        let (locale, mut db) = FontSystem::new().into_locale_and_db();
+        let faces: Vec<_> = db.faces().map(|face| face.id).collect();
+        for face in faces {
+            // SAFETY: only read, as cosmic-text maps any face it draws with.
+            unsafe { db.make_shared_face_data(face) };
+        }
+        (locale, db)
+    });
+    FontSystem::new_with_locale_and_db(locale.clone(), db.clone())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn system_fonts() -> FontSystem {
+    FontSystem::new()
+}
+
 impl Typesetter {
     /// Starts from the system's fonts: text in a family that has not landed
     /// yet, or never will, a face behind a cloud id with no API key, shapes
     /// in the locale's sans-serif rather than vanishing.
     pub(super) fn new() -> Self {
         Typesetter {
-            system: FontSystem::new(),
+            system: system_fonts(),
             cache: SwashCache::new(),
             scaler: ScaleContext::new(),
             atlas: GlyphAtlas::new(),

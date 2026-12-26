@@ -1562,7 +1562,9 @@ impl Shell {
             self.show_player_gui(Some(rbx_viewer::NO_PLAYER_GUI), cx);
         }
         self.deselect(cx);
-        self.dom = shown;
+        let left = std::mem::replace(&mut self.dom, shown);
+        // Freeing a big place's tree takes longer than a frame.
+        cx.background_spawn(async move { drop(left) }).detach();
         self.dom.take_changes();
         let (snapshots, changes) = (view.snapshots, view.changes);
         self.viewport.update(cx, |viewport, _| {
@@ -1585,20 +1587,6 @@ impl Shell {
         self.play.live.local.shown_gui = player_gui;
         self.viewport
             .update(cx, |viewport, _| viewport.set_player_gui(player_gui));
-        // A reparenting nobody can place re-plans every screen.
-        let shown = player_gui.filter(|gui| *gui != rbx_viewer::NO_PLAYER_GUI);
-        let Some(any) = shown.or_else(|| self.dom.root_refs().first().copied()) else {
-            return;
-        };
-        let parent = self.dom.parent(any);
-        let changes = vec![Change::Parent {
-            referent: any,
-            old: parent,
-            new: parent,
-        }];
-        let snapshots = self.dom.snapshot(&changes);
-        self.viewport
-            .update(cx, |viewport, _| viewport.apply_changes(snapshots, changes));
     }
 
     /// Test › Players during Play (local): the last player leaves (their

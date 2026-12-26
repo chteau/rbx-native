@@ -1198,6 +1198,9 @@ fn coalesce(commands: Vec<Command>) -> Vec<Command> {
                     folded.push(Command::Changes(more, further));
                 }
             }
+            // Its work was done by arriving: kept, one a step of a game kept
+            // every batch behind it from folding.
+            Command::Wake => {}
             Command::Lines(layer, segments) => {
                 folded
                     .retain(|queued| !matches!(queued, Command::Lines(held, _) if *held == layer));
@@ -1252,7 +1255,12 @@ fn apply(command: Command, rendering: &mut Rendering<'_>) -> bool {
         Command::Quality(mode) => rendering.quality.set(mode, rendering.viewer),
         Command::Orthographic(orthographic) => rendering.viewer.set_orthographic(orthographic),
         Command::Fullbright(fullbright) => rendering.viewer.set_fullbright(fullbright),
-        Command::PlayerGui(player_gui) => rbx_viewer::set_player_gui(player_gui),
+        Command::PlayerGui(player_gui) => patched(
+            rendering
+                .viewer
+                .set_player_gui(rendering.mirror, player_gui),
+            rendering.rebuilt,
+        ),
         Command::Bursts(bursts) => {
             for (emitter, burst) in bursts {
                 rbx_viewer::particle_burst(emitter, burst);

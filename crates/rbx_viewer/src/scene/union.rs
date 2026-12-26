@@ -125,6 +125,7 @@ pub(crate) fn is_painted(mesh: &AssetRef) -> bool {
 #[derive(Clone, Default)]
 pub(crate) struct Plan {
     entries: Vec<Entry>,
+    gone: Gone,
     /// The operation documents unions carry inline, by their [`inline_key`]:
     /// resolved like downloaded assets, with nothing to download.
     inline: tree::Assets,
@@ -134,11 +135,48 @@ pub(crate) struct Plan {
     bakes: tree::Assets,
 }
 
+/// The unions of a list that left the place, taken out of it many at a
+/// time: a player's view drops most of a streamed place at once, and
+/// reading the whole list for each part that went held the picture still
+/// for seconds.
+#[derive(Clone, Default)]
+struct Gone {
+    listed: FastSet<Ref>,
+    left: FastSet<Ref>,
+}
+
+impl Gone {
+    fn take(&mut self, referent: Ref) {
+        if self.listed.remove(&referent) {
+            self.left.insert(referent);
+        }
+    }
+
+    /// Whether the list holds as many gone as not, and is worth reading
+    /// through to take them out.
+    fn many(&self) -> bool {
+        self.left.len() > self.listed.len()
+    }
+
+    fn clear(&mut self) -> FastSet<Ref> {
+        std::mem::take(&mut self.left)
+    }
+}
+
 impl Plan {
     /// Drops `referent`'s entry: the union left the place, and the next
     /// resolve must not carve it back in.
     pub(crate) fn forget(&mut self, referent: Ref) {
-        self.entries.retain(|entry| entry.referent != referent);
+        self.gone.take(referent);
+        if self.gone.many() {
+            let gone = self.gone.clear();
+            self.entries.retain(|entry| !gone.contains(&entry.referent));
+        }
+    }
+
+    fn live(&self) -> impl Iterator<Item = &Entry> {
+        let gone = &self.gone.left;
+        (self.entries.iter()).filter(|entry| !gone.contains(&entry.referent))
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -176,8 +214,7 @@ impl Plan {
     /// builder copy-pasting a rock, say); callers should dedupe before
     /// downloading, same as `filemesh`'s `mesh_refs`/`texture_refs`.
     pub(crate) fn assets(&self) -> Vec<(Ref, AssetRef)> {
-        self.entries
-            .iter()
+        self.live()
             .filter(|entry| !entry.inline)
             .map(|entry| (entry.referent, entry.asset.clone()))
             .collect()
@@ -224,6 +261,7 @@ pub(super) fn plan_among(
                 plan.bakes.insert(entry.asset.clone(), blob.to_vec());
             }
         }
+        plan.gone.listed.insert(referent);
         plan.entries.push(entry);
     }
     plan
@@ -437,7 +475,8 @@ pub(crate) struct Resolution {
 pub(crate) struct Merged {
     pub(crate) hidden: FastSet<Ref>,
     pub(crate) meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
-    pub(crate) instances: Vec<ResolvedInstance>,
+    instances: Vec<ResolvedInstance>,
+    gone: Gone,
     /// The parts of the latest [`Merged::absorb`] alone, for the caller to
     /// take. Empty at every other moment.
     pub(crate) fresh_parts: Vec<Part>,
@@ -453,9 +492,17 @@ impl Merged {
     /// here came back with it, drawn where it no longer was.
     pub(crate) fn forget(&mut self, referent: Ref) {
         self.hidden.remove(&referent);
-        self.instances
-            .retain(|instance| instance.referent != referent);
+        self.gone.take(referent);
         self.absorbed.remove(&referent);
+    }
+
+    /// What every union still in the place is drawn as.
+    pub(crate) fn instances(&mut self) -> &[ResolvedInstance] {
+        let gone = self.gone.clear();
+        if !gone.is_empty() {
+            self.instances.retain(|i| !gone.contains(&i.referent));
+        }
+        &self.instances
     }
 
     /// Merges one [`resolve`] in, ignoring whatever it says about a union
@@ -468,6 +515,8 @@ impl Merged {
     /// failed recovers *several* additive parts under the union's own
     /// referent, so absorbing the same union twice would draw it twice.
     pub(crate) fn absorb(&mut self, resolution: Resolution) {
+        // One that left and is back is drawn from this resolution alone.
+        self.instances();
         self.hidden.extend(resolution.hidden);
         self.meshes.extend(resolution.meshes);
         let fresh: FastSet<Ref> = resolution
@@ -478,6 +527,7 @@ impl Merged {
             .filter(|referent| !self.absorbed.contains(referent))
             .collect();
         self.absorbed.extend(fresh.iter().copied());
+        (self.gone.listed).extend(resolution.instances.iter().map(|i| i.referent));
         self.instances.extend(
             resolution
                 .instances
@@ -546,7 +596,7 @@ pub(crate) fn resolve(
     let evaluated = evaluate_all(plan, assets, database, evaluations);
     let mut resolution = Resolution::default();
 
-    for entry in &plan.entries {
+    for entry in plan.live() {
         let Some(Some(evaluated)) = evaluated.get(&entry.asset) else {
             continue;
         };
@@ -680,8 +730,7 @@ fn evaluate_all(
     // The first union's `InitialSize` stands for every one sharing the
     // asset: it is the extent of the very bake the asset holds.
     let wanted: Vec<(&AssetRef, Vec3)> = plan
-        .entries
-        .iter()
+        .live()
         .map(|entry| (&entry.asset, entry.initial_size))
         .filter(|(asset, _)| {
             (evaluations.known.contains_key(*asset) || bytes_of(asset).is_some())
