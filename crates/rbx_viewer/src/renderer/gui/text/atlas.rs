@@ -38,6 +38,17 @@ struct Shelf {
     height: u32,
     /// Where the next glyph on this shelf starts.
     x: u32,
+    /// How far along it was uploaded.
+    sent: u32,
+}
+
+/// Texels rasterised since the last upload: one shelf's new glyphs, `pixels`
+/// starting at its first with `GlyphAtlas::side` texels to a row.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::renderer::gui) struct Fresh<'a> {
+    pub(in crate::renderer::gui) origin: (u32, u32),
+    pub(in crate::renderer::gui) size: (u32, u32),
+    pub(in crate::renderer::gui) pixels: &'a [u8],
 }
 
 pub(in crate::renderer::gui) struct GlyphAtlas {
@@ -160,6 +171,7 @@ impl GlyphAtlas {
             y,
             height,
             x: width,
+            sent: 0,
         });
         Some((0, y))
     }
@@ -191,14 +203,26 @@ impl GlyphAtlas {
         self.dirty = true;
     }
 
-    /// The whole image when anything changed since the last call. Whole
-    /// rather than the changed rows: a GUI's text is rasterised once, and a
-    /// few megabytes uploaded once is not worth tracking dirty rectangles for.
-    pub(in crate::renderer::gui) fn take_dirty(&mut self) -> Option<(u32, &[u8])> {
-        match std::mem::take(&mut self.dirty) {
-            true => Some((self.side, &self.pixels)),
-            false => None,
+    /// The glyphs placed since the last call, for a texture that holds the
+    /// ones before them: a new [`GlyphAtlas::generation`] starts on an empty
+    /// one. Never the whole image, 64 MB of it once grown, for a new letter.
+    pub(in crate::renderer::gui) fn take_dirty(&mut self) -> Option<Vec<Fresh<'_>>> {
+        if !std::mem::take(&mut self.dirty) {
+            return None;
         }
+        let mut fresh = Vec::new();
+        for shelf in &mut self.shelves {
+            let from = std::mem::replace(&mut shelf.sent, shelf.x);
+            if from < shelf.x {
+                let first = (shelf.y * self.side + from) as usize * 4;
+                fresh.push(Fresh {
+                    origin: (from, shelf.y),
+                    size: (shelf.x - from, shelf.height),
+                    pixels: &self.pixels[first..],
+                });
+            }
+        }
+        Some(fresh)
     }
 }
 
@@ -251,13 +275,36 @@ mod tests {
         assert_eq!((glyph.x, glyph.y, glyph.width, glyph.height), (0, 0, 3, 2));
         assert_eq!((glyph.left, glyph.top), (1, 12));
         assert!(!glyph.color);
-        let (side, pixels) = atlas.take_dirty().unwrap();
-        assert_eq!(side, INITIAL_SIDE);
-        assert_eq!(&pixels[0..4], &[255, 255, 255, 200]);
+        let fresh = atlas.take_dirty().unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!((fresh[0].origin, fresh[0].size), ((0, 0), (4, 3)));
+        assert_eq!(&fresh[0].pixels[0..4], &[255, 255, 255, 200]);
         // The padding column after the glyph stays clear.
-        assert_eq!(&pixels[12..16], &[0, 0, 0, 0]);
+        assert_eq!(&fresh[0].pixels[12..16], &[0, 0, 0, 0]);
         assert!(atlas.take_dirty().is_none(), "nothing changed since");
         assert_eq!(atlas.get(&key(1)), Some(Some(glyph)));
+    }
+
+    #[test]
+    fn only_the_glyphs_placed_since_the_last_upload_are_sent() {
+        let Some(key) = keys() else {
+            return;
+        };
+        let mut atlas = GlyphAtlas::new();
+        atlas.insert(key(1), Some(&mask(4, 4))).unwrap();
+        atlas.insert(key(2), Some(&mask(4, 40))).unwrap();
+        assert_eq!(atlas.take_dirty().unwrap().len(), 2);
+
+        atlas.insert(key(3), Some(&mask(6, 4))).unwrap();
+        let fresh = atlas.take_dirty().unwrap();
+        assert_eq!(fresh.len(), 1, "the tall glyph's shelf is as it was");
+        assert_eq!((fresh[0].origin, fresh[0].size), ((5, 0), (7, 5)));
+        assert_eq!(&fresh[0].pixels[0..4], &[255, 255, 255, 200]);
+
+        // Started over, everything placed since is owed again.
+        atlas.shrink_from(0);
+        atlas.insert(key(1), Some(&mask(4, 4))).unwrap();
+        assert_eq!(atlas.take_dirty().unwrap()[0].origin, (0, 0));
     }
 
     #[test]

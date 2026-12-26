@@ -55,6 +55,20 @@ impl Headless {
         self.patched(dom, ran)
     }
 
+    /// Draws the screens of `player_gui` (see [`crate::set_player_gui`]),
+    /// planning every GUI tree again and nothing else.
+    pub fn set_player_gui(
+        &mut self,
+        dom: &WeakDom,
+        player_gui: Option<Ref>,
+    ) -> Result<Applied, String> {
+        crate::scene::set_player_gui(player_gui);
+        let mut patcher = self.patcher(dom);
+        patcher.gui_restyled();
+        let ran = patcher.finish();
+        self.patched(dom, ran)
+    }
+
     fn patcher<'a>(&'a mut self, dom: &'a WeakDom) -> Patcher<'a> {
         let known_layers = self
             .offscreen

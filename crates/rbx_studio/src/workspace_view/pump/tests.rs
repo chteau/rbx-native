@@ -141,6 +141,16 @@ fn another_command_between_two_batches_keeps_them_apart_and_in_place() {
     assert!(matches!(&folded[2], Command::Changes(_, changes) if changes.len() == 2));
 }
 
+// A running game wakes the thread once a step: a hundred steps behind, the
+// batches between the wakes were patched, and its screens planned, one by one.
+#[test]
+fn wakes_between_batches_do_not_keep_them_apart() {
+    let folded = coalesce(vec![Command::Wake, batch(1), Command::Wake, batch(2)]);
+
+    assert_eq!(folded.len(), 1);
+    assert!(matches!(&folded[0], Command::Changes(_, changes) if changes.len() == 2));
+}
+
 fn lines(layer: usize, count: usize) -> Command {
     let segment = rbx_viewer::Segment {
         from: glam::Vec3::ZERO,

@@ -45,7 +45,8 @@ pub(super) struct Atlas {
     groups: Vec<wgpu::BindGroup>,
     /// The glyph texture behind slot [`GLYPHS`] and its side, replaced when
     /// the CPU atlas grows past it.
-    glyphs: Option<(u32, wgpu::Texture)>,
+    /// With the glyph atlas's side and generation it holds.
+    glyphs: Option<((u32, u32), wgpu::Texture)>,
     /// Kept alive beside the bind groups that view them, identical role to
     /// `renderer::trail::Slot`.
     #[allow(dead_code)]
@@ -149,10 +150,11 @@ impl Atlas {
         queue: &wgpu::Queue,
         glyphs: &mut GlyphAtlas,
     ) {
-        let Some((side, pixels)) = glyphs.take_dirty() else {
+        let (side, generation) = (glyphs.side(), glyphs.generation());
+        let Some(fresh) = glyphs.take_dirty() else {
             return;
         };
-        if self.glyphs.as_ref().map(|(held, _)| *held) != Some(side) {
+        if self.glyphs.as_ref().map(|(held, _)| *held) != Some((side, generation)) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("rbxview gui glyphs"),
                 size: wgpu::Extent3d {
@@ -182,30 +184,33 @@ impl Atlas {
                     },
                 ],
             });
-            self.glyphs = Some((side, texture));
+            self.glyphs = Some(((side, generation), texture));
         }
         let Some((_, texture)) = &self.glyphs else {
             return;
         };
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(side * 4),
-                rows_per_image: Some(side),
-            },
-            wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-        );
+        for glyphs in fresh {
+            let ((x, y), (width, height)) = (glyphs.origin, glyphs.size);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                glyphs.pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(side * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
     }
 
     /// Uploads whichever of `references` the loader has decoded and the atlas
@@ -531,7 +536,10 @@ mod tests {
 
         atlas.sync_glyphs(&device, &queue, &mut fonts.atlas);
         let side = fonts.atlas.side();
-        assert_eq!(atlas.glyphs.as_ref().map(|(held, _)| *held), Some(side));
+        assert_eq!(
+            atlas.glyphs.as_ref().map(|((held, _), _)| *held),
+            Some(side)
+        );
         assert_eq!(atlas.groups().len(), 2, "replaced in place");
         device
             .poll(wgpu::PollType::Wait {

@@ -1006,7 +1006,7 @@ impl Scene {
         // and is unique across the whole resolved set: whatever an earlier
         // call put there is dropped, and the accumulated set goes back on top
         // in the order a cold load would have produced it.
-        resolved.replace(&self.unions_resolved.instances);
+        resolved.replace(self.unions_resolved.instances());
         // Both callers have just rebuilt or appended to the lists an
         // isolation flags, with no DOM in hand to ask again.
         if self.isolation.is_some() {
