@@ -5,15 +5,13 @@
 use glam::{Mat4, Vec3};
 use rbx_reflection::ReflectionDatabase;
 
-use super::{Adornee, Context, Mesh, Piece, Ring, Solid};
+use super::{Adornee, Context, Mesh, Piece, Ring, Solid, DEFAULT_COLOR};
 use crate::scene::props::{float_or, linear_color_or};
 use crate::textures::NormalId;
 
-/// Studio's own default `SelectionBox.LineThickness`. Documented only as
-/// "measured in studs", with `0` drawing no outline at all; the figure is
-/// this renderer's stand-in for a file that carries none, which a file
-/// Studio wrote never is.
-const DEFAULT_LINE_THICKNESS: f32 = 0.05;
+/// Studio's own default `SelectionBox.LineThickness`, in studs; `0` draws no
+/// outline at all.
+const DEFAULT_LINE_THICKNESS: f32 = 0.15;
 /// How thick a `SurfaceSelection`'s highlighted face is drawn, in studs. The
 /// docs say only that it "highlights a face ... in a configurable color" and
 /// give it no thickness, so this is a slab thin enough to read as the
@@ -76,7 +74,7 @@ fn selection_box(context: &Context<'_>) -> Vec<Piece> {
         pieces.push(Piece::Solid(Solid {
             mesh: Mesh::Box { size: adornee.size },
             frame: adornee.frame,
-            color: linear_color_or(context.properties, "SurfaceColor3", [1.0, 1.0, 1.0]),
+            color: linear_color_or(context.properties, "SurfaceColor3", DEFAULT_COLOR),
             alpha: surface_alpha,
             double_sided: false,
         }));
@@ -134,7 +132,7 @@ fn selection_sphere(context: &Context<'_>) -> Vec<Piece> {
         pieces.push(Piece::Solid(Solid {
             mesh: Mesh::Sphere { radius },
             frame: Mat4::from_translation(centre),
-            color: linear_color_or(context.properties, "SurfaceColor3", [1.0, 1.0, 1.0]),
+            color: linear_color_or(context.properties, "SurfaceColor3", DEFAULT_COLOR),
             alpha: surface_alpha,
             double_sided: false,
         }));
