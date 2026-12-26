@@ -2,6 +2,10 @@
 play-client-updated = { $name } a été mis à jour vers sa dernière version.
 play-client-update-failed = Impossible de mettre à jour { $name } ({ $why }) : ce test utilise la version installée.
 play-real-client = Ancien Jouer (Sober / Roséline)
+play-local-offline = Vous êtes hors ligne : Jouer utilise Local Run, directement dans l’éditeur.
+play-local-signed-out = Vous n’êtes pas connecté à Roblox : Jouer utilise Local Run, directement dans l’éditeur.
+play-local-no-client = Le client Roblox n’est pas installé : Jouer utilise Local Run, directement dans l’éditeur.
+play-local-network-lost = Roblox n’est plus joignable : ce test se joue en Local Run.
 play-step-sandbox = Préparation du bac à sable…
 play-sandbox-made = Un bac à sable privé a été créé pour Jouer : une expérience nommée « { $name } » sur votre compte. Vous pouvez le changer dans { $setting }.
 play-step-checking = Recherche de Roblox…

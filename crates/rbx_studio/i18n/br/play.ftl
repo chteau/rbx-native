@@ -2,6 +2,10 @@
 play-client-updated = Hizivaet eo bet { $name } d'e handelv diwezhañ.
 play-client-update-failed = N'eus ket bet gallet hizivaat { $name } ({ $why }), neuze an amprouadenn-mañ a implij an handelv staliet.
 play-real-client = C'hoari kozh (Sober / Roséline)
+play-local-offline = Ezlinenn emaoc'h, setu C'hoari a implij Local Run, amañ end-eeun en aozer.
+play-local-signed-out = N'oc'h ket kevreet ouzh Roblox, setu C'hoari a implij Local Run, amañ end-eeun en aozer.
+play-local-no-client = N'eo ket staliet ar c'hliant Roblox, setu C'hoari a implij Local Run, amañ end-eeun en aozer.
+play-local-network-lost = N'haller ket tizhout Roblox ken, setu an amprouadenn-mañ a vez c'hoariet e Local Run.
 play-step-sandbox = O kempenn ar c'hoari-amprouiñ…
 play-sandbox-made = Krouet ur c'hoari-amprouiñ prevez evit C'hoari : ur c'hoari anvet “{ $name }” war ho kont. Gallout a rit cheñch anezhañ e { $setting }.
 play-step-checking = O klask Roblox…

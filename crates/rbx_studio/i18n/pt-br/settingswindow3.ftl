@@ -91,10 +91,11 @@ settingswindow3-discord-hide = Ocultar nomes de lugar e script
 settingswindow3-discord-hide-describe = Mostrar apenas que você está no RbxNative.
 
 settingswindow3-play-client = Cliente de jogo
-settingswindow3-play-client-local = Local Run (padrão)
+settingswindow3-play-client-auto = Automático (padrão)
+settingswindow3-play-client-local = Local Run
 settingswindow3-play-client-sober = Roblox real (Sober / Roséline)
 settingswindow3-play-client-roblox = Roblox real
-settingswindow3-play-client-describe = O que Jogar e as ferramentas de teste MCP iniciam. O Local Run joga o lugar aqui mesmo no editor, offline também. O Roblox real publica uma cópia no seu sandbox e entra nela com o cliente do Roblox que seus jogadores usam (Sober ou Roséline no Linux); o nome do sandbox abaixo só vale para ele.
+settingswindow3-play-client-describe = O que Jogar inicia. Automático joga no cliente do Roblox que seus jogadores usam (Sober ou Roséline no Linux) quando você está conectado à conta, online e ele está instalado, e no Local Run caso contrário. O Local Run joga o lugar aqui mesmo no editor, offline também. O Roblox real publica uma cópia no seu sandbox e entra nela; o nome do sandbox abaixo só vale para ele. As ferramentas de teste MCP usam o Local Run, a não ser que você escolha Roblox real.
 settingswindow3-play-own-window = Manter o Roblox na própria janela
 settingswindow3-play-own-window-describe = Para o Roblox real: o jogo abre ao lado do editor em vez de dentro da visualização 3D. As ferramentas de mouse e teclado do MCP não o alcançam ali.
 settingswindow3-play-own-window-describe-mac = Para o Roblox real: o jogo fica em uma janela em vez de ir para tela cheia.

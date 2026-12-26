@@ -165,8 +165,8 @@ pub(crate) struct Settings {
     /// What Play names the sandbox while it runs a test; see
     /// `shell::play::copy_name`. Empty leaves the sandbox's name alone.
     pub(crate) play_copy_name: String,
-    /// What Play starts: Local Run, or the legacy Sober / Roséline client
-    /// (see `shell::play::PlayClient`).
+    /// What Play starts: the real Roblox client when it can, always it, or
+    /// always Local Run (see `shell::play::PlayClient`).
     pub(crate) play_client: crate::shell::PlayClient,
     /// The real client stays in a window of its own instead of being
     /// embedded in the 3D view (Linux, Windows) or going full screen
@@ -1037,15 +1037,17 @@ mod tests {
     }
 
     /// Play's client round-trips; a file from before the setting, or one
-    /// naming a client this build doesn't know, plays in Local Run.
+    /// naming a client this build doesn't know, is Automatic, and so is the
+    /// "local-run" every file held before Automatic: nobody picked that one.
     #[test]
-    fn the_play_client_round_trips_and_defaults_to_local_run() {
+    fn the_play_client_round_trips_and_defaults_to_automatic() {
         use crate::shell::PlayClient;
         let path = temp_settings_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         for (stored, expected) in [
-            ("{}", PlayClient::LocalRun),
-            (r#"{"play_client":"sober"}"#, PlayClient::LocalRun),
+            ("{}", PlayClient::Automatic),
+            (r#"{"play_client":"sober"}"#, PlayClient::Automatic),
+            (r#"{"play_client":"local-run"}"#, PlayClient::Automatic),
             (r#"{"play_client":"legacy"}"#, PlayClient::Legacy),
         ] {
             std::fs::write(&path, stored).unwrap();
@@ -1060,6 +1062,14 @@ mod tests {
         save_to(&settings, &path).unwrap();
         assert_eq!(load_from(&path).play_client, PlayClient::Legacy);
         assert!(load_from(&path).play_own_window);
+        for play_client in [PlayClient::Automatic, PlayClient::LocalRun] {
+            let settings = Settings {
+                play_client,
+                ..Settings::default()
+            };
+            save_to(&settings, &path).unwrap();
+            assert_eq!(load_from(&path).play_client, play_client);
+        }
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

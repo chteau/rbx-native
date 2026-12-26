@@ -26,14 +26,17 @@ use crate::tokens;
 pub(crate) enum TestMode {
     #[default]
     Play,
+    /// Play in Local Run, whatever the Play client setting says.
+    PlayLocal,
     PlayHere,
     Run,
     ServerClients,
 }
 
 impl TestMode {
-    pub(crate) const ALL: [TestMode; 4] = [
+    pub(crate) const ALL: [TestMode; 5] = [
         TestMode::Play,
+        TestMode::PlayLocal,
         TestMode::PlayHere,
         TestMode::Run,
         TestMode::ServerClients,
@@ -42,6 +45,7 @@ impl TestMode {
     fn label(self) -> &'static str {
         match self {
             TestMode::Play => t!("ribbon-play"),
+            TestMode::PlayLocal => t!("ribbon-play-local"),
             TestMode::PlayHere => t!("ribbon-play-here"),
             TestMode::Run => t!("ribbon-run"),
             TestMode::ServerClients => t!("ribbon-server-clients"),
@@ -51,6 +55,7 @@ impl TestMode {
     fn icon(self) -> IconName {
         match self {
             TestMode::Play => IconName::Play,
+            TestMode::PlayLocal => IconName::MonitorPlay,
             TestMode::PlayHere => IconName::PersonStanding,
             TestMode::Run => IconName::SquarePlay,
             TestMode::ServerClients => IconName::Users,
@@ -62,7 +67,7 @@ impl TestMode {
             TestMode::Play => Some(Command::Play),
             TestMode::Run => Some(Command::Run),
             TestMode::ServerClients => Some(Command::ServerClients),
-            TestMode::PlayHere => None,
+            TestMode::PlayLocal | TestMode::PlayHere => None,
         }
     }
 }
@@ -240,7 +245,7 @@ impl Shell {
     fn play_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let mode = self.play.mode;
         let idle = self.play.phase == Phase::Idle;
-        let legacy = self.play.client == super::PlayClient::Legacy;
+        let starts = self.play_starts();
         let busy = if self.local_run_active() {
             Some(t!("ribbon-reason-local-run-running"))
         } else if self.play.live.local.starting {
@@ -260,13 +265,16 @@ impl Shell {
             )
             .into_any_element();
         }
-        if mode == TestMode::Play && legacy && rbx_net::is_offline() {
+        if mode == TestMode::Play
+            && self.play.client == super::PlayClient::Legacy
+            && rbx_net::is_offline()
+        {
             let tip = t!("ribbon-play-offline-tooltip").into();
             return square("play-bar-play", IconName::Play, None, false, tip).into_any_element();
         }
         let what = match mode {
-            TestMode::Play if legacy => t!("ribbon-play-legacy-tooltip"),
-            TestMode::Play => t!("ribbon-play-tooltip"),
+            TestMode::Play => starts.tooltip(),
+            TestMode::PlayLocal => t!("ribbon-play-tooltip"),
             TestMode::PlayHere => t!("ribbon-play-here-tooltip"),
             TestMode::ServerClients => t!("ribbon-server-clients-tooltip"),
             TestMode::Run => mode.label(),
@@ -281,6 +289,7 @@ impl Shell {
         .track_focus(&self.tab_order.claim(cx))
         .on_click(cx.listener(move |shell, _, window, cx| match mode {
             TestMode::Play => shell.play_start(window, cx),
+            TestMode::PlayLocal => shell.play_local(cx),
             TestMode::PlayHere => shell.play_here(cx),
             TestMode::Run => shell.run_local(cx),
             TestMode::ServerClients => shell.server_and_clients(cx),

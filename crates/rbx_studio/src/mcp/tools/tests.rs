@@ -192,23 +192,17 @@ fn offline_refuses_only_the_tools_that_call_roblox() {
         "upload_image",
         "http_get",
     ] {
-        assert!(needs_roblox(tool, &json!({})), "{tool}");
+        assert!(needs_roblox(tool), "{tool}");
     }
-    assert!(needs_roblox(
-        "start_stop_play",
-        &json!({ "is_start": true })
-    ));
-    assert!(!needs_roblox(
-        "start_stop_play",
-        &json!({ "is_start": false })
-    ));
     for tool in [
+        // Agents play in Local Run; the shell refuses the real client.
+        "start_stop_play",
         "save_place",
         "execute_luau",
         "script_read",
         "store_image",
         "screen_capture",
     ] {
-        assert!(!needs_roblox(tool, &json!({})), "{tool}");
+        assert!(!needs_roblox(tool), "{tool}");
     }
 }

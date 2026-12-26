@@ -353,7 +353,7 @@ impl Shell {
     fn test_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = &self.ribbon_nav;
         let idle = self.play.phase == Phase::Idle;
-        let legacy = self.play.client == super::PlayClient::Legacy;
+        let real = self.play_starts() == super::play::Starts::Real;
         let invite = if self.play.job_id.is_some() {
             tile(
                 nav,
@@ -376,10 +376,10 @@ impl Shell {
         for slot in test_tile_order() {
             let element = match slot {
                 TestTile::Replay => Some(self.replay_stack(cx)),
-                // The real server's join link: the legacy client only.
+                // The real server's join link: the real client only.
                 TestTile::Invite => invite
                     .take()
-                    .filter(|_| legacy || !idle)
+                    .filter(|_| real || !idle)
                     .map(IntoElement::into_any_element),
                 TestTile::Players => Some(self.players_tile(cx)),
                 TestTile::Data => Some(self.data_tile(cx)),
