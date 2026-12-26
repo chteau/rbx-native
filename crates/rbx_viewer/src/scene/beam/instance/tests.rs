@@ -91,9 +91,8 @@ fn a_beam_with_no_properties_falls_back_to_documented_defaults() {
         "no Texture set means flat colour"
     );
     assert!(!beam.face_camera);
-    // LightInfluence defaults to 1, a beam is affected by light unless a
-    // place opts out (see `beam.wgsl`).
-    assert_eq!(beam.light_influence, 1.0);
+    // A new beam ignores the light around it until a place opts in.
+    assert_eq!(beam.light_influence, 0.0);
     assert!((beam.curve.position(0.0) - Vec3::ZERO).length() < 1e-5);
     assert!((beam.curve.position(1.0) - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-5);
 }
@@ -167,4 +166,49 @@ fn a_custom_color_sequence_is_kept_verbatim() {
     let (dom, _) = fixture(vec![("Color", Variant::ColorSequence(sequence.clone()))]);
     let beams = plan(&dom, &database());
     assert_eq!(beams[0].color, sequence);
+}
+
+/// Every value Studio gives a new `Beam`, written out.
+fn studio_defaults() -> Vec<(&'static str, Variant)> {
+    [
+        "TextureLength",
+        "LightInfluence",
+        "LightEmission",
+        "Transparency",
+        "TextureSpeed",
+        "Width0",
+        "Width1",
+        "Segments",
+    ]
+    .into_iter()
+    .map(|name| {
+        let value = database().default_value("Beam", name).cloned();
+        (
+            name,
+            value.unwrap_or_else(|| panic!("no default for {name}")),
+        )
+    })
+    .collect()
+}
+
+/// A value the file leaves out draws as the one Studio starts with.
+#[test]
+fn a_missing_property_reads_as_studios_default() {
+    let (bare, _) = fixture(vec![]);
+    let (written, _) = fixture(studio_defaults());
+    let (bare, written) = (plan(&bare, &database()), plan(&written, &database()));
+    let (bare, written) = (&bare[0], &written[0]);
+    assert_eq!(bare.texture_length, written.texture_length);
+    assert_eq!(bare.light_influence, written.light_influence);
+    assert_eq!(bare.light_emission, written.light_emission);
+    assert_eq!(bare.texture_speed, written.texture_speed);
+    assert_eq!(bare.width0, written.width0);
+    assert_eq!(bare.width1, written.width1);
+    assert_eq!(bare.segments, written.segments);
+    let alphas = |sequence: &NumberSequence| -> Vec<(f32, f32)> {
+        let keypoints = sequence.keypoints.iter();
+        keypoints.map(|k| (k.time, k.value)).collect()
+    };
+    assert_eq!(alphas(&bare.transparency), alphas(&written.transparency));
+    assert_eq!(alphas(&bare.transparency), [(0.0, 0.5), (1.0, 0.5)]);
 }
