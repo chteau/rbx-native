@@ -48,7 +48,7 @@ pub(super) fn pieces(
     }
     if is("CylinderHandleAdornment") {
         let radius = float_or(properties, "Radius", 1.0).max(0.0);
-        let sweep = match float_or(properties, "Angle", 0.0) {
+        let sweep = match float_or(properties, "Angle", FULL_TURN) {
             angle if angle <= 0.0 || angle >= FULL_TURN => FULL_TURN,
             angle => angle,
         };
@@ -61,8 +61,8 @@ pub(super) fn pieces(
     }
     if is("ConeHandleAdornment") {
         return Some(vec![solid(Mesh::Cone {
-            radius: float_or(properties, "Radius", 1.0).max(0.0),
-            height: float_or(properties, "Height", 1.0).max(0.0),
+            radius: float_or(properties, "Radius", 0.5).max(0.0),
+            height: float_or(properties, "Height", 2.0).max(0.0),
         })]);
     }
     if is("PyramidHandleAdornment") {
@@ -86,7 +86,7 @@ pub(super) fn pieces(
     if is("LineHandleAdornment") {
         // Documented in studs along the handle's own length, and in pixels
         // across it.
-        let length = float_or(properties, "Length", 1.0);
+        let length = float_or(properties, "Length", 5.0);
         let from = frame.w_axis.truncate();
         return Some(vec![Piece::Line(Line {
             from,
