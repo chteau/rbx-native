@@ -229,6 +229,8 @@ local toggled = false
 -- radians a second at full speed.
 local FOLLOW_TURN = math.rad(90)
 local subject = nil
+-- The camera this module last placed, and the way it left it looking.
+local placed, lookLeft = nil, Vector3.zero
 local faded = {}
 
 local function zoomLimits()
@@ -403,6 +405,16 @@ local function update(dt)
 		subject = target
 		local _, facing = root.CFrame:ToEulerAnglesYXZ()
 		yaw, pitch = facing, START_PITCH
+	elseif placed == camera then
+		-- A script turned the camera since (a chase camera that swings
+		-- behind the car, a cutscene that just ended): go on from there.
+		local now = camera.CFrame.LookVector
+		if (now - lookLeft).Magnitude > 1e-5 then
+			pitch = math.clamp(math.asin(math.clamp(now.Y, -1, 1)), -PITCH_LIMIT, PITCH_LIMIT)
+			if math.abs(now.X) + math.abs(now.Z) > 1e-3 then
+				yaw = math.atan2(-now.X, -now.Z)
+			end
+		end
 	end
 	if player.CameraMode == Enum.CameraMode.LockFirstPerson then
 		setZoom(0)
@@ -469,6 +481,7 @@ local function update(dt)
 		eye += look:VectorToWorldSpace(SHIFT_LOCK_OFFSET)
 	end
 	camera.CFrame = CFrame.new(eye) * look
+	placed, lookLeft = camera, camera.CFrame.LookVector
 	camera.Focus = CFrame.new(focus)
 
 	if character and distance < FADE_FROM then
