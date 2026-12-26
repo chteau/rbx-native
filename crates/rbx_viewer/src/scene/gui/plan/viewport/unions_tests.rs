@@ -58,7 +58,7 @@ fn union(dom: &mut WeakDom, parent: Ref, geometry: &[(&str, Variant)]) -> Ref {
         ("CFrame", cframe),
     ];
     for (name, value) in placed.iter().chain(geometry) {
-        dom.set_property(union, *name, value.clone()).unwrap();
+        dom.set_property(union, name, value.clone()).unwrap();
     }
     union
 }
