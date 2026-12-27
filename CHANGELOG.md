@@ -16,6 +16,7 @@
 - **Letting go of a prompt with your own look doesn't error any more.** With `Style` set to Custom, releasing the key (or `InputHoldEnd`) threw an error in Local Run, and stopped the script that called it (@chteau)
 - **Beams, trails, highlights and handles start out like Studio's.** One a script makes without setting everything looked wrong: a beam repeated its texture twice and took light it shouldn't, beams and trails were solid instead of half see-through, a `Highlight` was solid white instead of see-through red, and selection boxes and handle adornments had the wrong color, thickness or size (@chteau)
 - **Local Run: a place with a huge `Terrain` runs.** Starting one built the ground's collisions for the whole map first, twice, and then went over every voxel several times a step to know if there was water. On a map about 8,000 studs across, 5 seconds of play took over 10 minutes. It takes about 12 seconds now: the ground is built where something gets near it or a ray goes by, and everything still lands and hits in the same spots. Opening such a place in the editor reads its voxels about four times faster too (@chteau)
+- **Local Run: a weld a script swings every frame no longer flies off to nowhere.** Writing a `Weld`'s or `Motor6D`'s `C0` each frame, as a leaning bike or a turning wheel does, doubled a tiny rounding error every time. Within half a second the parts, and whoever sat on them, had no position at all (`NaN`) (@chteau)
 
 ## v0.5.0
 

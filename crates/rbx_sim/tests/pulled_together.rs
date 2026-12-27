@@ -304,3 +304,33 @@ end
         ["0.0 3.0 0.0, car 300", "0.0 2.0 0.0, car 300"]
     );
 }
+
+/// A script that swings a weld by its `C0` every frame: the part stays
+/// where `C0` says. Each pull used to double what its rotation was off by,
+/// so it was at NaN within half a second.
+#[test]
+fn a_weld_swung_every_frame_holds() {
+    let dom = place(
+        r#"
+local base = Instance.new("Part")
+base.Anchored = true
+base.CFrame = CFrame.new(20, 30, 20)
+local arm = Instance.new("Part")
+arm.CanCollide = false
+local weld = Instance.new("Weld")
+weld.Part0, weld.Part1, weld.Parent = base, arm, arm
+base.Parent, arm.Parent = workspace, workspace
+for i = 1, 200 do
+	weld.C0 = CFrame.new(0, 1, -0.5) * CFrame.Angles(i * 0.05, 0, math.sin(i * 0.05) * 0.3)
+	task.wait()
+end
+task.wait()
+local off = (base.CFrame * weld.C0):ToObjectSpace(arm.CFrame)
+print("holds", off.Position.Magnitude < 1e-3 and (off.LookVector - Vector3.new(0, 0, -1)).Magnitude < 1e-3)
+"#,
+    );
+    let mut session = Session::new(dom).expect("the place runs");
+    session.start();
+    session.run_for(5.0);
+    assert_eq!(lines(&mut session), ["holds true"]);
+}
