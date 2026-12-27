@@ -20,6 +20,7 @@
 - **Local Run: a weld a script swings every frame no longer flies off to nowhere.** Writing a `Weld`'s or `Motor6D`'s `C0` each frame, as a leaning bike or a turning wheel does, doubled a tiny rounding error every time. Within half a second the parts, and whoever sat on them, had no position at all (`NaN`) (@chteau)
 - **Local Run: what you ride no longer weighs double.** With a player in the seat, a vehicle off the ground fell twice as fast as it should, so a `VectorForce` that held it up when empty did nothing once somebody sat down. It now falls like any part (@chteau)
 - **`CameraMinZoomDistance` and `CameraMaxZoomDistance` hold each other.** A script could set the minimum over the maximum, and the zoom worked here but not in Roblox, where the write gets cut to the other limit. So a view switch that raised the minimum first looked fine in Local Run and left players stuck in first person online. Both now stop where Studio stops them (@chteau)
+- **Studio no longer complains about pictures, meshes and sounds in a place saved here.** Properties like `TextureID` and `TextureContent` are one property under two names. Both went in the file, and Studio's Output filled with orange "Content property redundancy" lines each time it opened. Only the one Studio saves is written now (@chteau)
 
 ## v0.5.0
 

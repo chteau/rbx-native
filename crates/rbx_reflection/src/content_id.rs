@@ -123,6 +123,20 @@ impl ReflectionDatabase {
         }
     }
 
+    /// The `Content` half a file holds `name` as on `class`, when `name` is
+    /// the ContentId half of a pair. Studio saves that half alone, reads
+    /// both names from it, and warns about a file with the two ("Content
+    /// property redundancy").
+    pub fn saved_twin(&self, class: &str, name: &str) -> Option<String> {
+        self.twin_pair(class, name)
+            .filter(|pair| pair.is_id)
+            .map(|pair| pair.twin)
+            .filter(|twin| {
+                self.resolve_property(class, twin)
+                    .is_some_and(|property| property.can_save)
+            })
+    }
+
     /// The other half of `name`'s twin pair on `class`, either way round.
     pub fn twin_of(&self, class: &str, name: &str) -> Option<String> {
         self.twin_pair(class, name).map(|pair| pair.twin)
@@ -272,6 +286,11 @@ pub struct TwinPair {
 }
 
 impl TwinPair {
+    /// Whether the half this was asked about is the ContentId one.
+    pub fn is_id(&self) -> bool {
+        self.is_id
+    }
+
     /// What this half should hold, in its own shape, when it is `value`
     /// and its twin `held`: `None` when the two agree.
     pub fn agreed(&self, value: &Variant, held: &Variant) -> Option<Variant> {

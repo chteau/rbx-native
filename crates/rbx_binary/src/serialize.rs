@@ -14,6 +14,7 @@ mod writer;
 
 use std::collections::{BTreeSet, HashMap};
 
+use rbx_dom::twin::{twin_shaped, twin_uri};
 use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
 use thiserror::Error;
 
@@ -247,6 +248,21 @@ fn property_names(dom: &WeakDom, class: &plan::ClassPlan) -> BTreeSet<String> {
             && !has_no_wire_type(dom, class, name)
             && !is_legacy_net_asset_ref(dom, class, name)
     });
+    // One property under two names is written once, as Studio does. An
+    // instance that holds only the ContentId is in the `Content` column too
+    // (see `agree_with_twins`).
+    let db = rbx_reflection::ReflectionDatabase::shared();
+    let twice: Vec<String> = names
+        .iter()
+        .filter(|name| {
+            db.saved_twin(&class.class_name, name)
+                .is_some_and(|twin| names.contains(&twin))
+        })
+        .cloned()
+        .collect();
+    for name in twice {
+        names.remove(&name);
+    }
     // `WorldPivot` itself never saves (`CanSave` false in the API dump):
     // Studio reads a model's pivot from `WorldPivotData`, so an edit made
     // here is written there (see `collect_values`).
@@ -350,9 +366,10 @@ fn collect_values(
     values
 }
 
-// Studio refuses a file whose ContentId and `Content` twin (`TextureID`,
-// `TextureContent`) hold different values, so where an instance's two
-// disagree, both columns get the one value `rbx_dom::twin::agreed_uri` picks.
+// A ContentId and its `Content` twin (`TextureID`, `TextureContent`) are one
+// property, written as the `Content` one. Where an instance's two disagree it
+// gets the value `rbx_dom::twin::agreed_uri` picks, and where it holds only the
+// ContentId (made by a script, next to others read from a file) it gets that.
 fn agree_with_twins(
     dom: &WeakDom,
     class: &plan::ClassPlan,
@@ -372,6 +389,10 @@ fn agree_with_twins(
             if let Some(agreed) = pair.agreed(current, held) {
                 *value = Some(agreed);
             }
+        } else if let (None, false, Some(uri)) =
+            (value.as_ref(), pair.is_id(), held.and_then(twin_uri))
+        {
+            *value = Some(twin_shaped(&Variant::Content(Content::None), uri));
         }
     }
 }
@@ -869,6 +890,46 @@ mod tests {
 
         let err = serialize(&dom).unwrap_err();
         assert!(matches!(err, SerializeError::InconsistentProperty { .. }));
+    }
+
+    /// Studio saves one of the two names and warns about a file with both
+    /// ("Content property redundancy").
+    #[test]
+    fn a_content_and_its_id_are_written_once() {
+        let mut dom = WeakDom::new();
+        let read = dom.new_instance("MeshPart", "Read", None);
+        let made = dom.new_instance("MeshPart", "Made", None);
+        let old = dom.new_instance("Decal", "Old", None);
+        let string = |s: &str| Variant::String(s.to_owned());
+        let uri = |s: &str| Variant::Content(Content::Uri(s.to_owned()));
+        dom.set_property(read, "MeshId", string("rbxassetid://1"))
+            .unwrap();
+        dom.set_property(read, "MeshContent", uri("rbxassetid://1"))
+            .unwrap();
+        // Holds only the ContentId, in a column that is written as `Content`.
+        dom.set_property(made, "MeshId", string("rbxassetid://2"))
+            .unwrap();
+        dom.set_property(old, "Texture", string("rbxassetid://3"))
+            .unwrap();
+
+        let bytes = serialize(&dom).unwrap();
+        let (_, body) = crate::header::parse_header(&bytes).unwrap();
+        let columns: Vec<String> = crate::chunk::read_chunks(body)
+            .map(|chunk| chunk.unwrap())
+            .filter(|chunk| chunk.name_str() == "PROP")
+            .map(|chunk| crate::chunks::prop::parse_header(&chunk.data).unwrap().name)
+            .collect();
+        assert!(columns.iter().any(|name| name == "MeshContent"));
+        assert!(!columns.iter().any(|name| name == "MeshId"));
+        // Nothing holds the `Content` half: the ContentId stays.
+        assert!(columns.iter().any(|name| name == "Texture"));
+
+        let reloaded = deserialize(&bytes).unwrap();
+        let got = |r: Ref, name: &str| reloaded.get(r).unwrap().properties().get(name).cloned();
+        assert_eq!(got(read, "MeshId"), Some(string("rbxassetid://1")));
+        assert_eq!(got(made, "MeshId"), Some(string("rbxassetid://2")));
+        assert_eq!(got(made, "MeshContent"), Some(uri("rbxassetid://2")));
+        assert_eq!(got(old, "Texture"), Some(string("rbxassetid://3")));
     }
 
     /// Studio refuses a file whose `TextureID` and `TextureContent` hold
