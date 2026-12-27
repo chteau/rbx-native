@@ -402,7 +402,8 @@ impl Embedded {
     /// Then: sets `_MOTIF_WM_HINTS` to
     /// `motif_no_decorations()`, withdraws it from the window manager
     /// (`withdraw`), reparents it under `parent`
-    /// at `rect`, maps it, marks it shown (`mark_normal`), and flushes.
+    /// at `rect`, maps it, marks it shown (`mark_normal`), and waits
+    /// until the X server has done all that.
     pub fn attach(
         parent: u32,
         rect: Rect,
@@ -444,7 +445,10 @@ impl Embedded {
         this.set_rect(rect)?;
         this.conn.map_window(window).map_err(x11)?;
         mark_normal(&this.conn, window)?;
-        this.conn.flush().map_err(x11)?;
+        // A round trip, not just a flush: whoever looks at the window next
+        // may do so over another connection, which the server serves in any
+        // order.
+        this.conn.sync().map_err(x11)?;
         Ok(this)
     }
 
