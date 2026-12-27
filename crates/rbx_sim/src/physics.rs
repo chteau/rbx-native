@@ -432,7 +432,6 @@ impl Physics for Bridge {
             .terrain_allowed(filter)
             .then(|| {
                 let mut shared = self.0.borrow_mut();
-                shared.terrain.flush();
                 shared
                     .terrain
                     .raycast(origin, direction, filter.ignore_water)
@@ -453,7 +452,6 @@ impl Physics for Bridge {
             .terrain_allowed(filter)
             .then(|| {
                 let mut shared = self.0.borrow_mut();
-                shared.terrain.flush();
                 shared.terrain.shapecast(shape, &pose_of(from), direction)
             })
             .flatten();
@@ -1137,7 +1135,7 @@ pub struct World {
 #[derive(Default)]
 struct TerrainColliders {
     body: Option<RigidBodyHandle>,
-    /// The terrain's shape version they were built from.
+    /// The terrain version they were last brought in line with.
     version: Option<u64>,
     chunks: HashMap<rbx_terrain::ChunkKey, (u64, Vec<ColliderHandle>)>,
     materials: HashMap<ColliderHandle, rbx_terrain::Material>,
@@ -1145,7 +1143,16 @@ struct TerrainColliders {
     surfaces: HashMap<rbx_terrain::Material, usize>,
     /// The `Default` collision group, which terrain is in.
     groups: Option<InteractionGroups>,
+    /// The world has stepped, so its queries see what was built with it.
+    stepped: bool,
+    /// How far below its root a character looks for the floor, at most.
+    sight: Real,
 }
+
+/// How far around a body terrain is brought into the world ahead of it, in
+/// studs, on top of where its speed takes it in a frame: more than anything
+/// can speed it up by within one.
+const TERRAIN_NEAR: Real = 32.0;
 
 impl World {
     pub fn new(shared: Rc<RefCell<Shared>>) -> Self {
@@ -1198,35 +1205,29 @@ impl World {
         }
     }
 
-    /// Brings terrain's colliders in line with its collision meshes.
+    /// Brings terrain's colliders in line with its voxels: the chunks edited
+    /// since the last call, and every chunk of a small terrain. A big one's
+    /// come in as bodies near them ([`World::reach_terrain`]).
     fn sync_terrain(&mut self) {
         let shared = self.shared.clone();
         let mut shared = shared.borrow_mut();
-        shared.terrain.flush();
-        let terrain = &shared.terrain;
-        let Some(referent) = terrain.referent else {
-            return;
-        };
-        if self.terrain.version == Some(terrain.version) {
+        let terrain = &mut shared.terrain;
+        if terrain.referent.is_none() || self.terrain.version == Some(terrain.version) {
             return;
         }
         self.terrain.version = Some(terrain.version);
-        let body = *self
-            .terrain
-            .body
-            .get_or_insert_with(|| self.bodies.insert(RigidBodyBuilder::fixed().build()));
-        let stale: Vec<_> = self
+        let mut stale: Vec<_> = self
             .terrain
             .chunks
             .iter()
-            .filter(|(key, (stamp, _))| terrain.shapes.get(key).is_none_or(|s| s.0 != *stamp))
+            .filter(|(key, (stamp, _))| terrain.stamp(**key) != Some(*stamp))
             .map(|(key, _)| *key)
             .collect();
-        for key in stale {
+        for key in &stale {
             for handle in self
                 .terrain
                 .chunks
-                .remove(&key)
+                .remove(key)
                 .map(|c| c.1)
                 .unwrap_or_default()
             {
@@ -1241,11 +1242,35 @@ impl World {
                 self.terrain.materials.remove(&handle);
             }
         }
+        if terrain.is_small() {
+            stale = terrain.chunks().into_iter().collect();
+        }
+        stale.sort_unstable();
+        self.add_terrain(terrain, &stale);
+    }
+
+    /// Adds the colliders of the chunks among `keys` that have none yet, and
+    /// answers them.
+    fn add_terrain(
+        &mut self,
+        terrain: &mut crate::terrain::Terrain,
+        keys: &[rbx_terrain::ChunkKey],
+    ) -> Vec<ColliderHandle> {
+        let Some(referent) = terrain.referent else {
+            return Vec::new();
+        };
+        let body = *self
+            .terrain
+            .body
+            .get_or_insert_with(|| self.bodies.insert(RigidBodyBuilder::fixed().build()));
         let groups = self.terrain.groups.unwrap_or_default();
-        for (key, (stamp, shapes)) in &terrain.shapes {
+        terrain.build(keys);
+        let mut added = Vec::new();
+        for key in keys {
             if self.terrain.chunks.contains_key(key) {
                 continue;
             }
+            let (stamp, shapes) = terrain.shapes(*key);
             let mut handles = Vec::with_capacity(shapes.len());
             for (material, shape) in shapes {
                 let surfaces = &mut self.surfaces;
@@ -1264,7 +1289,10 @@ impl World {
                     });
                     surfaces.len() - 1
                 });
+                // No density: they share a fixed body, and Rapier would work
+                // out its mass from every triangle at each chunk added.
                 let collider = ColliderBuilder::new(shape.clone())
+                    .density(0.0)
                     .user_data(surface as u128)
                     .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
                     .active_events(ActiveEvents::COLLISION_EVENTS)
@@ -1277,8 +1305,75 @@ impl World {
                 self.terrain.materials.insert(handle, *material);
                 handles.push(handle);
             }
+            added.extend_from_slice(&handles);
             self.terrain.chunks.insert(*key, (*stamp, handles));
         }
+        added
+    }
+
+    /// Adds the terrain near every free body that isn't in the world yet, so
+    /// a body finds it there as if it always had been. `awake` leaves out
+    /// the sleeping ones, which don't move within a frame.
+    fn reach_terrain(&mut self, awake: bool) {
+        let shared = self.shared.clone();
+        let mut shared = shared.borrow_mut();
+        let terrain = &mut shared.terrain;
+        if terrain.referent.is_none() || terrain.is_small() {
+            return;
+        }
+        let near = TERRAIN_NEAR.max(self.terrain.sight);
+        let mut missing = Vec::new();
+        for &i in &self.free {
+            let Some(body) = self.bodies.get(self.assemblies[i].body) else {
+                continue;
+            };
+            if awake && body.is_sleeping() {
+                continue;
+            }
+            let mass = body.mass_properties();
+            let centre = body.position() * mass.local_mprops.local_com;
+            let extent = Vector::splat(mass.max_extent());
+            let (mut lo, mut hi) = (centre - extent, centre + extent);
+            if mass.max_extent() == 0.0 {
+                // Rapier works it out in the body's first step.
+                for collider in body
+                    .colliders()
+                    .iter()
+                    .filter_map(|&c| self.colliders.get(c))
+                {
+                    let aabb = collider.compute_aabb();
+                    (lo, hi) = (lo.min(aabb.mins), hi.max(aabb.maxs));
+                }
+            }
+            let ahead = body.linvel() * FRAME;
+            let chunks = terrain.chunks_in(lo.min(lo + ahead) - near, hi.max(hi + ahead) + near);
+            missing.extend(chunks.filter(|key| !self.terrain.chunks.contains_key(key)));
+        }
+        if missing.is_empty() {
+            return;
+        }
+        missing.sort_unstable();
+        missing.dedup();
+        let added = self.add_terrain(terrain, &missing);
+        if !self.terrain.stepped {
+            return;
+        }
+        // The broad phase takes in new colliders when it steps, and a
+        // character looks for its floor before that.
+        for handle in added {
+            if let Some(collider) = self.colliders.get(handle) {
+                let aabb = collider.compute_aabb();
+                self.broad.set_aabb(&self.params, handle, aabb);
+            }
+        }
+    }
+
+    /// Before anything asks this world what is under a character that looks
+    /// up to `sight` below its root: the terrain there, wherever scripts or
+    /// replication put it since the last step.
+    pub(crate) fn ready_terrain(&mut self, sight: Real) {
+        self.terrain.sight = sight;
+        self.reach_terrain(false);
     }
 
     /// Lifts every free body with a part's centre inside terrain onto its
@@ -1287,8 +1382,8 @@ impl World {
     /// ([`Mixer::buried_ball`]).
     fn out_of_terrain(&mut self) {
         let shared = self.shared.clone();
-        let shared = shared.borrow();
-        if shared.terrain.shapes.is_empty() {
+        let mut shared = shared.borrow_mut();
+        if shared.terrain.grid.chunk_count() == 0 {
             return;
         }
         for &i in &self.free {
@@ -2703,6 +2798,7 @@ impl World {
         self.moved_loose.clear();
         self.shared.borrow_mut().generation += 1;
         self.sync_terrain();
+        self.reach_terrain(false);
         self.wake_touched();
         self.out_of_terrain();
         // Characters always step at 240 Hz (HumanoidDrop: a falling
@@ -2867,6 +2963,7 @@ impl World {
             // ahead of the step reads back a frame's gravity short).
             let wet = self.water_forces(gravity, &driven, &swimming, &steered);
             self.push_water(&wet, 1.0);
+            self.reach_terrain(true);
             let quiet = self.listened.as_ref().map(|listened| Quiet {
                 by_collider: &self.by_collider,
                 listened,
@@ -2904,6 +3001,7 @@ impl World {
                     &self.events,
                 )
             });
+            self.terrain.stepped = true;
             let hits = hits.into_inner().unwrap_or_else(|e| e.into_inner());
             bounce::carry(hits, &before, &mut self.bodies, &self.impulse_joints);
             self.push_water(&wet, -1.0);

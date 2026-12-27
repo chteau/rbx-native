@@ -1072,6 +1072,13 @@ impl Humanoids {
         floor
     }
 
+    /// How far below its root any character looks for the floor, at most.
+    pub(crate) fn sight(&self) -> f64 {
+        (self.characters.values())
+            .map(|c| c.stand + SENSOR_REACH)
+            .fold(0.0, f64::max)
+    }
+
     /// Everything that happens before physics in a frame, in order: death,
     /// `MoveTo` steering, property-driven states, the state machine's
     /// floor checks (on where the last frame left the root), jumps,

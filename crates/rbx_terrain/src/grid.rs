@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::Cell;
+use crate::{Cell, Material};
 
 /// Voxels along one chunk edge (`SmoothGrid`'s header stores log2 of it: 5).
 pub const CHUNK: i32 = 32;
@@ -56,15 +56,26 @@ pub(crate) fn local_of_index(index: usize) -> [i32; 3] {
     ]
 }
 
-/// One stored chunk: its voxels, how many of them are not Air (so finding
-/// the empty ones never scans 32³ cells), and a stamp unique across every
-/// grid in the process that changes whenever the voxels do (what lets an
-/// encoder reuse the bytes it wrote for a chunk nothing has touched since).
+/// One stored chunk: its voxels, how many of them are not Air, are Water,
+/// and hold any water (solid ones can share with some), so that asking
+/// never scans 32³ cells, and a stamp unique across every grid in the
+/// process that changes whenever the voxels do (what lets an encoder reuse
+/// the bytes it wrote for a chunk nothing has touched since).
 #[derive(Clone, Debug)]
 struct Chunk {
     cells: Box<[Cell]>,
     filled: u32,
+    water: u32,
+    wet: u32,
     revision: u64,
+}
+
+fn is_water(cell: Cell) -> bool {
+    cell.material == Material::Water
+}
+
+fn is_wet(cell: Cell) -> bool {
+    is_water(cell) || cell.liquid != 0
 }
 
 fn next_revision() -> u64 {
@@ -75,9 +86,13 @@ fn next_revision() -> u64 {
 impl Chunk {
     fn new(cells: Box<[Cell]>) -> Chunk {
         let filled = cells.iter().filter(|c| !c.is_air()).count() as u32;
+        let water = cells.iter().filter(|c| is_water(**c)).count() as u32;
+        let wet = cells.iter().filter(|c| is_wet(**c)).count() as u32;
         Chunk {
             cells,
             filled,
+            water,
+            wet,
             revision: next_revision(),
         }
     }
@@ -95,6 +110,9 @@ pub struct VoxelGrid {
     /// Chunks whose voxels changed since the last [`VoxelGrid::take_dirty`],
     /// so a mesher can rebuild only those (and their neighbours).
     dirty: BTreeSet<ChunkKey>,
+    /// Water voxels in all of `chunks`: a run asks whether there are any
+    /// several times a step.
+    water: u64,
 }
 
 /// Read access to voxels: a grid, or a view of one (see [`Before`]).
@@ -215,6 +233,10 @@ impl VoxelGrid {
                     return;
                 }
                 chunk.filled = chunk.filled + u32::from(!cell.is_air()) - u32::from(!old.is_air());
+                let (was, is) = (u32::from(is_water(old)), u32::from(is_water(cell)));
+                chunk.water = chunk.water + is - was;
+                self.water = self.water + u64::from(is) - u64::from(was);
+                chunk.wet = chunk.wet + u32::from(is_wet(cell)) - u32::from(is_wet(old));
                 chunk.cells[index] = cell;
                 chunk.revision = next_revision();
             }
@@ -222,7 +244,7 @@ impl VoxelGrid {
             None => {
                 let mut cells = vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice();
                 cells[index] = cell;
-                self.chunks.insert(key, Chunk::new(cells));
+                self.store(key, Some(Chunk::new(cells)));
             }
         }
         self.mark_dirty(key, voxel);
@@ -277,13 +299,23 @@ impl VoxelGrid {
     /// same as an edit that empties one.
     pub(crate) fn insert_chunk(&mut self, key: ChunkKey, cells: Box<[Cell]>) {
         debug_assert_eq!(cells.len(), CHUNK_CELLS);
-        let chunk = Chunk::new(cells);
-        if chunk.filled == 0 {
-            self.chunks.remove(&key);
-        } else {
-            self.chunks.insert(key, chunk);
-        }
+        self.store(key, Some(Chunk::new(cells)));
         self.mark_with_neighbours(key);
+    }
+
+    /// Puts `chunk` at `key`, or nothing when it is all Air, and answers
+    /// what was there. Every whole chunk goes in and out through here, which
+    /// keeps `water` right.
+    fn store(&mut self, key: ChunkKey, chunk: Option<Chunk>) -> Option<Chunk> {
+        let chunk = chunk.filter(|c| c.filled > 0);
+        let added = chunk.as_ref().map_or(0, |c| u64::from(c.water));
+        let old = match chunk {
+            Some(chunk) => self.chunks.insert(key, chunk),
+            None => self.chunks.remove(&key),
+        };
+        let removed = old.as_ref().map_or(0, |c| u64::from(c.water));
+        self.water = self.water + added - removed;
+        old
     }
 
     /// Puts `cells` (`None` for all Air) in place of a chunk, marking dirty
@@ -292,7 +324,7 @@ impl VoxelGrid {
     /// one chunk at a time.
     pub fn replace_chunk(&mut self, key: ChunkKey, cells: Option<Box<[Cell]>>) {
         let origin = key.origin();
-        let old = self.chunks.remove(&key);
+        let old = self.store(key, None);
         {
             let before = |i: usize| old.as_ref().map_or(Cell::AIR, |c| c.cells[i]);
             let after = |i: usize| cells.as_ref().map_or(Cell::AIR, |c| c[i]);
@@ -312,10 +344,7 @@ impl VoxelGrid {
             }
         }
         if let Some(cells) = cells {
-            let chunk = Chunk::new(cells);
-            if chunk.filled > 0 {
-                self.chunks.insert(key, chunk);
-            }
+            self.store(key, Some(Chunk::new(cells)));
         }
     }
 
@@ -349,7 +378,50 @@ impl VoxelGrid {
             .map(|(k, c)| (*k, &c.cells[..], c.revision))
     }
 
-    /// Every non-Air voxel with its coordinate.
+    /// Whether any voxel is Water, without looking at them.
+    pub fn has_water(&self) -> bool {
+        self.water > 0
+    }
+
+    /// The voxels of the box of `size` from `min` up, X fastest, then Z,
+    /// then Y: for reading a neighbourhood many times over without a chunk
+    /// lookup for each voxel.
+    pub fn copy_box(&self, min: [i32; 3], size: [i32; 3]) -> Vec<Cell> {
+        let mut out = vec![Cell::AIR; size.iter().map(|s| (*s).max(0) as usize).product()];
+        let end = [0, 1, 2].map(|a| min[a] + size[a]);
+        if out.is_empty() {
+            return out;
+        }
+        let (first, last) = (
+            ChunkKey::containing(min),
+            ChunkKey::containing(end.map(|v| v - 1)),
+        );
+        for x in first.x..=last.x {
+            for y in first.y..=last.y {
+                for z in first.z..=last.z {
+                    let key = ChunkKey { x, y, z };
+                    let Some(chunk) = self.chunks.get(&key) else {
+                        continue;
+                    };
+                    let origin = key.origin();
+                    let from = [0, 1, 2].map(|a| origin[a].max(min[a]));
+                    let to = [0, 1, 2].map(|a| (origin[a] + CHUNK).min(end[a]));
+                    let run = (to[0] - from[0]) as usize;
+                    for vy in from[1]..to[1] {
+                        for vz in from[2]..to[2] {
+                            let source = index_in_chunk([from[0], vy, vz]);
+                            let at = (from[0] - min[0])
+                                + size[0] * ((vz - min[2]) + size[2] * (vy - min[1]));
+                            out[at as usize..][..run]
+                                .copy_from_slice(&chunk.cells[source..source + run]);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// How much water there is at a point (in studs): the voxels' water
     /// fractions blended between their centres, 0.5 being the surface.
     pub fn water_at(&self, studs: [f64; 3]) -> f64 {
@@ -357,10 +429,22 @@ impl VoxelGrid {
         let base = q.map(f64::floor);
         let t = [0, 1, 2].map(|a| q[a] - base[a]);
         let mut sum = 0.0;
+        // The eight are nearly always in one chunk, looked up once then, and
+        // most chunks are dry.
+        let low = base.map(|v| v as i32);
+        let together = low.iter().all(|v| v.rem_euclid(CHUNK) < CHUNK - 1);
+        let chunk = self.chunks.get(&ChunkKey::containing(low));
+        if together && chunk.is_none_or(|c| c.wet == 0) {
+            return 0.0;
+        }
         for i in 0..8 {
             let d = [i & 1, (i >> 1) & 1, (i >> 2) & 1];
-            let voxel = [0, 1, 2].map(|a| base[a] as i32 + d[a]);
-            let w = self.get(voxel).water_fraction();
+            let voxel = [0, 1, 2].map(|a| low[a] + d[a]);
+            let cell = match chunk {
+                Some(chunk) if together => chunk.cells[index_in_chunk(voxel)],
+                _ => self.get(voxel),
+            };
+            let w = cell.water_fraction();
             if w == 0.0 {
                 continue;
             }
@@ -372,6 +456,7 @@ impl VoxelGrid {
         sum
     }
 
+    /// Every non-Air voxel with its coordinate.
     pub fn voxels(&self) -> impl Iterator<Item = ([i32; 3], Cell)> + '_ {
         self.chunks.iter().flat_map(|(key, chunk)| {
             let origin = key.origin();
@@ -434,6 +519,7 @@ impl VoxelGrid {
             self.mark_with_neighbours(key);
         }
         self.chunks.clear();
+        self.water = 0;
     }
 
     /// The chunks whose surface meshes differ between `self` and `other`:
@@ -572,6 +658,104 @@ mod tests {
         copy.replace_chunk(key, None);
         assert!(copy.is_empty());
         assert_ne!(grid.chunk_revision(key), None);
+    }
+
+    #[test]
+    fn has_water_follows_every_kind_of_write() {
+        fn check(grid: &VoxelGrid, wet: bool) {
+            assert_eq!(grid.has_water(), wet);
+            assert_eq!(
+                grid.materials_in(None)[usize::from(Material::Water.slot())],
+                wet
+            );
+        }
+        let (water, rock) = (Cell::full(Material::Water), Cell::full(Material::Rock));
+        let mut grid = VoxelGrid::new();
+        check(&grid, false);
+        grid.set([1, 2, 3], rock);
+        check(&grid, false);
+        grid.set([1, 2, 3], water);
+        grid.set([40, 2, 3], water);
+        check(&grid, true);
+        // Another fill of the same material, then over it and out of it.
+        grid.set([1, 2, 3], Cell::new(Material::Water, 9, 0));
+        grid.set([40, 2, 3], rock);
+        check(&grid, true);
+        let copy = grid.clone();
+        grid.set([1, 2, 3], Cell::AIR);
+        check(&grid, false);
+        grid.prune();
+        check(&grid, false);
+        check(&copy, true);
+        // Whole chunks: in, over themselves, out.
+        let key = ChunkKey { x: 0, y: 0, z: 0 };
+        for _ in 0..2 {
+            grid.replace_chunk(key, copy.chunk(key).map(Box::from));
+            check(&grid, true);
+        }
+        grid.replace_chunk(key, None);
+        check(&grid, false);
+        for _ in 0..2 {
+            grid.insert_chunk(key, copy.chunk(key).map(Box::from).unwrap());
+            check(&grid, true);
+        }
+        grid.insert_chunk(key, vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice());
+        check(&grid, false);
+        let mut cleared = copy;
+        cleared.clear();
+        check(&cleared, false);
+        cleared.set([1, 2, 3], water);
+        check(&cleared, true);
+    }
+
+    #[test]
+    fn water_at_blends_the_eight_voxels_around() {
+        let mut grid = VoxelGrid::new();
+        // A water voxel, one solid sharing with water, and a dry chunk; the
+        // first two against chunk seams.
+        grid.set([31, 5, 0], Cell::full(Material::Water));
+        grid.set([-40, 0, 0], Cell::new(Material::Sand, 127, 127));
+        grid.set([70, 0, 0], Cell::full(Material::Rock));
+        let mut wet = 0;
+        for i in 0..2000 {
+            let near = [[126.0, 22.0, 2.0], [-158.0, 2.0, 2.0], [282.0, 2.0, 2.0]][i % 3];
+            let at = [0, 1, 2].map(|a| near[a] + ((i * [7, 11, 13][a]) % 97) as f64 / 10.0 - 4.8);
+            let mut sum = 0.0;
+            for (voxel, cell) in grid.voxels() {
+                let weight: f64 = (0..3)
+                    .map(|a| (1.0 - (at[a] / 4.0 - 0.5 - f64::from(voxel[a])).abs()).max(0.0))
+                    .product();
+                sum += weight * f64::from(cell.water_fraction());
+            }
+            assert!((grid.water_at(at) - sum).abs() < 1e-9, "{at:?}");
+            wet += usize::from(sum > 0.0);
+        }
+        assert!(wet > 300, "{wet}");
+        grid.set([-40, 0, 0], Cell::full(Material::Sand));
+        assert_eq!(grid.water_at([-158.0, 2.0, 2.0]), 0.0);
+    }
+
+    #[test]
+    fn a_copied_box_reads_like_the_grid() {
+        let mut grid = VoxelGrid::new();
+        for i in 0..400 {
+            let voxel = [i * 7 % 71 - 35, i * 11 % 67 - 33, i * 13 % 73 - 36];
+            let material = Material::ALL[2 + i as usize % 20];
+            grid.set(voxel, Cell::new(material, i as u8, 0));
+        }
+        let (min, size) = ([-34, -33, -2], [36, 35, 37]);
+        let cells = grid.copy_box(min, size);
+        let mut read = cells.iter();
+        for y in 0..size[1] {
+            for z in 0..size[2] {
+                for x in 0..size[0] {
+                    let voxel = [min[0] + x, min[1] + y, min[2] + z];
+                    assert_eq!(read.next(), Some(&grid.get(voxel)), "{voxel:?}");
+                }
+            }
+        }
+        assert_eq!(read.next(), None);
+        assert!(grid.copy_box(min, [0, 4, 4]).is_empty());
     }
 
     #[test]
