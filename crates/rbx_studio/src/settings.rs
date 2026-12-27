@@ -1023,17 +1023,18 @@ mod tests {
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-    /// A settings.json path under a fresh, never-created temp directory: each
-    /// test gets its own, so tests never share (or need to clean up) state,
-    /// and the real `$XDG_CONFIG_HOME`/`HOME` are never touched.
+    /// A settings.json path under a temp directory that doesn't exist yet:
+    /// each test gets its own, so tests never share (or need to clean up)
+    /// state, and the real `$XDG_CONFIG_HOME`/`HOME` are never touched.
     fn temp_settings_path() -> PathBuf {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir()
-            .join(format!(
-                "rbx_studio_settings_test_{}_{n}",
-                std::process::id()
-            ))
-            .join("settings.json")
+        let dir = std::env::temp_dir().join(format!(
+            "rbx_studio_settings_test_{}_{n}",
+            std::process::id()
+        ));
+        // Process ids come round again: an earlier run may have left one.
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("settings.json")
     }
 
     /// Play's client round-trips; a file from before the setting, or one
