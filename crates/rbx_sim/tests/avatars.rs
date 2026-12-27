@@ -692,3 +692,148 @@ print("done")
          64 nil AccessoryRigidConstraint\nMine\ndone"
     );
 }
+
+/// An R15 look whose head is a dynamic one, a `MeshPart` with
+/// `FaceControls`, when the description names a head.
+struct Heads;
+
+impl Avatars for Heads {
+    fn description(&self, user_id: i64) -> Result<WeakDom, String> {
+        OneUser.description(user_id)
+    }
+
+    fn character(&self, description: &WeakDom, _r6: bool) -> Result<WeakDom, String> {
+        let root = description.root_refs()[0];
+        let named = matches!(
+            description.get(root).and_then(|d| d.properties().get("Head")),
+            Some(Variant::Int64(id)) if *id > 0
+        );
+        let mut dom = WeakDom::new();
+        let model = dom.new_instance("Model", "Fresh", None);
+        part(&mut dom, "HumanoidRootPart", model, 3.0);
+        let torso = part(&mut dom, "UpperTorso", model, 3.0);
+        let head = if named {
+            let head = dom.new_instance("MeshPart", "Head", Some(model));
+            let _ = dom.set_property(head, "CFrame", at(4.5));
+            dom.new_instance("FaceControls", "FaceControls", Some(head));
+            head
+        } else {
+            part(&mut dom, "Head", model, 4.5)
+        };
+        neck(&mut dom, torso, head);
+        let _ = dom.set_property(model, "PrimaryPart", Variant::Ref(torso));
+        dom.new_instance("Humanoid", "Humanoid", Some(model));
+        Ok(dom)
+    }
+}
+
+fn at(y: f32) -> Variant {
+    Variant::CFrame(CFrameData {
+        position: Vector3Data { x: 0.0, y, z: 0.0 },
+        rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    })
+}
+
+fn neck(dom: &mut WeakDom, torso: Ref, head: Ref) {
+    let neck = dom.new_instance("Motor6D", "Neck", Some(head));
+    let _ = dom.set_property(neck, "Part0", Variant::Ref(torso));
+    let _ = dom.set_property(neck, "Part1", Variant::Ref(head));
+    let _ = dom.set_property(neck, "C0", at(1.5));
+}
+
+/// Studio 0.751: another head in the description is another `Head` on an R15
+/// character, whatever stood there, clean of what a script did to the old
+/// one, jointed and in its place. The same head again, or a colour or a
+/// scale, leaves the part alone, and so does an R6 character's head.
+#[test]
+fn a_described_head_takes_the_place_of_a_plain_one() {
+    let mut dom = conformance::bare_place();
+    let service = dom
+        .root_refs()
+        .iter()
+        .copied()
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Heads", Some(service));
+    let _ = dom.set_property(
+        script,
+        "Source",
+        Variant::String(
+            r#"
+local Players = game:GetService("Players")
+local model = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+model.Parent = workspace
+model:PivotTo(CFrame.new(20, 50, 0))
+for _, part in model:GetChildren() do
+	if part:IsA("BasePart") then part.Anchored = true end
+end
+local humanoid = model.Humanoid
+humanoid.RigType = Enum.HumanoidRigType.R15
+local plain = model.Head
+local where = plain.Position
+Instance.new("BillboardGui", plain).Name = "Tag"
+local weld = Instance.new("WeldConstraint")
+weld.Part0, weld.Part1 = plain, model.UpperTorso
+weld.Parent = model.UpperTorso
+local events = {}
+model.ChildAdded:Connect(function(c) if c.Name == "Head" then table.insert(events, "+") end end)
+model.ChildRemoved:Connect(function(c) if c.Name == "Head" then table.insert(events, "-") end end)
+
+local description = Instance.new("HumanoidDescription")
+description.Head = 79
+humanoid:ApplyDescription(description)
+local head = model.Head
+print("swapped", plain.ClassName, plain.Parent, head.ClassName, head:FindFirstChildOfClass("FaceControls") ~= nil, head:FindFirstChild("Tag"))
+print("placed", (head.Position - where).Magnitude < 0.01, #model:GetChildren())
+local neck = head.Neck
+print("jointed", neck.Part0 == model.UpperTorso, neck.Part1 == head, weld.Part0 ~= head)
+task.wait()
+print("events", table.concat(events))
+
+Instance.new("BillboardGui", head).Name = "Tag"
+description.HeadColor = Color3.new(1, 0, 0)
+humanoid:ApplyDescription(description)
+print("kept", model.Head == head, head:FindFirstChild("Tag") ~= nil)
+head:Destroy()
+description.Head = 80
+humanoid:ApplyDescription(description)
+print("back", model:FindFirstChild("Head") ~= nil, (model.Head.Position - where).Magnitude < 0.01)
+
+humanoid.RigType = Enum.HumanoidRigType.R6
+head = model.Head
+description.Head = 81
+humanoid:ApplyDescription(description)
+print("r6", model.Head == head)
+print("done")
+"#
+            .into(),
+        ),
+    );
+    dom.take_changes();
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.set_avatars(std::sync::Arc::new(Heads));
+    sim.start();
+    sim.set_script_timeout(std::time::Duration::from_secs(86_400));
+    let mut lines = Vec::new();
+    while sim.time() < 120.0 && !lines.iter().any(|l: &String| l == "done") {
+        sim.step();
+        let_avatars_load();
+        lines.extend(sim.take_output().lines().iter().cloned());
+    }
+    assert_eq!(
+        lines,
+        [
+            "swapped Part nil MeshPart true nil",
+            "placed true 4",
+            "jointed true true true",
+            "events -+",
+            "kept true true",
+            "back true true",
+            "r6 true",
+            "done",
+        ]
+    );
+}

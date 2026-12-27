@@ -309,8 +309,14 @@ end
 
 -- A character is built for it on the side; nothing changes until it has.
 function HUMANOID.ApplyDescription(self, value)
-	while not self["ApplyDescription#apply"](self, value) do
+	local answer = { self["ApplyDescription#apply"](self, value) }
+	while not answer[1] do
 		task.wait()
+		answer = { self["ApplyDescription#apply"](self, value) }
+	end
+	-- The body parts the new ones took the place of.
+	for i = 2, #answer do
+		answer[i]:Destroy()
 	end
 end
 
