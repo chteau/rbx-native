@@ -158,6 +158,7 @@ fn cull(
         .cast_local_ray_with_culling(ray, max, culling)
 }
 
+/// The collision meshes of one chunk, one per material.
 fn chunk_shapes(grid: &VoxelGrid, key: ChunkKey) -> Vec<(Material, SharedShape)> {
     // Nothing on either side of its faces.
     let stored = |x, y, z| {

@@ -85,9 +85,12 @@ fn next_revision() -> u64 {
 
 impl Chunk {
     fn new(cells: Box<[Cell]>) -> Chunk {
-        let filled = cells.iter().filter(|c| !c.is_air()).count() as u32;
-        let water = cells.iter().filter(|c| is_water(**c)).count() as u32;
-        let wet = cells.iter().filter(|c| is_wet(**c)).count() as u32;
+        let (mut filled, mut water, mut wet) = (0, 0, 0);
+        for &cell in &cells {
+            filled += u32::from(!cell.is_air());
+            water += u32::from(is_water(cell));
+            wet += u32::from(is_wet(cell));
+        }
         Chunk {
             cells,
             filled,
@@ -276,6 +279,29 @@ impl VoxelGrid {
         }
     }
 
+    /// [`VoxelGrid::mark_dirty`] for every voxel of `key` that `changed`
+    /// says so of. What one reaches only depends on whether it is first,
+    /// last or in between on each axis, so the first of each of those 27
+    /// kinds stands for the rest: a new chunk is thousands of voxels.
+    fn mark_changed(&mut self, key: ChunkKey, changed: impl Fn(usize) -> bool) {
+        const LAST: i32 = CHUNK - 1;
+        let origin = key.origin();
+        let kinds = [0..1, 1..LAST, LAST..CHUNK];
+        for kind in 0..27 {
+            let [xs, ys, zs] = [kind % 3, kind / 3 % 3, kind / 9].map(|k| kinds[k].clone());
+            let found = ys
+                .flat_map(|y| zs.clone().map(move |z| (y, z)))
+                .find_map(|(y, z)| {
+                    let row = index_in_chunk([0, y, z]);
+                    let x = xs.clone().find(|&x| changed(row + x as usize))?;
+                    Some([x, y, z])
+                });
+            if let Some(local) = found {
+                self.mark_dirty(key, [0, 1, 2].map(|a| origin[a] + local[a]));
+            }
+        }
+    }
+
     fn mark_with_neighbours(&mut self, key: ChunkKey) {
         for dx in -1..=1 {
             for dy in -1..=1 {
@@ -323,26 +349,10 @@ impl VoxelGrid {
     /// renderer holding a copy of a grid needs to follow an editor's edits
     /// one chunk at a time.
     pub fn replace_chunk(&mut self, key: ChunkKey, cells: Option<Box<[Cell]>>) {
-        let origin = key.origin();
         let old = self.store(key, None);
-        {
-            let before = |i: usize| old.as_ref().map_or(Cell::AIR, |c| c.cells[i]);
-            let after = |i: usize| cells.as_ref().map_or(Cell::AIR, |c| c[i]);
-            let changed: Vec<usize> = (0..CHUNK_CELLS)
-                .filter(|&i| before(i) != after(i))
-                .collect();
-            for index in changed {
-                let local = local_of_index(index);
-                self.mark_dirty(
-                    key,
-                    [
-                        origin[0] + local[0],
-                        origin[1] + local[1],
-                        origin[2] + local[2],
-                    ],
-                );
-            }
-        }
+        let before = |i: usize| old.as_ref().map_or(Cell::AIR, |c| c.cells[i]);
+        let after = |i: usize| cells.as_ref().map_or(Cell::AIR, |c| c[i]);
+        self.mark_changed(key, |i| before(i) != after(i));
         if let Some(cells) = cells {
             self.store(key, Some(Chunk::new(cells)));
         }
@@ -535,28 +545,14 @@ impl VoxelGrid {
         let mut marks = VoxelGrid::new();
         for key in keys {
             let (a, b) = (
-                self.chunks.get(&key).map(|c| &c.cells),
-                other.chunks.get(&key).map(|c| &c.cells),
+                self.chunks.get(&key).map(|c| &c.cells[..]),
+                other.chunks.get(&key).map(|c| &c.cells[..]),
             );
             if a == b {
                 continue;
             }
-            let origin = key.origin();
-            for index in 0..CHUNK_CELLS {
-                let before = a.map_or(Cell::AIR, |cells| cells[index]);
-                let after = b.map_or(Cell::AIR, |cells| cells[index]);
-                if before != after {
-                    let local = local_of_index(index);
-                    marks.mark_dirty(
-                        key,
-                        [
-                            origin[0] + local[0],
-                            origin[1] + local[1],
-                            origin[2] + local[2],
-                        ],
-                    );
-                }
-            }
+            let cell = |cells: Option<&[Cell]>, i: usize| cells.map_or(Cell::AIR, |c| c[i]);
+            marks.mark_changed(key, |i| cell(a, i) != cell(b, i));
         }
         marks.dirty
     }
@@ -756,6 +752,32 @@ mod tests {
         }
         assert_eq!(read.next(), None);
         assert!(grid.copy_box(min, [0, 4, 4]).is_empty());
+    }
+
+    #[test]
+    fn a_replaced_chunk_dirties_what_its_voxels_would_one_by_one() {
+        let key = ChunkKey { x: -1, y: 0, z: 2 };
+        let origin = key.origin();
+        for corner in 0..27 {
+            let mut one_by_one = VoxelGrid::new();
+            for offset in [0, 1] {
+                let at = [corner % 3, corner / 3 % 3, corner / 9].map(|c| [0, 15, 31][c]);
+                let voxel = [origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]];
+                // Another one inside the chunk, which adds nothing.
+                let voxel = if offset == 0 {
+                    voxel
+                } else {
+                    origin.map(|v| v + 9)
+                };
+                one_by_one.set(voxel, Cell::full(Material::Rock));
+            }
+            let mut replaced = VoxelGrid::new();
+            replaced.replace_chunk(key, one_by_one.chunk(key).map(Box::from));
+            let meshes = VoxelGrid::new().changed_meshes(&one_by_one);
+            let expected = one_by_one.take_dirty();
+            assert_eq!(replaced.take_dirty(), expected, "{corner}");
+            assert_eq!(meshes, expected, "{corner}");
+        }
     }
 
     #[test]
