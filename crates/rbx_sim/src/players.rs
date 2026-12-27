@@ -4,7 +4,7 @@
 //! `StarterPlayerScripts`. Written from the Players, Player and
 //! SpawnLocation docs and the PlayersCharacter golden.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
@@ -349,16 +349,18 @@ pub fn joints_upgraded(dom: &WeakDom) -> bool {
 /// as `description` says, and its accessories, clothing and body colours
 /// replace the character's own, each accessory put where it sat on the
 /// fresh one relative to the same part. The body takes the fresh one's
-/// shape too (see [`reshape`]). A copy of the description goes under the
+/// shape too (see [`swap_parts`] and [`reshape`]). A copy of the description goes under the
 /// humanoid for `GetAppliedDescription`.
 ///
-/// `false` while the fresh character is still being built.
+/// Answers the body parts it took off, for the script side to destroy (it
+/// knows which ones a script still holds); `None` while the fresh character
+/// is still being built.
 fn apply_description(
     players: &mut Players,
     dom: &mut WeakDom,
     humanoid: Ref,
     description: Ref,
-) -> Result<bool, String> {
+) -> Result<Option<Vec<Ref>>, String> {
     if dom.get(description).map(|i| i.class()) != Some("HumanoidDescription") {
         return Err("Argument 1 must be a HumanoidDescription".into());
     }
@@ -371,7 +373,7 @@ fn apply_description(
         Some(Variant::Enum(0))
     );
     let Some(fresh) = players.dressed(dom, description, r6)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let fresh = fresh.as_ref();
     let fresh_model = *fresh.root_refs().first().ok_or("no character was built")?;
@@ -383,6 +385,12 @@ fn apply_description(
             .filter(|c| dom.get(*c).is_some_and(|i| WORN.contains(&i.class())))
             .collect()
     };
+    let mut replaced = Vec::new();
+    if !r6 {
+        let applied = child_of_class(dom, humanoid, "HumanoidDescription");
+        let swapped = swapped_parts(dom, description, applied);
+        replaced = swap_parts(dom, fresh, fresh_model, model, &swapped);
+    }
     reshape(dom, fresh, fresh_model, model);
     for old in worn(dom, model) {
         dom.remove(old);
@@ -431,7 +439,142 @@ fn apply_description(
         dom.remove(old);
     }
     copy(dom, description, Some(humanoid));
-    Ok(true)
+    Ok(Some(replaced))
+}
+
+/// What an R15 body is made of, by the description's property for it.
+const BODY: [(&str, &[&str]); 6] = [
+    ("Head", &["Head"]),
+    ("Torso", &["UpperTorso", "LowerTorso"]),
+    ("LeftArm", &["LeftUpperArm", "LeftLowerArm", "LeftHand"]),
+    ("RightArm", &["RightUpperArm", "RightLowerArm", "RightHand"]),
+    ("LeftLeg", &["LeftUpperLeg", "LeftLowerLeg", "LeftFoot"]),
+    ("RightLeg", &["RightUpperLeg", "RightLowerLeg", "RightFoot"]),
+];
+
+/// The parts of an R15 character `description` puts new ones in place of:
+/// those of each body part it asks for another asset for than `applied`, the
+/// one the character wears (none asks for none).
+fn swapped_parts(dom: &WeakDom, description: Ref, applied: Option<Ref>) -> Vec<&'static str> {
+    let asset = |of: Option<Ref>, key: &str| match of
+        .and_then(|r| dom.get(r))
+        .and_then(|i| i.properties().get(key))
+    {
+        Some(Variant::Int64(id)) => *id,
+        Some(Variant::Int32(id)) => i64::from(*id),
+        Some(Variant::Float64(id)) => *id as i64,
+        _ => 0,
+    };
+    BODY.iter()
+        .filter(|(key, _)| asset(Some(description), key) != asset(applied, key))
+        .flat_map(|(_, parts)| parts.iter().copied())
+        .collect()
+}
+
+/// Studio 0.751 puts a body part of another asset on an R15 character as a
+/// part of its own, whatever stood there: a script's plain block gives way to
+/// the avatar's dynamic head, `FaceControls` and all. The new one stands where
+/// the old one did, as it comes: what a script set on the old part or put
+/// in it goes with it. The rig's joints hold the new parts; a script's
+/// own weld keeps pointing at the one that's gone. Answers the old parts,
+/// out of the character.
+fn swap_parts(
+    dom: &mut WeakDom,
+    fresh: &WeakDom,
+    fresh_model: Ref,
+    model: Ref,
+    names: &[&str],
+) -> Vec<Ref> {
+    let frame = |dom: &WeakDom, r: Ref| match dom.get(r)?.properties().get("CFrame") {
+        Some(Variant::CFrame(c)) => Some(*c),
+        _ => None,
+    };
+    let root = |dom: &WeakDom, model: Ref| {
+        child_named(dom, model, "HumanoidRootPart").and_then(|r| frame(dom, r))
+    };
+    let mut replaced = Vec::new();
+    let mut gone = HashSet::new();
+    let mut new = HashSet::new();
+    for name in names {
+        let Some(from) = child_named(fresh, fresh_model, name) else {
+            continue;
+        };
+        // A part that was missing stands where the body has it.
+        let mut at = match (
+            root(dom, model),
+            root(fresh, fresh_model),
+            frame(fresh, from),
+        ) {
+            (Some(here), Some(there), Some(part)) => {
+                Some(mul(&here, &mul(&inverse(&there), &part)))
+            }
+            _ => None,
+        };
+        if let Some(old) = child_named(dom, model, name) {
+            at = frame(dom, old).or(at);
+            gone.extend(descendants(dom, old));
+            dom.set_parent(old, None);
+            replaced.push(old);
+        }
+        let part = graft_with(dom, fresh, from, Some(model), &mut |_| None);
+        if let Some(at) = at {
+            let _ = dom.set_property(part, "CFrame", Variant::CFrame(at));
+        }
+        new.extend(descendants(dom, part));
+    }
+    if new.is_empty() {
+        return replaced;
+    }
+    // The rig's references, across the new parts and to them, as the fresh
+    // character has them.
+    let twins = counterparts(dom, fresh, fresh_model, model);
+    for (from, to) in &twins {
+        let Some(source) = fresh.get(*from) else {
+            continue;
+        };
+        for (key, value) in source.properties() {
+            let Variant::Ref(target) = value else {
+                continue;
+            };
+            let held = dom.get(*to).and_then(|i| i.properties().get(key));
+            let stale = matches!(held, Some(Variant::Ref(r)) if gone.contains(r));
+            if !stale && !new.contains(to) {
+                continue;
+            }
+            if let Some(target) = twins.get(target) {
+                let _ = dom.set_property(*to, key, Variant::Ref(*target));
+            }
+        }
+    }
+    replaced
+}
+
+/// `fresh_model` and everything under it that `model` has too, by name and
+/// class, with its counterpart there.
+fn counterparts(dom: &WeakDom, fresh: &WeakDom, fresh_model: Ref, model: Ref) -> HashMap<Ref, Ref> {
+    let mut found = HashMap::from([(fresh_model, model)]);
+    let mut pending = vec![(fresh_model, model)];
+    while let Some((from, to)) = pending.pop() {
+        let (Some(from), Some(to)) = (fresh.get(from), dom.get(to)) else {
+            continue;
+        };
+        let mut left = to.children().to_vec();
+        for child in from.children() {
+            let Some(c) = fresh.get(*child) else {
+                continue;
+            };
+            let at = left.iter().position(|r| {
+                dom.get(*r)
+                    .is_some_and(|i| i.name() == c.name() && i.class() == c.class())
+            });
+            if let Some(at) = at {
+                let twin = left.remove(at);
+                found.insert(*child, twin);
+                pending.push((*child, twin));
+            }
+        }
+    }
+    found
 }
 
 /// What of the humanoid a description decides: its scales and the hip
@@ -1357,7 +1500,13 @@ pub(crate) fn call(
                 return Err("Argument 1 missing or nil".into());
             };
             let done = apply_description(players, dom, referent, *description)?;
-            Ok(CallReply::value(Arg::Bool(done)))
+            let replaced = done.iter().flatten().map(|r| Arg::Instance(*r));
+            Ok(CallReply {
+                values: std::iter::once(Arg::Bool(done.is_some()))
+                    .chain(replaced)
+                    .collect(),
+                ..CallReply::default()
+            })
         }
         ("Humanoid", "BuildRigFromAttachments#upgraded") => {
             Ok(CallReply::value(Arg::Bool(joints_upgraded(dom))))
