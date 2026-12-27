@@ -1971,6 +1971,8 @@ impl Simulation {
         self.apply(edits);
         self.rebuild_if_changed();
         crate::laps::lap("rebuild");
+        let sight = self.shared.borrow().humanoids.sight();
+        self.world.ready_terrain(sight);
         let mut drives: Vec<Drive> = {
             let mut dom = self.dom.borrow_mut();
             let mut shared = self.shared.borrow_mut();
