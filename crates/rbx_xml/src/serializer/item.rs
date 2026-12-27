@@ -64,7 +64,16 @@ pub(super) fn write_item<'a>(
         }
         let name = name.as_str();
         let saved = db.saved_type(instance.class(), name);
-        // Studio refuses a file whose ContentId and `Content` twin disagree.
+        // One property under two names is written once, as Studio does: a
+        // ContentId goes as the `Content` twin held next to it.
+        if matches!(prop_value, Variant::String(_) | Variant::Content(_))
+            && db
+                .saved_twin(instance.class(), name)
+                .is_some_and(|twin| instance.properties().contains_key(twin.as_str()))
+        {
+            continue;
+        }
+        // The two can disagree: the one written is the one Studio would take.
         if let Some(agreed) = db.agreed_twin_value(instance, name, prop_value) {
             value::encode(writer, name, &agreed, saved)?;
             continue;

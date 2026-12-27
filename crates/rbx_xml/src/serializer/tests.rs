@@ -404,6 +404,35 @@ fn an_edited_world_pivot_is_saved_as_world_pivot_data() {
     );
 }
 
+/// Studio saves one of the two names and warns about a file with both
+/// ("Content property redundancy"). Old files' own ContentId stays.
+#[test]
+fn a_content_and_its_id_are_written_once() {
+    let mut dom = WeakDom::new();
+    let part = dom.new_instance("MeshPart", "Part", None);
+    let uri = |s: &str| Variant::Content(Content::Uri(s.into()));
+    dom.set_property(part, "MeshId", Variant::String("rbxassetid://1".into()))
+        .unwrap();
+    dom.set_property(part, "MeshContent", uri("rbxassetid://1"))
+        .unwrap();
+    let decal = dom.new_instance("Decal", "Decal", None);
+    dom.set_property(decal, "Texture", Variant::String("rbxassetid://2".into()))
+        .unwrap();
+
+    let xml = serialize(&dom).unwrap();
+    assert!(xml.contains("name=\"MeshContent\""), "{xml}");
+    assert!(!xml.contains("name=\"MeshId\""), "{xml}");
+    assert!(xml.contains("name=\"Texture\""), "{xml}");
+
+    // Read back, both names answer.
+    let back = crate::deserialize(&xml).unwrap();
+    let read = back.get(back.root_refs()[0]).unwrap().properties();
+    assert_eq!(
+        read.get("MeshId"),
+        Some(&Variant::String("rbxassetid://1".into()))
+    );
+}
+
 /// Studio refuses a file whose ContentId and `Content` twin disagree: the
 /// two are written agreeing, the `Content` half winning when it is set.
 #[test]
