@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.1
 
 - **Opening a big place stutters less, and so does starting Local Run in one.** The first time a place's screens were drawn, the view could hang for most of a second, because every system font was opened again and the whole sheet of letters went to the graphics card for each new one. Starting Local Run in a big place that streams was worse: the picture froze for 5 seconds or more just as your character came in. That's down to about half a second (@chteau)
 - **Play opens the real Roblox client when it can.** Signed in, online and with Roblox installed (Sober or Roséline on Linux), Play starts your game in there, and Local Run takes over when one of those is missing or the network drops before the game opened. The button's tooltip says which one you get and why. "Play in Local Run" in the menu next to ▶ is there whenever you want it, Play Here, Run and Server & Clients stay in Local Run, and assistants do too. If you'd rather always have one of them, pick it in Settings › Files & recovery › Play client (@chteau)

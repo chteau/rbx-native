@@ -92,6 +92,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.5.1" date="2026-12-28">
+      <description>
+        <p>Play opens the real Roblox client when it can and Local Run otherwise, and Sober takes clicks and keys again on dwm. Opening a big place and starting Local Run in one no longer freeze the picture for seconds, and places with a huge Terrain run. In Local Run, welds pull their parts together, what you ride no longer weighs double, scripts can turn the default camera, and applying a new look gives a character its real head. Unions show up in ViewportFrames, and Studio no longer warns about pictures, meshes and sounds in a place saved here.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-25">
       <description>
         <p>Two new tabs, both in beta and off by default (Settings, Beta features): 3D Modeling, to build models from shapes, give them bones and animate them, and the VFX Editor, with 17 effects to open and take apart. Local Run and the 3D view are much faster on heavy places, and editing a big place no longer lags. Ragdolls, avatars, text, particles, neon and the light at dawn, dusk and night look and act much closer to Roblox Studio. The command bar answers a thousand more small things like Studio does. Assistants can model, animate and make effects through MCP, and look at the result.</p>
