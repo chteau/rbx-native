@@ -159,3 +159,42 @@ fn a_client_owned_car_with_a_welded_npc_moves_on_the_server() {
         "{lines:#?}"
     );
 }
+
+/// A seated rider doesn't double the weight of what they ride: a script on
+/// their client holds it up with a `VectorForce` as strong as its weight,
+/// and without one it falls as fast as any part.
+#[test]
+fn a_ridden_part_weighs_what_it_weighs() {
+    const RIDE: &str = "local ride = Instance.new('Part') ride.Name = 'Ride' \
+         ride.Size = Vector3.new(2, 2, 4) ride.Position = Vector3.new(20, 200, 20) ride.Anchored = true \
+         local a = Instance.new('Attachment') a.Parent = ride \
+         local seat = Instance.new('Seat') seat.Position = Vector3.new(20, 201.5, 20) seat.CanCollide = false \
+         local weld = Instance.new('WeldConstraint') weld.Part0 = ride weld.Part1 = seat weld.Parent = seat \
+         ride.Parent = workspace seat.Parent = workspace task.wait(1) \
+         seat:Sit(character:WaitForChild('Humanoid')) ride.Anchored = false ride:SetNetworkOwner(player)";
+    for (lift, expected) in [("1", "0"), ("0", "-62")] {
+        let client = "local player = game:GetService('Players').LocalPlayer \
+             local character = player.Character or player.CharacterAdded:Wait() \
+             local humanoid = character:WaitForChild('Humanoid') \
+             local ride = workspace:WaitForChild('Ride') \
+             repeat task.wait() until humanoid.SeatPart and not ride.Anchored \
+             local lift = Instance.new('VectorForce') lift.ApplyAtCenterOfMass = true \
+             lift.RelativeTo = Enum.ActuatorRelativeTo.World \
+             lift.Attachment0 = ride.Attachment lift.Parent = ride \
+             lift.Force = Vector3.new(0, ride.AssemblyMass * workspace.Gravity * LIFT, 0) \
+             ride.AssemblyLinearVelocity = Vector3.zero \
+             for _ = 1, 20 do game:GetService('RunService').Heartbeat:Wait() end \
+             print('speed', math.round(ride.AssemblyLinearVelocity.Y))"
+            .replace("LIFT", lift);
+        let mut s = session(RIDE, &client);
+        let lines = run(&mut s, 240);
+        let said = lines
+            .iter()
+            .find(|(p, l)| *p != Peer::Server && l.starts_with("speed"));
+        assert_eq!(
+            said.map(|(_, l)| l.as_str()),
+            Some(format!("speed {expected}").as_str()),
+            "lift {lift}: {lines:#?}"
+        );
+    }
+}
