@@ -57,6 +57,20 @@ pub(super) fn settle(ctx: &Ctx, referent: Ref, name: &str, variant: Variant) -> 
         ("WalkSpeed", Variant::Float32(speed)) if is("Humanoid") => {
             Variant::Float32(speed.max(0.0))
         }
+        // The other limit wins: a least over the most is cut to it, and a most
+        // under the least is raised to it. One that isn't a number is kept.
+        ("CameraMinZoomDistance", Variant::Float32(least))
+            if !least.is_nan() && (is("Player") || is("StarterPlayer")) =>
+        {
+            let most = stored(ctx, referent, "CameraMaxZoomDistance", 400.0);
+            Variant::Float32(least.min(most).max(0.5))
+        }
+        ("CameraMaxZoomDistance", Variant::Float32(most))
+            if !most.is_nan() && (is("Player") || is("StarterPlayer")) =>
+        {
+            let least = stored(ctx, referent, "CameraMinZoomDistance", 0.5);
+            Variant::Float32(most.min(100_000.0).max(least).max(0.5))
+        }
         ("Value" | "ConstrainedValue", Variant::Int64(value)) if is("IntConstrainedValue") => {
             let [min, max] = bounds(ctx, referent, [0.0, 10.0]);
             Variant::Int64(value.min(max as i64).max(min as i64))

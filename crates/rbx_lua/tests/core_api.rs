@@ -204,6 +204,30 @@ fn a_ui_blurs_transparency_stays_between_zero_and_one() {
 }
 
 #[test]
+fn camera_zoom_limits_hold_each_other_like_in_studio() {
+    let out = lines(
+        r#"
+        local p = game:GetService("StarterPlayer")
+        for _, v in { {20, 5}, {20, 30}, {20, -3}, {0.2, 0.5}, {1e6, 5}, {math.huge, 5}, {20, math.huge} } do
+            p.CameraMinZoomDistance = 0.5
+            p.CameraMaxZoomDistance = v[1]
+            p.CameraMinZoomDistance = v[2]
+            print(p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
+        end
+        p.CameraMinZoomDistance = 0.5
+        p.CameraMaxZoomDistance = 20
+        p.CameraMinZoomDistance = 8
+        p.CameraMaxZoomDistance = 3
+        print(p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
+        "#,
+    );
+    assert_eq!(
+        out,
+        ["5 20", "20 20", "0.5 20", "0.5 0.5", "5 100000", "5 100000", "20 20", "8 8"]
+    );
+}
+
+#[test]
 fn written_values_settle_the_way_studio_stores_them() {
     let out = lines(
         r#"
