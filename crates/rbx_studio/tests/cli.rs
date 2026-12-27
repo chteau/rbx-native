@@ -45,7 +45,7 @@ fn help_prints_the_usage_text_on_stdout_and_succeeds() {
     );
     // A caller piping `--help` into a pager should not have to merge streams
     // to read it.
-    assert!(stderr(&output).is_empty());
+    assert_eq!(stderr(&output), "");
 }
 
 #[test]
