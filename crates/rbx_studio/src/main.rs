@@ -310,6 +310,36 @@ fn main() {
     crash_log::init();
     // Before anything can ask whether a beta feature is on.
     beta::init();
+    // Loaded once, up front: the CLI's `--quality` still wins when given (see
+    // `parse`), and the Explorer's initial visibility set comes straight from
+    // here since nothing on the command line can express it.
+    let settings = Settings::load();
+    // Offline mode is one switch for the whole app, kept in `rbx_net` from
+    // here on: every window reads it there, and Settings › Account writes
+    // it there and to disk. Before the update check, which would otherwise
+    // still go out at launch with it on.
+    rbx_net::set_forced(settings.offline);
+    // Answered before anything starts in the background: `--help` neither
+    // downloads anything nor has a thread's words mixed into its own.
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let cli::Arguments {
+        path,
+        quality,
+        select,
+        run,
+        verbose,
+        setup,
+    } = match cli::parse(&arguments, settings.quality) {
+        Ok(cli::Parsed::Open(parsed)) => parsed,
+        Ok(cli::Parsed::Usage) => {
+            println!("{}", cli::USAGE);
+            return;
+        }
+        Err(message) => {
+            eprintln!("{message}\n{}", cli::USAGE);
+            std::process::exit(2);
+        }
+    };
     // `game:GetObjects` in Edit downloads what the Toolbox would insert, and
     // `InsertService:LoadAsset` what a run's may load, for the Command Bar
     // and for a plugin that runs before any command has; nothing is ever
@@ -341,36 +371,9 @@ fn main() {
             recovery::sweep_locks(&folder);
         }
     });
-    // Loaded once, up front: the CLI's `--quality` still wins when given (see
-    // `parse`), and the Explorer's initial visibility set comes straight from
-    // here since nothing on the command line can express it.
-    let settings = Settings::load();
-    // Offline mode is one switch for the whole app, kept in `rbx_net` from
-    // here on: every window reads it there, and Settings › Account writes
-    // it there and to disk.
-    rbx_net::set_forced(settings.offline);
     // Before anything builds the reflection database, which the cached
     // newer API dump has to reach first.
     live_dump::startup();
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let cli::Arguments {
-        path,
-        quality,
-        select,
-        run,
-        verbose,
-        setup,
-    } = match cli::parse(&arguments, settings.quality) {
-        Ok(cli::Parsed::Open(parsed)) => parsed,
-        Ok(cli::Parsed::Usage) => {
-            println!("{}", cli::USAGE);
-            return;
-        }
-        Err(message) => {
-            eprintln!("{message}\n{}", cli::USAGE);
-            std::process::exit(2);
-        }
-    };
     // The CLI's own `--quality` wins over the persisted one from here on;
     // `Shell::new` takes the whole struct rather than one parameter per
     // field, so this is the one place that resolved value has to land.
