@@ -9,12 +9,13 @@
 
 use std::cmp::Ordering;
 
+use rapier3d::prelude::Pose;
 use rbx_dom::{CFrameData, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use crate::humanoid::{inverse, mul};
-use crate::physics::{joint_parts, same_place, World};
+use crate::humanoid::mul;
+use crate::physics::{cframe_of, joint_parts, pose_of, same_place, World};
 
 /// The joints whose `C0` and `C1` say how their parts stand. A
 /// `WeldConstraint` keeps them as they are, a `RigidConstraint` and an
@@ -72,7 +73,7 @@ pub(crate) fn pull(
         if first_stays {
             at.shift(&second.parts, &to);
         } else {
-            at.shift(&first.parts, &inverse(&to));
+            at.shift(&first.parts, &to.inverse());
         }
     }
     let Frames { moved, order, .. } = at;
@@ -100,7 +101,12 @@ impl Frames<'_> {
 
     /// The parts `joint` holds and the move, in place, that would put the
     /// second right. `None` when it stands there already.
-    fn correction(&self, joint: Ref) -> Option<(Ref, Ref, CFrameData)> {
+    ///
+    /// A rigid move, not a product of the matrices as stored: a transposed
+    /// rotation is only its inverse when it is exact, and what it is off by
+    /// came back twice as big from every pull. A script that wrote `C0` each
+    /// frame had its parts at NaN in half a second.
+    fn correction(&self, joint: Ref) -> Option<(Ref, Ref, Pose)> {
         let class = self.dom.get(joint)?.class();
         if !CLASSES.contains(&class) {
             return None;
@@ -111,13 +117,14 @@ impl Frames<'_> {
         if part0 == part1 || same_place(&held, &stands) {
             return None;
         }
-        Some((part0, part1, mul(&held, &inverse(&stands))))
+        Some((part0, part1, pose_of(&held) * pose_of(&stands).inverse()))
     }
 
-    fn shift(&mut self, parts: &[Ref], by: &CFrameData) {
+    fn shift(&mut self, parts: &[Ref], by: &Pose) {
         for &part in parts {
             let Some(at) = self.get(part) else { continue };
-            if self.moved.insert(part, mul(by, &at)).is_none() {
+            let to = cframe_of(&(*by * pose_of(&at)));
+            if self.moved.insert(part, to).is_none() {
                 self.order.push(part);
             }
         }

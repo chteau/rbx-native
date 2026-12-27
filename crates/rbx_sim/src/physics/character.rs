@@ -349,12 +349,10 @@ impl World {
                 continue;
             };
             if drive.mode == DriveMode::Off {
-                // Undriven (dead, a platform stand) the root falls like any
-                // part: a settled root left weightless held a broken body up
-                // (HumanoidDeath `breaks_head_dy_60`).
-                if let Some(body) = self.bodies.get_mut(handle) {
-                    body.set_gravity_scale(1.0, false);
-                }
+                // Undriven (seated, dead, a platform stand) the root is a loose
+                // part. The step already gave it its weight for this frame,
+                // as solver gravity or as kicks: turning solver gravity on
+                // here gave a kicked one both, and it fell at 2 g.
                 continue;
             }
             // Standing and not turning itself, it faces wherever it was

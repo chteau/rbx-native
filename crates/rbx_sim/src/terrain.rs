@@ -954,8 +954,10 @@ mod tests {
         let mut client = Terrain::default();
         client.load(&dom);
         assert!(client.grid == server.grid && client.has_water());
-        let keys: Vec<ChunkKey> = client.chunks().into_iter().collect();
-        client.build(&keys);
+        // One by one: `build` leaves them for later on a machine with few cores.
+        for key in client.chunks() {
+            client.shapes(key);
+        }
         let (built, version) = (client.shapes.len(), client.version);
         server
             .apply(TerrainOp::FillBall {
