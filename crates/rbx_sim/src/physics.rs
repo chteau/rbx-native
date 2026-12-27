@@ -1143,6 +1143,10 @@ struct TerrainColliders {
     surfaces: HashMap<rbx_terrain::Material, usize>,
     /// The `Default` collision group, which terrain is in.
     groups: Option<InteractionGroups>,
+    /// Empty colliders made ahead of the parts' for a big terrain's chunks
+    /// to take as they come in, the oldest last. Rapier solves a pair in the
+    /// order its two were made, and how a hard hit bounces depends on it.
+    vacant: Vec<ColliderHandle>,
     /// The world has stepped, so its queries see what was built with it.
     stepped: bool,
     /// How far below its root a character looks for the floor, at most.
@@ -1244,6 +1248,13 @@ impl World {
         }
         if terrain.is_small() {
             stale = terrain.chunks().into_iter().collect();
+        } else if self.terrain.body.is_none() {
+            let empty = ColliderBuilder::ball(0.0).enabled(false).build();
+            // About two materials a chunk; past that they are made late.
+            self.terrain.vacant = (0..terrain.grid.chunk_count() * 2)
+                .map(|_| self.colliders.insert(empty.clone()))
+                .collect();
+            self.terrain.vacant.reverse();
         }
         stale.sort_unstable();
         self.add_terrain(terrain, &stale);
@@ -1298,9 +1309,18 @@ impl World {
                     .active_events(ActiveEvents::COLLISION_EVENTS)
                     .collision_groups(groups)
                     .build();
-                let handle = self
-                    .colliders
-                    .insert_with_parent(collider, body, &mut self.bodies);
+                let vacant = self.terrain.vacant.pop();
+                let handle = match vacant.and_then(|h| Some((h, self.colliders.get_mut(h)?))) {
+                    Some((handle, place)) => {
+                        *place = collider;
+                        self.colliders
+                            .set_parent(handle, Some(body), &mut self.bodies);
+                        handle
+                    }
+                    None => self
+                        .colliders
+                        .insert_with_parent(collider, body, &mut self.bodies),
+                };
                 self.by_collider.insert(handle, referent);
                 self.terrain.materials.insert(handle, *material);
                 handles.push(handle);
