@@ -417,6 +417,7 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
             Change::Class(_) => {}
         }
     }
+    ctx.settle();
     // The script-write marks of changes skipped above go too.
     if let (Some(first), Some(last)) = (first, changes.len().checked_sub(1)) {
         ctx.take_script_write(first + last as u64);
@@ -452,6 +453,11 @@ pub(crate) fn destroy(lua: &Lua, ctx: &Ctx, root: Ref) -> Result<()> {
 
 fn destroy_tree(lua: &Lua, ctx: &Ctx, root: Ref, gone: &mut Vec<Ref>) -> Result<()> {
     if ctx.dom().get(root).is_none() {
+        // Destroyed already: only what was parented under it since goes.
+        let since = ctx.dom().destroyed(root).map(|i| i.children().to_vec());
+        for child in since.unwrap_or_default() {
+            destroy_tree(lua, ctx, child, gone)?;
+        }
         return Ok(());
     }
     {

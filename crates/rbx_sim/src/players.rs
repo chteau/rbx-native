@@ -393,7 +393,7 @@ fn apply_description(
     }
     reshape(dom, fresh, fresh_model, model);
     for old in worn(dom, model) {
-        dom.remove(old);
+        dom.remove_loose(old);
     }
     let parts: Vec<(String, Ref)> = dom
         .get(model)
@@ -436,7 +436,7 @@ fn apply_description(
         }
     }
     if let Some(old) = child_of_class(dom, humanoid, "HumanoidDescription") {
-        dom.remove(old);
+        dom.remove_loose(old);
     }
     copy(dom, description, Some(humanoid));
     Ok(Some(replaced))

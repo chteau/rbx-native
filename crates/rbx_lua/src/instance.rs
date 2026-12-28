@@ -911,7 +911,7 @@ impl UserData for LuaInstance {
                         if this.is_service() && (target.is_some() || value.is_nil()) {
                             let dom = this.ctx.dom();
                             let new = target
-                                .and_then(|p| dom.get(p))
+                                .and_then(|p| dom.get_or_destroyed(p))
                                 .map_or("NULL", |p| p.name());
                             return Err(mlua::Error::runtime(format!(
                                 "The Parent property of {} is locked, current parent: game, new parent {new}",
@@ -926,7 +926,7 @@ impl UserData for LuaInstance {
                                 return Ok(());
                             }
                             let new = target
-                                .and_then(|p| dom.get(p))
+                                .and_then(|p| dom.get_or_destroyed(p))
                                 .map_or("NULL", |p| p.name());
                             return Err(mlua::Error::runtime(format!(
                                 "The Parent property of {} is locked, current parent: NULL, new parent {new}",
@@ -936,7 +936,7 @@ impl UserData for LuaInstance {
                         if let Some(parent) = target {
                             this.ctx.check_adopt(parent, this.referent)?;
                             let dom = this.ctx.dom();
-                            if dom.get(parent).is_none() {
+                            if dom.get_or_destroyed(parent).is_none() {
                                 return Err(property::missing_instance());
                             }
                             if parent == this.referent {
