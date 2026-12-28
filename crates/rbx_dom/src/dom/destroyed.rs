@@ -39,6 +39,20 @@ impl WeakDom {
         removed
     }
 
+    /// [`WeakDom::remove`] for where nothing says which instances a script
+    /// holds: all are kept until whoever knows has gone through
+    /// [`WeakDom::take_loose`].
+    pub fn remove_loose(&mut self, referent: Ref) {
+        let removed = self.remove_keeping(referent, |_| true);
+        self.loose.extend(removed);
+    }
+
+    /// What [`WeakDom::remove_loose`] kept since the last call: still to
+    /// [`WeakDom::forget`], unless a script holds it.
+    pub fn take_loose(&mut self) -> Vec<Ref> {
+        std::mem::take(&mut self.loose)
+    }
+
     /// A destroyed instance [`WeakDom::remove_keeping`] kept.
     pub fn destroyed(&self, referent: Ref) -> Option<&Instance> {
         self.destroyed.get(&referent).map(Arc::as_ref)
@@ -56,9 +70,24 @@ impl WeakDom {
         self.destroyed.insert(instance.referent(), instance);
     }
 
-    /// Lets go of a kept destroyed instance.
+    /// Lets go of a kept destroyed instance. What was parented under it
+    /// since is parented to nil.
     pub fn forget(&mut self, referent: Ref) {
-        self.destroyed.remove(&referent);
+        let Some(gone) = self.destroyed.remove(&referent) else {
+            return;
+        };
+        for &child in gone.children() {
+            self.unparent(child);
+        }
+    }
+
+    /// An instance that can hold children: live, or destroyed and kept
+    /// (Roblox lets one be parented under those too).
+    pub(super) fn holder(&mut self, referent: Ref) -> Option<&mut Arc<Instance>> {
+        match self.instances.get_mut(&referent) {
+            Some(instance) => Some(instance),
+            None => self.destroyed.get_mut(&referent),
+        }
     }
 
     /// The instance, live or destroyed, shared with this DOM rather than

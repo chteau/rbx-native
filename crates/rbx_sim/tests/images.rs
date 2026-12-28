@@ -31,7 +31,10 @@ const DECAL: &str = r#"<roblox version="4"><Item class="Decal" referent="RBX0"><
 
 const CLIENT: &str = r#"
 local starter = game.Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("Gui"):WaitForChild("Starter")
-task.wait(0.5)
+local joined = os.clock()
+while not starter.IsLoaded and os.clock() - joined < 5 do
+	task.wait()
+end
 print("starter", starter.IsLoaded)
 local function label(class, image)
 	local l = Instance.new(class)

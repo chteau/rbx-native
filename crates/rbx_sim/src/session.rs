@@ -2044,7 +2044,8 @@ impl Client {
         }
         {
             let mut dom = self.sim.dom_mut();
-            for (at, _, _, _, properties) in &nodes {
+            for (at, _, name, _, properties) in &nodes {
+                let _ = dom.set_name(*at, name);
                 let Some(target) = dom.get(*at) else {
                     continue;
                 };

@@ -66,7 +66,7 @@ pub(crate) fn in_place(dom: &WeakDom, db: &ReflectionDatabase, target: Ref) -> b
 /// Depth-first pre-order descendants, the order Roblox's `GetDescendants` uses.
 pub(crate) fn descendants(dom: &WeakDom, root: Ref) -> Vec<Ref> {
     let mut found = Vec::new();
-    let Some(instance) = dom.get(root) else {
+    let Some(instance) = dom.get_or_destroyed(root) else {
         return found;
     };
     for &child in instance.children() {
@@ -77,9 +77,14 @@ pub(crate) fn descendants(dom: &WeakDom, root: Ref) -> Vec<Ref> {
 }
 
 pub(crate) fn find_child(dom: &WeakDom, parent: Ref, name: &str, recursive: bool) -> Option<Ref> {
-    let children = dom.get(parent).map(|i| i.children().to_vec())?;
+    let children = dom
+        .get_or_destroyed(parent)
+        .map(|i| i.children().to_vec())?;
     for child in &children {
-        if dom.get(*child).is_some_and(|i| i.name() == name) {
+        if dom
+            .get_or_destroyed(*child)
+            .is_some_and(|i| i.name() == name)
+        {
             return Some(*child);
         }
     }
@@ -100,9 +105,11 @@ pub(crate) fn find_child_where(
     recursive: bool,
     test: &dyn Fn(&rbx_dom::Instance) -> bool,
 ) -> Option<Ref> {
-    let children = dom.get(parent).map(|i| i.children().to_vec())?;
+    let children = dom
+        .get_or_destroyed(parent)
+        .map(|i| i.children().to_vec())?;
     for child in &children {
-        if dom.get(*child).is_some_and(test) {
+        if dom.get_or_destroyed(*child).is_some_and(test) {
             return Some(*child);
         }
         if recursive {
@@ -123,7 +130,7 @@ pub(crate) fn find_ancestor_where(
 ) -> Option<Ref> {
     let mut at = parent_of(dom, target);
     while let Some(current) = at {
-        if dom.get(current).is_some_and(test) {
+        if dom.get_or_destroyed(current).is_some_and(test) {
             return Some(current);
         }
         at = parent_of(dom, current);
