@@ -68,7 +68,8 @@ static ROBLOX: Once = Once::new();
 /// resolves and caches `a.b.c` chains rooted at a global once per chunk,
 /// which would make `workspace.Part.Size` return a stale value after a
 /// script wrote to it, so the DOM-backed globals are mutable, which turns
-/// that caching off for them, as Roblox does. `pcall`/`xpcall` too: in a
+/// that caching off for them, as Roblox does, and for `shared`, which other
+/// scripts write to. `pcall`/`xpcall` too: in a
 /// safe environment a call to the imported builtin skips the global that
 /// hands scripts a binding error's message rather than its error object
 /// (`globals::install_error_strings`). `Vector3.new` is the vector
@@ -81,6 +82,7 @@ pub(crate) fn script_compiler() -> mlua::chunk::Compiler {
             "workspace",
             "Workspace",
             "script",
+            "shared",
             "pcall",
             "xpcall",
         ])
