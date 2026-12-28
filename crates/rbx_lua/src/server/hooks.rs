@@ -1159,7 +1159,7 @@ impl Hooks for ServerHooks {
                 ("Enabled", Value::Boolean(false)) | ("Disabled", Value::Boolean(true))
             );
             if disabled && ctx.database().is_subclass_of(class, "BaseScript") {
-                crate::engine::scheduler::disconnect_script(lua, referent);
+                crate::engine::scheduler::stop(lua, &[referent])?;
             }
             super::styles::wrote(&self.styles, ctx, referent, class, key);
             for (owner, name, args) in self.physics.property_written(referent, class, key) {
