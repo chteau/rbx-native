@@ -51,3 +51,18 @@ fn union_and_intersect_make_their_classes() {
     assert_eq!(lines.next(), Some("UnionOperation IntersectOperation"));
     assert!(lines.next().unwrap().starts_with("false"));
 }
+
+#[test]
+fn a_union_collides_and_renders_as_it_is_asked_to() {
+    let out = printed(&format!(
+        "{WALL_AND_DOOR}
+        local u = wall:UnionAsync({{door}}, Enum.CollisionFidelity.Box, Enum.RenderFidelity.Precise)
+        print(u.CollisionFidelity.Name, u.RenderFidelity.Name)
+        print(wall:UnionAsync({{door}}).CollisionFidelity.Name)
+        print(wall:UnionAsync({{door}}, 'Hull').CollisionFidelity.Name)"
+    ));
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        ["Box Precise", "Default", "Hull"]
+    );
+}

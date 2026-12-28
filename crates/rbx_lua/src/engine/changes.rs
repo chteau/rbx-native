@@ -12,7 +12,7 @@ use rbx_reflection::ReflectionDatabase;
 
 use super::engine;
 use super::events::{game_signal, instance_key, read_attributes, ATTRIBUTES};
-use super::signal;
+use super::{scheduler, signal};
 use crate::ctx::{AttachmentWrite, Ctx};
 use crate::plugin::api::Arg;
 
@@ -56,6 +56,23 @@ fn subtree(dom: &WeakDom, root: Ref) -> Vec<Ref> {
     out
 }
 
+/// The running scripts among `roots` and everything under them; none in a
+/// VM that runs no scripts (a plugin's, the command bar's).
+pub(crate) fn scripts_under(lua: &Lua, ctx: &Ctx, roots: &[Ref]) -> Vec<Ref> {
+    let engine = lua.app_data_ref::<std::rc::Rc<super::Engine>>();
+    let Some(engine) = engine else {
+        return Vec::new();
+    };
+    let scheduler = engine.scheduler.borrow();
+    if scheduler.started.is_empty() {
+        return Vec::new();
+    }
+    let dom = ctx.dom();
+    let mut under: Vec<Ref> = roots.iter().flat_map(|r| subtree(&dom, *r)).collect();
+    under.retain(|r| scheduler.started.contains(r));
+    under
+}
+
 /// One change being fired, with what [`signal::fire_at`] filters
 /// connections by.
 struct Firing<'a> {
@@ -94,6 +111,22 @@ impl Firing<'_> {
             });
             (moved, chain(&dom, old), chain(&dom, new))
         };
+        // A script that leaves the game stops before anything hears of it.
+        let running: Vec<Ref> = {
+            let engine = engine(self.lua);
+            let scheduler = engine.scheduler.borrow();
+            let started = &scheduler.started;
+            moved
+                .iter()
+                .copied()
+                .filter(|r| started.contains(r))
+                .collect()
+        };
+        if !running.is_empty() && self.in_place(&old_chain) && !self.in_place(&new_chain) {
+            let destroying = engine(self.lua).destroyed.borrow().contains(&referent);
+            let spared: &[Ref] = if destroying { &moved } else { &[] };
+            scheduler::stop_scripts(self.lua, &running, spared)?;
+        }
         let child = [Arg::Instance(referent)];
         let up = |chain: &[Ref], name: &str, parent: Option<Ref>, last: &str| -> Result<()> {
             let in_place = self.in_place(chain);
@@ -410,13 +443,23 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
                 }
             }
             Change::Removed(referent) => {
+                // Taken off first: its own `Destroying` handlers still run,
+                // but under `Deferred` (see `destroy`).
+                let running = engine.scheduler.borrow_mut().started.remove(referent);
+                if running && signal::deferred_signals(lua) {
+                    scheduler::stop_scripts(lua, &[*referent], &[])?;
+                }
                 if !engine.destroyed.borrow_mut().remove(referent) {
                     firing.emit(*referent, "Destroying", &[])?;
+                }
+                if running {
+                    scheduler::stop_scripts(lua, &[*referent], &[])?;
                 }
             }
             Change::Class(_) => {}
         }
     }
+    ctx.settle();
     // The script-write marks of changes skipped above go too.
     if let (Some(first), Some(last)) = (first, changes.len().checked_sub(1)) {
         ctx.take_script_write(first + last as u64);
@@ -434,9 +477,18 @@ pub(crate) fn fire_changes(lua: &Lua, changes: &[Change], first: Option<u64>) ->
 /// (the command bar's) has no listeners to tell. Then, as Roblox's
 /// `Destroy` does, every connection to an instance it removed is
 /// disconnected.
+///
+/// The scripts among them stop as `root` leaves the game. Their `Destroying`
+/// handlers still run, up to their first yield, and not at all under
+/// `Deferred`: whatever those left goes at the end.
 pub(crate) fn destroy(lua: &Lua, ctx: &Ctx, root: Ref) -> Result<()> {
     let mut gone = Vec::new();
-    let destroyed = destroy_tree(lua, ctx, root, &mut gone);
+    let outer = scheduler::set_stopped(lua, Vec::new());
+    let mut destroyed = destroy_tree(lua, ctx, root, &mut gone);
+    let stopped = scheduler::set_stopped(lua, outer);
+    if !stopped.is_empty() {
+        destroyed = destroyed.and(scheduler::stop_scripts(lua, &stopped, &[]));
+    }
     if let Some(engine) = lua.app_data_ref::<std::rc::Rc<super::Engine>>() {
         if !gone.is_empty() {
             let gone: std::collections::HashSet<Ref> = gone.into_iter().collect();
@@ -452,6 +504,11 @@ pub(crate) fn destroy(lua: &Lua, ctx: &Ctx, root: Ref) -> Result<()> {
 
 fn destroy_tree(lua: &Lua, ctx: &Ctx, root: Ref, gone: &mut Vec<Ref>) -> Result<()> {
     if ctx.dom().get(root).is_none() {
+        // Destroyed already: only what was parented under it since goes.
+        let since = ctx.dom().destroyed(root).map(|i| i.children().to_vec());
+        for child in since.unwrap_or_default() {
+            destroy_tree(lua, ctx, child, gone)?;
+        }
         return Ok(());
     }
     {

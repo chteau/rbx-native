@@ -240,7 +240,7 @@ impl Ctx {
         }
         let mut remains = self.remains.borrow_mut();
         remains.settle(dom);
-        dom.remove_keeping(root, |r| remains.held.contains(&r));
+        dom.remove_keeping(root, |r| remains.held.contains_key(&r));
     }
 
     /// A script now holds `referent` (its one userdata was made).
@@ -249,25 +249,43 @@ impl Ctx {
         if let Ok(mut dom) = self.dom.try_borrow_mut() {
             remains.settle(&mut dom);
         }
-        remains.held.insert(referent);
+        *remains.held.entry(referent).or_default() += 1;
     }
 
-    /// No script holds `referent` any more (its userdata was collected):
-    /// what it was, if it was destroyed, can go. The DOM may be borrowed
-    /// mid-collection; it goes at the next `hold` or `remove` then.
+    /// A userdata of `referent` was collected. Unless a newer one was made
+    /// since (the cache lets one go well before the collector finalizes
+    /// it), no script holds it any more: what it was, if it was destroyed,
+    /// can go. The DOM may be borrowed mid-collection; it goes at the next
+    /// `hold` or `remove` then.
     pub(crate) fn let_go(&self, referent: Ref) {
         if let Ok(mut remains) = self.remains.try_borrow_mut() {
+            if let Some(handles) = remains.held.get_mut(&referent) {
+                *handles -= 1;
+                if *handles > 0 {
+                    return;
+                }
+            }
             remains.held.remove(&referent);
             match self.dom.try_borrow_mut() {
-                Ok(mut dom) => dom.forget(referent),
+                Ok(mut dom) => remains.release(&mut dom, referent),
                 Err(_) => remains.unheld.push(referent),
             }
         }
     }
 
+    /// Lets go of what was removed since with nobody to say whether a
+    /// script holds it (see `WeakDom::remove_loose`).
+    pub(crate) fn settle(&self) {
+        if let (Ok(mut remains), Ok(mut dom)) =
+            (self.remains.try_borrow_mut(), self.dom.try_borrow_mut())
+        {
+            remains.settle(&mut dom);
+        }
+    }
+
     /// Every instance a script holds.
     pub(crate) fn held(&self) -> Vec<Ref> {
-        self.remains.borrow().held.iter().copied().collect()
+        self.remains.borrow().held.keys().copied().collect()
     }
 
     /// Notes the instances scripts hold in `dom` as it leaves their hands
@@ -277,7 +295,7 @@ impl Ctx {
         let mut remains = self.remains.borrow_mut();
         let seen = remains
             .held
-            .iter()
+            .keys()
             .filter_map(|&r| {
                 let instance = dom.shared(r)?;
                 let seen = Seen {
@@ -372,7 +390,9 @@ impl Ctx {
 /// what it still refers to.
 #[derive(Default)]
 pub(crate) struct Remains {
-    held: HashSet<Ref>,
+    /// With how many userdata each has: a dead one not finalized yet still
+    /// counts.
+    held: HashMap<Ref, u32>,
     /// Let go while the DOM was borrowed: still to forget.
     unheld: Vec<Ref>,
     /// See [`Ctx::note_held`].
@@ -388,10 +408,33 @@ struct Seen {
 
 impl Remains {
     fn settle(&mut self, dom: &mut WeakDom) {
-        for r in self.unheld.drain(..) {
-            if !self.held.contains(&r) {
-                dom.forget(r);
+        let unheld = std::mem::take(&mut self.unheld);
+        for r in unheld.into_iter().chain(dom.take_loose()) {
+            if !self.held.contains_key(&r) {
+                self.release(dom, r);
             }
+        }
+    }
+
+    /// Lets go of destroyed instance `r`, with what was parented under it
+    /// since; the instances there a script holds are parented to nil.
+    fn release(&self, dom: &mut WeakDom, r: Ref) {
+        let mut under = dom
+            .destroyed(r)
+            .map(|i| i.children().to_vec())
+            .unwrap_or_default();
+        dom.forget(r);
+        let mut unheld = Vec::new();
+        while let Some(r) = under.pop() {
+            if self.held.contains_key(&r) {
+                dom.unparent(r);
+            } else {
+                under.extend(dom.get(r).iter().flat_map(|i| i.children()));
+                unheld.push(r);
+            }
+        }
+        for r in unheld {
+            dom.remove(r);
         }
     }
 }

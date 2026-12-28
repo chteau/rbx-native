@@ -2,7 +2,7 @@
 //! become an operation and leave, or come back out of one.
 
 use rbx_csg::glam::{DMat3, DMat4, DVec3};
-use rbx_csg::solidmesh;
+use rbx_csg::{csgphs::Fidelity, solidmesh};
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -48,7 +48,17 @@ pub fn operate_in_place(
     }
     let solid = combine(dom, db, operation, base, others)?;
     let parent = dom.parent(base);
-    let made = build(dom, db, operation, Flavor::Part, base, others, solid, false);
+    let made = build(
+        dom,
+        db,
+        operation,
+        Flavor::Part,
+        base,
+        others,
+        solid,
+        false,
+        Fidelity::Default,
+    );
     let referent = made.first().ok_or("The operation made nothing")?.referent;
     dom.set_parent(referent, parent);
     for part in parts {

@@ -9,8 +9,12 @@ use super::*;
 /// `AccessoryWeld`, its handle as `Part0`) holds its two parts the same way
 /// with no `Transform`, whichever side is reached first. Where the renderer
 /// and scripts see the limbs and what they wear. Not logged: returns the
-/// parts it moved.
-pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
+/// parts it moved. `laid`, when given, gets where each part it places goes.
+pub fn lay_out(
+    dom: &mut WeakDom,
+    animations: &Animations,
+    mut laid: Option<&mut Vec<(Ref, CFrameData)>>,
+) -> Vec<Ref> {
     let mut models: Vec<Ref> = animations
         .rigs
         .keys()
@@ -37,6 +41,9 @@ pub fn lay_out(dom: &mut WeakDom, animations: &Animations) -> Vec<Ref> {
     for model in models {
         let joints = animations.joints.under(dom, model, true);
         work.lay_out(dom, &joints);
+        if let Some(laid) = &mut laid {
+            laid.extend_from_slice(&work.placed);
+        }
         for (part, frame) in work.placed.drain(..) {
             let Some(i) = dom.get_mut(part) else {
                 continue;

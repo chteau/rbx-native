@@ -176,7 +176,7 @@ fn unweld(dom: &mut WeakDom, db: &ReflectionDatabase, tool: Ref, character: Ref)
         })
         .collect();
     for grip in grips {
-        dom.remove(grip);
+        dom.remove_loose(grip);
     }
 }
 

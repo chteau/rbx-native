@@ -144,7 +144,7 @@ pub(crate) fn let_go(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref,
         .collect();
     for joint in stale {
         let rigid = dom.get(joint).is_some_and(|i| i.name() == RIGID);
-        dom.remove(joint);
+        dom.remove_loose(joint);
         if rigid {
             let _ = dom.set_property(handle, "CanCollide", Variant::Bool(true));
         }
@@ -201,7 +201,7 @@ pub(crate) fn hold(dom: &mut WeakDom, db: &ReflectionDatabase, accessory: Ref, a
         return;
     }
     for (joint, _) in own_joints(dom, db, accessory, handle) {
-        dom.remove(joint);
+        dom.remove_loose(joint);
     }
     let pair = children(dom, handle).iter().find_map(|&own| {
         let own_name = dom.get(own).filter(|i| i.class() == "Attachment")?.name();

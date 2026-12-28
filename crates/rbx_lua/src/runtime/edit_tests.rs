@@ -305,3 +305,77 @@ fn a_user_s_avatar_is_looked_up_and_built_in_edit() {
         ]
     );
 }
+
+/// The instance cache lets a handle go before the collector finalizes it, so
+/// a second handle can be made in between: the first one's end must not
+/// count as the last.
+#[test]
+fn a_handle_made_while_an_old_one_is_collected_still_holds() {
+    let printed = lines(
+        "local bad = 0 \
+         for round = 1, 300 do \
+             local names = {} \
+             for i = 1, 40 do Instance.new('Folder', workspace).Name = 'F' .. i end \
+             for i = 1, 40 do local junk = table.create(200, i) names[i] = workspace['F' .. i].Name end \
+             local held = {} \
+             for i = 1, 40 do local junk = table.create(200, i) held[i] = workspace['F' .. i] end \
+             for i = 1, 40 do local junk = table.create(200, i) held[i]:Destroy() end \
+             for i = 1, 40 do if not pcall(function() held[i].Name = 'x' end) then bad += 1 end end \
+         end print(bad)",
+    );
+    assert_eq!(printed, ["0"]);
+}
+
+#[test]
+fn a_destroyed_parent_takes_new_children() {
+    let printed = lines(
+        "local p = Instance.new('Part', workspace) p.Name = 'P' p:Destroy() \
+         local a = Instance.new('Folder') a.Name = 'A' a.Parent = p \
+         local b = Instance.new('Folder', p) b.Name = 'B' Instance.new('Model', a) \
+         print(a.Parent == p, b.Parent == p, #p:GetChildren(), #p:GetDescendants(), p.A == a) \
+         print(a:GetFullName(), a:IsDescendantOf(p), a:IsDescendantOf(game)) \
+         a.Parent = workspace print(#p:GetChildren(), workspace.A.Model.ClassName) \
+         p:Destroy() print(b.Parent, #p:GetChildren()) \
+         print(pcall(function() b.Parent = p end))",
+    );
+    assert_eq!(
+        printed,
+        [
+            "true true 2 3 true",
+            "P.A true false",
+            "1 Model",
+            "nil 0",
+            "false The Parent property of B is locked, current parent: NULL, new parent P",
+        ]
+    );
+}
+
+#[test]
+fn what_is_under_a_destroyed_parent_goes_with_it() {
+    let mut dom = WeakDom::new();
+    dom.new_instance("Workspace", "Workspace", None);
+    let mut runtime = Runtime::new(dom, ReflectionDatabase::embedded()).unwrap();
+    let count = |runtime: &Runtime| {
+        let dom = runtime.dom();
+        (0..dom.next_ref())
+            .filter(|&r| dom.get(rbx_dom::Ref::new(r)).is_some())
+            .count()
+    };
+    let before = count(&runtime);
+    runtime
+        .run(
+            "_G.p = Instance.new('Part', workspace) _G.p:Destroy() \
+             for i = 1, 10 do Instance.new('Folder', Instance.new('Folder', _G.p)) end \
+             _G.kept = Instance.new('Model', Instance.new('Folder', _G.p))",
+        )
+        .unwrap();
+    assert_eq!(count(&runtime), before + 22);
+    runtime.run("_G.p = nil").unwrap();
+    runtime.lua.gc_collect().unwrap();
+    runtime.lua.gc_collect().unwrap();
+    assert_eq!(count(&runtime), before + 1);
+    let printed = runtime
+        .run("print(_G.kept.Parent) _G.kept.Parent = workspace print(_G.kept.Parent)")
+        .unwrap();
+    assert_eq!(printed.lines(), ["nil", "Workspace"]);
+}

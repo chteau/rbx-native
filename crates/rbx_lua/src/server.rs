@@ -35,7 +35,6 @@ mod tests;
 mod tween;
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -382,8 +381,6 @@ pub struct ServerVm {
     output: Rc<RefCell<Output>>,
     host: Rc<ServerHost>,
     groups: Rc<RefCell<CollisionGroups>>,
-    /// Scripts already started, so a script is never run twice.
-    started: RefCell<BTreeSet<Ref>>,
     /// How much of the DOM's change log has had its events fired.
     fired: Rc<Cell<usize>>,
     client: Rc<Cell<bool>>,
@@ -514,7 +511,6 @@ impl ServerVm {
             output,
             host,
             groups,
-            started: RefCell::default(),
             fired,
             client,
             remotes,
@@ -1046,17 +1042,15 @@ impl ServerVm {
     /// A disabled script: its threads stop, its connections are dropped,
     /// and enabling it again starts it afresh.
     pub fn stop_script(&self, script: Ref) -> Result<(), LuaError> {
-        if !self.started.borrow_mut().remove(&script) {
-            return Ok(());
-        }
-        scheduler::stop_script(&self.lua, script)
+        scheduler::stop_scripts(&self.lua, &[script], &[])
     }
 
     pub fn start_script(&self, script: Ref) -> Result<(), LuaError> {
-        if !self.started.borrow_mut().insert(script) {
+        let engine = engine(&self.lua);
+        if !engine.scheduler.borrow_mut().started.insert(script) {
             return Ok(());
         }
-        let ctx = engine(&self.lua).ctx.clone();
+        let ctx = engine.ctx.clone();
         let (source, name) = {
             let dom = ctx.dom();
             let Some(instance) = dom.get(script) else {
@@ -1084,9 +1078,8 @@ impl ServerVm {
             Ok(chunk) => {
                 let main = self.lua.create_thread(chunk.clone())?;
                 crate::leaks::thread_started(&self.lua, &main, &chunk);
-                let engine = engine(&self.lua);
                 let mut scheduler = engine.scheduler.borrow_mut();
-                scheduler.owners.push((main.clone(), script));
+                scheduler.threads.file(&main, Some(script), true);
                 scheduler.deferred.push_back((main, MultiValue::new()));
             }
             // Roblox reports a script that does not compile and moves on.

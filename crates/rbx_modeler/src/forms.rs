@@ -32,7 +32,7 @@ pub(crate) fn hull(points: &[[f64; 3]]) -> Result<Shell, String> {
         }
     }
     let mut rings = Vec::new();
-    for (_, of) in groups {
+    for of in groups.into_iter().flat_map(|(_, of)| side_by_side(of)) {
         // Every edge first: round a corner of three triangles or more, two
         // leave it at once until their other ways are known.
         let edges = |[a, b, c]: [u32; 3]| [(a, b), (b, c), (c, a)];
@@ -52,6 +52,27 @@ pub(crate) fn hull(points: &[[f64; 3]]) -> Result<Shell, String> {
         rings.push(ring);
     }
     Ok((hull.points, rings))
+}
+
+/// The triangles of one plane, those that share an edge together. Two that
+/// only meet at a corner are two sides: a corner has one way out of it, so
+/// one outline round both could lose a triangle and leave the solid open.
+fn side_by_side(mut left: Vec<[u32; 3]>) -> Vec<Vec<[u32; 3]>> {
+    let mut sides = Vec::new();
+    while let Some(first) = left.pop() {
+        let mut side = vec![first];
+        let mut at = 0;
+        while let Some(&of) = side.get(at) {
+            let (next, rest) = left
+                .into_iter()
+                .partition(|t| t.iter().filter(|p| of.contains(p)).count() == 2);
+            side.extend::<Vec<_>>(next);
+            left = rest;
+            at += 1;
+        }
+        sides.push(side);
+    }
+    sides
 }
 
 /// A skin through cross-sections, each `[x, y, z, wide, tall]` and maybe a

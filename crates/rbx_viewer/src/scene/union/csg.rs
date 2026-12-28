@@ -112,7 +112,7 @@ fn evaluate_node(node: &Node, cache: &mut Vec<(ShapeKind, MeshData)>) -> Result<
             Ok(Solid::from_mesh(&cache[slot].1, leaf.model()).painted(color))
         }
         Node::Operation { children, .. } => {
-            let mut positive: Option<Solid> = None;
+            let mut positives = Vec::new();
             let mut negatives = Vec::new();
             for child in children {
                 let solid = evaluate_node(child, cache)?;
@@ -122,15 +122,13 @@ fn evaluate_node(node: &Node, cache: &mut Vec<(ShapeKind, MeshData)>) -> Result<
                 if child.is_negate() {
                     negatives.push(solid);
                 } else {
-                    positive = Some(match positive {
-                        Some(so_far) => so_far.union(solid)?,
-                        None => solid,
-                    });
+                    positives.push(solid);
                 }
             }
-            let Some(mut result) = positive else {
+            if positives.is_empty() {
                 return Ok(Solid::default());
-            };
+            }
+            let mut result = Solid::union_all(positives)?;
             for negative in negatives {
                 result = result.subtract(negative)?;
             }
