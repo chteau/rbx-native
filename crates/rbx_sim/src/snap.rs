@@ -80,6 +80,26 @@ pub(crate) fn pull(
     order.into_iter().map(|part| (part, moved[&part])).collect()
 }
 
+/// `part` and what holds to it by the joints as they are now, those in
+/// `rejoined` changed since `world` was built.
+pub(crate) fn held_with(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    world: &World,
+    part: Ref,
+    rejoined: Vec<Ref>,
+) -> Vec<Ref> {
+    let links = Links::new(dom, db, world, rejoined);
+    let mut parts = vec![part];
+    let mut seen: HashSet<Ref> = parts.iter().copied().collect();
+    let mut i = 0;
+    while i < parts.len() {
+        parts.extend((links.on(parts[i]).map(|(_, next)| next)).filter(|&next| seen.insert(next)));
+        i += 1;
+    }
+    parts
+}
+
 /// Where parts stand, those already pulled where they were pulled to.
 struct Frames<'a> {
     dom: &'a WeakDom,

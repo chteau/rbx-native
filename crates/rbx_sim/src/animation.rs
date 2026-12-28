@@ -1034,12 +1034,15 @@ mod joint_tests {
             }
             animations.scripted.insert(joint);
         }
-        let mut moved = lay_out(&mut dom, &animations);
+        let mut moved = lay_out(&mut dom, &animations, None);
         moved.sort_unstable();
         assert_eq!(moved, [arm, hand]);
         let held = |r: Ref| dom.get(r).unwrap().properties()["CFrame"].clone();
         assert_eq!((held(arm), held(hand)), (at(2.75), at(4.5)));
-        assert!(lay_out(&mut dom, &animations).is_empty(), "already there");
+        assert!(
+            lay_out(&mut dom, &animations, None).is_empty(),
+            "already there"
+        );
     }
 }
 

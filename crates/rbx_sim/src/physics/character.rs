@@ -203,17 +203,20 @@ impl World {
     /// Roblox's rays pass through those (HumanoidOwnParts `torso`: an upper
     /// torso on its own joint around the root), while its colliding legs
     /// below the root are floor to them (`legs`: the character climbs).
+    /// Nor one its root passes through (a `NoCollisionConstraint`), as with
+    /// [`Self::root_groups`].
     fn sees<'a>(
         &'a self,
+        root: Ref,
         own: &'a HashSet<Ref>,
         origin: Vector,
     ) -> impl Fn(ColliderHandle, &Collider) -> bool + 'a {
+        let through = self.apart.others_of(root);
         move |handle, collider| {
-            !(self
-                .by_collider
-                .get(&handle)
-                .is_some_and(|p| own.contains(p))
+            let part = self.by_collider.get(&handle);
+            !(part.is_some_and(|p| own.contains(p))
                 && collider.shape().contains_point(collider.position(), origin))
+                && !part.is_some_and(|p| through.contains(p))
         }
     }
 
@@ -250,7 +253,7 @@ impl World {
             half[1] * FOOTPRINT,
         ));
         let pose = Pose::from_parts(at.translation, Rotation::from_rotation_y(yaw));
-        let others = self.sees(own, at.translation);
+        let others = self.sees(root, own, at.translation);
         let filter = QueryFilter::default()
             .exclude_rigid_body(body)
             .exclude_sensors()
@@ -313,7 +316,7 @@ impl World {
         let body = self.assemblies[placed.assembly].body;
         let at = self.part_pose(root)?;
         let look = Vector::new(-yaw.sin(), 0.0, -yaw.cos());
-        let others = self.sees(own, at.translation);
+        let others = self.sees(root, own, at.translation);
         let filter = QueryFilter::default()
             .exclude_rigid_body(body)
             .exclude_sensors()
