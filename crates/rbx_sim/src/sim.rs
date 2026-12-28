@@ -2485,6 +2485,8 @@ impl Simulation {
         let removed = std::mem::take(&mut self.removed);
         let refit = std::mem::take(&mut self.refit);
         let mut rejoined = std::mem::take(&mut self.rejoined);
+        self.world.forget_welds(&rejoined);
+        self.world.forget_welds(&removed);
         let mut rig = std::mem::take(&mut self.rerig);
         let groups = self.vm.collision_groups();
         let groups = groups.borrow();
@@ -2928,6 +2930,12 @@ impl Simulation {
                         self.bring_along();
                     }
                     self.world.set_anchored(referent, anchored);
+                    if anchored {
+                        self.world
+                            .measure_welds(&self.dom.borrow(), referent, false);
+                    } else {
+                        self.let_go(referent, after);
+                    }
                 }
             } else {
                 self.rejoined.push(referent);
@@ -2964,6 +2972,9 @@ impl Simulation {
                     };
                     if alone {
                         self.world.place_alone(referent, &cf);
+                        if !self.shared.borrow().tools.remote {
+                            self.world.measure_welds(&self.dom.borrow(), referent, true);
+                        }
                     } else if !self.world.stands_at(referent, &cf) {
                         if self.follows(referent) {
                             return;
@@ -3024,6 +3035,59 @@ impl Simulation {
         self.parted.extend(along.iter().copied());
         self.carry(along);
         true
+    }
+
+    /// `part` was let go: what holds it to an anchored part that moved away
+    /// puts it back at once. `after` is what changed since.
+    fn let_go(&mut self, part: Ref, after: &[Change]) {
+        // The server's frame brings every part it moved.
+        if self.shared.borrow().tools.remote {
+            return;
+        }
+        let back = {
+            let dom = self.dom.borrow();
+            let posed = || crate::animation::posed_models(&dom, &self.shared.borrow().animations);
+            snap::let_go(&dom, &self.world, part, posed)
+        };
+        let joints = self.world.joints_of(part);
+        self.world.forget_welds(&joints);
+        let Some(snap::LetGo { to, offset, with }) = back else {
+            return;
+        };
+        // Physics is where it was at this change, the DOM where the last
+        // one left it.
+        let (Some(was), Some(stays)) = (self.world.stands(part), self.world.stands(to)) else {
+            return;
+        };
+        let by = stays * offset * was.inverse();
+        for &other in &with {
+            if let Some(at) = self.world.stands(other) {
+                (self.world).place_alone(other, &crate::physics::cframe_of(&(by * at)));
+            }
+        }
+        let moves = |part: Ref| {
+            (after.iter()).any(|change| {
+                matches!(change, Change::Property { referent, name } if *referent == part && name == "CFrame")
+            })
+        };
+        if moves(part) && !moves(to) {
+            return; // and takes the other along from there
+        }
+        let at: Vec<_> = {
+            let dom = self.dom.borrow();
+            let read = |part| {
+                let at = crate::humanoid::cframe(&dom, self.db, part)?;
+                Some(crate::physics::pose_of(&at))
+            };
+            let (Some(was), Some(stays)) = (read(part), read(to)) else {
+                return;
+            };
+            let by = stays * offset * was.inverse();
+            (with.iter())
+                .filter_map(|&other| Some((other, crate::physics::cframe_of(&(by * read(other)?)))))
+                .collect()
+        };
+        self.carry(at);
     }
 
     /// Where the parts go that hold to `part` by joints the world has yet to

@@ -124,13 +124,14 @@ for _, held in { true, false } do
 			move(how)
 			task.wait()
 			local moved = off(parts, offs, to)
-			for _, p in parts do p.Anchored = false end
+			for i = #parts, 1, -1 do parts[i].Anchored = false end
 			Run.PostSimulation:Wait()
 			local freed = off(parts, offs, to)
 			task.wait(0.1)
 			local line = `{held} {change} {how}: {moved}`
-			if moved ~= freed or freed ~= off(parts, offs, to) then line ..= ` then {freed}, {off(parts, offs, to)}` end
-			-- anchored parts stay where they are when the root moves alone
+			if freed ~= "together" or off(parts, offs, to) ~= "together" then line ..= ` then {freed}, {off(parts, offs, to)}` end
+			-- anchored parts stay where they are when the root moves alone,
+			-- and their welds take them back once they're let go
 			local stays = how ~= "PivotTo" and (change == "hold" or held and (change == "nothing" or string.find(change, "weld") ~= nil))
 			local expected = "together"
 			if stays then expected = "Hood 50.0 Seat 50.0 Left 50.0 Right 50.0 " end
@@ -143,6 +144,61 @@ end
         "",
     );
     assert!(lines.is_empty(), "{lines:#?}");
+}
+
+/// Where a part welded 3 studs above another is to it, a step after each,
+/// as Studio has it for every kind of weld: one let go is back where its
+/// weld holds it, however far apart they were moved while anchored.
+#[test]
+fn a_part_let_go_is_back_on_its_weld() {
+    let lines = play(
+        r#"
+workspace.Gravity = 0
+local function rig(class, held)
+	lane += 60
+	local a, b = Instance.new("Part"), Instance.new("Part")
+	a.Size, a.CFrame, a.Anchored, a.Parent = Vector3.new(6, 2, 12), CFrame.new(0, 300, lane), true, workspace
+	b.CFrame, b.Anchored, b.Parent = CFrame.new(0, 303, lane), held, workspace
+	local w = Instance.new(class)
+	if class ~= "WeldConstraint" then w.C0 = CFrame.new(0, 3, 0) end
+	w.Part0, w.Part1, w.Parent = a, b, a
+	task.wait(0.1)
+	return a, b
+end
+for _, class in { "WeldConstraint", "Weld", "Motor6D" } do
+	local function at(a, b)
+		Run.PostSimulation:Wait()
+		task.wait()
+		local v = a.CFrame:PointToObjectSpace(b.Position)
+		return string.format("%.0f,%.0f,%.0f at %.0f", v.X, v.Y, v.Z, a.Position.X)
+	end
+	local by = Vector3.new(50, 0, 0)
+	local a, b = rig(class, true)
+	b.Anchored = false
+	a.CFrame += by
+	local freed = at(a, b)
+	a, b = rig(class, true)
+	a.CFrame += by
+	local held = at(a, b)
+	b.Anchored = false
+	local back = at(a, b)
+	a.CFrame += by
+	local after = at(a, b)
+	a, b = rig(class, true)
+	a.CFrame += by
+	b.Anchored = false
+	a.CFrame += by
+	local between = at(a, b)
+	a, b = rig(class, false)
+	a.CFrame += by
+	print(class, freed, held, back, after, between, at(a, b))
+end
+"#,
+        "",
+    );
+    let at = "0,3,0 at 50 -50,3,0 at 50 0,3,0 at 50 0,3,0 at 100 0,3,0 at 100 0,3,0 at 50";
+    let want = ["WeldConstraint", "Weld", "Motor6D"].map(|class| format!("{class} {at}"));
+    assert_eq!(lines, want);
 }
 
 /// The server moves a `SeatWeld` while the player's own script holds the
