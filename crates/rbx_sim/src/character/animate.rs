@@ -123,6 +123,18 @@ pub fn r15_animation(state: &str) -> Option<u64> {
         .map(|(_, id, _)| *id)
 }
 
+/// What a stock `Animate` animation is for: its state (`idle`, `walk`, ...)
+/// and whether it moves an R15 rig rather than an R6 one. `None` for an id
+/// neither script plays.
+pub fn stock_animation(id: u64) -> Option<(&'static str, bool)> {
+    let of = |rows: &'static [State], r15| {
+        rows.iter()
+            .find(|(_, entries)| entries.iter().any(|(_, theirs, _)| *theirs == id))
+            .map(|(state, _)| (*state, r15))
+    };
+    of(R15, true).or_else(|| of(R6, false))
+}
+
 /// Every animation the stock `Animate` scripts (R15 and R6) play.
 pub fn animation_ids() -> impl Iterator<Item = u64> {
     R15.iter()

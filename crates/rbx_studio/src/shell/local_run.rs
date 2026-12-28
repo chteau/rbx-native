@@ -57,10 +57,11 @@ use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
 use crate::workspace_view::core_gui::loading::Card;
 use crate::workspace_view::core_gui::CoreAction;
-pub(super) use frame::mirror_shown;
 use frame::{Frame, Step, View, ViewAsk};
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
+pub(super) use rbx_sim::shown::mirror_shown;
+use rbx_sim::shown::{dedupe, hidden};
 pub(crate) use worker::Status;
 use worker::{Slot, Worker};
 
@@ -721,12 +722,6 @@ fn mirror(from: &WeakDom, into: &mut WeakDom, changes: &[Change]) {
     }
 }
 
-/// Whether `referent` is parentless (an engine-made `InputObject`, a
-/// script's `Instance.new`) or under something that is.
-fn hidden(from: &WeakDom, referent: Ref) -> bool {
-    from.parent(referent).is_none() || !from.in_tree(referent)
-}
-
 /// Inserts `root` and everything under it that `into` lacks, parents as in
 /// `from`.
 fn copy_subtree(from: &WeakDom, into: &mut WeakDom, root: Ref) {
@@ -857,18 +852,6 @@ pub(super) fn changes_between(from: &WeakDom, to: &WeakDom) -> Vec<Change> {
         }
     }
     changes
-}
-
-/// `changes` without a repeated write to the same property.
-fn dedupe(changes: Vec<Change>) -> Vec<Change> {
-    let mut seen: HashSet<(Ref, String)> = HashSet::new();
-    changes
-        .into_iter()
-        .filter(|change| match change {
-            Change::Property { referent, name } => seen.insert((*referent, name.clone())),
-            _ => true,
-        })
-        .collect()
 }
 
 /// What each side of the run printed, as game rows like real Play's:
