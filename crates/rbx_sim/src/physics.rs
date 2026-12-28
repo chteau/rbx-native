@@ -161,6 +161,13 @@ struct Assembly {
     volume: Real,
 }
 
+impl Assembly {
+    /// Anchored, or about to be (see [`World::set_anchored`]).
+    fn held(&self) -> bool {
+        self.anchored || self.holder.is_some()
+    }
+}
+
 /// What scripts can ask of physics between steps (`Physics` for the VM):
 /// masses as of the last build, impulses for the next step.
 #[derive(Default)]
@@ -1127,6 +1134,9 @@ pub struct World {
     /// Parts moved since the last step and where to, their loose assembly
     /// with them: the DOM doesn't say so of its other parts until then.
     moved_loose: Vec<(Ref, CFrameData)>,
+    /// Assemblies with a part anchored or let go since they were built, that
+    /// have yet to look for their holder again.
+    reheld: HashSet<usize>,
     posed: posed::Posed,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
@@ -1210,6 +1220,7 @@ impl World {
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
             moved_loose: Vec::new(),
+            reheld: HashSet::default(),
             posed: posed::Posed::default(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
@@ -2201,6 +2212,7 @@ impl World {
             return Vec::new();
         };
         let (index, offset, anchored) = (placed.assembly, placed.offset, placed.anchored);
+        self.rehold(index);
         let (handle, holder) = {
             let assembly = &self.assemblies[index];
             (assembly.body, assembly.holder)
@@ -2226,7 +2238,7 @@ impl World {
             self.note_moved_anchored(handle);
         }
         let assembly = &self.assemblies[index];
-        if !assembly.anchored || assembly.parts.len() < 2 {
+        if !assembly.held() || assembly.parts.len() < 2 {
             return Vec::new();
         }
         let mut carried = Vec::new();
@@ -2250,7 +2262,39 @@ impl World {
     /// A script or the server moved `part` to `to`: what holds to it went
     /// along, see [`World::took_along`].
     pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
-        self.moved_loose.push((part, to));
+        let held = (self.parts.get(&part)).is_some_and(|p| self.assemblies[p.assembly].held());
+        if !held {
+            self.moved_loose.push((part, to));
+        }
+    }
+
+    /// `part` was anchored or let go. Its assembly is only built again with
+    /// the next step, but what a script moves until then goes by it: a part
+    /// let go follows, an anchored one stays.
+    pub fn set_anchored(&mut self, part: Ref, anchored: bool) {
+        let Some(placed) = self.parts.get_mut(&part) else {
+            return;
+        };
+        placed.anchored = anchored;
+        self.reheld.insert(placed.assembly);
+    }
+
+    /// Finds assembly `index`'s holder again if a part of it was anchored or
+    /// let go.
+    fn rehold(&mut self, index: usize) {
+        if self.reheld.is_empty() || !self.reheld.remove(&index) {
+            return;
+        }
+        let mut parts = self.assemblies[index].parts.iter().copied();
+        let holder = parts.find(|p| self.parts.get(p).is_some_and(|p| p.anchored));
+        self.assemblies[index].holder = holder;
+    }
+
+    /// Where `part` is shown.
+    pub(crate) fn stands(&self, part: Ref) -> Option<Pose> {
+        let placed = self.parts.get(&part)?;
+        let body = self.bodies.get(self.assemblies[placed.assembly].body)?;
+        Some(*body.position() * self.shown(part, placed))
     }
 
     /// Where the parts belong of loose assemblies moved since the last step,
