@@ -917,14 +917,12 @@ fn steadied(
 
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        (!self.7.passes(context.collider1, context.collider2)
-            && !self.3.ignores(context)
-            && self.wanted(context))
-        .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
+        (self.wanted(context) && !self.7.passes(context) && !self.3.ignores(context))
+            .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 
     fn filter_intersection_pair(&self, context: &PairFilterContext) -> bool {
-        !self.7.passes(context.collider1, context.collider2) && self.wanted(context)
+        self.wanted(context)
     }
 
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
@@ -2246,14 +2244,14 @@ impl World {
 
     /// A script or the server moves `part` to `to`, noted before
     /// [`World::teleport`] does it: what holds to it goes along, see
-    /// [`World::took_along`].
-    pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
+    /// [`World::took_along`]. Answers where its body was.
+    pub fn note_moved(&mut self, part: Ref, to: CFrameData) -> Option<Pose> {
         let body = (self.parts.get(&part))
             .and_then(|placed| self.bodies.get(self.assemblies[placed.assembly].body));
-        if let Some(was) = body.map(|body| *body.position()) {
-            self.moved_loose.push((part, to, was));
-            self.written.insert(part);
-        }
+        let was = *body?.position();
+        self.moved_loose.push((part, to, was));
+        self.written.insert(part);
+        Some(was)
     }
 
     /// Where the parts belong of loose assemblies moved since the last step,
@@ -2288,23 +2286,54 @@ impl World {
                 let Some(placed) = self.parts.get(other) else {
                     continue;
                 };
-                // A remote body stands where the last part its owner sent
-                // puts it, not where the DOM has all of them.
-                let posed = (dom.get(*other))
-                    .filter(|_| !assembly.remote && !written.contains(other))
-                    .and_then(|i| match i.properties().get("CFrame") {
-                        Some(Variant::CFrame(at)) => Some(at),
-                        _ => None,
-                    })
-                    .filter(|at| !same_place(at, &cframe_of(&(was * placed.offset))));
-                let to = match posed {
-                    Some(at) => pose * was.inverse() * pose_of(at),
-                    None => pose * placed.offset,
+                let posed = match written.contains(other) {
+                    true => None,
+                    false => self.posed(dom, *other, &was),
                 };
+                let to = pose * posed.unwrap_or(placed.offset);
                 along.push((*other, cframe_of(&to)));
             }
         }
         along
+    }
+
+    /// How `part` stands to its body, which was at `was`, where `dom` shows
+    /// it: `None` where the body has it.
+    fn posed(&self, dom: &WeakDom, part: Ref, was: &Pose) -> Option<Pose> {
+        let placed = self.parts.get(&part)?;
+        // A remote body stands where the last part its owner sent puts it,
+        // not where the DOM has all of them.
+        if self.assemblies[placed.assembly].remote {
+            return None;
+        }
+        match dom.get(part)?.properties().get("CFrame") {
+            Some(Variant::CFrame(at)) if !same_place(at, &cframe_of(&(*was * placed.offset))) => {
+                Some(was.inverse() * pose_of(at))
+            }
+            _ => None,
+        }
+    }
+
+    /// Of the parts `carried` along by an anchored body that was at `was`,
+    /// those a joint poses: put where they go from where `dom` shows them,
+    /// and answered. Not one the script `placed` itself.
+    pub(crate) fn keep_posed(
+        &self,
+        dom: &WeakDom,
+        was: &Pose,
+        carried: &mut [(Ref, CFrameData)],
+        placed: impl Fn(Ref) -> bool,
+    ) -> Vec<(Ref, CFrameData)> {
+        let mut kept = Vec::new();
+        for (part, to) in carried {
+            let Some(posed) = self.posed(dom, *part, was).filter(|_| !placed(*part)) else {
+                continue;
+            };
+            let offset = self.parts[part].offset;
+            *to = cframe_of(&(pose_of(to) * offset.inverse() * posed));
+            kept.push((*part, *to));
+        }
+        kept
     }
 
     /// Has the pair filter look at `handle`'s colliders' new contacts this
@@ -2517,10 +2546,6 @@ impl World {
             return Vector::ZERO;
         };
         let velocity = rigid.linvel();
-        let through = apart::Through {
-            apart: &self.apart,
-            by_collider: &self.by_collider,
-        };
         let mut out = Vector::ZERO;
         for &handle in rigid.colliders() {
             let Some(collider) = self.colliders.get(handle) else {
@@ -2537,7 +2562,9 @@ impl World {
                 };
                 if other.parent() == Some(body)
                     || other.is_sensor()
-                    || through.passes(pair.collider1, pair.collider2)
+                    || (self.apart)
+                        .pair(&self.by_collider, pair.collider1, pair.collider2)
+                        .is_some()
                 {
                     continue;
                 }
@@ -3031,6 +3058,7 @@ impl World {
             .flat_map(|(_, joint)| [joint.body1(), joint.body2()])
             .collect();
         let mut before = Vec::new();
+        let entered = Mutex::default();
         for substep in 0..steps {
             for &(handle, rate, _) in &kicked {
                 if substep % rate == 0 {
@@ -3068,6 +3096,7 @@ impl World {
                 apart::Through {
                     apart: &self.apart,
                     by_collider: &self.by_collider,
+                    entered: &entered,
                 },
             );
             self.turns.run(|| {
@@ -3106,7 +3135,7 @@ impl World {
             .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default();
         events.extend(self.parted_ghosts());
-        events
+        let mut touches: Vec<Touch> = events
             .into_iter()
             .filter_map(|event| {
                 let (c1, c2, began) = match event {
@@ -3121,12 +3150,15 @@ impl World {
                 } else {
                     (b, a)
                 };
-                let terrain = self.shared.borrow().terrain.referent;
-                let touchable =
-                    |r: Ref| Some(r) == terrain || self.parts.get(&r).is_some_and(|p| p.can_touch);
-                (touchable(a) && touchable(b)).then_some(Touch { a, b, began })
+                Some(Touch { a, b, began })
             })
-            .collect()
+            .collect();
+        self.touch_apart(entered.into_inner().unwrap_or_default(), &mut touches);
+        let terrain = self.shared.borrow().terrain.referent;
+        let touchable =
+            |r: Ref| Some(r) == terrain || self.parts.get(&r).is_some_and(|p| p.can_touch);
+        touches.retain(|t| touchable(t.a) && touchable(t.b));
+        touches
     }
 
     /// Writes every moving part's `CFrame` and its assembly's velocities

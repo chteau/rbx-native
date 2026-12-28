@@ -81,32 +81,18 @@ fn a_block_at_rest_falls_and_collisions_come_back() {
         let lines = run(&format!(
             r#"
 local low, up = part(Vector3.new(0, 40, 0), true), part(Vector3.new(0, 43, 0), false)
-local began, ended = 0, 0
-up.Touched:Connect(function() began += 1 end)
-up.TouchEnded:Connect(function() ended += 1 end)
 task.wait(3)
 print("rests", up.Position.Y > 42.9)
-local touches = began
 local nc = apart(low, up)
 task.wait(0.05)
-print("let go", began == touches, ended)
 local deep = up.Position.Y
 print("falls", deep < 42.95 and deep > 42)
 {back}
 task.wait(1)
-print("back", math.abs(up.Position.Y - 43) < 0.1, began > touches)
+print("back", math.abs(up.Position.Y - 43) < 0.1)
 "#
         ));
-        assert_eq!(
-            lines,
-            [
-                "rests true",
-                "let go true 1",
-                "falls true",
-                "back true true"
-            ],
-            "{back}"
-        );
+        assert_eq!(lines, ["rests true", "falls true", "back true"], "{back}");
     }
 }
 
@@ -156,4 +142,103 @@ task.wait(1)
 print("again", math.abs(root.Position.Y - stands) < 0.1)
 "#);
     assert_eq!(lines, ["stands true", "fell true true", "again true"]);
+}
+
+/// Falling through is one touch, whether the parts are solid or not. A
+/// touch that was going on when the constraint came ends at once and isn't
+/// followed by another on the way through (Studio).
+#[test]
+fn passing_through_is_one_touch() {
+    let lines = run(r#"
+local function count(p, other)
+	local seen = { began = 0, ended = 0 }
+	p.Touched:Connect(function(hit)
+		if hit == other then seen.began += 1 seen.at = p.Position.Y end
+	end)
+	p.TouchEnded:Connect(function(hit)
+		if hit == other then seen.ended += 1 seen.left = p.Position.Y end
+	end)
+	return seen
+end
+for i, solid in { true, false } do
+	local low, up = part(Vector3.new(i * 10, 40, 0), true), part(Vector3.new(i * 10, 46, 0), false)
+	low.CanCollide, up.CanCollide = solid, solid
+	apart(low, up)
+	local seen = count(up, low)
+	task.wait(1)
+	print(solid, seen.began, seen.ended, seen.at <= 43 and seen.at > 41, seen.left < 37 and seen.left > 33)
+end
+local low, up = part(Vector3.new(0, 40, 0), true), part(Vector3.new(0, 43, 0), false)
+local seen = count(up, low)
+task.wait(2)
+local before = seen.began
+apart(low, up)
+task.wait(0.1)
+print("resting", before, seen.ended, up.Position.Y > 40)
+task.wait(1)
+print("sunk", seen.began - before, seen.ended, up.Position.Y < 37)
+up.CFrame, up.AssemblyLinearVelocity = CFrame.new(0, 46, 0), Vector3.zero
+task.wait(1)
+print("again", seen.began - before, seen.ended)
+"#);
+    assert_eq!(
+        lines,
+        [
+            "true 1 1 true true",
+            "false 1 1 true true",
+            "resting 1 1 true",
+            "sunk 0 1 true",
+            "again 1 2"
+        ]
+    );
+}
+
+/// Blocks inside each other when the constraint goes: the loose one is put
+/// on top within a tenth of a second and stays there, not thrown (Studio).
+#[test]
+fn overlapping_blocks_are_put_apart_without_a_launch() {
+    let lines = run(r#"
+for i, offset in { 0.3, 1 } do
+	local low, up = part(Vector3.new(i * 10, 40, 0), true), part(Vector3.new(i * 10 + offset, 43, 0), false)
+	local nc = apart(low, up)
+	repeat task.wait() until up.Position.Y < 42.3
+	up.AssemblyLinearVelocity = Vector3.zero
+	nc:Destroy()
+	task.wait(0.1)
+	local put, high = up.Position.Y, 0
+	for _ = 1, 60 do task.wait() high = math.max(high, up.Position.Y) end
+	print(offset, put, high, up.Position.Y, up.AssemblyLinearVelocity.Magnitude)
+end
+"#);
+    assert_eq!(lines.len(), 2);
+    for line in &lines {
+        let at: Vec<f64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+        let (put, high, rests, speed) = (at[1], at[2], at[3], at[4]);
+        assert!((put - 43.0).abs() < 0.1 && high < 43.1, "{line}");
+        assert!(rests > 42.9 && speed < 0.1, "{line}");
+    }
+}
+
+/// A humanoid stands on what its root collides with: kept apart from the
+/// slab by its root alone, it sinks until its torso lies on it (Studio).
+#[test]
+fn a_character_sinks_to_its_torso_when_only_its_root_passes() {
+    let lines = run(r#"
+local slab = part(Vector3.new(0, 40, 0), true, Vector3.new(20, 2, 20))
+local model = Instance.new("Model")
+local root = part(Vector3.new(0, 44, 0), false, Vector3.new(2, 2, 1))
+root.Name, root.Parent, model.PrimaryPart = "HumanoidRootPart", model, root
+local torso = part(Vector3.new(0, 44, 0), false, Vector3.new(2, 2, 1))
+torso.Name, torso.Parent = "Torso", model
+local weld = Instance.new("WeldConstraint") weld.Part0, weld.Part1, weld.Parent = root, torso, root
+local humanoid = Instance.new("Humanoid")
+humanoid.RequiresNeck, humanoid.HipHeight, humanoid.Parent = false, 2, model
+model.Parent = workspace
+task.wait(1)
+print("stands", root.Position.Y > 42.5)
+apart(slab, root)
+task.wait(1.5)
+print("lies", root.Position.Y < 42.2, root.Position.Y > 41.3)
+"#);
+    assert_eq!(lines, ["stands true", "lies true true"]);
 }

@@ -1,9 +1,9 @@
 //! `NoCollisionConstraint`: two parts that pass through each other.
 //!
-//! In Studio a block falls through the other part. Whether `Touched` fires
-//! between the two isn't in Roblox's docs: here they don't touch, as the
-//! parts of a socket or a hinge don't, and a touch going on when the
-//! constraint comes ends.
+//! As in Studio, the two still touch, like a part that doesn't collide:
+//! `Touched` once as they overlap and `TouchEnded` once they are apart. Two
+//! that rest on each other when the constraint comes end their touch there
+//! and then, and start no other before they have been apart.
 
 use super::*;
 
@@ -14,6 +14,16 @@ pub(super) struct Apart {
     pairs: HashMap<Ref, (Ref, Ref)>,
     /// Each part's others, once per constraint.
     others: HashMap<Ref, Vec<Ref>>,
+    /// The pairs inside each other, the older part first, and whether their
+    /// `Touched` fired. The solver leaves them out, so it can't say.
+    crossing: HashMap<(Ref, Ref), bool>,
+}
+
+fn ordered(a: Ref, b: Ref) -> (Ref, Ref) {
+    match a.value() <= b.value() {
+        true => (a, b),
+        false => (b, a),
+    }
 }
 
 impl Apart {
@@ -26,11 +36,27 @@ impl Apart {
         self.others.get(&part).map_or(&[], Vec::as_slice)
     }
 
+    /// The parts of two colliders when they pass through each other, the
+    /// older first.
+    pub(super) fn pair(
+        &self,
+        by_collider: &HashMap<ColliderHandle, Ref>,
+        a: ColliderHandle,
+        b: ColliderHandle,
+    ) -> Option<(Ref, Ref)> {
+        if self.others.is_empty() {
+            return None;
+        }
+        let (a, b) = (*by_collider.get(&a)?, *by_collider.get(&b)?);
+        self.others_of(a).contains(&b).then(|| ordered(a, b))
+    }
+
     /// The hooks `part`'s collider needs on top of the usual: only those of
-    /// a part in a pair have theirs filtered.
+    /// a part in a pair have theirs filtered. One that doesn't collide touches
+    /// as ever.
     pub(super) fn hooks(&self, part: Ref) -> ActiveHooks {
         if self.others.contains_key(&part) {
-            ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::FILTER_INTERSECTION_PAIR
+            ActiveHooks::FILTER_CONTACT_PAIRS
         } else {
             ActiveHooks::empty()
         }
@@ -102,6 +128,15 @@ impl World {
         if old == new {
             return;
         }
+        if let Some((a, b)) = new {
+            let collider = |part| self.parts.get(&part).map(|placed| placed.collider);
+            let resting = (collider(a).zip(collider(b)))
+                .and_then(|(a, b)| self.narrow.contact_pair(a, b))
+                .is_some_and(|pair| pair.has_any_active_contact());
+            if resting {
+                self.apart.crossing.insert(ordered(a, b), false);
+            }
+        }
         let shared = self.shared.clone();
         let client = shared.borrow().players.client;
         for part in [old, new].into_iter().flatten().flat_map(|(a, b)| [a, b]) {
@@ -130,20 +165,69 @@ impl World {
     }
 }
 
+impl World {
+    /// Adds the touches of the parts kept apart to a step's `touches`:
+    /// `entered` are the pairs that went into each other in it.
+    pub(super) fn touch_apart(&mut self, mut entered: Vec<(Ref, Ref)>, touches: &mut Vec<Touch>) {
+        let mut crossing = std::mem::take(&mut self.apart.crossing);
+        // They collide again: the touch goes on, it isn't another one.
+        touches.retain(|t| !(t.began && crossing.remove(&ordered(t.a, t.b)) == Some(true)));
+        // The solver finds them in whatever order its threads do.
+        entered.sort_unstable();
+        entered.dedup();
+        for (a, b) in entered {
+            if crossing.insert((a, b), true).is_none() {
+                touches.push(Touch { a, b, began: true });
+            }
+        }
+        let mut ended = Vec::new();
+        crossing.retain(|&(a, b), touching| {
+            let inside = self.overlap(a, b);
+            if !inside && *touching {
+                ended.push((a, b));
+            }
+            inside
+        });
+        ended.sort_unstable();
+        touches.extend(ended.into_iter().map(|(a, b)| Touch { a, b, began: false }));
+        self.apart.crossing = crossing;
+    }
+
+    fn overlap(&self, a: Ref, b: Ref) -> bool {
+        let collider = |part| self.colliders.get(self.parts.get(&part)?.collider);
+        collider(a)
+            .zip(collider(b))
+            .is_some_and(|(a, b)| inside(a, b))
+    }
+}
+
+fn inside(a: &Collider, b: &Collider) -> bool {
+    rapier3d::parry::query::intersection_test(a.position(), a.shape(), b.position(), b.shape())
+        .is_ok_and(|hit| hit.intersecting)
+}
+
 /// What the pair filter knows of the parts kept apart.
 pub(super) struct Through<'a> {
     pub(super) apart: &'a Apart,
     pub(super) by_collider: &'a HashMap<ColliderHandle, Ref>,
+    /// The pairs it finds going into each other.
+    pub(super) entered: &'a Mutex<Vec<(Ref, Ref)>>,
 }
 
 impl Through<'_> {
-    pub(super) fn passes(&self, a: ColliderHandle, b: ColliderHandle) -> bool {
-        if self.apart.others.is_empty() {
+    pub(super) fn passes(&self, context: &PairFilterContext) -> bool {
+        let (c1, c2) = (context.collider1, context.collider2);
+        let Some((a, b)) = self.apart.pair(self.by_collider, c1, c2) else {
             return false;
+        };
+        if !self.apart.crossing.contains_key(&(a, b)) {
+            let colliders = context.colliders.get(c1).zip(context.colliders.get(c2));
+            if colliders.is_some_and(|(a, b)| inside(a, b)) {
+                if let Ok(mut entered) = self.entered.lock() {
+                    entered.push((a, b));
+                }
+            }
         }
-        match (self.by_collider.get(&a), self.by_collider.get(&b)) {
-            (Some(&a), Some(b)) => self.apart.others_of(a).contains(b),
-            _ => false,
-        }
+        true
     }
 }

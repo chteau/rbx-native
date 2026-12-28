@@ -98,6 +98,9 @@ pub struct Simulation {
     /// Joints that came or hold their parts another way since the last
     /// changes were applied: they pull them together (`snap.rs`).
     pulling: Vec<Ref>,
+    /// Posed limbs an anchored root carried along, and where to: their
+    /// writes come back as changes that move nothing.
+    posed: rustc_hash::FxHashMap<Ref, rbx_dom::CFrameData>,
     /// Those the world hasn't built yet: a part moved until then left
     /// behind what they hold.
     unbuilt_joints: Vec<Ref>,
@@ -212,6 +215,7 @@ impl Simulation {
             refit: Vec::new(),
             rejoined: Vec::new(),
             pulling: Vec::new(),
+            posed: rustc_hash::FxHashMap::default(),
             unbuilt_joints: Vec::new(),
             rerig: Vec::new(),
             full_rebuilds: 0,
@@ -2002,6 +2006,7 @@ impl Simulation {
         let touches = self
             .world
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
+        self.posed.clear();
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
         crate::laps::lap("physics");
@@ -2626,7 +2631,9 @@ impl Simulation {
                         self.start_scripts_under(character);
                     }
                 }
-                Change::Property { referent, name } => self.property_changed(referent, &name),
+                Change::Property { referent, name } => {
+                    self.property_changed(referent, &name, &changes)
+                }
                 Change::Added(referent) | Change::Parent { referent, .. } => {
                     let moved = match change {
                         Change::Parent { old, .. } => Some(old),
@@ -2751,7 +2758,7 @@ impl Simulation {
         }
     }
 
-    fn property_changed(&mut self, referent: Ref, name: &str) {
+    fn property_changed(&mut self, referent: Ref, name: &str, batch: &[Change]) {
         let dom = self.dom.borrow();
         let Some(instance) = dom.get(referent) else {
             return;
@@ -2898,6 +2905,11 @@ impl Simulation {
             "CFrame" => {
                 if let Some(Variant::CFrame(cf)) = read("CFrame") {
                     drop(dom);
+                    // What `carry` wrote for a posed limb: its body is
+                    // there already.
+                    if self.posed.remove(&referent) == Some(cf) {
+                        return;
+                    }
                     if self.world.is_remote(referent) {
                         self.overruled.push(referent);
                     }
@@ -2912,8 +2924,19 @@ impl Simulation {
                     if alone {
                         self.world.place_alone(referent, &cf);
                     } else if !self.world.stands_at(referent, &cf) {
-                        self.world.note_moved(referent, cf);
-                        let carried = self.world.teleport(referent, &cf);
+                        let was = self.world.note_moved(referent, cf);
+                        let mut carried = self.world.teleport(referent, &cf);
+                        if let (Some(was), false) = (was, carried.is_empty()) {
+                            let placed = |part: Ref| {
+                                batch.iter().any(|change| {
+                                    matches!(change, Change::Property { referent, name }
+                                        if *referent == part && name == "CFrame")
+                                })
+                            };
+                            let dom = self.dom.borrow();
+                            let posed = (self.world).keep_posed(&dom, &was, &mut carried, placed);
+                            self.posed.extend(posed);
+                        }
                         self.carry(carried);
                     }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);

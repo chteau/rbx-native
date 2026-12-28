@@ -93,7 +93,7 @@ print("done")
 /// A limb let go in the frame a script also moved its root stays where the
 /// joint's `Transform` had it, whether the `Animator` has a track or not,
 /// and goes along with the root. Studio was measured with a track, the root
-/// moved once and the joint switched off.
+/// moved once and the joint switched off, on a loose root and an anchored one.
 #[test]
 fn a_limb_let_go_as_its_root_moves_keeps_its_pose() {
     let mut dom = conformance::bare_place();
@@ -109,8 +109,9 @@ fn a_limb_let_go_as_its_root_moves_keeps_its_pose() {
 local Run = game:GetService("RunService")
 local POSE = CFrame.Angles(math.rad(90), 0, 0)
 local x = 0
-for _, track in { true, false } do
-	for _, let in { "off", "destroyed", "moved twice" } do
+for _, kind in { "track", "no track", "anchored" } do
+	local track = kind ~= "no track"
+	for _, let in { "off", "destroyed", "moved twice", "stays" } do
 		x += 20
 		local at = CFrame.new(x, 30, 0)
 		local m = Instance.new("Model")
@@ -120,6 +121,7 @@ for _, track in { true, false } do
 			return p
 		end
 		local a, b = part("HumanoidRootPart", 30), part("Limb", 28)
+		a.Anchored = kind == "anchored"
 		local j = Instance.new("Motor6D")
 		j.Part0, j.Part1, j.C0, j.C1, j.Parent = a, b, CFrame.new(0, -1, 0), CFrame.new(0, 1, 0), a
 		m.Parent = workspace
@@ -137,12 +139,13 @@ for _, track in { true, false } do
 		task.wait(0.3)
 		Run.PostSimulation:Wait()
 		hold:Disconnect()
-		a.CFrame = at
+		if let ~= "stays" then a.CFrame = at * CFrame.new(0, 1, 0) end
 		if let == "moved twice" then a.CFrame = at * CFrame.new(0, 3, 0) * CFrame.Angles(0, 1, 0) end
 		if let == "destroyed" then j:Destroy() else j.Enabled = false end
-		Run.PreSimulation:Wait()
+		-- Anchored, the root stays as the limb falls for this one step.
+		Run.PostSimulation:Wait()
 		local is = a.CFrame:PointToObjectSpace(b.Position)
-		print(track, let, (is - Vector3.new(0, -1, -1)).Magnitude < 0.1)
+		print(kind, let, (is - Vector3.new(0, -1, -1)).Magnitude < 0.1)
 	end
 end
 print("done")
@@ -160,12 +163,18 @@ print("done")
     assert_eq!(
         lines,
         [
-            "true off true",
-            "true destroyed true",
-            "true moved twice true",
-            "false off true",
-            "false destroyed true",
-            "false moved twice true",
+            "track off true",
+            "track destroyed true",
+            "track moved twice true",
+            "track stays true",
+            "no track off true",
+            "no track destroyed true",
+            "no track moved twice true",
+            "no track stays true",
+            "anchored off true",
+            "anchored destroyed true",
+            "anchored moved twice true",
+            "anchored stays true",
             "done"
         ]
     );
