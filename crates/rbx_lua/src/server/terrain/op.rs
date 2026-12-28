@@ -92,7 +92,7 @@ pub enum TerrainReply {
     /// Cells X fastest, then Y, then Z.
     Voxels {
         size: [usize; 3],
-        materials: Vec<String>,
+        materials: Vec<&'static str>,
         occupancies: Vec<f64>,
     },
     Color([f32; 3]),
@@ -100,7 +100,7 @@ pub enum TerrainReply {
     /// Cells X fastest, then Y, then Z.
     Channels {
         size: [usize; 3],
-        materials: Vec<String>,
+        materials: Vec<&'static str>,
         solid: Vec<f64>,
         liquid: Vec<f64>,
     },
