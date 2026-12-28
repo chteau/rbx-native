@@ -159,3 +159,12 @@ fn a_streamed_upload_gives_up_after_a_second_csrf_refusal() {
     assert_eq!(status, 403);
     assert_eq!(requests.len(), 2);
 }
+
+/// A place over ureq's own 10 MB limit is read whole.
+#[test]
+fn a_big_answer_is_read_whole() {
+    let size = 11 * 1024 * 1024;
+    let body = ureq::Body::builder().data(vec![7u8; size]);
+    let response = run(Ok(ureq::http::Response::new(body))).unwrap();
+    assert_eq!(response.body.len(), size);
+}
