@@ -22,7 +22,8 @@ use crate::output::LineKind;
 
 mod scripts;
 mod turns;
-pub(crate) use scripts::{as_script, disconnect_script, running_script, stop_script};
+pub(crate) use scripts::{as_script, running_script, set_stopped, stop, stop_scripts};
+pub(super) use scripts::{module_entered, module_left};
 
 use turns::LEFT;
 
@@ -87,14 +88,11 @@ pub(crate) struct Scheduler {
     pub(crate) delay_threads: Vec<(Thread, AwaitId)>,
     /// Ids resolved before their thread got as far as yielding on them.
     pub(crate) early: HashMap<AwaitId, std::result::Result<MultiValue, String>>,
-    /// Each script's main thread: once the script is destroyed the thread
-    /// never resumes, as a destroyed script stops in Roblox.
-    pub(crate) owners: Vec<(Thread, rbx_dom::Ref)>,
-    /// Every other thread a script started (`task.spawn`, `task.delay`,
-    /// the handlers of its connections), with that script (see `scripts`).
-    pub(crate) spawned: Vec<(Thread, rbx_dom::Ref)>,
-    /// The script threads started now belong to, while a handler starts.
-    pub(crate) adopting: Option<rbx_dom::Ref>,
+    /// The scripts running: started, and neither disabled nor taken out of
+    /// the game since.
+    pub(crate) started: std::collections::BTreeSet<rbx_dom::Ref>,
+    /// Which script each thread belongs to (see `scripts`).
+    pub(crate) threads: scripts::Threads,
     /// The connection each queued deferred handler thread belongs to, and
     /// those cut since: a handler disconnected before its turn never runs.
     pub(super) connection: HashMap<usize, u32>,
@@ -181,6 +179,7 @@ pub(crate) fn install(lua: &Lua) -> Result<()> {
                 Ok((true, Value::Table(packed)))
             }
             None => {
+                scheduler.threads.park(id, &thread);
                 scheduler.waiting.insert(id, thread);
                 Ok((false, Value::Nil))
             }
@@ -307,7 +306,13 @@ fn cancel(lua: &Lua, thread: &Thread) -> Result<()> {
     }
     let engine = engine(lua);
     let mut scheduler = engine.scheduler.borrow_mut();
-    scheduler.waiting.retain(|_, t| t != thread);
+    let parked = scheduler.waiting.iter().find(|(_, t)| *t == thread);
+    if let Some(id) = parked.map(|(id, _)| *id) {
+        scheduler.waiting.remove(&id);
+        scheduler.threads.unpark(id);
+        scheduler.timers.retain(|(_, timer, _)| *timer != id);
+    }
+    scheduler.threads.forget(thread);
     scheduler.deferred.retain(|(t, _)| t != thread);
     if let Some(index) = scheduler
         .delay_threads
@@ -615,32 +620,44 @@ fn script_error(lua: &Lua, text: &str) {
     }
 }
 
-/// Resumes `thread` with `args` and files it by what it yields. Never
-/// holds a borrow of `Env::scheduler` while Luau runs.
-/// Whether `thread` is the main thread of a script that was destroyed.
+/// Whether `thread` belongs to a script the host took out of the DOM and
+/// whose removal hasn't been fired yet (see [`stop`]).
 fn orphaned(lua: &Lua, thread: &Thread) -> bool {
     let engine = engine(lua);
-    let mut scheduler = engine.scheduler.borrow_mut();
+    let scheduler = engine.scheduler.borrow();
     scheduler
-        .owners
-        .retain(|(t, _)| t.status() == ThreadStatus::Resumable);
-    let Some(script) = scheduler
-        .owners
-        .iter()
-        .find(|(t, _)| t == thread)
-        .map(|o| o.1)
-    else {
-        return false;
-    };
-    drop(scheduler);
-    let gone = engine.ctx.dom().get(script).is_none();
-    gone
+        .threads
+        .owner(thread)
+        .flatten()
+        .is_some_and(|script| {
+            scheduler.started.contains(&script) && engine.ctx.dom().get(script).is_none()
+        })
 }
 
+/// Resumes `thread` with `args` and files it by what it yields. Never
+/// holds a borrow of `Env::scheduler` while Luau runs.
 pub(crate) fn resume(lua: &Lua, thread: Thread, args: MultiValue) -> Result<()> {
+    resume_parked(lua, thread, args, None)
+}
+
+/// [`resume`] for a thread that was parked, with what
+/// [`scripts::Threads::unpark`] gave for it.
+fn resume_parked(
+    lua: &Lua,
+    thread: Thread,
+    args: MultiValue,
+    parked: Option<Option<rbx_dom::Ref>>,
+) -> Result<()> {
     if orphaned(lua, &thread) {
         return Ok(());
     }
+    let outer = scripts::enter(lua, &thread, parked);
+    let ran = run(lua, thread.clone(), args);
+    scripts::leave(lua, &thread, outer);
+    ran
+}
+
+fn run(lua: &Lua, thread: Thread, args: MultiValue) -> Result<()> {
     let mut args = args;
     loop {
         if thread.status() != ThreadStatus::Resumable {
@@ -815,10 +832,10 @@ pub(crate) fn resolve(
     result: std::result::Result<MultiValue, String>,
 ) -> Result<()> {
     let engine = engine(lua);
-    let thread = {
+    let (thread, parked) = {
         let mut scheduler = engine.scheduler.borrow_mut();
         match scheduler.waiting.remove(&id) {
-            Some(thread) => thread,
+            Some(thread) => (thread, scheduler.threads.unpark(id)),
             None => {
                 scheduler.early.insert(id, result);
                 return Ok(());
@@ -826,7 +843,7 @@ pub(crate) fn resolve(
         }
     };
     let args = resolution(lua, result)?;
-    resume(lua, thread, args)
+    resume_parked(lua, thread, args, parked)
 }
 
 /// An await id resolved by [`tick`] once `seconds` (at least one tick) have

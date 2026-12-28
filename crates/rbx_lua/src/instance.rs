@@ -533,6 +533,7 @@ impl UserData for LuaInstance {
                 .get_or_destroyed(this.referent)
                 .map(|instance| instance.children().to_vec())
                 .ok_or_else(property::missing_instance)?;
+            let scripts = crate::engine::changes::scripts_under(lua, &this.ctx, &children);
             let mut dom = this.ctx.dom_mut();
             for child in children {
                 let left = crate::description::link(&dom, child);
@@ -540,6 +541,11 @@ impl UserData for LuaInstance {
                 if let Some(left) = left {
                     crate::description::child_changed(&mut dom, left);
                 }
+            }
+            drop(dom);
+            if !scripts.is_empty() {
+                crate::hooks::wrote(lua)?;
+                crate::engine::scheduler::stop(lua, &scripts)?;
             }
             Ok(())
         });
@@ -713,12 +719,15 @@ impl UserData for LuaInstance {
                 }
             }
             this.ctx.check_write(this.referent)?;
+            let scripts = crate::engine::changes::scripts_under(lua, &this.ctx, &[this.referent]);
             let mut dom = this.ctx.dom_mut();
             let left = crate::description::link(&dom, this.referent);
             dom.unparent(this.referent);
             if let Some(left) = left {
                 crate::description::child_changed(&mut dom, left);
             }
+            drop(dom);
+            crate::engine::scheduler::stop(lua, &scripts)?;
             Ok(MultiValue::new())
         });
         methods.add_method("GetActor", |_, this, ()| {
