@@ -64,19 +64,33 @@ pub fn in_subtree(dom: &WeakDom, root: Ref) -> BTreeSet<AssetRef> {
     found
 }
 
+/// Every asset `at` refers to itself, its children's left out: for telling
+/// which instance asks for what.
+pub fn in_instance(dom: &WeakDom, at: Ref) -> BTreeSet<AssetRef> {
+    let mut found = BTreeSet::new();
+    if let Some(instance) = dom.get(at) {
+        instance_refs(instance, &mut found);
+    }
+    found
+}
+
+fn instance_refs(instance: &rbx_dom::Instance, into: &mut BTreeSet<AssetRef>) {
+    let class = instance.class();
+    for (name, value) in instance.properties() {
+        value_refs(class, name, value, into);
+    }
+    for value in instance.attributes().values() {
+        value_refs("", "", value, into);
+    }
+}
+
 fn collect(dom: &WeakDom, root: Ref, into: &mut BTreeSet<AssetRef>) {
     let mut stack = vec![root];
     while let Some(at) = stack.pop() {
         let Some(instance) = dom.get(at) else {
             continue;
         };
-        let class = instance.class();
-        for (name, value) in instance.properties() {
-            value_refs(class, name, value, into);
-        }
-        for value in instance.attributes().values() {
-            value_refs("", "", value, into);
-        }
+        instance_refs(instance, into);
         stack.extend(instance.children().iter().copied());
     }
 }
@@ -347,5 +361,7 @@ mod tests {
             .collect();
         assert_eq!(found, (10..=18).collect::<Vec<_>>());
         assert_eq!(in_subtree(&dom, sound), BTreeSet::from([AssetRef::Id(13)]));
+        assert_eq!(in_instance(&dom, sound), BTreeSet::from([AssetRef::Id(13)]));
+        assert!(in_instance(&dom, workspace).is_empty());
     }
 }

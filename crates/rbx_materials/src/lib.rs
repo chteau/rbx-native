@@ -131,6 +131,16 @@ pub fn material(name: &str, set: Set) -> Option<&'static Material> {
     legacy.or_else(|| find(&table::CURRENT, name))
 }
 
+/// Whether asset `id` is a map of one of the built-in materials, which are
+/// Roblox's own uploads whatever place names them.
+pub fn is_builtin_map(id: u64) -> bool {
+    table::CURRENT.iter().chain(&table::LEGACY).any(|material| {
+        MapKind::ALL
+            .iter()
+            .any(|&kind| material.map(kind) == Some(id))
+    })
+}
+
 fn find(rows: &'static [Material], name: &str) -> Option<&'static Material> {
     rows.iter().find(|material| material.name == name)
 }

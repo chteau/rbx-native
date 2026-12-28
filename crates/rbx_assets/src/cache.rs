@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::CacheError;
-use crate::AssetRef;
+use crate::{sealed, AssetRef};
 
 /// A directory-backed cache keyed by numeric asset id (`ids/<id>`) or by
 /// native content path (`native/<relative path>`).
@@ -15,8 +15,14 @@ impl AssetCache {
     /// Opens (creating if needed) the cache at `dir`, or the default
     /// `$XDG_CACHE_HOME/rbx-native/assets/` (falling back to
     /// `~/.cache/rbx-native/assets/`, or `%LOCALAPPDATA%\rbx-native\assets\`
-    /// on Windows) when `dir` is `None`.
+    /// on Windows) when `dir` is `None`. In a sealed process (see
+    /// [`crate::sealed`]) it names no folder and creates none.
     pub fn new(dir: Option<PathBuf>) -> Result<Self, CacheError> {
+        if sealed::is_sealed() {
+            return Ok(Self {
+                root: PathBuf::new(),
+            });
+        }
         let root = match dir {
             Some(root) => root,
             None => default_cache_dir()?,
@@ -46,6 +52,12 @@ impl AssetCache {
     /// [`AssetCache::get_id`] for the representation `format` of the asset
     /// (`ids/<id>.<format>`), its source with `None`.
     pub fn get_id_as(&self, id: u64, format: Option<&str>) -> Option<Vec<u8>> {
+        if let Some(store) = sealed::store() {
+            return match format {
+                None => store.get(&AssetRef::Id(id)),
+                Some(_) => None,
+            };
+        }
         let path = self.id_path(id, format);
         // No asset is empty: an empty entry is a write that never finished,
         // fetched again rather than failing every load.
@@ -59,6 +71,9 @@ impl AssetCache {
     }
 
     pub fn get_native(&self, relative_path: &str) -> Option<Vec<u8>> {
+        if let Some(store) = sealed::store() {
+            return store.get(&AssetRef::Native(relative_path.to_string()));
+        }
         let path = self.native_path(relative_path);
         let bytes = std::fs::read(&path).ok()?;
         touch(&path);
@@ -67,6 +82,9 @@ impl AssetCache {
 
     /// A thumbnail's bytes as last fetched, for when the web can't answer.
     pub fn get_thumb(&self, spec: &str) -> Option<Vec<u8>> {
+        if let Some(store) = sealed::store() {
+            return store.get(&AssetRef::Thumb(spec.to_string()));
+        }
         std::fs::read(self.thumb_path(spec)).ok()
     }
 
@@ -87,6 +105,9 @@ impl AssetCache {
 
     /// Whether `reference`'s bytes are on disk.
     pub fn contains(&self, reference: &AssetRef) -> bool {
+        if let Some(store) = sealed::store() {
+            return store.get(reference).is_some();
+        }
         self.entry_of(reference)
             .is_some_and(|entry| self.root.join(entry).is_file())
     }
@@ -105,6 +126,9 @@ impl AssetCache {
 
     /// Every entry some pack keeps.
     fn pinned(&self) -> std::collections::HashSet<PathBuf> {
+        if sealed::is_sealed() {
+            return Default::default();
+        }
         let Ok(files) = std::fs::read_dir(self.offline_dir()) else {
             return Default::default();
         };
@@ -123,6 +147,9 @@ impl AssetCache {
     /// Drops the pack `key`: its pins, and the entries no other pack
     /// keeps. The bytes freed.
     pub fn unpin(&self, key: &str) -> u64 {
+        if sealed::is_sealed() {
+            return 0;
+        }
         let path = self.pins_path(key);
         let entries = std::fs::read_to_string(&path).unwrap_or_default();
         let _ = std::fs::remove_file(&path);
@@ -151,6 +178,9 @@ impl AssetCache {
     /// Least recently used first, until the cache is under `limit` bytes;
     /// what an offline pack keeps stays. The bytes freed.
     pub fn trim(&self, limit: u64) -> u64 {
+        if sealed::is_sealed() {
+            return 0;
+        }
         let mut entries: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
         for dir in ["ids", "native", "thumbs"] {
             collect_files(&self.root.join(dir), &mut entries);
@@ -239,8 +269,11 @@ fn default_cache_dir() -> Result<PathBuf, CacheError> {
 
 /// This project's per-user cache folder, `$XDG_CACHE_HOME/rbx-native`,
 /// `%LOCALAPPDATA%\rbx-native`, or `~/.cache/rbx-native`: which the asset
-/// cache and anything else disposable live under.
+/// cache and anything else disposable live under. A sealed process has none.
 pub fn cache_root() -> Option<PathBuf> {
+    if sealed::is_sealed() {
+        return None;
+    }
     if let Some(xdg) = non_empty_env("XDG_CACHE_HOME") {
         return Some(PathBuf::from(xdg).join("rbx-native"));
     }
@@ -275,6 +308,10 @@ fn non_empty_env(key: &str) -> Option<String> {
 /// Writes via a temp file + rename so a reader never observes a partially
 /// written cache entry, and a crash mid-write can't corrupt an existing one.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CacheError> {
+    // Nothing to keep: a sealed process already holds all it will ever read.
+    if sealed::is_sealed() {
+        return Ok(());
+    }
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent).map_err(|source| CacheError::CreateDir {
         path: parent.to_path_buf(),

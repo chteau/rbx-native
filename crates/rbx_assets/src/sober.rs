@@ -32,6 +32,9 @@ impl Sober {
     /// Builds a [`Sober`] against the real Flatpak data directory under
     /// `$HOME`. Returns `None` if `$HOME` is unset.
     pub fn new() -> Option<Self> {
+        if crate::sealed::is_sealed() {
+            return None;
+        }
         let home = std::env::var_os("HOME")?;
         Some(Self::with_data_dir(
             PathBuf::from(home)
@@ -53,7 +56,7 @@ impl Sober {
     /// is treated as "not installed", this only ever gates a best-effort
     /// fallback, so it must never panic or propagate an error.
     pub fn is_installed() -> bool {
-        Self::is_installed_via("flatpak")
+        !crate::sealed::is_sealed() && Self::is_installed_via("flatpak")
     }
 
     fn is_installed_via(flatpak_bin: &str) -> bool {
