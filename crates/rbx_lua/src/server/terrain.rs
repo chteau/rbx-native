@@ -163,7 +163,7 @@ fn vector(lua: &Lua, v: [f64; 3]) -> Result<Value> {
 fn occupied(lua: &Lua, run: &Run, c: [i32; 3]) -> Result<bool> {
     let max = c.map(|v| v + 1);
     Ok(match run(lua, TerrainOp::Read { min: c, max })? {
-        TerrainReply::Voxels { materials, .. } => materials.first().is_some_and(|m| m != "Air"),
+        TerrainReply::Voxels { materials, .. } => materials.first().is_some_and(|m| *m != "Air"),
         _ => false,
     })
 }
@@ -384,10 +384,11 @@ fn methods(lua: &Lua, ctx: &Ctx, run: Run, key: &str) -> Result<Option<Value>> {
                 for name in wanted {
                     let table = match name.as_str() {
                         "SolidMaterial" => {
-                            grid_table(lua, size, |i| material_item(lua, &ctx, &materials[i]))?
+                            let items = tables::Items::of(lua, &ctx, &materials)?;
+                            grid_table(lua, size, |i| Ok(items.get(materials[i])))?
                         }
                         "SolidMaterialIndex" => {
-                            grid_table(lua, size, |i| Ok(Value::Number(slot_of(&materials[i]))))?
+                            grid_table(lua, size, |i| Ok(Value::Number(slot_of(materials[i]))))?
                         }
                         "SolidOccupancy" => grid_table(lua, size, |i| Ok(Value::Number(solid[i])))?,
                         _ => grid_table(lua, size, |i| Ok(Value::Number(liquid[i])))?,
