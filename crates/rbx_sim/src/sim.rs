@@ -1490,6 +1490,7 @@ impl Simulation {
         crate::laps::lap("scripts");
         self.animate(world_dt);
         crate::laps::lap("animations");
+        self.shared.borrow_mut().humanoids.read_moves();
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
         if self.inputs.is_some() {
