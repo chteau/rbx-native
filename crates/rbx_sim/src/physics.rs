@@ -12,6 +12,7 @@
 //!   the `PhysicalProperties` docs give, done in a contact hook;
 //! - constraints and movers are in `constraints.rs`.
 
+mod apart;
 mod bounce;
 mod character;
 mod constraints;
@@ -46,6 +47,7 @@ use rbx_lua::server::{
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
+pub(crate) use apart::is_no_collision;
 pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
@@ -762,7 +764,8 @@ impl EventHandler for Events {
 
 /// The contact hook: surfaces by collider, and the bodies that are free
 /// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
-/// which don't land as a block does, and where hard landings are noted.
+/// which don't land as a block does, where hard landings are noted, and the
+/// parts that pass through each other.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
@@ -771,6 +774,7 @@ struct Mixer<'a>(
     &'a HashSet<RigidBodyHandle>,
     &'a bounce::Hits,
     &'a HashSet<RigidBodyHandle>,
+    apart::Through<'a>,
 );
 
 /// What a sleeping assembly doesn't notice: an anchored part a script
@@ -913,12 +917,14 @@ fn steadied(
 
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        (!self.3.ignores(context) && self.wanted(context))
-            .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
+        (!self.7.passes(context.collider1, context.collider2)
+            && !self.3.ignores(context)
+            && self.wanted(context))
+        .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 
     fn filter_intersection_pair(&self, context: &PairFilterContext) -> bool {
-        self.wanted(context)
+        !self.7.passes(context.collider1, context.collider2) && self.wanted(context)
     }
 
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
@@ -1121,7 +1127,11 @@ pub struct World {
     moved_anchored: HashMap<ColliderHandle, bool>,
     /// Parts moved since the last step and where to, their loose assembly
     /// with them: the DOM doesn't say so of its other parts until then.
-    moved_loose: Vec<(Ref, CFrameData)>,
+    /// Each with where its body was before.
+    moved_loose: Vec<(Ref, CFrameData, Pose)>,
+    /// Parts whose own place was written since the last step.
+    written: HashSet<Ref>,
+    apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
     ghosts: Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
@@ -1203,6 +1213,8 @@ impl World {
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
             moved_loose: Vec::new(),
+            written: HashSet::default(),
+            apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
@@ -1631,6 +1643,8 @@ impl World {
                 joints.push(joint);
             } else if is_constraint(instance.class()) {
                 rigging.push(at);
+            } else if is_no_collision(instance.class()) {
+                self.keep_apart(db, at, Some(instance));
             }
         }
         let default = "Default".to_owned();
@@ -1736,6 +1750,8 @@ impl World {
                 joints.push(joint);
             } else if is_constraint(instance.class()) {
                 rig.push(at);
+            } else if is_no_collision(instance.class()) {
+                self.keep_apart(db, at, Some(instance));
             }
         }
         if parts.is_empty() && joints.is_empty() {
@@ -1777,6 +1793,8 @@ impl World {
                 }
             } else if self.is_rigged(r) {
                 rig.push(r);
+            } else if self.apart.has(r) {
+                self.keep_apart(db, r, None);
             } else if self.joints.contains(&r) {
                 rig.extend(self.rigged_on(r));
             }
@@ -2086,7 +2104,7 @@ impl World {
                 .density(density.into())
                 .sensor(!part.can_collide)
                 .user_data(surface as u128)
-                .active_hooks(hooks(remote, client))
+                .active_hooks(hooks(remote, client) | self.apart.hooks(part.referent))
                 .active_events(if part.can_touch {
                     ActiveEvents::COLLISION_EVENTS
                 } else {
@@ -2226,31 +2244,64 @@ impl World {
         carried
     }
 
-    /// A script or the server moved `part` to `to`: what holds to it went
-    /// along, see [`World::took_along`].
+    /// A script or the server moves `part` to `to`, noted before
+    /// [`World::teleport`] does it: what holds to it goes along, see
+    /// [`World::took_along`].
     pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
-        self.moved_loose.push((part, to));
+        let body = (self.parts.get(&part))
+            .and_then(|placed| self.bodies.get(self.assemblies[placed.assembly].body));
+        if let Some(was) = body.map(|body| *body.position()) {
+            self.moved_loose.push((part, to, was));
+            self.written.insert(part);
+        }
     }
 
     /// Where the parts belong of loose assemblies moved since the last step,
     /// by the last move of each. Asked once: before they are built again
-    /// from the DOM.
-    pub fn took_along(&mut self) -> Vec<(Ref, CFrameData)> {
-        let mut once = HashSet::default();
+    /// from the DOM. A limb its joint's `Transform` poses isn't where its
+    /// body has it: it goes along from where `dom` shows it, so one let go in
+    /// the same frame keeps its pose.
+    pub fn took_along(&mut self, dom: &WeakDom) -> Vec<(Ref, CFrameData)> {
+        let moves = std::mem::take(&mut self.moved_loose);
+        let written = std::mem::take(&mut self.written);
+        // Where each stood before its first move, as `dom` still has it.
+        let mut stood: HashMap<usize, Pose> = HashMap::default();
+        for (part, _, was) in &moves {
+            if let Some(placed) = self.parts.get(part) {
+                stood.entry(placed.assembly).or_insert(*was);
+            }
+        }
         let mut along = Vec::new();
-        for (part, to) in std::mem::take(&mut self.moved_loose).iter().rev() {
+        for (part, to, _) in moves.iter().rev() {
             let Some(placed) = self.parts.get(part) else {
                 continue;
             };
             let assembly = &self.assemblies[placed.assembly];
-            if assembly.anchored || !once.insert(placed.assembly) {
+            if assembly.anchored {
                 continue;
             }
+            let Some(was) = stood.remove(&placed.assembly) else {
+                continue;
+            };
             let pose = pose_of(to) * placed.offset.inverse();
             for other in &assembly.parts {
-                if let Some(placed) = self.parts.get(other) {
-                    along.push((*other, cframe_of(&(pose * placed.offset))));
-                }
+                let Some(placed) = self.parts.get(other) else {
+                    continue;
+                };
+                // A remote body stands where the last part its owner sent
+                // puts it, not where the DOM has all of them.
+                let posed = (dom.get(*other))
+                    .filter(|_| !assembly.remote && !written.contains(other))
+                    .and_then(|i| match i.properties().get("CFrame") {
+                        Some(Variant::CFrame(at)) => Some(at),
+                        _ => None,
+                    })
+                    .filter(|at| !same_place(at, &cframe_of(&(was * placed.offset))));
+                let to = match posed {
+                    Some(at) => pose * was.inverse() * pose_of(at),
+                    None => pose * placed.offset,
+                };
+                along.push((*other, cframe_of(&to)));
             }
         }
         along
@@ -2279,6 +2330,7 @@ impl World {
             return;
         };
         let (handle, offset) = (self.assemblies[placed.assembly].body, placed.offset);
+        self.written.insert(part);
         self.thaw(handle);
         let Some(body) = self.bodies.get_mut(handle) else {
             return;
@@ -2425,7 +2477,9 @@ impl World {
             for collider in body.colliders().to_vec() {
                 if let Some(c) = self.colliders.get_mut(collider) {
                     c.set_active_collision_types(collision_types(remote, client));
-                    c.set_active_hooks(hooks(remote, client));
+                    let part = self.by_collider.get(&collider);
+                    let apart = part.map_or(ActiveHooks::empty(), |&p| self.apart.hooks(p));
+                    c.set_active_hooks(hooks(remote, client) | apart);
                 }
             }
         }
@@ -2463,6 +2517,10 @@ impl World {
             return Vector::ZERO;
         };
         let velocity = rigid.linvel();
+        let through = apart::Through {
+            apart: &self.apart,
+            by_collider: &self.by_collider,
+        };
         let mut out = Vector::ZERO;
         for &handle in rigid.colliders() {
             let Some(collider) = self.colliders.get(handle) else {
@@ -2477,7 +2535,10 @@ impl World {
                 let Some(other) = self.colliders.get(other) else {
                     continue;
                 };
-                if other.parent() == Some(body) || other.is_sensor() {
+                if other.parent() == Some(body)
+                    || other.is_sensor()
+                    || through.passes(pair.collider1, pair.collider2)
+                {
                     continue;
                 }
                 let found = rapier3d::parry::query::contact(
@@ -2816,6 +2877,7 @@ impl World {
         drives: &mut [Drive],
     ) -> Vec<Touch> {
         self.moved_loose.clear();
+        self.written.clear();
         self.shared.borrow_mut().generation += 1;
         self.sync_terrain();
         self.reach_terrain(false);
@@ -3003,6 +3065,10 @@ impl World {
                 &driven,
                 &hits,
                 &pinned,
+                apart::Through {
+                    apart: &self.apart,
+                    by_collider: &self.by_collider,
+                },
             );
             self.turns.run(|| {
                 self.pipeline.step(

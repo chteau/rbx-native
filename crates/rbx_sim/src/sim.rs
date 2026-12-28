@@ -2822,6 +2822,12 @@ impl Simulation {
             }
             return;
         }
+        if crate::physics::is_no_collision(class) {
+            if in_workspace(&dom, referent) {
+                self.world.keep_apart(self.db, referent, Some(instance));
+            }
+            return;
+        }
         if self.db.is_subclass_of(class, "Attachment") {
             if self.world.is_joint(referent) && name != "Name" {
                 // Only the constraints built on it, when that's all it is.
@@ -2906,8 +2912,8 @@ impl Simulation {
                     if alone {
                         self.world.place_alone(referent, &cf);
                     } else if !self.world.stands_at(referent, &cf) {
-                        let carried = self.world.teleport(referent, &cf);
                         self.world.note_moved(referent, cf);
+                        let carried = self.world.teleport(referent, &cf);
                         self.carry(carried);
                     }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);
@@ -2928,7 +2934,7 @@ impl Simulation {
     /// whose parts are about to be read from it.
     fn bring_along(&mut self) {
         let mut dom = self.dom.borrow_mut();
-        let along = self.world.took_along();
+        let along = self.world.took_along(&dom);
         // Unlogged, as a step writes it: nobody moved these themselves.
         for (part, cf) in along {
             if let Some(instance) = dom.get_mut(part) {
@@ -3052,6 +3058,7 @@ impl Simulation {
                     || self.db.is_subclass_of(class, "JointInstance")
                     || matches!(class, "WeldConstraint" | "RigidConstraint")
                     || crate::physics::is_constraint(class)
+                    || crate::physics::is_no_collision(class)
             })
         })
     }

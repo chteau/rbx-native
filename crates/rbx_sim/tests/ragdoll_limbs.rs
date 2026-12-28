@@ -89,3 +89,84 @@ print("done")
         ]
     );
 }
+
+/// A limb let go in the frame a script also moved its root stays where the
+/// joint's `Transform` had it, whether the `Animator` has a track or not,
+/// and goes along with the root. Studio was measured with a track, the root
+/// moved once and the joint switched off.
+#[test]
+fn a_limb_let_go_as_its_root_moves_keeps_its_pose() {
+    let mut dom = conformance::bare_place();
+    let mut roots = dom.root_refs().iter().copied();
+    let service = roots
+        .find(|r| {
+            dom.get(*r)
+                .is_some_and(|i| i.name() == "ServerScriptService")
+        })
+        .unwrap();
+    let script = dom.new_instance("Script", "Pose", Some(service));
+    let source = r#"
+local Run = game:GetService("RunService")
+local POSE = CFrame.Angles(math.rad(90), 0, 0)
+local x = 0
+for _, track in { true, false } do
+	for _, let in { "off", "destroyed", "moved twice" } do
+		x += 20
+		local at = CFrame.new(x, 30, 0)
+		local m = Instance.new("Model")
+		local function part(n, y)
+			local p = Instance.new("Part")
+			p.Name, p.Size, p.CanCollide, p.CFrame, p.Parent = n, Vector3.new(1, 2, 1), false, CFrame.new(x, y, 0), m
+			return p
+		end
+		local a, b = part("HumanoidRootPart", 30), part("Limb", 28)
+		local j = Instance.new("Motor6D")
+		j.Part0, j.Part1, j.C0, j.C1, j.Parent = a, b, CFrame.new(0, -1, 0), CFrame.new(0, 1, 0), a
+		m.Parent = workspace
+		local h = Instance.new("Humanoid") h.RequiresNeck, h.Parent = false, m
+		local an = Instance.new("Animator") an.Parent = h
+		if track then
+			local t = Instance.new("Animation") t.AnimationId = "rbxassetid://1"
+			an:LoadAnimation(t)
+		end
+		h:ChangeState(Enum.HumanoidStateType.Physics)
+		local hold = Run.PreSimulation:Connect(function()
+			j.Transform, a.CFrame = POSE, at
+			a.AssemblyLinearVelocity, a.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+		end)
+		task.wait(0.3)
+		Run.PostSimulation:Wait()
+		hold:Disconnect()
+		a.CFrame = at
+		if let == "moved twice" then a.CFrame = at * CFrame.new(0, 3, 0) * CFrame.Angles(0, 1, 0) end
+		if let == "destroyed" then j:Destroy() else j.Enabled = false end
+		Run.PreSimulation:Wait()
+		local is = a.CFrame:PointToObjectSpace(b.Position)
+		print(track, let, (is - Vector3.new(0, -1, -1)).Magnitude < 0.1)
+	end
+end
+print("done")
+"#;
+    let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    dom.take_changes();
+    let mut sim = Simulation::new(dom).expect("the place runs");
+    sim.start();
+    let mut lines = Vec::new();
+    while sim.time() < 10.0 && !lines.iter().any(|l: &String| l == "done") {
+        sim.step();
+        lines.extend(sim.take_output().lines().iter().cloned());
+    }
+    lines.retain(|l| !l.starts_with("Failed to load animation"));
+    assert_eq!(
+        lines,
+        [
+            "true off true",
+            "true destroyed true",
+            "true moved twice true",
+            "false off true",
+            "false destroyed true",
+            "false moved twice true",
+            "done"
+        ]
+    );
+}
