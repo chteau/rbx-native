@@ -7303,6 +7303,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbx_player"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "futures",
+ "png 0.18.1",
+ "pollster 1.0.1",
+ "pulseaudio",
+ "rbx_animation",
+ "rbx_assets",
+ "rbx_binary",
+ "rbx_cloud",
+ "rbx_dom",
+ "rbx_lua",
+ "rbx_materials",
+ "rbx_net",
+ "rbx_reflection",
+ "rbx_sim",
+ "rbx_viewer",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.20",
+ "wgpu 30.0.1",
+ "winit",
+]
+
+[[package]]
 name = "rbx_presence"
 version = "0.1.0"
 dependencies = [

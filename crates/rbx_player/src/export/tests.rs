@@ -1,0 +1,150 @@
+use rbx_dom::{Content, Variant, WeakDom};
+
+use super::*;
+use crate::bundle::Bundle;
+use crate::policy::{Reason, Verdict};
+
+/// A place whose one decal shows asset 9001.
+fn place() -> Vec<u8> {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let part = dom.new_instance("Part", "Sign", Some(workspace));
+    let decal = dom.new_instance("Decal", "Picture", Some(part));
+    let texture = Variant::Content(Content::Uri("rbxassetid://9001".into()));
+    dom.set_property(decal, "Texture", texture).unwrap();
+    rbx_binary::serialize(&dom).unwrap()
+}
+
+/// Just enough of a Windows program to have a subsystem.
+fn windows_program() -> Vec<u8> {
+    let mut program = vec![0; 0x200];
+    program[..2].copy_from_slice(b"MZ");
+    program[0x3c] = 0x80;
+    program[0x80..0x84].copy_from_slice(b"PE\0\0");
+    program[0x80 + 92] = 3;
+    program
+}
+
+struct Setup {
+    dir: tempfile::TempDir,
+    place: Vec<u8>,
+    claims: Claims,
+}
+
+impl Setup {
+    fn new() -> Setup {
+        Setup {
+            dir: tempfile::tempdir().unwrap(),
+            place: place(),
+            claims: Claims::default(),
+        }
+    }
+
+    fn export(&self, program: &[u8], target: Target) -> Result<(PathBuf, Report), ExportError> {
+        let player = self.dir.path().join("player");
+        std::fs::write(&player, program).unwrap();
+        export(&Request {
+            place: &self.place,
+            player: &player,
+            target,
+            out: &self.dir.path().join("out"),
+            title: "My: Game",
+            icon: &[],
+            claims: &self.claims,
+        })
+    }
+}
+
+#[test]
+fn an_exported_player_carries_the_place_and_only_what_is_ours_or_yours() {
+    let mut setup = Setup::new();
+    let (app, report) = setup.export(b"\x7fELF program", Target::Linux).unwrap();
+    assert_eq!(app.file_name().unwrap(), "My_ Game");
+    let bundle = Bundle::open(&app).unwrap();
+    assert_eq!(bundle.place(), setup.place);
+    assert_eq!(bundle.meta.title, "My: Game");
+    assert_eq!(bundle.assets().count(), 0);
+    assert!(report.entries.iter().any(|e| {
+        e.name == "rbxassetid://9001" && e.verdict == Verdict::Blocked(Reason::Unconfirmed)
+    }));
+    let licences = app.parent().unwrap().join("licenses");
+    assert!(licences.join("OFL-Manrope.txt").is_file());
+
+    setup.dir = tempfile::tempdir().unwrap();
+    setup.claims.confirm(9001, b"picture".to_vec());
+    let (app, _) = setup.export(b"\x7fELF program", Target::Linux).unwrap();
+    let bundle = Bundle::open(&app).unwrap();
+    assert_eq!(bundle.assets().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn it_may_be_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let setup = Setup::new();
+    let (app, _) = setup.export(b"\x7fELF program", Target::Linux).unwrap();
+    let mode = std::fs::metadata(app).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111);
+}
+
+#[test]
+fn a_windows_game_opens_no_console() {
+    let setup = Setup::new();
+    let (app, _) = setup.export(&windows_program(), Target::Windows).unwrap();
+    assert_eq!(app.extension().unwrap(), "exe");
+    assert_eq!(std::fs::read(&app).unwrap()[0x80 + 92], 2);
+    assert!(Bundle::open(&app).is_ok());
+}
+
+#[test]
+fn a_mac_player_stays_as_it_was_signed() {
+    let setup = Setup::new();
+    let program = [0xcf, 0xfa, 0xed, 0xfe, 1, 2, 3];
+    let (app, _) = setup.export(&program, Target::MacOs).unwrap();
+    let contents = app.join("Contents");
+    let inside = std::fs::read(contents.join("MacOS/My_ Game")).unwrap();
+    assert_eq!(inside, program);
+    assert!(Bundle::open(&contents.join("Resources").join(SIDECAR)).is_ok());
+    let plist = std::fs::read_to_string(contents.join("Info.plist")).unwrap();
+    assert!(plist.contains("game.rbxnative.mygame"));
+}
+
+#[test]
+fn a_wrong_or_used_player_is_refused() {
+    let setup = Setup::new();
+    let wrong = setup.export(b"MZ", Target::Linux);
+    assert!(matches!(wrong, Err(ExportError::Player(..))));
+
+    let (app, _) = setup.export(b"\x7fELF program", Target::Linux).unwrap();
+    let used = std::fs::read(app).unwrap();
+    let again = setup.export(&used, Target::Linux);
+    assert!(matches!(again, Err(ExportError::Taken(_))));
+    let twice = setup.export(b"\x7fELF program", Target::Linux);
+    assert!(matches!(twice, Err(ExportError::Exists(_))));
+}
+
+#[test]
+fn a_title_never_leaves_its_folder() {
+    assert_eq!(file_name("../../etc/passwd"), "______etc_passwd");
+    assert_eq!(file_name("con"), "Game con");
+    assert_eq!(file_name("com1"), "Game com1");
+    assert_eq!(file_name(""), "Game");
+}
+
+#[test]
+fn a_program_with_no_known_header_is_left_alone() {
+    for mut program in [vec![], b"MZ".to_vec(), vec![0xff; 0x100]] {
+        let before = program.clone();
+        hide_console(&mut program);
+        assert_eq!(program, before);
+    }
+}
+
+#[test]
+fn an_icon_reads_whatever_its_colours() {
+    let face = rbx_assets::AssetRef::Native("textures/face.png".into());
+    let png = replace::bytes(&face).unwrap();
+    let (rgba, width, height) = read_icon(&png).unwrap();
+    assert_eq!(rgba.len(), (width * height * 4) as usize);
+    assert!(read_icon(b"not a picture").is_err());
+}

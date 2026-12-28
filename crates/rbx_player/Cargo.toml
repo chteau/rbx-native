@@ -1,0 +1,58 @@
+[package]
+name = "rbx_player"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Runs an exported place as an app of its own: no editor, no Roblox, no network"
+
+[lib]
+name = "rbx_player"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rbxplayer"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# The window, the sound output and the event loop of Linux, Windows and
+# macOS. A phone host builds the library without it and drives `View` itself.
+desktop = ["dep:winit", "dep:wgpu", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal"]
+
+[dependencies]
+rbx_dom = { path = "../rbx_dom" }
+rbx_binary = { path = "../rbx_binary" }
+rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
+rbx_materials = { path = "../rbx_materials" }
+rbx_assets = { path = "../rbx_assets" }
+# `store`: closing the process off from the network.
+rbx_net = { path = "../rbx_net" }
+rbx_animation = { path = "../rbx_animation" }
+rbx_lua = { path = "../rbx_lua" }
+rbx_sim = { path = "../rbx_sim" }
+rbx_viewer = { path = "../rbx_viewer" }
+# The bundle's title and the asset report; already in Cargo.lock.
+serde_json = "1"
+thiserror = "2"
+# A bundle's checksum, the version rbx_lua and rbx_play use.
+sha2 = "0.10"
+# Writing the images drawn in code, and reading the window icon.
+png = "0.18"
+winit = { version = "0.30", optional = true }
+wgpu = { version = "30.0", optional = true }
+pollster = { version = "1.0", optional = true }
+futures = { version = "0.3", optional = true }
+
+# The same two outputs the editor plays through.
+[target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = { version = "0.3", optional = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = { version = "0.15", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+# tests/sealed.rs: that a sealed process hands out no key and no session.
+rbx_cloud = { path = "../rbx_cloud" }

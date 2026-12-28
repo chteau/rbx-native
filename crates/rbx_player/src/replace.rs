@@ -1,0 +1,222 @@
+//! What the player shows and plays where Roblox's client has a file of its
+//! own: images drawn in code, motions worked out in code, and the fonts the
+//! editor already ships. None of it is copied from Roblox's files or meant
+//! to pass for them; it only keeps a game readable.
+
+mod images;
+mod motion;
+
+use rbx_assets::AssetRef;
+use rbx_sim::character::animate;
+
+use crate::policy::OWN_PREFIX;
+
+/// The licence of the only files we ship as they are, the fonts.
+pub const OWN_LICENCE: &str = "SIL Open Font License 1.1";
+/// How a part wearing one of Roblox's materials looks: the renderer draws
+/// it as smooth plastic once none of the material's maps can be had.
+pub const MATERIAL: &str = "a plain surface in the part's colour";
+
+/// The default sky's six panels, its sun and its moon.
+pub const SKY_FILES: [&str; 8] = [
+    "sky/sky512_up.tex",
+    "sky/sky512_dn.tex",
+    "sky/sky512_lf.tex",
+    "sky/sky512_rt.tex",
+    "sky/sky512_ft.tex",
+    "sky/sky512_bk.tex",
+    "sky/sun.jpg",
+    "sky/moon.jpg",
+];
+
+/// Folders holding only sounds: a file missing there is silence, which a
+/// game survives.
+const SOUNDS: &str = "sounds/";
+const FAMILIES: &str = "fonts/families/";
+
+/// The fonts' licences, which have to travel with every exported game: file
+/// name and text.
+pub const FONT_LICENCES: [(&str, &str); 2] = [
+    (
+        "OFL-Manrope.txt",
+        include_str!("../../../assets/fonts/OFL-Manrope.txt"),
+    ),
+    (
+        "OFL-JetBrainsMono.txt",
+        include_str!("../../../assets/fonts/OFL-JetBrainsMono.txt"),
+    ),
+];
+
+struct FontFile {
+    file: &'static str,
+    weight: u16,
+    bytes: &'static [u8],
+}
+
+macro_rules! font {
+    ($file:literal, $weight:literal) => {
+        FontFile {
+            file: $file,
+            weight: $weight,
+            bytes: include_bytes!(concat!("../../../assets/fonts/", $file)),
+        }
+    };
+}
+
+static MANROPE: [FontFile; 4] = [
+    font!("Manrope-Regular.ttf", 400),
+    font!("Manrope-Medium.ttf", 500),
+    font!("Manrope-SemiBold.ttf", 600),
+    font!("Manrope-Bold.ttf", 700),
+];
+static MONO: [FontFile; 2] = [
+    font!("JetBrainsMono-Regular.ttf", 400),
+    font!("JetBrainsMono-Medium.ttf", 500),
+];
+
+/// One of our own files, by its path under `rbxasset://`.
+pub fn own_file(path: &str) -> Option<Vec<u8>> {
+    let name = path.strip_prefix(OWN_PREFIX)?.strip_prefix("fonts/")?;
+    match name {
+        "Manrope.json" => Some(family("Manrope", &MANROPE)),
+        "JetBrainsMono.json" => Some(family("JetBrains Mono", &MONO)),
+        _ => MANROPE
+            .iter()
+            .chain(&MONO)
+            .find(|font| font.file == name)
+            .map(|font| font.bytes.to_vec()),
+    }
+}
+
+/// A font family's description, in the shape the renderer reads.
+fn family(name: &str, files: &[FontFile]) -> Vec<u8> {
+    let faces: Vec<serde_json::Value> = files
+        .iter()
+        .map(|font| {
+            serde_json::json!({
+                "name": font.weight.to_string(),
+                "weight": font.weight,
+                "style": "normal",
+                "assetId": format!("rbxasset://{OWN_PREFIX}fonts/{}", font.file),
+            })
+        })
+        .collect();
+    serde_json::json!({ "name": name, "faces": faces })
+        .to_string()
+        .into_bytes()
+}
+
+/// `path` as the tables here write it: Roblox's paths are case-blind and
+/// old places write backslashes.
+fn plain(path: &str) -> String {
+    path.replace('\\', "/").to_ascii_lowercase()
+}
+
+/// What stands in for `reference`, in words, or `None` when nothing does.
+pub fn describe(reference: &AssetRef) -> Option<&'static str> {
+    match reference {
+        AssetRef::Native(path) => {
+            let path = plain(path);
+            if path.starts_with(SOUNDS) {
+                Some("silence")
+            } else if path.starts_with(FAMILIES) {
+                Some(match is_mono(&path) {
+                    true => "JetBrains Mono",
+                    false => "Manrope",
+                })
+            } else {
+                images::describe(&path)
+            }
+        }
+        AssetRef::Id(id) if rbx_materials::is_builtin_map(*id) => Some(MATERIAL),
+        AssetRef::Id(id) => {
+            let (state, r15) = animate::stock_animation(*id)?;
+            motion::clip(state, r15).map(|_| "a simple motion made in code")
+        }
+        AssetRef::Thumb(_) | AssetRef::Empty => None,
+    }
+}
+
+/// The stand-in's bytes, made on the spot. `None` for one that is the
+/// absence of the file (silence, a plain material) and for no stand-in.
+pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
+    match reference {
+        AssetRef::Native(path) => {
+            if let Some(own) = own_file(path) {
+                return Some(own);
+            }
+            let path = plain(path);
+            if path.starts_with(FAMILIES) && path.ends_with(".json") {
+                return Some(match is_mono(&path) {
+                    true => family("JetBrains Mono", &MONO),
+                    false => family("Manrope", &MANROPE),
+                });
+            }
+            images::png(&path)
+        }
+        AssetRef::Id(id) => {
+            let (state, r15) = animate::stock_animation(*id)?;
+            motion::model(state, r15)
+        }
+        AssetRef::Thumb(_) | AssetRef::Empty => None,
+    }
+}
+
+/// Whether the family at `path` is one whose letters are all as wide.
+fn is_mono(path: &str) -> bool {
+    ["mono", "inconsolata", "code"]
+        .iter()
+        .any(|part| path.contains(part))
+}
+
+#[cfg(test)]
+mod tests {
+    use rbx_assets::{decode_image, sniff, Asset};
+
+    use super::*;
+
+    fn native(path: &str) -> AssetRef {
+        AssetRef::Native(path.into())
+    }
+
+    #[test]
+    fn every_font_family_leads_to_faces_we_have() {
+        for family in ["SourceSansPro", "GothamSSm", "RobotoMono"] {
+            let json = bytes(&native(&format!("fonts/families/{family}.json"))).unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            let faces = json["faces"].as_array().unwrap();
+            assert!(!faces.is_empty());
+            for face in faces {
+                let face = AssetRef::parse(face["assetId"].as_str().unwrap()).unwrap();
+                assert!(bytes(&face).is_some_and(|b| b.len() > 10_000), "{face:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn images_drawn_here_decode() {
+        let others = ["textures/face.png", "Textures\\SpawnLocation.png"];
+        for path in SKY_FILES.iter().chain(&others) {
+            let bytes = bytes(&native(path)).unwrap_or_else(|| panic!("{path} has no stand-in"));
+            let kind = sniff(&bytes);
+            decode_image(&Asset { bytes, kind }).unwrap();
+            assert!(describe(&native(path)).is_some());
+        }
+    }
+
+    #[test]
+    fn the_basic_motions_have_a_stand_in_and_emotes_do_not() {
+        let id = animate::r15_animation("walk").unwrap();
+        assert!(bytes(&AssetRef::Id(id)).is_some());
+        assert!(describe(&AssetRef::Id(id)).is_some());
+        let dance = animate::r15_animation("dance").unwrap();
+        assert_eq!(describe(&AssetRef::Id(dance)), None);
+    }
+
+    #[test]
+    fn nobody_elses_asset_gets_a_stand_in() {
+        assert!(bytes(&AssetRef::Id(9001)).is_none());
+        assert!(bytes(&native("sounds/anything.mp3")).is_none());
+        assert!(own_file("rbxnative/fonts/../../secret").is_none());
+    }
+}

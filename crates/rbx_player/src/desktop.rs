@@ -1,0 +1,349 @@
+//! The player's window on Linux, Windows and macOS: winit's events in, the
+//! game's picture and sound out. Everything a phone host does differently is
+//! in here; the game itself is [`crate::view`]'s.
+
+mod keys;
+mod screen;
+mod sound;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rbx_sim::{Input, MouseBehavior};
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
+};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
+
+use crate::bundle::Bundle;
+use crate::game::Start;
+use crate::view::{Screen as Shape, View};
+use keys::Held;
+use screen::Screen;
+
+const SIZE: (f64, f64) = (1280., 720.);
+/// How often the game is asked for its next step. Drawing waits for one, so
+/// a window nobody sees, which has no vsync to wait for, doesn't spin.
+const POLL: Duration = Duration::from_millis(2);
+/// Pixels a trackpad scrolls for what a wheel calls one notch.
+const PIXELS_PER_NOTCH: f64 = 20.;
+
+/// Plays `bundle` in a window until it is closed. Shuts the process off from
+/// the network and the machine's Roblox files first, for good.
+pub fn play(bundle: Bundle) -> Result<(), String> {
+    if !crate::store::close_off(&bundle) {
+        return Err("another game already ran in this process".into());
+    }
+    let title = bundle.meta.title.clone();
+    let icon = icon(&bundle.meta.icon);
+    let place = bundle.place().to_vec();
+    drop(bundle);
+    let events = EventLoop::new().map_err(|err| format!("could not open a window: {err}"))?;
+    let mut host = Host {
+        saves: saves(&title),
+        title,
+        icon,
+        place: Some(place),
+        open: None,
+        error: None,
+    };
+    events
+        .run_app(&mut host)
+        .map_err(|err| format!("the window failed: {err}"))?;
+    host.error.map_or(Ok(()), Err)
+}
+
+struct Host {
+    title: String,
+    icon: Option<Icon>,
+    saves: Option<PathBuf>,
+    /// The place, until the window it runs in is there.
+    place: Option<Vec<u8>>,
+    open: Option<Open>,
+    /// Why the window closed by itself.
+    error: Option<String>,
+}
+
+struct Open {
+    window: Arc<Window>,
+    screen: Screen,
+    view: View,
+    held: Held,
+    /// Where the cursor is, in points.
+    cursor: [f32; 2],
+    /// Whether the cursor is held in place for the game.
+    locked: bool,
+    _sound: sound::Output,
+}
+
+impl ApplicationHandler for Host {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        let Some(place) = self.place.take() else {
+            return;
+        };
+        match self.start(events, place) {
+            Ok(open) => self.open = Some(open),
+            Err(why) => self.fail(events, why),
+        }
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let done = match event {
+            WindowEvent::CloseRequested => {
+                events.exit();
+                Ok(())
+            }
+            WindowEvent::RedrawRequested => open.draw(),
+            event => {
+                open.heard(event);
+                Ok(())
+            }
+        };
+        if let Err(why) = done {
+            self.fail(events, why);
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let (Some(open), DeviceEvent::MouseMotion { delta }) = (self.open.as_mut(), event) else {
+            return;
+        };
+        // Free, the cursor's own moves say it all; held, it has none.
+        if open.locked {
+            let scale = open.window.scale_factor();
+            open.view.input(Input::Move {
+                position: open.cursor,
+                delta: [(delta.0 / scale) as f32, (delta.1 / scale) as f32],
+            });
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let stepped = match open.view.advance() {
+            Ok(stepped) => stepped,
+            Err(why) => return self.fail(events, why),
+        };
+        for line in open.view.take_output() {
+            println!("{line}");
+        }
+        if let Some(why) = open.view.ended() {
+            let why = why.to_owned();
+            return self.fail(events, why);
+        }
+        open.hold_mouse();
+        if stepped && open.view.loaded() {
+            open.window.request_redraw();
+        }
+        events.set_control_flow(ControlFlow::WaitUntil(Instant::now() + POLL));
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        // The game ends before the process does, so what it saves on the way
+        // out is saved.
+        self.open = None;
+    }
+}
+
+impl Host {
+    fn start(&self, events: &ActiveEventLoop, place: Vec<u8>) -> Result<Open, String> {
+        let attributes = Window::default_attributes()
+            .with_title(&self.title)
+            .with_window_icon(self.icon.clone())
+            .with_inner_size(LogicalSize::new(SIZE.0, SIZE.1));
+        let window = events
+            .create_window(attributes)
+            .map_err(|err| format!("could not open a window: {err}"))?;
+        let window = Arc::new(window);
+        let screen = Screen::open(window.clone())?;
+        let start = Start {
+            saves: self.saves.clone(),
+            ..Start::default()
+        };
+        let view = View::start(place, start, shape(&window))?;
+        Ok(Open {
+            _sound: sound::Output::start(view.sound()),
+            window,
+            screen,
+            view,
+            held: Held::default(),
+            cursor: [0.; 2],
+            locked: false,
+        })
+    }
+
+    fn fail(&mut self, events: &ActiveEventLoop, why: String) {
+        self.error.get_or_insert(why);
+        events.exit();
+    }
+}
+
+impl Open {
+    fn draw(&mut self) -> Result<(), String> {
+        let pixels = self.view.draw()?;
+        self.screen.show(pixels.as_deref())?;
+        if let Some(pixels) = pixels {
+            self.view.recycle(pixels);
+        }
+        Ok(())
+    }
+
+    fn heard(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let shape = shape(&self.window);
+                self.screen.resize(shape.width, shape.height);
+                self.view.resize(shape);
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                let down = event.state == ElementState::Pressed;
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                // Keys held before the window had the keyboard weren't
+                // pressed for the game.
+                if is_synthetic && down {
+                    return;
+                }
+                if code == KeyCode::F11 && down && !event.repeat {
+                    self.toggle_fullscreen();
+                }
+                let text = event.text.as_deref().filter(|_| down).unwrap_or_default();
+                for input in self.held.key(code, down, text) {
+                    self.view.input(input);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    MouseButton::Left => 1,
+                    MouseButton::Right => 2,
+                    MouseButton::Middle => 3,
+                    _ => return,
+                };
+                let down = state == ElementState::Pressed;
+                if let Some(input) = self.held.button(button, down) {
+                    self.view.input(input);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => lines,
+                    MouseScrollDelta::PixelDelta(at) => (at.y / PIXELS_PER_NOTCH) as f32,
+                };
+                if notches != 0. {
+                    self.view.input(Input::Wheel { notches });
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } if !self.locked => {
+                let scale = self.window.scale_factor();
+                let at = [(position.x / scale) as f32, (position.y / scale) as f32];
+                let delta = [at[0] - self.cursor[0], at[1] - self.cursor[1]];
+                self.cursor = at;
+                self.view.input(Input::Move {
+                    position: at,
+                    delta,
+                });
+            }
+            WindowEvent::Focused(false) => {
+                for input in self.held.let_go() {
+                    self.view.input(input);
+                }
+                self.free_mouse();
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_fullscreen(&self) {
+        let next = match self.window.fullscreen() {
+            Some(_) => None,
+            None => Some(Fullscreen::Borderless(None)),
+        };
+        self.window.set_fullscreen(next);
+    }
+
+    /// Gives the game the hold of the mouse it asks for.
+    fn hold_mouse(&mut self) {
+        let wanted = self.view.mouse() != MouseBehavior::Default && self.window.has_focus();
+        if wanted == self.locked {
+            return;
+        }
+        if !wanted {
+            return self.free_mouse();
+        }
+        if self.view.mouse() == MouseBehavior::LockCenter {
+            let size = self.window.inner_size();
+            let center = PhysicalPosition::new(size.width / 2, size.height / 2);
+            // Wayland refuses to move the cursor; locked in place is enough.
+            let _ = self.window.set_cursor_position(center);
+            let scale = self.window.scale_factor() as f32;
+            self.cursor = [center.x as f32 / scale, center.y as f32 / scale];
+        }
+        // X11 has no real lock, only a cursor kept inside the window.
+        let held = self
+            .window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Confined));
+        if held.is_ok() {
+            self.window.set_cursor_visible(false);
+            self.locked = true;
+        }
+    }
+
+    fn free_mouse(&mut self) {
+        let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+        self.window.set_cursor_visible(true);
+        self.locked = false;
+    }
+}
+
+fn shape(window: &Window) -> Shape {
+    let size = window.inner_size();
+    Shape {
+        width: size.width.max(1),
+        height: size.height.max(1),
+        scale: window.scale_factor() as f32,
+        insets: [0.; 4],
+    }
+}
+
+/// The window's icon; one that can't be read is no reason not to play.
+fn icon(png: &[u8]) -> Option<Icon> {
+    let (rgba, width, height) = crate::export::read_icon(png).ok()?;
+    Icon::from_rgba(rgba, width, height).ok()
+}
+
+/// Where this game keeps its DataStores: the system's folder for programs'
+/// data, under a name of its own.
+fn saves(title: &str) -> Option<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    let base = if cfg!(windows) {
+        PathBuf::from(set("APPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(set("HOME")?).join("Library/Application Support")
+    } else {
+        match set("XDG_DATA_HOME") {
+            Some(dir) => PathBuf::from(dir),
+            None => PathBuf::from(set("HOME")?).join(".local/share"),
+        }
+    };
+    Some(
+        base.join("rbxnative-games")
+            .join(crate::export::file_name(title))
+            .join("saves.json"),
+    )
+}
