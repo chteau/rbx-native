@@ -161,6 +161,13 @@ struct Assembly {
     volume: Real,
 }
 
+impl Assembly {
+    /// Anchored, or about to be (see [`World::set_anchored`]).
+    fn held(&self) -> bool {
+        self.anchored || self.holder.is_some()
+    }
+}
+
 /// What scripts can ask of physics between steps (`Physics` for the VM):
 /// masses as of the last build, impulses for the next step.
 #[derive(Default)]
@@ -1127,6 +1134,13 @@ pub struct World {
     /// Parts moved since the last step and where to, their loose assembly
     /// with them: the DOM doesn't say so of its other parts until then.
     moved_loose: Vec<(Ref, CFrameData)>,
+    /// Assemblies with a part anchored or let go since they were built, that
+    /// have yet to look for their holder again.
+    reheld: HashSet<usize>,
+    /// How the second part of each `WeldConstraint` between two anchored
+    /// parts stands to the first by it: they move apart, and it puts
+    /// whichever is let go back (Studio).
+    welded: HashMap<Ref, Pose>,
     posed: posed::Posed,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
@@ -1210,6 +1224,8 @@ impl World {
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
             moved_loose: Vec::new(),
+            reheld: HashSet::default(),
+            welded: HashMap::default(),
             posed: posed::Posed::default(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
@@ -1610,7 +1626,9 @@ impl World {
     /// Throws the world away and builds it again from the workspace in
     /// `dom`: parts, assemblies, velocities as the DOM holds them.
     pub fn rebuild(&mut self, dom: &WeakDom, db: &ReflectionDatabase, groups: &CollisionGroups) {
+        let welded = std::mem::take(&mut self.welded);
         *self = World::new(self.shared.clone());
+        self.welded = welded;
         self.shared.borrow_mut().generation += 1;
         let Some(workspace) = dom
             .root_refs()
@@ -1689,6 +1707,10 @@ impl World {
             self.jointed.extend([joint.part0, joint.part1]);
             if let (Some(&a), Some(&b)) = (index.get(&joint.part0), index.get(&joint.part1)) {
                 sets.union(a, b);
+                if joint.measures && parts[a].anchored && parts[b].anchored {
+                    let offset = pose_of(&parts[a].cframe).inverse() * pose_of(&parts[b].cframe);
+                    self.welded.entry(joint.referent).or_insert(offset);
+                }
             }
         }
         let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::default();
@@ -1969,6 +1991,7 @@ impl World {
                 referent,
                 part0,
                 part1,
+                measures: false,
             })
             .collect();
         joints.sort_by_key(|j| j.referent);
@@ -2201,6 +2224,7 @@ impl World {
             return Vec::new();
         };
         let (index, offset, anchored) = (placed.assembly, placed.offset, placed.anchored);
+        self.rehold(index);
         let (handle, holder) = {
             let assembly = &self.assemblies[index];
             (assembly.body, assembly.holder)
@@ -2226,7 +2250,7 @@ impl World {
             self.note_moved_anchored(handle);
         }
         let assembly = &self.assemblies[index];
-        if !assembly.anchored || assembly.parts.len() < 2 {
+        if !assembly.held() || assembly.parts.len() < 2 {
             return Vec::new();
         }
         let mut carried = Vec::new();
@@ -2250,7 +2274,81 @@ impl World {
     /// A script or the server moved `part` to `to`: what holds to it went
     /// along, see [`World::took_along`].
     pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
-        self.moved_loose.push((part, to));
+        let held = (self.parts.get(&part)).is_some_and(|p| self.assemblies[p.assembly].held());
+        if !held {
+            self.moved_loose.push((part, to));
+        }
+    }
+
+    /// `part` was anchored or let go. Its assembly is only built again with
+    /// the next step, but what a script moves until then goes by it: a part
+    /// let go follows, an anchored one stays.
+    pub fn set_anchored(&mut self, part: Ref, anchored: bool) {
+        let Some(placed) = self.parts.get_mut(&part) else {
+            return;
+        };
+        placed.anchored = anchored;
+        self.reheld.insert(placed.assembly);
+    }
+
+    /// Finds assembly `index`'s holder again if a part of it was anchored or
+    /// let go.
+    fn rehold(&mut self, index: usize) {
+        if self.reheld.is_empty() || !self.reheld.remove(&index) {
+            return;
+        }
+        let mut parts = self.assemblies[index].parts.iter().copied();
+        let holder = parts.find(|p| self.parts.get(p).is_some_and(|p| p.anchored));
+        self.assemblies[index].holder = holder;
+    }
+
+    /// Whether `part` is anchored, one just let go no more.
+    pub(crate) fn is_anchored(&self, part: Ref) -> bool {
+        self.parts.get(&part).is_some_and(|p| p.anchored)
+    }
+
+    /// How `joint`, a `WeldConstraint`, holds its second part to the first
+    /// when both are anchored.
+    pub(crate) fn welded(&self, joint: Ref) -> Option<(Ref, Ref, Pose)> {
+        let (a, b) = *self.joint_ends.get(&joint)?;
+        Some((a, b, *self.welded.get(&joint)?))
+    }
+
+    /// Has the `WeldConstraint`s between `part` and other anchored parts
+    /// hold them as they stand now, those that already did too if `anew`.
+    pub(crate) fn measure_welds(&mut self, dom: &WeakDom, part: Ref, anew: bool) {
+        for joint in self.joints_of(part) {
+            let class = dom.get(joint).map(|i| i.class());
+            let Some(&(a, b)) = self.joint_ends.get(&joint) else {
+                continue;
+            };
+            if class != Some("WeldConstraint")
+                || !(self.is_anchored(a) && self.is_anchored(b))
+                || !anew && self.welded.contains_key(&joint)
+            {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (self.stands(a), self.stands(b)) {
+                self.welded.insert(joint, a.inverse() * b);
+            }
+        }
+    }
+
+    /// `joints` hold nothing apart any more, or are about to be measured
+    /// again.
+    pub(crate) fn forget_welds(&mut self, joints: &[Ref]) {
+        if !self.welded.is_empty() {
+            for joint in joints {
+                self.welded.remove(joint);
+            }
+        }
+    }
+
+    /// Where `part` is shown.
+    pub(crate) fn stands(&self, part: Ref) -> Option<Pose> {
+        let placed = self.parts.get(&part)?;
+        let body = self.bodies.get(self.assemblies[placed.assembly].body)?;
+        Some(*body.position() * self.shown(part, placed))
     }
 
     /// Where the parts belong of loose assemblies moved since the last step,
@@ -2356,6 +2454,11 @@ impl World {
         self.joints_of(part)
             .iter()
             .any(|j| dom.get(*j).is_some_and(|i| i.class() == "WeldConstraint"))
+    }
+
+    /// The parts `joint` holds together.
+    pub(crate) fn ends(&self, joint: Ref) -> Option<(Ref, Ref)> {
+        self.joint_ends.get(&joint).copied()
     }
 
     /// The joints that name `part`, whether it is built or not.

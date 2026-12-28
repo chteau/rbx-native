@@ -28,6 +28,7 @@ pub(crate) const PROPERTIES: &[&str] = &["C0", "C1", "Enabled", "Part0", "Part1"
 /// Where the parts go that `joints`, in the order given, pull along.
 /// `unbuilt` are the joints `world` doesn't know of yet, or not as they are,
 /// `laid_out` the models whose joints animations pose: those do it there.
+/// `remote`: the server changed them, and sends what that moved there.
 pub(crate) fn pull(
     dom: &WeakDom,
     db: &ReflectionDatabase,
@@ -35,6 +36,7 @@ pub(crate) fn pull(
     joints: &[Ref],
     unbuilt: impl FnOnce() -> Vec<Ref>,
     laid_out: impl FnOnce() -> HashSet<Ref>,
+    remote: bool,
 ) -> Vec<(Ref, CFrameData)> {
     let mut at = Frames {
         dom,
@@ -64,11 +66,16 @@ pub(crate) fn pull(
         ) else {
             continue; // held together by another joint as well
         };
+        let outranks = first.root.outranks(&second.root);
         let first_stays = match (first.anchored, second.anchored) {
             (true, true) => continue,
+            // Anchored here alone, maybe (a script holding its own player's
+            // character), and the car it sits in would come to it: what the
+            // server moved says who did.
+            (one, two) if remote && one != two && one != outranks => continue,
             (true, false) => true,
             (false, true) => false,
-            (false, false) => first.root.outranks(&second.root),
+            (false, false) => outranks,
         };
         if first_stays {
             at.shift(&second.parts, &to);
@@ -97,6 +104,104 @@ pub(crate) fn held_with(
         parts.extend((links.on(parts[i]).map(|(_, next)| next)).filter(|&next| seen.insert(next)));
         i += 1;
     }
+    parts
+}
+
+/// Where a part just let go belongs, by a joint that held it apart.
+pub(crate) struct LetGo {
+    /// The part it goes back to.
+    pub to: Ref,
+    /// How it stands to that.
+    pub offset: Pose,
+    /// It and what hangs on it.
+    pub with: Vec<Ref>,
+}
+
+/// `part` was let go: a joint to something anchored elsewhere takes it back
+/// (Studio), a `WeldConstraint` to where it had it first. `None` when it is
+/// where one holds it.
+pub(crate) fn let_go(
+    dom: &WeakDom,
+    world: &World,
+    part: Ref,
+    laid_out: impl FnOnce() -> HashSet<Ref>,
+) -> Option<LetGo> {
+    // The other part of a joint of `from`, and how `from` should stand to it
+    // if it doesn't.
+    let look = |joint: Ref, from: Ref| -> Option<(Ref, Option<Pose>)> {
+        let (a, b, offset) = match world.welded(joint) {
+            Some(welded) => welded,
+            None if CLASSES.contains(&dom.get(joint)?.class()) => {
+                let (a, b, offset) = crate::animation::holds(dom, joint)?;
+                (a, b, pose_of(&offset))
+            }
+            None => {
+                let (a, b) = world.ends(joint)?;
+                return Some((if a == from { b } else { a }, None));
+            }
+        };
+        let (other, offset) = match a == from {
+            true => (b, offset.inverse()),
+            false => (a, offset),
+        };
+        let held = cframe_of(&(world.stands(other)? * offset));
+        let off = !same_place(&held, &cframe_of(&world.stands(from)?));
+        Some((other, off.then_some(offset)))
+    };
+    let mut back = None;
+    let mut joints = world.joints_of(part);
+    joints.sort_unstable();
+    for joint in joints {
+        match look(joint, part) {
+            Some((other, None)) if world.is_anchored(other) => return None,
+            Some((other, Some(offset))) if back.is_none() => back = Some((joint, other, offset)),
+            _ => {}
+        }
+    }
+    let (joint, to, offset) = back?;
+    // Animations put those where they go.
+    let laid_out = laid_out();
+    if ancestors(dom, joint).any(|r| laid_out.contains(&r)) {
+        return None;
+    }
+    let mut with = vec![part];
+    let mut seen: HashSet<Ref> = [part, to].into_iter().collect();
+    let mut i = 0;
+    while i < with.len() {
+        for joint in world.joints_of(with[i]) {
+            if let Some((other, None)) = look(joint, with[i]) {
+                if !world.is_anchored(other) && seen.insert(other) {
+                    with.push(other);
+                }
+            }
+        }
+        i += 1;
+    }
+    Some(LetGo { to, offset, with })
+}
+
+/// The loose parts `part` takes along, by the joints as they are now with the
+/// `unbuilt` ones.
+pub(crate) fn taken_along(
+    dom: &WeakDom,
+    db: &ReflectionDatabase,
+    world: &World,
+    part: Ref,
+    unbuilt: Vec<Ref>,
+) -> Vec<Ref> {
+    let links = Links::new(dom, db, world, unbuilt);
+    let mut parts = vec![part];
+    let mut seen: HashSet<Ref> = parts.iter().copied().collect();
+    let mut i = 0;
+    while i < parts.len() {
+        for (_, next) in links.on(parts[i]) {
+            if seen.insert(next) && !crate::humanoid::flag(dom, db, next, "Anchored") {
+                parts.push(next);
+            }
+        }
+        i += 1;
+    }
+    parts.remove(0);
     parts
 }
 

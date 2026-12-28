@@ -455,6 +455,8 @@ pub(super) struct Joint {
     pub(super) referent: Ref,
     pub(super) part0: Ref,
     pub(super) part1: Ref,
+    /// A `WeldConstraint` just read: it keeps its parts as they stand now.
+    pub(super) measures: bool,
 }
 
 impl Joint {
@@ -492,6 +494,7 @@ impl Joint {
             referent: instance.referent(),
             part0: part(&["Part0", "Part0Internal"])?,
             part1: part(&["Part1", "Part1Internal"])?,
+            measures: class == "WeldConstraint",
         })
     }
 
@@ -514,6 +517,7 @@ impl Joint {
             referent: instance.referent(),
             part0: part("Attachment0")?,
             part1: part("Attachment1")?,
+            measures: false,
         })
     }
 }
