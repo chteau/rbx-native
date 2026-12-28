@@ -64,6 +64,9 @@ impl Simulation {
         if !on {
             return;
         }
+        // Both sides walk this frame with what was asked for by now: the
+        // server is sent the same (the golden's `walk_server_after_client`).
+        self.shared.borrow_mut().humanoids.read_moves();
         self.note_made(client);
         if client {
             self.ran = self.inputs();

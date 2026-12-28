@@ -283,6 +283,9 @@ pub struct Character {
     /// How fast AutoRotate is turning it, rad/s.
     spin: f64,
     move_dir: [f64; 3],
+    /// `move_dir` as this step walks it: read once `PreAnimation` has fired
+    /// (see [`Humanoids::read_moves`]).
+    walk_dir: [f64; 3],
     /// How far the root has leaned over swimming, radians, and how fast it
     /// is leaning.
     tilt: [f64; 2],
@@ -883,6 +886,7 @@ impl Humanoids {
                 yaw: yaw_of(&root_cf),
                 spin: 0.0,
                 move_dir: [0.0; 3],
+                walk_dir: [0.0; 3],
                 tilt: [0.0; 2],
                 depth: -2.0,
                 surfacing: false,
@@ -1246,6 +1250,7 @@ impl Humanoids {
         if length > 1e-9 {
             let dir = [flat[0] / length, 0.0, flat[2] / length];
             self.set_move(dom, db, id, dir);
+            self.read_move(id);
         }
     }
 
@@ -1263,6 +1268,23 @@ impl Humanoids {
                 c.walk_to = None;
             }
             self.set_move(dom, db, id, dir);
+            self.read_move(id);
+        }
+    }
+
+    /// The frame's walk is what `Move` last asked for by the end of
+    /// `PreAnimation`: Studio 0.751 leaves one from `Stepped` or
+    /// `PreSimulation` to the next frame, so there the default controls'
+    /// own `Move`, every render step, always wins over it.
+    pub(crate) fn read_moves(&mut self) {
+        for c in self.characters.values_mut() {
+            c.walk_dir = c.move_dir;
+        }
+    }
+
+    fn read_move(&mut self, id: Ref) {
+        if let Some(c) = self.characters.get_mut(&id) {
+            c.walk_dir = c.move_dir;
         }
     }
 
@@ -1442,7 +1464,7 @@ impl Humanoids {
             return;
         };
         let (state, root, half, yaw, rig, move_dir) =
-            (c.state, c.root, c.half, c.yaw, c.rig, c.move_dir);
+            (c.state, c.root, c.half, c.yaw, c.rig, c.walk_dir);
         let own = c.own.clone();
         if !(state.grounded() || state == State::Climbing || state == State::Freefall)
             || !self.enabled(id, State::Climbing)
@@ -1564,7 +1586,7 @@ impl Humanoids {
                 Rig::R15 => (SWIM_PER_WALKSPEED_R15 * speed, SWIM_STROKE_R15),
                 Rig::R6 => (SWIM_PER_WALKSPEED_R6 * speed, SWIM_STROKE_R6),
             };
-            let m = c.move_dir;
+            let m = c.walk_dir;
             let across = (m[0] * m[0] + m[2] * m[2]).sqrt();
             let moving = across + m[1].abs() > 1e-6;
             if !moving && flag(dom, db, id, "Jump") {
@@ -1581,11 +1603,11 @@ impl Humanoids {
             let pace = pace * stroke.across(c.depth);
             [m[0] * pace, 0.0, m[2] * pace]
         } else if walks {
-            [c.move_dir[0] * speed, 0.0, c.move_dir[2] * speed]
+            [c.walk_dir[0] * speed, 0.0, c.walk_dir[2] * speed]
         } else {
             [0.0; 3]
         };
-        let moving = c.move_dir[0].abs() + c.move_dir[2].abs() > 1e-6;
+        let moving = c.walk_dir[0].abs() + c.walk_dir[2].abs() > 1e-6;
         let auto = flag(dom, db, id, "AutoRotate");
         let camera = self
             .camera_relative
@@ -1600,10 +1622,10 @@ impl Humanoids {
         let turn = match camera {
             Some(yaw) if auto => Some(yaw),
             _ => ((walks || c.state == State::Swimming) && moving && auto)
-                .then(|| (-c.move_dir[0]).atan2(-c.move_dir[2])),
+                .then(|| (-c.walk_dir[0]).atan2(-c.walk_dir[2])),
         };
         let look = [-c.yaw.sin(), -c.yaw.cos()];
-        let up = c.move_dir[0] * look[0] + c.move_dir[2] * look[1];
+        let up = c.walk_dir[0] * look[0] + c.walk_dir[2] * look[1];
         Drive {
             root: c.root,
             own: c.own.clone(),
@@ -1688,6 +1710,7 @@ impl Humanoids {
                 c.walk_to = None;
             }
             self.set_move(dom, db, id, [0.0; 3]);
+            self.read_move(id);
             self.events
                 .push(signal(id, "MoveToFinished", vec![Arg::Bool(reached)]));
         }
