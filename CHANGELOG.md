@@ -29,6 +29,7 @@
 - **`CameraMinZoomDistance` and `CameraMaxZoomDistance` hold each other.** A script could set the minimum over the maximum, and the zoom worked here but not in Roblox, where the write gets cut to the other limit. So a view switch that raised the minimum first looked fine in Local Run and left players stuck in first person online. Both now stop where Studio stops them (@chteau)
 - **Local Run: `ApplyDescription` gives a character its new head.** A character with a plain block head kept it when a script applied a look with another one, so its face never moved. An R15 character now gets the body part itself, as in Studio: a new `Head` with its `FaceControls`, in the same place and jointed to the body, and the same goes for a torso, an arm or a leg from another package. Applying the same look again leaves the parts alone (@chteau)
 - **Studio no longer complains about pictures, meshes and sounds in a place saved here.** Properties like `TextureID` and `TextureContent` are one property under two names. Both went in the file, and Studio's Output filled with orange "Content property redundancy" lines each time it opened. Only the one Studio saves is written now (@chteau)
+- **A `hull` shape has all its sides.** On a hull with a nearly flat side, one triangle could go missing when two of them only touched at a corner. The union looked fine here, but Studio shows nothing at all for one with a hole in it (@chteau)
 
 ## v0.5.0
 

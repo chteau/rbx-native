@@ -600,6 +600,20 @@ fn a_hull_with_a_many_sided_flat_is_closed() {
 }
 
 #[test]
+fn a_hull_keeps_two_triangles_of_one_plane_that_only_touch_at_a_corner() {
+    // A treetop on a slope, its corners rounded to a tenth.
+    let treetop = r#"[{"do":"hull","points":[[-138.3,69.6,366.3],[-128.3,71.7,407.1],[-158.7,71.4,436.2],
+        [-199,68.9,424.4],[-209,66.8,383.6],[-178.6,67.1,354.5],[-138.3,82,366.3],
+        [-128.3,84.1,407.1],[-158.7,83.8,436.2],[-199,81.3,424.4],[-209,79.2,383.6],
+        [-178.6,79.5,354.5],[-150.4,87.1,377.9],[-144.5,88.4,402.4],[-162.7,88.2,419.8],
+        [-186.9,86.7,412.8],[-192.8,85.4,388.3],[-174.6,85.6,370.9]]}]"#;
+    // Which one was lost, if any, hung on the order of a hash map.
+    for _ in 0..32 {
+        made(treetop);
+    }
+}
+
+#[test]
 fn both_halves_of_a_flat_side_are_shaded_alike() {
     // A thin trim round a drum, low on its sides.
     let built = made(
