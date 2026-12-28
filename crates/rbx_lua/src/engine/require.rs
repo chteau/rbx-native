@@ -192,6 +192,7 @@ pub(crate) fn install(lua: &Lua, resolve: Function, compile: Function) -> Result
     let enter = lua.create_function(|lua, module: Value| {
         let module = module_ref(lua, &module)?;
         if engine(lua).modules.borrow_mut().loading.insert(module) {
+            super::scheduler::module_entered(lua, module);
             Ok(())
         } else {
             Err(mlua::Error::runtime(
@@ -202,6 +203,7 @@ pub(crate) fn install(lua: &Lua, resolve: Function, compile: Function) -> Result
     let leave = lua.create_function(|lua, (module, value): (Value, Option<Value>)| {
         let module = module_ref(lua, &module)?;
         let engine = engine(lua);
+        super::scheduler::module_left(lua);
         let mut modules = engine.modules.borrow_mut();
         modules.loading.remove(&module);
         let Some(value) = value else {
@@ -229,6 +231,7 @@ pub(crate) fn install(lua: &Lua, resolve: Function, compile: Function) -> Result
             other => other.to_string()?,
         };
         engine.host.output(LineKind::Error, text);
+        super::scheduler::module_left(lua);
         let mut modules = engine.modules.borrow_mut();
         modules.loading.remove(&module);
         modules.placeholders.remove(&module);

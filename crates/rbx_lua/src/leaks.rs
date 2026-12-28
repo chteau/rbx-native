@@ -246,7 +246,7 @@ pub(crate) fn keep_alive(lua: &Lua) {
     if was {
         return;
     }
-    let owners = engine.scheduler.borrow().owners.clone();
+    let owners = engine.scheduler.borrow().threads.mains();
     for (thread, script) in owners {
         let name = crate::instance::tree::full_name(&engine.ctx.dom(), script);
         if let Some(name) = name {
@@ -779,7 +779,7 @@ fn walk(lua: &Lua, engine: &Engine, handlers: Vec<(String, Function)>) -> Walked
 
     let (threads, waiting) = {
         let scheduler = engine.scheduler.borrow();
-        let mut threads: Vec<Thread> = scheduler.owners.iter().map(|o| o.0.clone()).collect();
+        let mut threads: Vec<Thread> = scheduler.threads.mains().into_iter().map(|o| o.0).collect();
         threads.extend(scheduler.waiting.values().cloned());
         threads.extend(scheduler.delay_threads.iter().map(|d| d.0.clone()));
         let mut waiting: Vec<(Function, MultiValue)> =
