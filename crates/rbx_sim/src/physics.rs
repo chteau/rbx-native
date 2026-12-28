@@ -26,6 +26,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
 }
 pub(crate) mod part;
 mod pool;
+mod posed;
 #[cfg(test)]
 mod tests;
 mod union;
@@ -1125,10 +1126,8 @@ pub struct World {
     moved_anchored: HashMap<ColliderHandle, bool>,
     /// Parts moved since the last step and where to, their loose assembly
     /// with them: the DOM doesn't say so of its other parts until then.
-    /// Each with where its body was before.
-    moved_loose: Vec<(Ref, CFrameData, Pose)>,
-    /// Parts whose own place was written since the last step.
-    written: HashSet<Ref>,
+    moved_loose: Vec<(Ref, CFrameData)>,
+    posed: posed::Posed,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
@@ -1211,7 +1210,7 @@ impl World {
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
             moved_loose: Vec::new(),
-            written: HashSet::default(),
+            posed: posed::Posed::default(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
@@ -2004,6 +2003,7 @@ impl World {
         let mut shared = self.shared.borrow_mut();
         for part in std::mem::take(&mut assembly.parts) {
             self.parts.remove(&part);
+            self.posed.forget(part);
             shared.masses.remove(&part);
         }
         assembly.anchored = true;
@@ -2209,7 +2209,12 @@ impl World {
             self.place_alone(part, cframe);
             return Vec::new();
         }
-        let pose = pose_of(cframe) * offset.inverse();
+        self.note_posed(index);
+        let shown = self
+            .parts
+            .get(&part)
+            .map_or(offset, |p| self.shown(part, p));
+        let pose = pose_of(cframe) * shown.inverse();
         self.thaw(handle);
         let Some(body) = self.bodies.get_mut(handle) else {
             return Vec::new();
@@ -2233,7 +2238,7 @@ impl World {
             if placed.anchored && holder != Some(other) {
                 stay.push((other, was * placed.offset));
             } else {
-                carried.push((other, cframe_of(&(pose * placed.offset))));
+                carried.push((other, cframe_of(&(pose * self.shown(other, placed)))));
             }
         }
         for (other, at) in stay {
@@ -2242,98 +2247,34 @@ impl World {
         carried
     }
 
-    /// A script or the server moves `part` to `to`, noted before
-    /// [`World::teleport`] does it: what holds to it goes along, see
-    /// [`World::took_along`]. Answers where its body was.
-    pub fn note_moved(&mut self, part: Ref, to: CFrameData) -> Option<Pose> {
-        let body = (self.parts.get(&part))
-            .and_then(|placed| self.bodies.get(self.assemblies[placed.assembly].body));
-        let was = *body?.position();
-        self.moved_loose.push((part, to, was));
-        self.written.insert(part);
-        Some(was)
+    /// A script or the server moved `part` to `to`: what holds to it went
+    /// along, see [`World::took_along`].
+    pub fn note_moved(&mut self, part: Ref, to: CFrameData) {
+        self.moved_loose.push((part, to));
     }
 
     /// Where the parts belong of loose assemblies moved since the last step,
     /// by the last move of each. Asked once: before they are built again
-    /// from the DOM. A limb its joint's `Transform` poses isn't where its
-    /// body has it: it goes along from where `dom` shows it, so one let go in
-    /// the same frame keeps its pose.
-    pub fn took_along(&mut self, dom: &WeakDom) -> Vec<(Ref, CFrameData)> {
-        let moves = std::mem::take(&mut self.moved_loose);
-        let written = std::mem::take(&mut self.written);
-        // Where each stood before its first move, as `dom` still has it.
-        let mut stood: HashMap<usize, Pose> = HashMap::default();
-        for (part, _, was) in &moves {
-            if let Some(placed) = self.parts.get(part) {
-                stood.entry(placed.assembly).or_insert(*was);
-            }
-        }
+    /// from the DOM.
+    pub fn took_along(&mut self) -> Vec<(Ref, CFrameData)> {
+        let mut once = HashSet::default();
         let mut along = Vec::new();
-        for (part, to, _) in moves.iter().rev() {
+        for (part, to) in std::mem::take(&mut self.moved_loose).iter().rev() {
             let Some(placed) = self.parts.get(part) else {
                 continue;
             };
             let assembly = &self.assemblies[placed.assembly];
-            if assembly.anchored {
+            if assembly.anchored || !once.insert(placed.assembly) {
                 continue;
             }
-            let Some(was) = stood.remove(&placed.assembly) else {
-                continue;
-            };
-            let pose = pose_of(to) * placed.offset.inverse();
+            let pose = pose_of(to) * self.shown(*part, placed).inverse();
             for other in &assembly.parts {
-                let Some(placed) = self.parts.get(other) else {
-                    continue;
-                };
-                let posed = match written.contains(other) {
-                    true => None,
-                    false => self.posed(dom, *other, &was),
-                };
-                let to = pose * posed.unwrap_or(placed.offset);
-                along.push((*other, cframe_of(&to)));
+                if let Some(placed) = self.parts.get(other) {
+                    along.push((*other, cframe_of(&(pose * self.shown(*other, placed)))));
+                }
             }
         }
         along
-    }
-
-    /// How `part` stands to its body, which was at `was`, where `dom` shows
-    /// it: `None` where the body has it.
-    fn posed(&self, dom: &WeakDom, part: Ref, was: &Pose) -> Option<Pose> {
-        let placed = self.parts.get(&part)?;
-        // A remote body stands where the last part its owner sent puts it,
-        // not where the DOM has all of them.
-        if self.assemblies[placed.assembly].remote {
-            return None;
-        }
-        match dom.get(part)?.properties().get("CFrame") {
-            Some(Variant::CFrame(at)) if !same_place(at, &cframe_of(&(*was * placed.offset))) => {
-                Some(was.inverse() * pose_of(at))
-            }
-            _ => None,
-        }
-    }
-
-    /// Of the parts `carried` along by an anchored body that was at `was`,
-    /// those a joint poses: put where they go from where `dom` shows them,
-    /// and answered. Not one the script `placed` itself.
-    pub(crate) fn keep_posed(
-        &self,
-        dom: &WeakDom,
-        was: &Pose,
-        carried: &mut [(Ref, CFrameData)],
-        placed: impl Fn(Ref) -> bool,
-    ) -> Vec<(Ref, CFrameData)> {
-        let mut kept = Vec::new();
-        for (part, to) in carried {
-            let Some(posed) = self.posed(dom, *part, was).filter(|_| !placed(*part)) else {
-                continue;
-            };
-            let offset = self.parts[part].offset;
-            *to = cframe_of(&(pose_of(to) * offset.inverse() * posed));
-            kept.push((*part, *to));
-        }
-        kept
     }
 
     /// Has the pair filter look at `handle`'s colliders' new contacts this
@@ -2359,7 +2300,6 @@ impl World {
             return;
         };
         let (handle, offset) = (self.assemblies[placed.assembly].body, placed.offset);
-        self.written.insert(part);
         self.thaw(handle);
         let Some(body) = self.bodies.get_mut(handle) else {
             return;
@@ -2380,6 +2320,7 @@ impl World {
             return;
         };
         placed.offset = offset;
+        self.posed.forget(part);
         if let Some(collider) = self.colliders.get_mut(placed.collider) {
             collider.set_position_wrt_parent(offset);
         }
@@ -2396,7 +2337,10 @@ impl World {
         let assembly = &self.assemblies[placed.assembly];
         assembly.anchored
             && self.bodies.get(assembly.body).is_some_and(|body| {
-                same_place(&cframe_of(&(*body.position() * placed.offset)), cframe)
+                same_place(
+                    &cframe_of(&(*body.position() * self.shown(part, placed))),
+                    cframe,
+                )
             })
     }
 
@@ -2904,7 +2848,7 @@ impl World {
         drives: &mut [Drive],
     ) -> Vec<Touch> {
         self.moved_loose.clear();
-        self.written.clear();
+        self.posed.clear();
         self.shared.borrow_mut().generation += 1;
         self.sync_terrain();
         self.reach_terrain(false);
