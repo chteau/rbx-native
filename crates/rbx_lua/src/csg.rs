@@ -16,7 +16,8 @@
 //! stays empty, as in Studio's own saves, and the mass properties Studio
 //! saves beside the mesh are filled in.
 
-use rbx_csg::csgphs::{self, Fidelity};
+use rbx_csg::csgphs;
+pub use rbx_csg::csgphs::Fidelity;
 use rbx_csg::glam::{DMat3, DMat4, DVec3};
 use rbx_csg::{csgmdl, shapes, solidmesh, MeshData, Solid};
 use rbx_dom::{CFrameData, Instance, Ref, Variant, Vector3Data, WeakDom};
@@ -234,20 +235,25 @@ pub fn combine(
     others: &[Ref],
 ) -> Result<Solid, String> {
     let fail = |f: rbx_csg::Failure| format!("{f:?}");
-    let mut result = world_solid(dom, db, base)?;
+    let mut joined = vec![world_solid(dom, db, base)?];
     let mut cutters = Vec::new();
     for &other in others {
         let solid = world_solid(dom, db, other)?;
         if carves(dom, operation, other) {
             cutters.push(solid);
-            continue;
+        } else {
+            joined.push(solid);
         }
-        result = match operation {
-            Operation::Intersect => result.intersect(solid),
-            _ => result.union(solid),
-        }
-        .map_err(fail)?;
     }
+    let mut result = match operation {
+        Operation::Intersect => {
+            let mut solids = joined.into_iter();
+            let first = solids.next().unwrap_or_default();
+            solids.try_fold(first, Solid::intersect)
+        }
+        _ => Solid::union_all(joined),
+    }
+    .map_err(fail)?;
     for cutter in cutters {
         result = result.subtract(cutter).map_err(fail)?;
     }
@@ -312,7 +318,9 @@ pub enum Flavor {
 /// `base` and `others`: one per piece when `split` asks for it. Each keeps
 /// `base`'s properties where its class has them. Only a whole, centred
 /// operation saves the parts' tree: a piece of a split would carve every
-/// piece back, and the viewer checks a tree against a centred bake.
+/// piece back, and the viewer checks a tree against a centred bake. It
+/// collides as `pieces_as` from the start: working out convex pieces only to
+/// throw them away for a box is most of the time a union of many parts takes.
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     dom: &mut WeakDom,
@@ -323,6 +331,7 @@ pub fn build(
     others: &[Ref],
     solid: Solid,
     split: bool,
+    pieces_as: Fidelity,
 ) -> Vec<Made> {
     let (class, name) = match (flavor, operation) {
         (Flavor::Service, _) => ("PartOperation", "PartOperation"),
@@ -378,12 +387,13 @@ pub fn build(
             Variant::Vector3(vector3(size)),
         );
         // A fresh operation's own settings, whatever the base had (CsgApi).
-        set(dom, db, referent, "CollisionFidelity", Variant::Enum(0));
+        let collision = Variant::Enum(pieces_as.value());
+        set(dom, db, referent, "CollisionFidelity", collision);
         set(dom, db, referent, "RenderFidelity", Variant::Enum(0));
         set(dom, db, referent, "SmoothingAngle", Variant::Float32(0.0));
         set(dom, db, referent, "UsePartColor", Variant::Bool(false));
         let blob = solidmesh::encode(&local);
-        bake(dom, db, referent, &local, blob, Fidelity::Default);
+        bake(dom, db, referent, &local, blob, pieces_as);
         if let Some(raw) = tree
             .then(|| child_data(dom, db, operation, &parts, at.inverse()))
             .flatten()
@@ -426,6 +436,57 @@ fn bake(
         let volume = Variant::Float32(mass.volume as f32);
         set(dom, db, referent, "UnscaledVolume", volume);
     }
+}
+
+/// The fidelity a script asked for as an enum item, its name or its number;
+/// `Default` for anything else, which setting the property then refuses.
+pub(crate) fn asked(collision: &mlua::Value) -> Fidelity {
+    use mlua::{ObjectLike, Value};
+    let value = match collision {
+        Value::UserData(item) => item.get("Value").unwrap_or(0),
+        Value::Integer(value) => u32::try_from(*value).unwrap_or(0),
+        Value::Number(value) => *value as u32,
+        Value::String(name) => match &*name.to_string_lossy() {
+            "Hull" => 1,
+            "Box" => 2,
+            "PreciseConvexDecomposition" => 3,
+            _ => 0,
+        },
+        _ => 0,
+    };
+    Fidelity::from_value(value)
+}
+
+/// Gives a new operation the fidelities a script asked for, through the
+/// property setter (an enum item, its name or its number cast as an
+/// assignment does). `Performance` leaves the render fidelity `Automatic`, as
+/// the golden shows.
+pub(crate) fn set_fidelities(
+    made: &mlua::AnyUserData,
+    collision: &mlua::Value,
+    render: &mlua::Value,
+) -> mlua::Result<()> {
+    use mlua::{ObjectLike, Value};
+    for (name, value) in [("CollisionFidelity", collision), ("RenderFidelity", render)] {
+        if value.is_nil() {
+            continue;
+        }
+        made.set(name, value.clone()).map_err(|_| {
+            let from = match value {
+                Value::String(_) => "string",
+                Value::Integer(_) | Value::Number(_) => "int",
+                _ => "value",
+            };
+            mlua::Error::runtime(format!("Unable to cast {from} to {name}"))
+        })?;
+    }
+    if !render.is_nil() {
+        let item: mlua::AnyUserData = made.get("RenderFidelity")?;
+        if item.get::<String>("Name")? == "Performance" {
+            made.set("RenderFidelity", "Automatic")?;
+        }
+    }
+    Ok(())
 }
 
 /// How far `operation` was stretched from the size its mesh was made at.

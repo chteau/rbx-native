@@ -190,6 +190,23 @@ impl Solid {
         Solid::bounded(a.all_polygons())
     }
 
+    /// Every solid of `solids` in one, as uniting them in order would. Only
+    /// those that meet are cut against each other: a boolean goes over every
+    /// face made so far, and a fence or the lines of a road are mostly parts
+    /// that stand apart.
+    pub fn union_all(solids: Vec<Solid>) -> Result<Solid, Failure> {
+        let mut together = Solid::default();
+        for group in meeting(solids) {
+            let mut solids = group.into_iter();
+            let Some(first) = solids.next() else {
+                continue;
+            };
+            let whole = solids.try_fold(first, Solid::union)?;
+            together.polygons.extend(whole.polygons);
+        }
+        Solid::bounded(together.polygons)
+    }
+
     pub fn subtract(self, other: Solid) -> Result<Solid, Failure> {
         let mut a = BspNode::from_polygons(self.polygons);
         let mut b = BspNode::from_polygons(other.polygons);
@@ -447,6 +464,66 @@ impl Solid {
             })
         })
     }
+}
+
+/// Farther apart than this, two solids share nothing a boolean could cut or
+/// `repair` could weld.
+const APART: f64 = 1e-2;
+
+/// `solids` in groups that hold together, each in the order given: two are in
+/// the same one when they meet, or when others between them do.
+fn meeting(solids: Vec<Solid>) -> Vec<Vec<Solid>> {
+    let bounds: Vec<_> = solids.iter().map(Solid::bounds).collect();
+    let mut group: Vec<usize> = (0..solids.len()).collect();
+    for b in 1..solids.len() {
+        for a in 0..b {
+            if group[a] != group[b] && !apart(&solids[a], bounds[a], &solids[b], bounds[b]) {
+                let (from, to) = (group[a].max(group[b]), group[a].min(group[b]));
+                for g in &mut group[..=b] {
+                    if *g == from {
+                        *g = to;
+                    }
+                }
+            }
+        }
+    }
+    let mut groups: Vec<Vec<Solid>> = (0..solids.len()).map(|_| Vec::new()).collect();
+    for (solid, group) in solids.into_iter().zip(group) {
+        groups[group].push(solid);
+    }
+    groups.retain(|group| !group.is_empty());
+    groups
+}
+
+type Bounds = Option<(DVec3, DVec3)>;
+
+/// Whether the bounds, or the plane of a face of either one, tell `a` and `b`
+/// apart. `false` for some that are (two nested hooks), never `true` for two
+/// that meet.
+fn apart(a: &Solid, a_bounds: Bounds, b: &Solid, b_bounds: Bounds) -> bool {
+    let (Some((a_lo, a_hi)), Some((b_lo, b_hi))) = (a_bounds, b_bounds) else {
+        return true;
+    };
+    let gap = DVec3::splat(APART);
+    if (a_hi + gap).cmplt(b_lo).any() || (b_hi + gap).cmplt(a_lo).any() {
+        return true;
+    }
+    // Only worth it between simple solids, where booleans are cheap enough
+    // for a longer search to cost more than it saves.
+    let between = |a: &Solid, b: &Solid| {
+        a.polygons.len() <= 64
+            && a.polygons.iter().any(|face| {
+                let height = |v: &DVec3| face.plane.normal.dot(*v) - face.plane.w;
+                let all = |solid: &Solid, test: &dyn Fn(f64) -> bool| {
+                    solid
+                        .polygons
+                        .iter()
+                        .all(|p| p.vertices.iter().all(|v| test(height(v))))
+                };
+                all(b, &|h| h > APART) && all(a, &|h| h < APART / 2.0)
+            })
+    };
+    between(a, b) || between(b, a)
 }
 
 /// The two position axes a facet's texture runs along: whichever pair is

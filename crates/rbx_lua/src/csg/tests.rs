@@ -77,6 +77,7 @@ fn a_service_result_keeps_the_base_frame() {
         &[b],
         solid,
         true,
+        rbx_csg::csgphs::Fidelity::Default,
     );
     assert_eq!(made.len(), 2);
     let far = dom.get(made[1].referent).unwrap();
