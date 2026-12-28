@@ -233,7 +233,7 @@ pub fn apply(
             return Ok((
                 TerrainReply::Voxels {
                     size,
-                    materials: cells.iter().map(|c| c.material.name().to_owned()).collect(),
+                    materials: cells.iter().map(|c| c.material.name()).collect(),
                     occupancies: cells.iter().map(|c| f64::from(c.fraction())).collect(),
                 },
                 false,
@@ -248,10 +248,7 @@ pub fn apply(
             return Ok((
                 TerrainReply::Channels {
                     size,
-                    materials: cells
-                        .iter()
-                        .map(|c| solid_of(*c).name().to_owned())
-                        .collect(),
+                    materials: cells.iter().map(|c| solid_of(*c).name()).collect(),
                     solid: cells.iter().map(|c| solid_channel(*c)).collect(),
                     liquid: cells.iter().map(|c| liquid_channel(*c)).collect(),
                 },
