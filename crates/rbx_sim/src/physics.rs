@@ -12,6 +12,7 @@
 //!   the `PhysicalProperties` docs give, done in a contact hook;
 //! - constraints and movers are in `constraints.rs`.
 
+mod apart;
 mod bounce;
 mod character;
 mod constraints;
@@ -25,6 +26,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
 }
 pub(crate) mod part;
 mod pool;
+mod posed;
 #[cfg(test)]
 mod tests;
 mod union;
@@ -46,6 +48,7 @@ use rbx_lua::server::{
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
+pub(crate) use apart::is_no_collision;
 pub use character::{Drive, DriveMode, Floor, SwimDrive};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
@@ -762,7 +765,8 @@ impl EventHandler for Events {
 
 /// The contact hook: surfaces by collider, and the bodies that are free
 /// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
-/// which don't land as a block does, and where hard landings are noted.
+/// which don't land as a block does, where hard landings are noted, and the
+/// parts that pass through each other.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
@@ -771,6 +775,7 @@ struct Mixer<'a>(
     &'a HashSet<RigidBodyHandle>,
     &'a bounce::Hits,
     &'a HashSet<RigidBodyHandle>,
+    apart::Through<'a>,
 );
 
 /// What a sleeping assembly doesn't notice: an anchored part a script
@@ -913,7 +918,7 @@ fn steadied(
 
 impl PhysicsHooks for Mixer<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        (!self.3.ignores(context) && self.wanted(context))
+        (self.wanted(context) && !self.7.passes(context) && !self.3.ignores(context))
             .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 
@@ -1122,6 +1127,8 @@ pub struct World {
     /// Parts moved since the last step and where to, their loose assembly
     /// with them: the DOM doesn't say so of its other parts until then.
     moved_loose: Vec<(Ref, CFrameData)>,
+    posed: posed::Posed,
+    apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
     ghosts: Mutex<HashSet<(ColliderHandle, ColliderHandle)>>,
@@ -1203,6 +1210,8 @@ impl World {
             constrained: HashSet::default(),
             moved_anchored: HashMap::default(),
             moved_loose: Vec::new(),
+            posed: posed::Posed::default(),
+            apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
             terrain: TerrainColliders::default(),
@@ -1631,6 +1640,8 @@ impl World {
                 joints.push(joint);
             } else if is_constraint(instance.class()) {
                 rigging.push(at);
+            } else if is_no_collision(instance.class()) {
+                self.keep_apart(db, at, Some(instance));
             }
         }
         let default = "Default".to_owned();
@@ -1736,6 +1747,8 @@ impl World {
                 joints.push(joint);
             } else if is_constraint(instance.class()) {
                 rig.push(at);
+            } else if is_no_collision(instance.class()) {
+                self.keep_apart(db, at, Some(instance));
             }
         }
         if parts.is_empty() && joints.is_empty() {
@@ -1777,6 +1790,8 @@ impl World {
                 }
             } else if self.is_rigged(r) {
                 rig.push(r);
+            } else if self.apart.has(r) {
+                self.keep_apart(db, r, None);
             } else if self.joints.contains(&r) {
                 rig.extend(self.rigged_on(r));
             }
@@ -1988,6 +2003,7 @@ impl World {
         let mut shared = self.shared.borrow_mut();
         for part in std::mem::take(&mut assembly.parts) {
             self.parts.remove(&part);
+            self.posed.forget(part);
             shared.masses.remove(&part);
         }
         assembly.anchored = true;
@@ -2086,7 +2102,7 @@ impl World {
                 .density(density.into())
                 .sensor(!part.can_collide)
                 .user_data(surface as u128)
-                .active_hooks(hooks(remote, client))
+                .active_hooks(hooks(remote, client) | self.apart.hooks(part.referent))
                 .active_events(if part.can_touch {
                     ActiveEvents::COLLISION_EVENTS
                 } else {
@@ -2193,7 +2209,12 @@ impl World {
             self.place_alone(part, cframe);
             return Vec::new();
         }
-        let pose = pose_of(cframe) * offset.inverse();
+        self.note_posed(index);
+        let shown = self
+            .parts
+            .get(&part)
+            .map_or(offset, |p| self.shown(part, p));
+        let pose = pose_of(cframe) * shown.inverse();
         self.thaw(handle);
         let Some(body) = self.bodies.get_mut(handle) else {
             return Vec::new();
@@ -2217,7 +2238,7 @@ impl World {
             if placed.anchored && holder != Some(other) {
                 stay.push((other, was * placed.offset));
             } else {
-                carried.push((other, cframe_of(&(pose * placed.offset))));
+                carried.push((other, cframe_of(&(pose * self.shown(other, placed)))));
             }
         }
         for (other, at) in stay {
@@ -2246,10 +2267,10 @@ impl World {
             if assembly.anchored || !once.insert(placed.assembly) {
                 continue;
             }
-            let pose = pose_of(to) * placed.offset.inverse();
+            let pose = pose_of(to) * self.shown(*part, placed).inverse();
             for other in &assembly.parts {
                 if let Some(placed) = self.parts.get(other) {
-                    along.push((*other, cframe_of(&(pose * placed.offset))));
+                    along.push((*other, cframe_of(&(pose * self.shown(*other, placed)))));
                 }
             }
         }
@@ -2299,6 +2320,7 @@ impl World {
             return;
         };
         placed.offset = offset;
+        self.posed.forget(part);
         if let Some(collider) = self.colliders.get_mut(placed.collider) {
             collider.set_position_wrt_parent(offset);
         }
@@ -2315,7 +2337,10 @@ impl World {
         let assembly = &self.assemblies[placed.assembly];
         assembly.anchored
             && self.bodies.get(assembly.body).is_some_and(|body| {
-                same_place(&cframe_of(&(*body.position() * placed.offset)), cframe)
+                same_place(
+                    &cframe_of(&(*body.position() * self.shown(part, placed))),
+                    cframe,
+                )
             })
     }
 
@@ -2425,7 +2450,9 @@ impl World {
             for collider in body.colliders().to_vec() {
                 if let Some(c) = self.colliders.get_mut(collider) {
                     c.set_active_collision_types(collision_types(remote, client));
-                    c.set_active_hooks(hooks(remote, client));
+                    let part = self.by_collider.get(&collider);
+                    let apart = part.map_or(ActiveHooks::empty(), |&p| self.apart.hooks(p));
+                    c.set_active_hooks(hooks(remote, client) | apart);
                 }
             }
         }
@@ -2477,7 +2504,12 @@ impl World {
                 let Some(other) = self.colliders.get(other) else {
                     continue;
                 };
-                if other.parent() == Some(body) || other.is_sensor() {
+                if other.parent() == Some(body)
+                    || other.is_sensor()
+                    || (self.apart)
+                        .pair(&self.by_collider, pair.collider1, pair.collider2)
+                        .is_some()
+                {
                     continue;
                 }
                 let found = rapier3d::parry::query::contact(
@@ -2816,6 +2848,7 @@ impl World {
         drives: &mut [Drive],
     ) -> Vec<Touch> {
         self.moved_loose.clear();
+        self.posed.clear();
         self.shared.borrow_mut().generation += 1;
         self.sync_terrain();
         self.reach_terrain(false);
@@ -2969,6 +3002,7 @@ impl World {
             .flat_map(|(_, joint)| [joint.body1(), joint.body2()])
             .collect();
         let mut before = Vec::new();
+        let entered = Mutex::default();
         for substep in 0..steps {
             for &(handle, rate, _) in &kicked {
                 if substep % rate == 0 {
@@ -3003,6 +3037,11 @@ impl World {
                 &driven,
                 &hits,
                 &pinned,
+                apart::Through {
+                    apart: &self.apart,
+                    by_collider: &self.by_collider,
+                    entered: &entered,
+                },
             );
             self.turns.run(|| {
                 self.pipeline.step(
@@ -3040,7 +3079,7 @@ impl World {
             .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default();
         events.extend(self.parted_ghosts());
-        events
+        let mut touches: Vec<Touch> = events
             .into_iter()
             .filter_map(|event| {
                 let (c1, c2, began) = match event {
@@ -3055,12 +3094,15 @@ impl World {
                 } else {
                     (b, a)
                 };
-                let terrain = self.shared.borrow().terrain.referent;
-                let touchable =
-                    |r: Ref| Some(r) == terrain || self.parts.get(&r).is_some_and(|p| p.can_touch);
-                (touchable(a) && touchable(b)).then_some(Touch { a, b, began })
+                Some(Touch { a, b, began })
             })
-            .collect()
+            .collect();
+        self.touch_apart(entered.into_inner().unwrap_or_default(), &mut touches);
+        let terrain = self.shared.borrow().terrain.referent;
+        let touchable =
+            |r: Ref| Some(r) == terrain || self.parts.get(&r).is_some_and(|p| p.can_touch);
+        touches.retain(|t| touchable(t.a) && touchable(t.b));
+        touches
     }
 
     /// Writes every moving part's `CFrame` and its assembly's velocities
