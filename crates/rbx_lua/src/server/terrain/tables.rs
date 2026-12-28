@@ -2,9 +2,34 @@
 
 use mlua::{Function, Lua, Result, Table, Value};
 
-use super::{material, vector};
+use super::{material, material_item, vector};
 use crate::ctx::Ctx;
-use crate::plugin::api::Arg;
+
+/// The `Enum.Material` items of `names`, each distinct one looked up once: a
+/// region has millions of cells of a handful of materials.
+pub(super) struct Items(Vec<(&'static str, Value)>);
+
+impl Items {
+    pub(super) fn of(lua: &Lua, ctx: &Ctx, names: &[&'static str]) -> Result<Items> {
+        let mut items = Items(Vec::new());
+        let mut last = "";
+        for &name in names {
+            if name != last && items.at(name).is_none() {
+                items.0.push((name, material_item(lua, ctx, name)?));
+            }
+            last = name;
+        }
+        Ok(items)
+    }
+
+    fn at(&self, name: &str) -> Option<&Value> {
+        self.0.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
+    }
+
+    pub(super) fn get(&self, name: &str) -> Value {
+        self.at(name).cloned().unwrap_or(Value::Nil)
+    }
+}
 
 /// A `[x][y][z]` array of `size`, from cells X fastest.
 pub(super) fn grid_table(
@@ -12,11 +37,11 @@ pub(super) fn grid_table(
     size: [usize; 3],
     value: impl Fn(usize) -> Result<Value>,
 ) -> Result<Table> {
-    let out = lua.create_table()?;
+    let out = lua.create_table_with_capacity(size[0], 1)?;
     for x in 0..size[0] {
-        let tx = lua.create_table()?;
+        let tx = lua.create_table_with_capacity(size[1], 0)?;
         for y in 0..size[1] {
-            let ty = lua.create_table()?;
+            let ty = lua.create_table_with_capacity(size[2], 0)?;
             for z in 0..size[2] {
                 ty.raw_set(z + 1, value(x + size[0] * (y + size[1] * z))?)?;
             }
@@ -32,30 +57,12 @@ pub(super) fn voxel_tables(
     lua: &Lua,
     ctx: &Ctx,
     size: [usize; 3],
-    materials: &[String],
+    materials: &[&'static str],
     occupancies: &[f64],
 ) -> Result<(Table, Table)> {
-    let mats = lua.create_table()?;
-    let occs = lua.create_table()?;
-    for x in 0..size[0] {
-        let (mx, ox) = (lua.create_table()?, lua.create_table()?);
-        for y in 0..size[1] {
-            let (my, oy) = (lua.create_table()?, lua.create_table()?);
-            for z in 0..size[2] {
-                let i = x + size[0] * (y + size[1] * z);
-                let item = Arg::Enum {
-                    enum_name: "Material".into(),
-                    item: materials[i].clone(),
-                };
-                my.raw_set(z + 1, crate::plugin::arg::to_lua(lua, ctx, &item)?)?;
-                oy.raw_set(z + 1, occupancies[i])?;
-            }
-            mx.raw_set(y + 1, my)?;
-            ox.raw_set(y + 1, oy)?;
-        }
-        mats.raw_set(x + 1, mx)?;
-        occs.raw_set(x + 1, ox)?;
-    }
+    let items = Items::of(lua, ctx, materials)?;
+    let mats = grid_table(lua, size, |i| Ok(items.get(materials[i])))?;
+    let occs = grid_table(lua, size, |i| Ok(Value::Number(occupancies[i])))?;
     let dims = size.map(|n| n as f64);
     mats.raw_set("Size", vector(lua, dims)?)?;
     occs.raw_set("Size", vector(lua, dims)?)?;
