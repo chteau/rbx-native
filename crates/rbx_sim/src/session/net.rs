@@ -13,6 +13,7 @@ mod checks;
 mod guest;
 mod host;
 mod message;
+mod pose_wire;
 mod poses;
 mod shelf;
 mod smooth;

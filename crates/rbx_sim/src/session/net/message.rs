@@ -5,11 +5,11 @@
 use rbx_dom::Ref;
 use rbx_lua::server::{Arg, CollisionGroups, Packet};
 
+use super::pose_wire::{read_placed, sound, write_placed};
 use super::shelf::Shelf;
 use super::wire::{
-    pack, read_arg, read_packet, read_placed, read_ref, read_refs, read_track, sound, unpack,
-    write_arg, write_node, write_packet, write_placed, write_ref, write_refs, write_snap,
-    write_track, Names, Reader,
+    pack, read_arg, read_packet, read_ref, read_refs, read_track, unpack, write_arg, write_node,
+    write_packet, write_ref, write_refs, write_snap, write_track, Names, Reader,
 };
 use crate::animation::TrackOp;
 use crate::authority::{Inputs, Snapshot, Steer};
