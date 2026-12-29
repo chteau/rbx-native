@@ -1,10 +1,16 @@
 //! What the player shows and plays where Roblox's client has a file of its
-//! own: images drawn in code, motions worked out in code, and the fonts the
+//! own: a character and its motions, images drawn in code, and the fonts the
 //! editor already ships. None of it is copied from Roblox's files or meant
-//! to pass for them; it only keeps a game readable.
+//! to pass for them.
 
+mod character;
 mod images;
+mod look;
 mod motion;
+
+pub use character::character;
+pub use look::Look;
+pub use motion::clip;
 
 use rbx_assets::AssetRef;
 use rbx_sim::character::animate;
@@ -13,8 +19,10 @@ use rbx_sim::character::animate;
 /// outright (`rbxasset://rbxnative/fonts/Manrope.json`).
 pub const OWN_PREFIX: &str = "rbxnative/";
 
-/// The licence of the only files we ship as they are, the fonts.
+/// The licence of the fonts, the only files here somebody else made.
 pub const OWN_LICENCE: &str = "SIL Open Font License 1.1";
+/// The licence of everything else, which RbxNative made.
+pub const MADE_HERE: &str = "MIT, made by RbxNative";
 /// How a part wearing one of Roblox's materials looks: the renderer draws
 /// it as smooth plastic once none of the material's maps can be had.
 pub const MATERIAL: &str = "a plain surface in the part's colour";
@@ -78,7 +86,28 @@ static MONO: [FontFile; 2] = [
 
 /// One of our own files, by its path under `rbxasset://`.
 pub fn own_file(path: &str) -> Option<Vec<u8>> {
-    let name = path.strip_prefix(OWN_PREFIX)?.strip_prefix("fonts/")?;
+    let path = path.strip_prefix(OWN_PREFIX)?;
+    font(path)
+        .or_else(|| character::file(path))
+        .or_else(|| motion::file(path))
+}
+
+/// The licence of the file [`own_file`] has at `path`.
+pub fn own_licence(path: &str) -> &'static str {
+    match path.strip_prefix(OWN_PREFIX).and_then(font) {
+        Some(_) => OWN_LICENCE,
+        None => MADE_HERE,
+    }
+}
+
+/// Makes our own files answer in this process wherever `rbxasset://` is
+/// read, so a place in the editor can name them too.
+pub fn serve() {
+    rbx_assets::builtin::serve(own_file);
+}
+
+fn font(path: &str) -> Option<Vec<u8>> {
+    let name = path.strip_prefix("fonts/")?;
     match name {
         "Manrope.json" => Some(family("Manrope", &MANROPE)),
         "JetBrainsMono.json" => Some(family("JetBrains Mono", &MONO)),
@@ -121,8 +150,9 @@ fn plain(path: &str) -> String {
     path.replace('\\', "/").to_ascii_lowercase()
 }
 
-/// What stands in for `reference`, in words, or `None` when nothing does.
-pub fn describe(reference: &AssetRef) -> Option<&'static str> {
+/// What stands in for `reference` in a game of `look`, in words, or `None`
+/// when nothing does.
+pub fn describe(reference: &AssetRef, look: Look) -> Option<&'static str> {
     match reference {
         AssetRef::Native(path) => {
             let path = plain(path);
@@ -139,8 +169,11 @@ pub fn describe(reference: &AssetRef) -> Option<&'static str> {
         }
         AssetRef::Id(id) if rbx_materials::is_builtin_map(*id) => Some(MATERIAL),
         AssetRef::Id(id) => {
-            let (state, r15) = animate::stock_animation(*id)?;
-            motion::clip(state, r15).map(|_| "a simple motion made in code")
+            let (state, variant, r15) = animate::stock_animation(*id)?;
+            motion::clip(look, state, variant, r15).map(|_| match look {
+                Look::Classic => "a simple motion made in code",
+                Look::RbxNative => "RbxNative's own motion",
+            })
         }
         AssetRef::Thumb(_) | AssetRef::Empty => None,
     }
@@ -148,7 +181,7 @@ pub fn describe(reference: &AssetRef) -> Option<&'static str> {
 
 /// The stand-in's bytes, made on the spot. `None` for one that is the
 /// absence of the file (silence, a plain material) and for no stand-in.
-pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
+pub fn bytes(reference: &AssetRef, look: Look) -> Option<Vec<u8>> {
     match reference {
         AssetRef::Native(path) => {
             if let Some(own) = own_file(path) {
@@ -164,8 +197,8 @@ pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
             images::png(&path)
         }
         AssetRef::Id(id) => {
-            let (state, r15) = animate::stock_animation(*id)?;
-            motion::model(state, r15)
+            let (state, variant, r15) = animate::stock_animation(*id)?;
+            motion::model(look, state, variant, r15)
         }
         AssetRef::Thumb(_) | AssetRef::Empty => None,
     }
@@ -184,6 +217,8 @@ mod tests {
 
     use super::*;
 
+    const OURS: Look = Look::RbxNative;
+
     fn native(path: &str) -> AssetRef {
         AssetRef::Native(path.into())
     }
@@ -191,13 +226,16 @@ mod tests {
     #[test]
     fn every_font_family_leads_to_faces_we_have() {
         for family in ["SourceSansPro", "GothamSSm", "RobotoMono"] {
-            let json = bytes(&native(&format!("fonts/families/{family}.json"))).unwrap();
+            let json = bytes(&native(&format!("fonts/families/{family}.json")), OURS).unwrap();
             let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
             let faces = json["faces"].as_array().unwrap();
             assert!(!faces.is_empty());
             for face in faces {
                 let face = AssetRef::parse(face["assetId"].as_str().unwrap()).unwrap();
-                assert!(bytes(&face).is_some_and(|b| b.len() > 10_000), "{face:?}");
+                assert!(
+                    bytes(&face, OURS).is_some_and(|b| b.len() > 10_000),
+                    "{face:?}"
+                );
             }
         }
     }
@@ -206,26 +244,29 @@ mod tests {
     fn images_drawn_here_decode() {
         let others = ["textures/face.png", "Textures\\SpawnLocation.png"];
         for path in SKY_FILES.iter().chain(&others) {
-            let bytes = bytes(&native(path)).unwrap_or_else(|| panic!("{path} has no stand-in"));
+            let bytes =
+                bytes(&native(path), OURS).unwrap_or_else(|| panic!("{path} has no stand-in"));
             let kind = sniff(&bytes);
             decode_image(&Asset { bytes, kind }).unwrap();
-            assert!(describe(&native(path)).is_some());
+            assert!(describe(&native(path), OURS).is_some());
         }
     }
 
     #[test]
-    fn the_basic_motions_have_a_stand_in_and_emotes_do_not() {
-        let id = animate::r15_animation("walk").unwrap();
-        assert!(bytes(&AssetRef::Id(id)).is_some());
-        assert!(describe(&AssetRef::Id(id)).is_some());
-        let dance = animate::r15_animation("dance").unwrap();
-        assert_eq!(describe(&AssetRef::Id(dance)), None);
+    fn every_stock_motion_has_a_stand_in_and_the_classic_look_has_the_basic_ones() {
+        for id in animate::animation_ids().map(AssetRef::Id) {
+            assert!(bytes(&id, OURS).is_some(), "{id:?}");
+            assert!(describe(&id, OURS).is_some());
+        }
+        let stock = |state| AssetRef::Id(animate::r15_animation(state).unwrap());
+        assert!(bytes(&stock("walk"), Look::Classic).is_some());
+        assert_eq!(describe(&stock("dance"), Look::Classic), None);
     }
 
     #[test]
     fn nobody_elses_asset_gets_a_stand_in() {
-        assert!(bytes(&AssetRef::Id(9001)).is_none());
-        assert!(bytes(&native("sounds/anything.mp3")).is_none());
+        assert!(bytes(&AssetRef::Id(9001), OURS).is_none());
+        assert!(bytes(&native("sounds/anything.mp3"), OURS).is_none());
         assert!(own_file("rbxnative/fonts/../../secret").is_none());
     }
 }

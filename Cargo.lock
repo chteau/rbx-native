@@ -7246,13 +7246,16 @@ dependencies = [
 name = "rbx_own"
 version = "0.1.0"
 dependencies = [
+ "glam 0.33.7",
  "png 0.18.1",
  "rbx_animation",
  "rbx_assets",
  "rbx_binary",
  "rbx_dom",
  "rbx_materials",
+ "rbx_mesh",
  "rbx_sim",
+ "rbx_viewer",
  "serde_json",
 ]
 
@@ -7463,6 +7466,7 @@ dependencies = [
  "rbx_mesh",
  "rbx_modeler",
  "rbx_net",
+ "rbx_own",
  "rbx_permissions",
  "rbx_pixels",
  "rbx_play",

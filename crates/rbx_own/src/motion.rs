@@ -1,179 +1,152 @@
-//! The moves a character can't do without (standing, walking, jumping,
-//! falling, climbing, sitting, holding a tool), worked out as limbs that
-//! swing back and forth. Emotes and moods have none.
+//! The moves a character plays, worked out in code and handed over as
+//! animation files: ours, and the simple ones of [`Look::Classic`].
 
-use std::f32::consts::TAU;
-
-use rbx_animation::{Clip, Frame, Keyframe, PoseKey, Priority};
+use rbx_animation::{Clip, Priority};
 use rbx_dom::WeakDom;
 
-#[derive(Clone, Copy)]
-enum Limb {
-    RightArm,
-    LeftArm,
-    RightLeg,
-    LeftLeg,
+use crate::{Look, OWN_PREFIX};
+
+mod act;
+mod classic;
+mod curve;
+mod dance;
+mod face;
+mod gait;
+mod pose;
+mod stand;
+
+use pose::{Moves, Pose};
+
+const FOLDER: &str = "animations/";
+
+/// A clip before it is keyed.
+struct Motion {
+    /// Seconds.
+    long: f32,
+    looped: bool,
+    /// Keys a second: the joints go straight from one to the next.
+    keys: f32,
+    moves: Moves,
+    pose: Box<dyn Fn(f32) -> Pose>,
 }
 
-/// A limb and how far forward it swings, in radians.
-type Swing = (Limb, f32);
-
-/// Keys a loop is cut into; the joints ease between them.
-const KEYS: usize = 8;
-
-/// The motion for `state` (`walk`, `idle`, ...) on an R15 or an R6 rig.
-pub(super) fn clip(state: &str, r15: bool) -> Option<Clip> {
-    use Limb::*;
-    let (seconds, pose): (f32, fn(f32) -> [Swing; 4]) = match state {
-        "idle" | "swimidle" => (3., |t| {
-            let s = 0.04 * t.sin();
-            [(RightArm, s), (LeftArm, s), (RightLeg, 0.), (LeftLeg, 0.)]
-        }),
-        "walk" => (0.9, |t| stride(0.55, t)),
-        "run" => (0.7, |t| stride(0.85, t)),
-        "climb" | "swim" => (0.8, |t| {
-            let s = t.sin();
-            [
-                (RightArm, 2.3 + 0.5 * s),
-                (LeftArm, 2.3 - 0.5 * s),
-                (RightLeg, 0.3 - 0.4 * s),
-                (LeftLeg, 0.3 + 0.4 * s),
-            ]
-        }),
-        "jump" => (0., |_| {
-            [
-                (RightArm, 2.8),
-                (LeftArm, 2.8),
-                (RightLeg, 0.),
-                (LeftLeg, 0.),
-            ]
-        }),
-        "fall" => (0., |_| {
-            [
-                (RightArm, 2.5),
-                (LeftArm, 2.5),
-                (RightLeg, 0.25),
-                (LeftLeg, -0.25),
-            ]
-        }),
-        "sit" => (0., |_| {
-            [
-                (RightArm, 0.35),
-                (LeftArm, 0.35),
-                (RightLeg, 1.5),
-                (LeftLeg, 1.5),
-            ]
-        }),
-        "toolnone" => return Some(still(state, &[(RightArm, 1.5)], r15)),
+fn motion(state: &str, variant: usize) -> Option<Motion> {
+    let of = |long, looped, keys, pose: Box<dyn Fn(f32) -> Pose>| Motion {
+        long,
+        looped,
+        keys,
+        moves: Moves::Everything,
+        pose,
+    };
+    let looped = |long, keys, pose: fn(f32) -> Pose| of(long, true, keys, Box::new(pose));
+    let once = |long, pose: fn(f32) -> Pose| of(long, false, 30., Box::new(pose));
+    let step = |gait: &'static gait::Gait| {
+        let pose = |t: f32| gait.pose(t / gait.lap);
+        of(gait.lap, true, 50., Box::new(pose))
+    };
+    let dance = |pose| of(dance::DANCE, true, 24., pose);
+    let motion = match (state, variant) {
+        ("idle", 0) => looped(stand::IDLE, 10., stand::idle),
+        ("idle", _) => looped(stand::LOOK_AROUND, 20., stand::look_around),
+        ("walk", _) => step(&gait::WALK),
+        ("run", _) => step(&gait::RUN),
+        ("jump", _) => once(stand::JUMP, stand::jump),
+        ("fall", _) => looped(stand::FALL, 20., stand::fall),
+        ("climb", _) => looped(stand::CLIMB, 30., stand::climb),
+        ("swim", _) => looped(stand::SWIM, 30., stand::swim),
+        ("swimidle", _) => looped(stand::TREAD, 20., stand::swim_idle),
+        ("sit", _) => looped(stand::SIT, 5., stand::sit),
+        ("toolnone", _) => Motion {
+            moves: Moves::RightArm,
+            ..looped(act::HOLD, 5., act::hold)
+        },
+        ("toolslash", _) => Motion {
+            moves: Moves::RightArmAndChest,
+            ..once(act::SLASH, act::slash)
+        },
+        ("toollunge", _) => Motion {
+            moves: Moves::RightArmAndChest,
+            ..once(act::LUNGE, act::lunge)
+        },
+        ("wave", _) => once(act::WAVE, act::hello),
+        ("point", _) => once(act::POINT, act::point),
+        ("cheer", _) => once(act::CHEER, act::cheer),
+        ("laugh", _) => once(act::LAUGH, act::laugh),
+        ("dance", v) => dance(Box::new(dance::two_step(v))),
+        ("dance2", v) => dance(Box::new(dance::knees_up(v))),
+        ("dance3", v) => dance(Box::new(dance::body_wave(v))),
+        ("mood", _) => Motion {
+            moves: Moves::Face,
+            ..looped(face::MOOD, 25., face::mood)
+        },
         _ => return None,
     };
-    if seconds == 0. {
-        return Some(still(state, &pose(0.), r15));
+    Some(motion)
+}
+
+/// The motion of `look` for a state of the `Animate` script (`walk`,
+/// `idle`, ...) and which of its variants, counted from 0, on an R15 or an
+/// R6 rig. The classic look has none for the emotes.
+pub fn clip(look: Look, state: &str, variant: usize, r15: bool) -> Option<Clip> {
+    if look == Look::Classic {
+        return classic::clip(state, r15);
     }
-    let keyframes = (0..=KEYS)
+    let motion = motion(state, variant)?;
+    let steps = (motion.long * motion.keys).ceil().max(1.) as usize;
+    let keyframes = (0..=steps)
         .map(|i| {
-            let part = i as f32 / KEYS as f32;
-            keyframe(part * seconds, &pose(part * TAU), r15)
+            let time = i as f32 / steps as f32 * motion.long;
+            // A loop's last key is its first, to the bit.
+            let at = if motion.looped && i == steps {
+                0.
+            } else {
+                time
+            };
+            pose::keyframe(time, &(motion.pose)(at), r15, motion.moves)
         })
         .collect();
     Some(Clip {
         name: state.to_owned(),
-        looped: true,
+        looped: motion.looped,
         priority: Priority::Core,
         keyframes,
     })
 }
 
-/// Arms against legs, `reach` radians each way.
-fn stride(reach: f32, t: f32) -> [Swing; 4] {
-    let s = reach * t.sin();
-    [
-        (Limb::RightArm, s),
-        (Limb::LeftArm, -s),
-        (Limb::RightLeg, -s),
-        (Limb::LeftLeg, s),
-    ]
-}
-
-/// One pose held for as long as the state lasts.
-fn still(name: &str, pose: &[Swing], r15: bool) -> Clip {
-    Clip {
-        name: name.to_owned(),
-        looped: true,
-        priority: Priority::Core,
-        keyframes: [0., 0.5].map(|time| keyframe(time, pose, r15)).to_vec(),
-    }
-}
-
-fn keyframe(time: f32, pose: &[Swing], r15: bool) -> Keyframe {
-    let mut keyframe = Keyframe::at(time);
-    for &(limb, forward) in pose {
-        let (part, frame) = joint(limb, forward, r15);
-        keyframe.poses.insert(part.to_owned(), PoseKey::new(frame));
-    }
-    keyframe
-}
-
-/// The part a limb hangs by and its joint's turn. An R15 joint's own X axis
-/// points right, like the body's. An R6 one is turned a quarter around: its
-/// Z axis points right on the right side and left on the left one.
-fn joint(limb: Limb, forward: f32, r15: bool) -> (&'static str, Frame) {
-    let (new, old, side) = match limb {
-        Limb::RightArm => ("RightUpperArm", "Right Arm", 1.),
-        Limb::LeftArm => ("LeftUpperArm", "Left Arm", -1.),
-        Limb::RightLeg => ("RightUpperLeg", "Right Leg", 1.),
-        Limb::LeftLeg => ("LeftUpperLeg", "Left Leg", -1.),
-    };
-    match r15 {
-        true => (new, Frame::angles(forward, 0., 0.)),
-        false => (old, Frame::angles(0., 0., forward * side)),
-    }
-}
-
 /// [`clip`] as the model file an animation asset is.
-pub(super) fn model(state: &str, r15: bool) -> Option<Vec<u8>> {
-    let clip = clip(state, r15)?;
+pub(crate) fn model(look: Look, state: &str, variant: usize, r15: bool) -> Option<Vec<u8>> {
+    let clip = clip(look, state, variant, r15)?;
     let mut dom = WeakDom::new();
     rbx_animation::sequence::write(&mut dom, None, &clip, None);
     rbx_binary::serialize(&dom).ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use rbx_animation::import::asset::clip_from_model;
-
-    use super::*;
-
-    #[test]
-    fn a_motion_reads_back_as_an_animation_asset() {
-        for r15 in [true, false] {
-            let bytes = model("walk", r15).unwrap();
-            let read = clip_from_model(&bytes, "walk").unwrap();
-            assert!(read.looped);
-            assert_eq!(read.keyframes.len(), KEYS + 1);
-            assert_eq!(read.keyframes[0].poses.len(), 4);
-        }
-    }
-
-    #[test]
-    fn loops_end_where_they_start() {
-        for state in ["idle", "walk", "run", "climb"] {
-            let clip = clip(state, false).unwrap();
-            let (first, last) = (&clip.keyframes[0], &clip.keyframes[KEYS]);
-            for (part, key) in &first.poses {
-                assert!(key.cframe.approx_eq(&last.poses[part].cframe, 1e-3));
-            }
-        }
-    }
-
-    #[test]
-    fn a_leg_lifted_to_sit_points_forward_on_both_rigs() {
-        // The joint's axes in the body's, as the default R6 character has
-        // its right hip.
-        let quarter = Frame::angles(0., std::f32::consts::FRAC_PI_2, 0.);
-        let (_, r15) = joint(Limb::RightLeg, 1.5, true);
-        let (_, r6) = joint(Limb::RightLeg, 1.5, false);
-        let r6 = quarter.mul(&r6).mul(&quarter.inverse());
-        assert!(r15.approx_eq(&r6, 1e-3));
-    }
+/// Where our own motion answers, inside `rbxasset://`.
+pub(crate) fn path(state: &str, variant: usize, r15: bool) -> String {
+    let rig = if r15 { "r15" } else { "r6" };
+    let number = match variant {
+        0 => String::new(),
+        n => format!("-{}", n + 1),
+    };
+    format!("{OWN_PREFIX}{FOLDER}{rig}/{state}{number}.rbxm")
 }
+
+/// The file at `path`, given from [`OWN_PREFIX`] on.
+pub(crate) fn file(path: &str) -> Option<Vec<u8>> {
+    let path = path.to_ascii_lowercase();
+    let (rig, name) = path.strip_prefix(FOLDER)?.split_once('/')?;
+    let r15 = match rig {
+        "r15" => true,
+        "r6" => false,
+        _ => return None,
+    };
+    let name = name.strip_suffix(".rbxm")?;
+    let (state, variant) = match name.split_once('-') {
+        Some((state, number)) => (state, number.parse::<usize>().ok()?.checked_sub(1)?),
+        None => (name, 0),
+    };
+    model(Look::RbxNative, state, variant, r15)
+}
+
+#[cfg(test)]
+mod tests;
