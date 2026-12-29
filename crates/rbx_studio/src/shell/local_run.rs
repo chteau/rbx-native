@@ -2638,8 +2638,8 @@ mod tests {
         assert!(place.get(terrain).is_none());
         let grid = match shown.get(terrain).unwrap().properties().get("SmoothGrid") {
             Some(Variant::Unknown { raw, .. }) => raw.clone(),
-            Some(Variant::String(text)) => text.clone().into_bytes(),
-            _ => Vec::new(),
+            Some(Variant::String(text)) => text.clone().into_bytes().into(),
+            _ => Default::default(),
         };
         let grid = rbx_terrain::smooth_grid::decode(&grid).unwrap_or_default();
         assert!(

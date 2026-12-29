@@ -111,7 +111,7 @@ fn every_value() -> Vec<Variant> {
         Variant::Content(Content::Uri("rbxassetid://1".into())),
         Variant::Unknown {
             type_id: 99,
-            raw: vec![1, 2, 3],
+            raw: vec![1, 2, 3].into(),
         },
     ]
 }
@@ -741,7 +741,10 @@ fn slow_links_get_fewer_merged_frames_that_build_the_same_tree() {
             },
             ..Frame::default()
         };
-        all_bytes += encode_down(&Down::Frame(Box::new(one.clone()))).len();
+        // Both send the whole tree first, so that frame isn't compared.
+        if frame > 0 {
+            all_bytes += encode_down(&Down::Frame(Box::new(one.clone()))).len();
+        }
         all.apply(&one);
         // Behind on all but one frame in five (the first and last go).
         let slow = frame % 5 != 0 && frame != 239;
@@ -753,7 +756,9 @@ fn slow_links_get_fewer_merged_frames_that_build_the_same_tree() {
         };
         if let Some((_, down)) = host.frame(player, shot, Frame::default(), slow) {
             let bytes = encode_down(&down);
-            thin_bytes += bytes.len();
+            if frame > 0 {
+                thin_bytes += bytes.len();
+            }
             sent += 1;
             let Down::Frame(f) = decode_down(&bytes).unwrap() else {
                 panic!()

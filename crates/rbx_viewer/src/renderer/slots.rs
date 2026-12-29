@@ -45,7 +45,7 @@ impl<T, S, Id> Default for Roster<T, S, Id> {
     fn default() -> Self {
         Roster {
             ids: Vec::new(),
-            raw: Vec::new(),
+            raw: Default::default(),
             side: Vec::new(),
         }
     }

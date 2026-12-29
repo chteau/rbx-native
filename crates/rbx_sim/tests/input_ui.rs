@@ -832,6 +832,11 @@ game:GetService("RunService").Heartbeat:Connect(function()
 	local at, size = jump.AbsolutePosition, jump.AbsoluteSize
 	reached = math.max(reached, root.Position.Y)
 	local look = camera.CFrame.LookVector
+	local stick = controls.DynamicThumbstickFrame
+	for _, ring in { stick.ThumbstickStart, stick.ThumbstickEnd } do
+		local middle = ring.AbsolutePosition + ring.AbsoluteSize / 2
+		print("ring", ring.Visible, ring.AbsoluteSize.X, middle.X, middle.Y)
+	end
 	print(string.format("s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.1f %.1f", root.Position.X, root.Position.Z, reached,
 		look.X, look.Z, (camera.CFrame.Position - camera.Focus.Position).Magnitude,
 		player.Character.Humanoid.MoveDirection.Magnitude, at.X + size.X / 2, at.Y + size.Y / 2))
@@ -867,6 +872,12 @@ end)
     // Half way up the stick walks, half speed, away from the camera.
     session.input(0, touch(0, 120.0, 500.0, Phase::Began));
     session.input(0, touch(0, 120.0, 480.0, Phase::Moved));
+    session.run_for(0.1);
+    let rings = output(&mut session);
+    // Where the finger landed and where it is, under the top bar's 58.
+    for ring in ["ring true 80 120 441", "ring true 40 120 421"] {
+        assert!(rings.iter().any(|line| line.starts_with(ring)), "{rings:?}");
+    }
     let walked = now(&mut session, 1.0);
     assert!((walked[6] - 0.5).abs() < 0.05, "half tilt: {walked:?}");
     let gone = [walked[0] - start[0], walked[1] - start[1]];

@@ -290,11 +290,11 @@ fn set_attribute(
     let blob = match old.clone() {
         Some(Variant::String(text)) => Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: text.into_bytes(),
+            raw: text.into_bytes().into(),
         },
         other => other.unwrap_or(Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: Vec::new(),
+            raw: Default::default(),
         }),
     };
     let (value, enum_type) = value.unzip();

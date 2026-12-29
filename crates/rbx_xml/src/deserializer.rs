@@ -42,7 +42,7 @@ pub fn deserialize(input: &str) -> Result<WeakDom, XmlError> {
     Ok(dom)
 }
 
-fn shared_strings(root: &Node) -> HashMap<String, Vec<u8>> {
+fn shared_strings(root: &Node) -> HashMap<String, rbx_dom::Blob> {
     let Some(table) = root.child("SharedStrings") else {
         return HashMap::new();
     };
@@ -52,7 +52,7 @@ fn shared_strings(root: &Node) -> HashMap<String, Vec<u8>> {
         .filter_map(|node| {
             let md5 = node.attr("md5")?.to_owned();
             let bytes = value::base64(&node.text)?;
-            Some((md5, bytes))
+            Some((md5, bytes.into()))
         })
         .collect()
 }
@@ -280,7 +280,7 @@ mod tests {
             a.properties().get("Source"),
             Some(&Variant::Unknown {
                 type_id: 0x1C,
-                raw: b"tagged".to_vec()
+                raw: b"tagged".to_vec().into()
             })
         );
     }

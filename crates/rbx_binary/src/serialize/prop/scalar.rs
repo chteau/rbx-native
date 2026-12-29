@@ -252,7 +252,7 @@ mod tests {
             Some(Variant::String("hi".to_owned())),
             Some(Variant::Unknown {
                 type_id: STRING_TYPE_ID,
-                raw: vec![0xFF, 0xFE],
+                raw: vec![0xFF, 0xFE].into(),
             }),
         ];
         let payload = strings("Test", "Prop", &values).unwrap();
@@ -325,7 +325,7 @@ mod tests {
             Some(Variant::String(String::new())),
             Some(Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: b"mesh-bytes".to_vec(),
+                raw: b"mesh-bytes".to_vec().into(),
             }),
         ];
         let payload = shared_strings("Test", "Prop", &values, &shared).unwrap();

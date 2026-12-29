@@ -498,7 +498,7 @@ fn read_variant(r: &mut In) -> R<Variant> {
         30 => Variant::Content(r.opt(In::s)?.map_or(Content::None, Content::Uri)),
         31 => Variant::Unknown {
             type_id: byte(r)?,
-            raw: r.bytes()?,
+            raw: r.bytes()?.into(),
         },
         n => return Err(format!("unknown value type {n}")),
     })

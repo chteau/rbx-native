@@ -41,7 +41,7 @@ fn terrain_fill_from_the_command_bar_matches_roblox() {
 }
 
 /// The `SmoothGrid` and `PhysicsGrid` bytes of `dom`'s terrain.
-fn grids(dom: &WeakDom) -> [Vec<u8>; 2] {
+fn grids(dom: &WeakDom) -> [rbx_dom::Blob; 2] {
     let workspace = dom
         .root_refs()
         .iter()
@@ -54,7 +54,7 @@ fn grids(dom: &WeakDom) -> [Vec<u8>; 2] {
         .expect("a Terrain");
     ["SmoothGrid", "PhysicsGrid"].map(|name| match terrain.properties().get(name) {
         Some(rbx_dom::Variant::Unknown { raw, .. }) => raw.clone(),
-        Some(rbx_dom::Variant::String(text)) => text.as_bytes().to_vec(),
+        Some(rbx_dom::Variant::String(text)) => text.as_bytes().to_vec().into(),
         other => panic!("{name}: {other:?}"),
     })
 }
@@ -73,7 +73,7 @@ fn a_command_bar_edit_saves_in_binary_and_xml() {
     let written = grids(&dom);
     let grid = rbx_terrain::smooth_grid::decode(&written[0]).unwrap();
     assert_eq!(grid.get([0, 1, 0]).material, rbx_terrain::Material::Grass);
-    assert_eq!(written[1], rbx_terrain::physics_grid::encode(&grid));
+    assert_eq!(written[1], rbx_terrain::physics_grid::encode(&grid).into());
     let binary = rbx_binary::deserialize(&rbx_binary::serialize(&dom).unwrap()).unwrap();
     assert_eq!(grids(&binary), written);
     let xml = rbx_xml::deserialize(&rbx_xml::serialize(&dom).unwrap()).unwrap();

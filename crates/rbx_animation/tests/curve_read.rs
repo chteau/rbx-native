@@ -21,8 +21,15 @@ const STUDIO_ROTATION: &str = "01000000050000000e0000000000000000000000000000803
 
 fn blob(dom: &mut WeakDom, class: &str, name: &str, parent: Ref, raw: Vec<u8>) {
     let r = dom.new_instance(class, name, Some(parent));
-    dom.set_property(r, "ValuesAndTimes", Variant::Unknown { type_id: 0x01, raw })
-        .unwrap();
+    dom.set_property(
+        r,
+        "ValuesAndTimes",
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
+    )
+    .unwrap();
 }
 
 fn studio_animation() -> (WeakDom, Ref) {

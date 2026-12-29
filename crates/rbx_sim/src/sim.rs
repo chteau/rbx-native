@@ -1895,6 +1895,57 @@ impl Simulation {
         }
     }
 
+    /// The Humanoid of `player`'s character.
+    pub(crate) fn humanoid_of(&self, player: Ref) -> Option<Ref> {
+        let dom = self.dom.borrow();
+        let character = crate::humanoid::reference(&dom, player, "Character")?;
+        let mut children = dom.get(character)?.children().iter().copied();
+        children.find(|r| dom.get(*r).is_some_and(|i| i.class() == "Humanoid"))
+    }
+
+    /// The VehicleSeat `player`'s character sits in.
+    fn vehicle_seat(&self, player: Ref) -> Option<Ref> {
+        let humanoid = self.humanoid_of(player)?;
+        let dom = self.dom.borrow();
+        crate::humanoid::reference(&dom, humanoid, "SeatPart")
+            .filter(|seat| dom.get(*seat).is_some_and(|i| i.class() == "VehicleSeat"))
+    }
+
+    /// Whether `player`'s character is what sits in `seat`.
+    pub(crate) fn drives(&self, player: Ref, seat: Ref) -> bool {
+        self.vehicle_seat(player) == Some(seat)
+    }
+
+    /// The VehicleSeat `player` drives here, with its throttle and steering.
+    pub(crate) fn driven_seat(&self, player: Ref) -> Option<(Ref, [f32; 2])> {
+        let seat = self.vehicle_seat(player)?;
+        let dom = self.dom.borrow();
+        let read = |name| crate::humanoid::number(&dom, self.db, seat, name) as f32;
+        Some((seat, [read("ThrottleFloat"), read("SteerFloat")]))
+    }
+
+    /// `player`'s client says how it drives `seat`; only its driver may.
+    pub(crate) fn drive_seat(&mut self, player: Ref, seat: Ref, controls: [f32; 2]) {
+        if !self.drives(player, seat) || controls.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        let mut dom = self.dom.borrow_mut();
+        for (name, value) in ["Throttle", "Steer"].into_iter().zip(controls) {
+            let value = value.clamp(-1.0, 1.0);
+            let float = format!("{name}Float");
+            if crate::humanoid::number(&dom, self.db, seat, &float) as f32 == value {
+                continue;
+            }
+            let whole = if value == 0.0 {
+                0
+            } else {
+                value.signum() as i32
+            };
+            crate::humanoid::set(&mut dom, self.db, seat, &float, Variant::Float32(value));
+            crate::humanoid::set(&mut dom, self.db, seat, name, Variant::Int32(whole));
+        }
+    }
+
     /// Every humanoid's state, and whether this peer decides it.
     pub(crate) fn humanoid_states(&self) -> Vec<(Ref, State, bool)> {
         let shared = self.shared.borrow();
@@ -1906,8 +1957,10 @@ impl Simulation {
             .collect()
     }
 
-    /// A state another peer's humanoid went into.
-    pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
+    /// A state another peer's humanoid went into, `driver` the player that
+    /// says so about a character.
+    pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State, driver: Option<Ref>) {
+        let own = driver.and_then(|player| self.humanoid_of(player));
         let unsat = {
             let mut shared = self.shared.borrow_mut();
             let Some(c) = shared.humanoids.characters.get_mut(&humanoid) else {
@@ -1919,7 +1972,10 @@ impl Simulation {
             // Seated here, the owner still reporting what it was doing
             // before `Sit` reached it: Roblox's client takes the seat too.
             let stale = c.seated_here && c.state == State::Seated && state != State::Dead;
-            if c.state == state || !self.world.is_remote(c.root) || stale {
+            // On an anchored seat it is nobody's to move here, but still its
+            // player's to jump off.
+            let rises = c.state == State::Seated && Some(humanoid) == own;
+            if c.state == state || !(self.world.is_remote(c.root) || rises) || stale {
                 return;
             }
             // Its owner jumped it out of a seat: the server's seat lets go

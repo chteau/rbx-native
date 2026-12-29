@@ -13,10 +13,17 @@
 //!   union's own space as it was made (against `InitialSize`),
 //! - `u32` index count, then that many `u32`s: the hull's triangles.
 //!
-//! Version 0, `CSGPHS` + four zero bytes + `BLOCK`, is a union that
-//! collides as its box; so is anything this can't read.
+//! Version 8, what Studio saves now, holds the same convex pieces packed;
+//! `rbx_csg::csgphs` reads it. Version 0, `CSGPHS` + four zero bytes +
+//! `BLOCK`, is a union that collides as its box; so is anything this can't
+//! read.
 
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, LazyLock};
+
+use rapier3d::prelude::*;
+
+use super::mesh::{cached, cached_among, Cache};
 
 /// One convex piece's vertices.
 pub(crate) type Hull = Vec<[f32; 3]>;
@@ -75,13 +82,86 @@ fn piece(bytes: &[u8], at: usize) -> Option<(Hull, usize)> {
     Some((vertices, r.at))
 }
 
+/// What a `PhysicalConfigData` says its union collides as.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Saved {
+    Box,
+    Hulls(Arc<Hulls>),
+}
+
+impl Saved {
+    /// `None` for a blob this can't read.
+    pub(crate) fn read(bytes: &[u8]) -> Option<Saved> {
+        if bytes.strip_prefix(MAGIC) == Some(b"\0\0\0\0BLOCK") {
+            return Some(Saved::Box);
+        }
+        hulls(bytes).map(Saved::Hulls)
+    }
+}
+
+/// A union's pieces, one of these between every union made of the same ones.
+#[derive(Debug, PartialEq)]
+pub struct Hulls {
+    id: u64,
+    pieces: Vec<Hull>,
+}
+
+/// How many fitted shapes are kept: more than a big map has, as one let go
+/// while its parts still stand is made and held a second time.
+const SHAPES_KEPT: usize = 1 << 16;
+
+static HULLS: Cache<u64, Option<Arc<Hulls>>> = LazyLock::new(Default::default);
+/// By the pieces and the scale they are fitted with: a map's unions are
+/// mostly copies, and a convex hull costs more than all its part's data.
+static SHAPES: Cache<(u64, [u32; 3]), Option<SharedShape>> = LazyLock::new(Default::default);
+
+impl Hulls {
+    /// The pieces stretched by `scale`, `None` where none is solid.
+    pub(super) fn shape(&self, scale: [Real; 3]) -> Option<SharedShape> {
+        // A copy's saved size is off in the last digit; that is no other shape.
+        let near = scale.map(|s| (s as f32).to_bits().saturating_add(32) >> 6);
+        cached_among(SHAPES_KEPT, &SHAPES, (self.id, near), || {
+            let solid: Vec<_> = (self.pieces.iter())
+                .filter_map(|piece| {
+                    let points: Vec<Vector> = (piece.iter())
+                        .map(|p| {
+                            Vector::new(
+                                Real::from(p[0]) * scale[0],
+                                Real::from(p[1]) * scale[1],
+                                Real::from(p[2]) * scale[2],
+                            )
+                        })
+                        .collect();
+                    SharedShape::convex_hull(&points).map(|s| (Pose::IDENTITY, s))
+                })
+                .collect();
+            (!solid.is_empty()).then(|| SharedShape::compound(solid))
+        })
+    }
+}
+
 /// The pieces of a `PhysicalConfigData`, `None` for a box (or a blob this
 /// can't read whole).
-pub(crate) fn hulls(bytes: &[u8]) -> Option<Arc<Vec<Hull>>> {
+fn hulls(bytes: &[u8]) -> Option<Arc<Hulls>> {
     if !bytes.starts_with(MAGIC) {
         return None;
     }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let id = hasher.finish();
+    cached(&HULLS, id, || {
+        let pieces = pieces(bytes)?;
+        Some(Arc::new(Hulls { id, pieces }))
+    })
+}
+
+fn pieces(bytes: &[u8]) -> Option<Vec<Hull>> {
     let version = u32::from_le_bytes(bytes.get(6..10)?.try_into().ok()?);
+    if version == 8 {
+        let decoded = rbx_csg::csgphs::decode(bytes)?;
+        let pieces: Vec<Hull> = decoded.hulls.into_iter().map(|h| h.vertices).collect();
+        return (!pieces.is_empty()).then_some(pieces);
+    }
     if !matches!(version, 6 | 7) {
         return None;
     }
@@ -95,7 +175,7 @@ pub(crate) fn hulls(bytes: &[u8]) -> Option<Arc<Vec<Hull>>> {
         pieces.push(hull);
         at = next;
     }
-    (!pieces.is_empty()).then(|| Arc::new(pieces))
+    (!pieces.is_empty()).then_some(pieces)
 }
 
 #[cfg(test)]
@@ -144,9 +224,34 @@ mod tests {
     fn reads_every_piece_of_both_versions() {
         for (version, header) in [(7, 41), (6, 40)] {
             let found = hulls(&blob(version, header, &[tetra(0.0), tetra(5.0)])).unwrap();
-            assert_eq!(found.len(), 2);
-            assert_eq!(found[1][1], [6.0, 0.0, 0.0]);
+            assert_eq!(found.pieces.len(), 2);
+            assert_eq!(found.pieces[1][1], [6.0, 0.0, 0.0]);
         }
+    }
+
+    #[test]
+    fn reads_the_pieces_studio_saves_now() {
+        use rbx_csg::csgphs::{encode_shapes, Fidelity, Shape};
+        let shape = |at: f32| Shape {
+            vertices: tetra(at),
+            triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+        };
+        let bytes = encode_shapes(&[shape(0.0), shape(5.0)], Fidelity::Default);
+        let Some(Saved::Hulls(found)) = Saved::read(&bytes) else {
+            panic!("version 8 isn't read");
+        };
+        assert_eq!(found.pieces.len(), 2);
+        assert!(found.pieces[1].contains(&[6.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn copies_of_a_union_share_their_shape() {
+        let bytes = blob(7, 41, &[tetra(2.0), tetra(9.0)]);
+        let (a, b) = (hulls(&bytes).unwrap(), hulls(&bytes.clone()).unwrap());
+        assert!(Arc::ptr_eq(&a, &b));
+        let made = a.shape([1.0; 3]).unwrap();
+        assert!(Arc::ptr_eq(&made.0, &b.shape([1.0; 3]).unwrap().0));
+        assert!(!Arc::ptr_eq(&made.0, &b.shape([2.0; 3]).unwrap().0));
     }
 
     #[test]
@@ -155,6 +260,7 @@ mod tests {
         block.extend([0, 0, 0, 0]);
         block.extend(b"BLOCK");
         assert!(hulls(&block).is_none());
+        assert_eq!(Saved::read(&block), Some(Saved::Box));
         let whole = blob(7, 41, &[tetra(0.0)]);
         assert!(hulls(&whole[..whole.len() - 6]).is_none());
     }

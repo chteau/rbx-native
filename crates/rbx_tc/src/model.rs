@@ -73,7 +73,14 @@ impl Model {
         grid.take_dirty();
         let raw = encoder.encode(grid);
         self.terrain_raw = Some(raw.clone());
-        let _ = dom.set_property(terrain, "SmoothGrid", Variant::Unknown { type_id: 1, raw });
+        let _ = dom.set_property(
+            terrain,
+            "SmoothGrid",
+            Variant::Unknown {
+                type_id: 1,
+                raw: raw.into(),
+            },
+        );
     }
 
     /// Lays the saved place's terrain (`raw`, a `SmoothGrid` as saved) under
@@ -104,7 +111,7 @@ impl Model {
             if i.class() == "Terrain" {
                 let held = match i.properties().get("SmoothGrid") {
                     Some(Variant::Unknown { raw, .. }) => {
-                        self.terrain_raw = Some(raw.clone());
+                        self.terrain_raw = Some(raw.to_vec());
                         rbx_terrain::smooth_grid::decode(raw).ok()
                     }
                     _ => {
@@ -173,7 +180,7 @@ impl Model {
                 }
             }
             theirs.take_dirty();
-            self.terrain_raw = Some(raw.clone());
+            self.terrain_raw = Some(raw.to_vec());
             return Some((id, out));
         }
         None
@@ -247,13 +254,13 @@ impl Model {
             Value::Binary(b) => shared_variant(b),
             Value::Raw { ty, bytes } => Variant::Unknown {
                 type_id: *ty,
-                raw: bytes.clone(),
+                raw: bytes.clone().into(),
             },
             Value::Shared(h) => match self.shared.get(h) {
                 Some(b) => shared_variant(b),
                 None => Variant::Unknown {
                     type_id: 0x06,
-                    raw: h.to_vec(),
+                    raw: h.to_vec().into(),
                 },
             },
             Value::Array(_) | Value::Dict(_) => return None,
@@ -407,7 +414,7 @@ fn shared_variant(b: &[u8]) -> Variant {
         Ok(t) => Variant::String(t.to_string()),
         Err(_) => Variant::Unknown {
             type_id: 0x06,
-            raw: b.to_vec(),
+            raw: b.to_vec().into(),
         },
     }
 }
@@ -490,7 +497,7 @@ mod tests {
             "ChildData2",
             Variant::Unknown {
                 type_id: 0x06,
-                raw: vec![0xff, 1],
+                raw: vec![0xff, 1].into(),
             },
         );
         assert!(matches!(v, Variant::Unknown { type_id: 0x1c, .. }));
@@ -498,7 +505,7 @@ mod tests {
             "Source",
             Variant::Unknown {
                 type_id: 0x06,
-                raw: vec![0xff],
+                raw: vec![0xff].into(),
             },
         );
         assert!(matches!(v, Variant::Unknown { type_id: 0x06, .. }));

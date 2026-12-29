@@ -142,7 +142,7 @@ fn exported_models_carry_tags_as_a_string_argon_can_read() {
         "Tags",
         Variant::Unknown {
             type_id: 0x1C,
-            raw: b"a\0b".to_vec(),
+            raw: b"a\0b".to_vec().into(),
         },
     )
     .unwrap();

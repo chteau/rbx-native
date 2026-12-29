@@ -106,7 +106,7 @@ pub(in crate::scene) fn asset_bytes(leaves: &[Leaf]) -> Vec<u8> {
         "ChildData".into(),
         Variant::Unknown {
             type_id: 0x01,
-            raw: inner_bytes,
+            raw: inner_bytes.into(),
         },
     );
     outer.insert(asset);

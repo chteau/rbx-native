@@ -368,18 +368,23 @@ pub(crate) struct Scene {
 const EMPTY_EXTENT: f32 = 32.0;
 
 impl Scene {
-    /// Extracts drawable parts from a DOM.
+    /// Extracts drawable parts from a DOM, with the ground of the scene this
+    /// one replaces, if any (see [`terrain::Terrain::plan`]).
     ///
     /// A place with no parts and no terrain frames an [`EMPTY_EXTENT`] box
     /// round the origin. The `Result` is kept for the callers' sake.
-    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+    pub(crate) fn from_dom_on(
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        ground: Option<terrain::Terrain>,
+    ) -> Result<Self, String> {
         let mut materials = Catalog::new(dom, database);
         let parts: Vec<Part> = workspace_descendants(dom, database)
             .filter(|&referent| is_drawable(dom, database, referent))
             .filter_map(|referent| build_part(dom, database, referent, &mut materials))
             .collect();
 
-        let terrain = terrain::Terrain::plan(dom, database, &mut materials);
+        let terrain = terrain::Terrain::plan(dom, database, &mut materials, ground);
         let bounds = [
             bounds::of(&parts),
             terrain.as_ref().and_then(terrain::Terrain::extent),
@@ -432,7 +437,11 @@ impl Scene {
         // Needs the parts placed, which they only are once `parts` is set,
         // an emitter's spawn volume is its parent's own placement, and a
         // `SurfaceGui`'s canvas covers one face of the part as drawn.
-        scene.emitters = particles::plan(dom, database, &scene.emitter_placements());
+        let standings = Standings {
+            parts: &scene.parts,
+            standing: &scene.standing,
+        };
+        scene.emitters = particles::plan(dom, database, &standings);
         let placements = Standings {
             parts: &scene.parts,
             standing: &scene.standing,
@@ -456,6 +465,11 @@ impl Scene {
         // the same placements the emitters did.
         scene.adornments = adornment::plan(dom, database, &placements);
         Ok(scene)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+        Scene::from_dom_on(dom, database, None)
     }
 
     pub(crate) fn parts(&self) -> &[Part] {
@@ -789,22 +803,8 @@ impl Scene {
             .collect()
     }
 
-    /// Where each emitter's parent part stands: [`Scene::placements`] with
-    /// suppressed parts kept. An emitter spawns from its part's box whatever
-    /// draws that box, a `MeshPart` whose mesh landed is suppressed, yet its
-    /// sparks still fly from its `Size` and `CFrame`. Planning off
-    /// [`Scene::placements`] instead lost every such emitter on the first
-    /// re-plan after the mesh arrived, which a pose triggers on every frame.
-    pub(crate) fn emitter_placements(&self) -> FastMap<Ref, Placement> {
-        self.parts
-            .iter()
-            .filter(|part| part.id.is_whole() && !part.isolated_out)
-            .map(|part| (part.referent(), part.placement()))
-            .collect()
-    }
-
-    /// The same, suppressed parts included, what the selection outline and
-    /// the transform gizmo stand on.
+    /// [`Scene::placements`] with suppressed parts included, what the selection
+    /// outline and the transform gizmo stand on.
     ///
     /// The opposite call from [`Scene::placements`]' for the opposite reason:
     /// a `MeshPart` or a union whose real mesh replaced its box is still a
@@ -894,6 +894,7 @@ impl Scene {
                 part.suppressed = true;
             }
         }
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.resolved_file_meshes = resolved;
         self.apply_resolved_unions();
         // A landing mid-pose rebuilt every rig at rest; put each back where
@@ -1060,6 +1061,7 @@ impl Scene {
             &mut self.materials,
             evaluations,
         );
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.unions_resolved.absorb(resolution);
         // `push_part`, not a raw extend: `self.standing` has to know every
         // one of these by referent too, the same as any other part, or a

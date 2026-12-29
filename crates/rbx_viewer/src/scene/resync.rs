@@ -136,7 +136,7 @@ impl Scene {
         database: &ReflectionDatabase,
         referent: Ref,
         known_layers: usize,
-        unions: &UnionEvaluations,
+        unions: &mut UnionEvaluations,
     ) -> Result<PartSync, Rebuild> {
         // A part a skinned mesh binds to bends that mesh wherever it moves,
         // drawn or not; `Scene::pose_skins` folds it in once per batch.
@@ -173,7 +173,7 @@ impl Scene {
                 Drawn::Box(part)
             }
             Some(Replanned::Union(entry)) => {
-                self.resync_union(&mut part, entry, unions, known_layers)?
+                self.resync_union(dom, &mut part, entry, unions, known_layers)?
             }
             Some(Replanned::Mesh(mesh_entry)) => {
                 // A single-instance edit that changes what this referent

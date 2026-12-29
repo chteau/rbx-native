@@ -189,6 +189,11 @@ impl Grass {
         self.blades.clear();
     }
 
+    /// Where the last frame was seen from.
+    pub(super) fn eye(&self) -> Vec3 {
+        self.eye
+    }
+
     /// Takes `key`'s freshly meshed grassy triangles; its blades, if it had
     /// any, are scattered again the next frame.
     pub(super) fn set_patches(&mut self, key: ChunkKey, patches: Vec<Patch>) {

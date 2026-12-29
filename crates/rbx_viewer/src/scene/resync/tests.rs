@@ -106,14 +106,14 @@ fn place() -> (WeakDom, Scene) {
 }
 
 fn resync(scene: &mut Scene, dom: &WeakDom, referent: u32) -> Result<PartSync, Rebuild> {
-    resync_with(scene, dom, referent, &UnionEvaluations::default())
+    resync_with(scene, dom, referent, &mut UnionEvaluations::default())
 }
 
 fn resync_with(
     scene: &mut Scene,
     dom: &WeakDom,
     referent: u32,
-    unions: &UnionEvaluations,
+    unions: &mut UnionEvaluations,
 ) -> Result<PartSync, Rebuild> {
     let database = ReflectionDatabase::embedded();
     let known = scene.materials().layers();
@@ -433,13 +433,9 @@ fn a_material_needing_a_new_layer_is_a_rebuild() {
     );
 }
 
-// Made, deleted, and made again after a load in between: its shape is known
-// but its mesh went with that load, and the union stood as a grey box for
-// good, waiting for something that had already come.
-#[test]
-fn a_union_made_again_after_a_load_is_a_rebuild() {
-    let (dom, mut scene) = place();
-    let database = ReflectionDatabase::embedded();
+/// [`place`] with a union that brings its own tree, a box with a corner
+/// cut off, as a script inserting a model does.
+fn with_inline_union(dom: &WeakDom) -> WeakDom {
     let mut with_union = dom.clone();
     let mut union = sized(UNION, "UnionOperation", 12.0);
     union.properties_mut().insert(
@@ -449,22 +445,91 @@ fn a_union_made_again_after_a_load_is_a_rebuild() {
             raw: union_tests_support::inline_bytes(&[
                 union_tests_support::Leaf::additive(Vec3::ZERO, 2.0),
                 union_tests_support::Leaf::negation(Vec3::splat(1.0), 1.0),
-            ]),
+            ])
+            .into(),
         },
     );
     with_union.insert(union);
     with_union.set_parent(Ref::new(UNION), Some(Ref::new(MODEL_B)));
+    with_union
+}
 
+// A shape the place never had is carved where it comes in, and drawn as a
+// load would draw it: a game bringing in one model after another stood still
+// for a load at every one.
+#[test]
+fn a_union_a_script_brings_in_is_carved_on_the_spot() {
+    let (dom, mut scene) = place();
+    let database = ReflectionDatabase::embedded();
+    let with_union = with_inline_union(&dom);
+
+    let mut unions = UnionEvaluations::default();
+    let sync = resync_with(&mut scene, &with_union, UNION, &mut unions).unwrap();
+    let Drawn::Mesh { index, .. } = sync.drawn else {
+        panic!("expected its mesh, got {:?}", sync.drawn);
+    };
+    let drawn = scene.resolved_file_meshes().instances[index].clone();
+
+    let mut fresh = Scene::from_dom(&with_union, &database).unwrap();
+    fresh.resolve_unions(HashMap::new(), &mut UnionEvaluations::default());
+    let slot = fresh.resolved_file_meshes().slot_of(Ref::new(UNION));
+    let loaded = &fresh.resolved_file_meshes().instances[slot.unwrap()];
+    assert_eq!(drawn.model, loaded.model);
+    assert_eq!(drawn.mesh, loaded.mesh);
+    assert_eq!(drawn.color, loaded.color);
+}
+
+// Made, deleted, and made again after a load in between: its shape is known
+// but its mesh went with that load, and the union stood as a grey box for
+// good, waiting for something that had already come.
+#[test]
+fn a_union_made_again_after_a_load_is_drawn_again() {
+    let (dom, mut scene) = place();
+    let database = ReflectionDatabase::embedded();
+    let with_union = with_inline_union(&dom);
     let mut unions = UnionEvaluations::default();
     let mut first = Scene::from_dom(&with_union, &database).unwrap();
     first.resolve_unions(HashMap::new(), &mut unions);
-    let sync = resync_with(&mut first, &with_union, UNION, &unions).unwrap();
-    assert!(matches!(sync.drawn, Drawn::Mesh { .. }));
 
-    assert_eq!(
-        resync_with(&mut scene, &with_union, UNION, &unions).err(),
-        Some(Rebuild::Asset)
-    );
+    let sync = resync_with(&mut scene, &with_union, UNION, &mut unions).unwrap();
+    assert!(matches!(sync.drawn, Drawn::Mesh { .. }));
+}
+
+// An asset landing lays every union back over the resolved set. One added
+// or moved since the load has to be where it is now, not gone and not where
+// it was.
+#[test]
+fn a_landing_asset_leaves_new_and_moved_unions_where_they_are() {
+    let (dom, mut scene) = place();
+    let mut dom = with_inline_union(&dom);
+    let mut unions = UnionEvaluations::default();
+    resync_with(&mut scene, &dom, UNION, &mut unions).unwrap();
+    let stands = |scene: &Scene| {
+        let resolved = scene.resolved_file_meshes();
+        let slot = resolved.slot_of(Ref::new(UNION)).expect("drawn");
+        resolved.instances[slot].model.w_axis.truncate()
+    };
+    let landing = |scene: &mut Scene, unions: &mut UnionEvaluations| {
+        let meshes = HashMap::from([(AssetRef::Id(1), Arc::new(fake_mesh()))]);
+        scene.resolve_file_meshes(meshes, HashMap::new());
+        scene.resolve_unions(HashMap::new(), unions);
+    };
+    let first = stands(&scene);
+    landing(&mut scene, &mut unions);
+    assert_eq!(stands(&scene), first);
+
+    for x in [40.0, -7.0] {
+        dom.set_property(Ref::new(UNION), "CFrame", cframe_at(x, 3.0, 0.0))
+            .unwrap();
+        resync_with(&mut scene, &dom, UNION, &mut unions).unwrap();
+        landing(&mut scene, &mut unions);
+        assert_eq!(stands(&scene).x, x);
+    }
+    dom.remove(Ref::new(UNION));
+    let _ = resync_with(&mut scene, &dom, UNION, &mut unions);
+    landing(&mut scene, &mut unions);
+    let gone = scene.resolved_file_meshes().slot_of(Ref::new(UNION));
+    assert_eq!(gone, None);
 }
 
 /// `place()` with a `UnionOperation` added, resolved through the very
@@ -528,7 +593,7 @@ fn pieces_of(scene: &Scene, referent: u32) -> Vec<Part> {
     pieces
 }
 
-fn resync_union(scene: &mut Scene, dom: &WeakDom, unions: &UnionEvaluations) -> PartSync {
+fn resync_union(scene: &mut Scene, dom: &WeakDom, unions: &mut UnionEvaluations) -> PartSync {
     resync_with(scene, dom, UNION, unions).expect("a union drawn as its pieces is patched")
 }
 
@@ -545,13 +610,13 @@ fn drawn_pieces(sync: &PartSync) -> &[Part] {
 // the record that piece already occupied.
 #[test]
 fn a_union_drawn_as_pieces_moves_piece_by_piece() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     let before = pieces_of(&scene, UNION);
     let parts = scene.parts().len();
 
     dom.set_property(Ref::new(UNION), "CFrame", cframe_at(12.0, 30.0, 0.0))
         .unwrap();
-    let sync = resync_union(&mut scene, &dom, &unions);
+    let sync = resync_union(&mut scene, &dom, &mut unions);
 
     let drawn = drawn_pieces(&sync);
     assert_eq!(drawn.len(), UNION_PIECES);
@@ -580,7 +645,7 @@ fn a_union_drawn_as_pieces_moves_piece_by_piece() {
 // inside that box.
 #[test]
 fn a_union_drawn_as_pieces_is_placed_by_its_own_box() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     let union = Ref::new(UNION);
 
     let placement = scene.placement_of(union).expect("the union's own box");
@@ -592,7 +657,7 @@ fn a_union_drawn_as_pieces_is_placed_by_its_own_box() {
 
     dom.set_property(Ref::new(UNION), "CFrame", cframe_at(12.0, 30.0, 0.0))
         .unwrap();
-    let sync = resync_union(&mut scene, &dom, &unions);
+    let sync = resync_union(&mut scene, &dom, &mut unions);
 
     let Drawn::Pieces { placement, .. } = &sync.drawn else {
         panic!("expected recovered pieces");
@@ -610,7 +675,7 @@ fn a_union_drawn_as_pieces_is_placed_by_its_own_box() {
 // has to be patched rather than rebuilt for.
 #[test]
 fn recolouring_a_union_drawn_as_pieces_leaves_its_pieces_alone() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     let before = pieces_of(&scene, UNION);
 
     dom.set_property(
@@ -621,7 +686,7 @@ fn recolouring_a_union_drawn_as_pieces_leaves_its_pieces_alone() {
     .unwrap();
     dom.set_property(Ref::new(UNION), "Transparency", Variant::Float32(1.0))
         .unwrap();
-    let sync = resync_union(&mut scene, &dom, &unions);
+    let sync = resync_union(&mut scene, &dom, &mut unions);
 
     let drawn = drawn_pieces(&sync);
     assert_eq!(drawn.len(), UNION_PIECES);
@@ -639,12 +704,12 @@ fn recolouring_a_union_drawn_as_pieces_leaves_its_pieces_alone() {
 // piece slots to let go of, nothing keys them but the union's own referent.
 #[test]
 fn a_union_deleted_goes_with_its_pieces() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     let parts = scene.parts().len();
     dom.remove(Ref::new(UNION));
 
     assert_gone(
-        resync_with(&mut scene, &dom, UNION, &unions),
+        resync_with(&mut scene, &dom, UNION, &mut unions),
         0..UNION_PIECES as u32,
     );
 
@@ -673,7 +738,7 @@ fn a_union_with_no_recovered_pieces_draws_nothing() {
 
     dom.set_property(Ref::new(UNION), "CFrame", cframe_at(12.0, 30.0, 0.0))
         .unwrap();
-    let sync = resync_with(&mut scene, &dom, UNION, &evaluations).expect("still an edit");
+    let sync = resync_with(&mut scene, &dom, UNION, &mut evaluations).expect("still an edit");
 
     assert!(drawn_pieces(&sync).is_empty());
     assert!(sync.dropped.is_empty());
@@ -688,10 +753,11 @@ fn a_union_with_no_recovered_pieces_draws_nothing() {
 // the box a rebuild would leave it as.
 #[test]
 fn a_union_pointed_at_an_asset_that_never_came_drops_its_pieces() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     point_union_at(&mut dom, OTHER_UNION_ASSET);
 
-    let sync = resync_with(&mut scene, &dom, UNION, &unions).expect("the box is still patchable");
+    let sync =
+        resync_with(&mut scene, &dom, UNION, &mut unions).expect("the box is still patchable");
 
     let Drawn::Box(part) = &sync.drawn else {
         panic!("expected the union's own box, got {:?}", sync.drawn);
@@ -707,10 +773,10 @@ fn a_union_pointed_at_an_asset_that_never_came_drops_its_pieces() {
 // the union draws its own box either way until one lands.
 #[test]
 fn a_union_pointed_at_an_asset_nobody_fetched_is_still_a_box_edit() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     point_union_at(&mut dom, OTHER_UNION_ASSET);
 
-    let sync = resync_with(&mut scene, &dom, UNION, &unions).expect("still an edit");
+    let sync = resync_with(&mut scene, &dom, UNION, &mut unions).expect("still an edit");
     assert!(
         matches!(sync.drawn, Drawn::Box(_)),
         "expected the union's own box, got {:?}",
@@ -723,14 +789,14 @@ fn a_union_pointed_at_an_asset_nobody_fetched_is_still_a_box_edit() {
 // redraws as its pieces again exactly as it did before either edit.
 #[test]
 fn a_union_pointed_elsewhere_and_back_redraws_its_own_pieces() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     point_union_at(&mut dom, OTHER_UNION_ASSET);
-    let sync = resync_with(&mut scene, &dom, UNION, &unions).expect("still an edit");
+    let sync = resync_with(&mut scene, &dom, UNION, &mut unions).expect("still an edit");
     assert!(matches!(sync.drawn, Drawn::Box(_)));
     assert!(pieces_of(&scene, UNION).is_empty());
 
     point_union_at(&mut dom, UNION_ASSET);
-    let sync = resync_with(&mut scene, &dom, UNION, &unions).expect("still an edit");
+    let sync = resync_with(&mut scene, &dom, UNION, &mut unions).expect("still an edit");
     assert_eq!(drawn_pieces(&sync).len(), UNION_PIECES);
 }
 
@@ -764,30 +830,21 @@ fn union_carved_elsewhere() -> (WeakDom, Scene, UnionEvaluations) {
 }
 
 // A union pointed at an asset whose boolean carved for another place, but
-// whose computed mesh this scene never uploaded: the entry cannot be drawn
-// yet, so the edit patches onto the union's own box rather than naming a
-// mesh nothing holds, the background loader is asked for the upload (see
-// `Headless::apply_changes`), never a rebuild. The file-mesh arm answers
-// the same way, see `a_mesh_never_asked_for_is_still_a_box_edit`.
+// whose computed mesh this scene never held: the mesh comes along with the
+// edit, and the instance never names one nothing holds.
 #[test]
-fn a_union_carved_but_never_uploaded_is_a_box_edit_not_a_dangling_instance() {
-    let (mut dom, mut scene, unions) = union_carved_elsewhere();
+fn a_union_carved_elsewhere_brings_its_mesh_along() {
+    let (mut dom, mut scene, mut unions) = union_carved_elsewhere();
     point_union_at(&mut dom, OTHER_UNION_ASSET);
 
-    let sync = resync_with(&mut scene, &dom, UNION, &unions).expect("still an edit");
-    assert!(
-        matches!(sync.drawn, Drawn::Box(_)),
-        "expected the union's own box, got {:?}",
-        sync.drawn
-    );
-    assert!(
-        scene
-            .resolved_file_meshes()
-            .instances
-            .iter()
-            .all(|instance| instance.referent != Ref::new(UNION)),
-        "a union boxed for a missing upload leaves no instance behind"
-    );
+    let sync = resync_with(&mut scene, &dom, UNION, &mut unions).expect("still an edit");
+    let Drawn::Mesh { index, .. } = sync.drawn else {
+        panic!("expected its mesh, got {:?}", sync.drawn);
+    };
+    let resolved = scene.resolved_file_meshes();
+    let instance = &resolved.instances[index];
+    assert_eq!(instance.referent, Ref::new(UNION));
+    assert!(resolved.meshes.contains_key(&instance.mesh));
 }
 
 // The extent a rebuild would compute: every instance's own box as the DOM
@@ -795,7 +852,7 @@ fn a_union_carved_but_never_uploaded_is_a_box_edit_not_a_dangling_instance() {
 // never had in hand when it took its own.
 #[test]
 fn bounds_leave_out_a_unions_recovered_pieces() {
-    let (mut dom, mut scene, unions) = union_place();
+    let (mut dom, mut scene, mut unions) = union_place();
     let reach = |scene: &Scene| {
         pieces_of(scene, UNION)
             .iter()
@@ -809,7 +866,7 @@ fn bounds_leave_out_a_unions_recovered_pieces() {
 
     dom.set_property(Ref::new(UNION), "CFrame", cframe_at(100.0, 0.0, 0.0))
         .unwrap();
-    resync_union(&mut scene, &dom, &unions);
+    resync_union(&mut scene, &dom, &mut unions);
 
     assert!(
         scene.refresh_bounds(),
@@ -992,7 +1049,7 @@ fn a_carved_union_deleted_stays_gone_when_meshes_resolve_again() {
     assert!(drawn(&scene), "the fixture asset must carve to a mesh");
 
     dom.remove(Ref::new(UNION));
-    let _ = resync_with(&mut scene, &dom, UNION, &evaluations);
+    let _ = resync_with(&mut scene, &dom, UNION, &mut evaluations);
     assert!(!drawn(&scene));
 
     let mut meshes = HashMap::new();

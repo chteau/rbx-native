@@ -808,8 +808,8 @@ impl Renderer {
         })
     }
 
-    /// Uploads every texture still queued from the last load or reload, all
-    /// at once, instead of a bounded amount per [`Renderer::draw`] call.
+    /// Uploads every texture still queued from the last load or reload, and
+    /// every terrain chunk still being meshed, all at once, instead of a bounded amount per [`Renderer::draw`] call.
     ///
     /// For a caller with no next frame to spread the rest across, the
     /// single-shot `rbxview --screenshot` path, rather than one that
@@ -818,6 +818,8 @@ impl Renderer {
     pub(crate) fn finish_loading(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.textured
             .upload_pending(device, queue, &self.quality, usize::MAX);
+        self.terrain.finish(device);
+        self.shadows.terrain_changed();
     }
 
     /// The share of the viewport's width and height the scene is drawn at,
@@ -829,8 +831,8 @@ impl Renderer {
     /// Whether the next [`Renderer::draw`] would differ from the last one
     /// with the camera and the scene both left alone: something on screen
     /// moves with the clock (a `ForceField`'s shimmer, a `Beam`, a `Trail`,
-    /// a particle), textures are still being uploaded a few per frame, or the
-    /// sky grid has a refill under way or owed. A
+    /// a particle), textures are still being uploaded a few per frame,
+    /// terrain is still being meshed, or the sky grid has a refill under way or owed. A
     /// host that only draws on change keeps drawing while this holds.
     pub(crate) fn animating(&self) -> bool {
         // A skipped pass is not on screen to move, however live it is.
@@ -842,6 +844,7 @@ impl Renderer {
             || (drawn.effects && self.particles.is_live())
             || self.gui.animating()
             || self.textured.has_pending()
+            || self.terrain.is_meshing()
             || (!self.fullbright && !self.isolated && self.sky_grid.pending())
     }
 
@@ -1107,6 +1110,9 @@ impl Renderer {
         // render pass that reads those buffers.
         self.translucent.prepare(queue, eye, &cull);
         self.filemesh.prepare(queue, eye, Some(&cull));
+        if self.terrain.collect() {
+            self.shadows.terrain_changed();
+        }
         if drawn.terrain {
             self.terrain
                 .grass

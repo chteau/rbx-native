@@ -564,7 +564,7 @@ fn a_union_in_a_frame_draws_its_mesh_not_its_box() {
     };
     let mesh = Variant::Unknown {
         type_id: 0x1c,
-        raw: raw.to_vec(),
+        raw: raw.to_vec().into(),
     };
     for (name, value) in [
         ("size", cube(6.0)),

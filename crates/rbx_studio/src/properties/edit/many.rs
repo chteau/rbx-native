@@ -21,8 +21,12 @@ pub(super) fn stored_or_default(
     instance: &Instance,
     name: &str,
 ) -> Option<(String, Variant)> {
-    db.stored_or_default(instance, name)
-        .map(|(key, value)| (key.to_owned(), value.clone()))
+    rbx_lua::csg::saved_property(instance, name)
+        .map(|value| (name.to_owned(), value))
+        .or_else(|| {
+            db.stored_or_default(instance, name)
+                .map(|(key, value)| (key.to_owned(), value.clone()))
+        })
         .or_else(|| super::reference::nil_default(db, instance, name))
         .or_else(|| {
             let key = *db.stored_names(instance.class(), name).first()?;
