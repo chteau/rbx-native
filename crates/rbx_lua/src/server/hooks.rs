@@ -1195,7 +1195,10 @@ impl Hooks for ServerHooks {
     /// Roblox's core and Studio services are out of a game script's reach
     /// (`GetService` gives nil); the Command Bar and the engine keep them.
     fn hidden_service(&self, lua: &Lua, name: &str) -> bool {
-        matches!(name, "CoreGui" | "StudioService") && running(lua, true) == Running::Game
+        matches!(
+            name,
+            "CoreGui" | "RobloxReplicatedStorage" | "StudioService"
+        ) && running(lua, true) == Running::Game
     }
 
     /// A game starts with its services in it, `game.RunService` as much as

@@ -8,7 +8,8 @@
 -- MessageReceived itself) and hands the message to each player it lets
 -- through; their client runs OnIncomingMessage again (Status Success) and
 -- fires TextChatService.MessageReceived, then the channel's. Nothing
--- filters text: there is no filtering service offline.
+-- filters text: there is no filtering service offline. In a game played
+-- with others text only goes through the game's own filter (`host.rule`).
 local host = ...
 
 local M = {}
@@ -294,8 +295,44 @@ function M.set(class, owner, key, value)
 	return true
 end
 
+local LONGEST = 200
+
+-- What of `text` the others may read, or nil: the game's filter decides. One
+-- that fails lets nothing through.
+local function allowed(rule, text, player)
+	if type(rule) ~= "function" or not player then
+		return nil
+	end
+	text = string.sub(text, 1, (utf8.offset(text, LONGEST + 1) or #text + 1) - 1)
+	local ok, result = pcall(rule, text, player)
+	if not ok then
+		warn(`The chat filter failed, so nothing was said: {result}`)
+		return nil
+	end
+	return if type(result) == "string" and result ~= "" then result else nil
+end
+
+local deliver
+
 -- The server: `player` sent `text` to `channel`.
 function M.fromClient(player, channel, text, id)
+	local rule = host.rule()
+	if rule == nil then
+		return deliver(player, channel, text, id)
+	end
+	-- On a thread of its own: the filter may take its time. Commands still
+	-- work, nobody else sees those.
+	task.spawn(function()
+		if not utf8.len(text) then
+			return
+		end
+		deliver(player, channel, text, id, function()
+			return allowed(rule, text, player)
+		end)
+	end)
+end
+
+function deliver(player, channel, text, id, filter)
 	if not channel or not channel:IsA("TextChannel") then
 		return
 	end
@@ -306,10 +343,16 @@ function M.fromClient(player, channel, text, id)
 	if player then
 		host.fire(player, "Chatted", text)
 	end
-	local triggers, deliver = commandsFor(channel, text)
+	local triggers, goes = commandsFor(channel, text)
 	trigger(triggers, sender)
-	if not deliver then
+	if not goes then
 		return
+	end
+	if filter then
+		text = filter()
+		if not text then
+			return
+		end
 	end
 	for _, to in channel:GetChildren() do
 		if to:IsA("TextSource") then
@@ -329,7 +372,7 @@ end
 
 -- A client: the server delivered a message.
 function M.fromServer(channel, text, id, source)
-	if not channel then
+	if not channel or (source and host.muted(source.UserId)) then
 		return
 	end
 	local m = message(channel, text, "Success", source, id)

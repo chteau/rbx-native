@@ -17,6 +17,7 @@ use rbx_multiplayer::{Host, HostSetup, Identity};
 use rbx_player::bundle::Bundle;
 use rbx_player::export::{server_bundle, SERVER_KEY, SIDECAR};
 use rbx_player::together::Mode;
+use rbx_sim::own::Own;
 
 use config::Config;
 use hall::Hall;
@@ -165,6 +166,20 @@ fn serve(ready: Ready) -> Result<(), String> {
             rooms: true,
             secrets: config.secrets(),
             ..Services::default()
+        },
+        own: Own {
+            title: bundle.meta.title.clone(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            platform: match std::env::consts::OS {
+                "windows" => "Windows",
+                "macos" => "macOS",
+                _ => "Linux",
+            }
+            .to_owned(),
+            exported: true,
+            mode: together.mode.name(),
+            words: config.chat.words.clone(),
+            ..Own::default()
         },
         log,
     });

@@ -7,6 +7,8 @@ local GuiService = game:GetService("GuiService")
 local Theme = import("Theme")
 local Make = import("Make")
 local Pages = import("Pages")
+local Play = import("Play")
+local Together = import("Multiplayer")
 local T, new = Theme.T, Make.new
 local Signal = import("Signal")
 
@@ -53,10 +55,13 @@ local function pageList()
 	local list = {}
 	local function add(name, icon, order, build)
 		if not Menu.off[name] then
-			table.insert(list, { name = name, icon = icon, order = order, build = build, own = Pages[name] == build })
+			table.insert(list, { name = name, icon = icon, order = order, build = build, own = Pages[name] == build or build == Play })
 		end
 	end
-	if #(Menu.state.players or {}) > 1 then
+	if Together.on then
+		-- Its players are on it.
+		add("Play together", "people", 5, Play)
+	elseif #(Menu.state.players or {}) > 1 then
 		add("Players", "people", 10, Pages.Players)
 	end
 	add("Settings", "gear", 20, Pages.Settings)
@@ -259,7 +264,7 @@ function Menu.show(wanted)
 end
 
 function Menu.close()
-	if not Menu.open then
+	if not Menu.open or Menu.stay then
 		return
 	end
 	Menu.open = false

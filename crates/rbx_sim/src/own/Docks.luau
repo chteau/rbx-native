@@ -100,6 +100,7 @@ return function(frame)
 	end
 	local close = new("TextButton", { Name = "Close", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(TOP - 12, TOP - 12), BackgroundColor3 = T.Line, Parent = head }, { Make.corner(0.8) })
 	local cross = Make.icon("close", 18, T.Muted, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = close })
+	close.Visible = not menu.stay
 	Make.states(close, function(state)
 		Theme.tween(close, 0.14, { BackgroundTransparency = if state == "Idle" then 1 else 0.92 })
 		Theme.tween(cross, 0.14, { ImageColor3 = if state == "Idle" then T.Muted else T.Text })
@@ -239,9 +240,11 @@ return function(frame)
 		})
 	end
 
-	add("Resume", "play", function()
-		menu.close()
-	end)
+	if not menu.stay then
+		add("Resume", "play", function()
+			menu.close()
+		end)
+	end
 	local wanted, theirs, last = nil, {}, {}
 	local ours = {}
 	for _, page in frame.pages() do

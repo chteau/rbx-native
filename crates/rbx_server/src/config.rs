@@ -25,7 +25,14 @@ pub struct Config {
     pub relay: bool,
     pub relays: Vec<String>,
     pub banned: Vec<i64>,
+    pub chat: Chat,
     pub secrets: BTreeMap<String, Secret>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Chat {
+    pub words: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +64,7 @@ impl Default for Config {
             relay: false,
             relays: Vec::new(),
             banned: Vec::new(),
+            chat: Chat::default(),
             secrets: BTreeMap::new(),
         }
     }
@@ -106,6 +114,13 @@ relay = false
 
 # Players who can't come in, by the number the log shows next to their name.
 banned = []
+
+# Players always have ready-made phrases to say. Writing their own text is
+# off until something looks at it first: a filter in the game's scripts
+# (rbxnative.Chat:SetFilter), or the words you list here, which are covered
+# with ###. A list alone misses a lot, so look in on your players.
+[chat]
+# words = ["badword", "worse word"]
 
 # What your server scripts get from HttpService:GetSecret("name"). Players
 # never see these. With a domain, a secret only goes to that website.
@@ -228,6 +243,7 @@ mod tests {
         let config = Config::parse(&text.join("\n")).unwrap();
         assert_eq!(config.players, Some(12));
         assert_eq!(config.relays.len(), 1);
+        assert_eq!(config.chat.words.len(), 2);
         let secrets = config.secrets();
         assert_eq!(secrets["api_key"].1, "*");
         assert_eq!(secrets["shop_key"].1, "api.example.com");

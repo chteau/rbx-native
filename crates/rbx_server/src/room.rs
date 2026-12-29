@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use rbx_lua::server::{self as lua, Services, Teleports};
 use rbx_multiplayer::{Arrival, Reason, Room, RoomPlayer};
 use rbx_player::game::{read_place, session};
+use rbx_sim::own::Own;
 use rbx_sim::{GuestId, Session, Shelf, Teleport, FRAME_HZ};
 
 use crate::log::Log;
@@ -27,6 +28,8 @@ pub struct Setup {
     pub seats: usize,
     /// All but the room's own numbers.
     pub services: Services,
+    /// What `rbxnative` is made with for the server's scripts.
+    pub own: Own,
     pub log: Log,
 }
 
@@ -152,6 +155,7 @@ fn run(
         },
     )?;
     let mut room = Room::open(&mut session, shelf, me.setup.seats, 0);
+    session.set_own(me.setup.own.clone());
     session.start();
     me.say("open");
 

@@ -7,6 +7,8 @@ local Menu = import("Menu")
 local Notices = import("Notices")
 local Controls = import("Controls")
 local Signal = import("Signal")
+local Talk = import("Talk")
+local Together = import("Multiplayer")
 
 local setup = host.setup
 
@@ -16,7 +18,7 @@ if type(setup.kept) == "table" then
 	Api.kept = setup.kept
 end
 
-local PARTS = { Menu = true, TopBar = true, Hotbar = true, Health = true, PlayerList = true, Notices = true }
+local PARTS = { Menu = true, TopBar = true, Hotbar = true, Health = true, PlayerList = true, Notices = true, Chat = true }
 
 local CoreGui = {}
 Api.CoreGui = CoreGui
@@ -108,6 +110,9 @@ function CoreGui:SetEnabled(name, on)
 		end
 	elseif name == "Notices" then
 		Api.quiet = off
+	elseif name == "Chat" then
+		Talk.off = not on
+		Talk.update(Api.state)
 	else
 		Hud.off[name] = off
 	end
@@ -120,6 +125,8 @@ function CoreGui:IsEnabled(name)
 		return not Menu.off.Menu
 	elseif name == "Notices" then
 		return not Api.quiet
+	elseif name == "Chat" then
+		return not Talk.off
 	end
 	return not Hud.off[name]
 end
@@ -306,12 +313,15 @@ function Api.rebuild()
 	local name = Menu.open
 	Menu.close()
 	Hud.destroy()
+	Talk.destroy()
 	Notices.destroy()
 	Hud.build(function()
 		Menu.show()
 	end)
 	Notices.build()
+	Talk.build()
 	Hud.update(Api.state)
+	Talk.update(Api.state)
 	if name then
 		Menu.show()
 	end
@@ -320,8 +330,19 @@ end
 function Api.update(state)
 	Api.state = state
 	Theme.still = state.settings ~= nil and state.settings.ReducedMotion == true
+	local word = Together.update(state.together)
 	Hud.update(state)
+	Talk.update(state)
 	Menu.update(state)
+	-- Nothing to play until a server has the player: only the way to one.
+	Menu.stay = state.together ~= nil and setup.mode == "Server" and state.together.state ~= "Playing"
+	if Menu.stay and not Menu.open then
+		Menu.show("Play together")
+	end
+	-- Said whatever the game turned off: it is why they are back here.
+	if word then
+		Notices.show({ Title = "Play together", Text = word, Duration = 8 })
+	end
 	for _, notice in state.notices or {} do
 		if not Api.quiet then
 			Notices.show({ Title = notice.title, Text = notice.text })

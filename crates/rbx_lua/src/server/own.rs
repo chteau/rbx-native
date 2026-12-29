@@ -28,13 +28,31 @@ pub type Sources = &'static [(&'static str, &'static str)];
 /// Where the interface's `update(state)` is kept.
 const UPDATE: &str = "rbxn.core_update";
 
+/// The chat rule of a game played with others: absent, there is none (chat
+/// as on Roblox, unfiltered); `false`, no text is let through; a function,
+/// what `f(text, player)` gives is.
+const RULE: &str = "rbxn.chat_rule";
+/// User ids the player doesn't want to hear from.
+const MUTED: &str = "rbxn.muted";
+
+/// See [`RULE`].
+pub(super) fn chat_rule(lua: &Lua) -> mlua::Result<Value> {
+    lua.named_registry_value(RULE)
+}
+
+pub(super) fn muted(lua: &Lua, user: i64) -> mlua::Result<bool> {
+    let muted: Option<Table> = lua.named_registry_value(MUTED)?;
+    muted.map_or(Ok(false), |muted| muted.raw_get::<bool>(user))
+}
+
 #[derive(Default)]
 pub(super) struct Requests(RefCell<VecDeque<CoreRequest>>);
 
 /// Runs the `entry` source and gives what it returns: a table, the
 /// `rbxnative` global from then on. `host.request(name, value)` asks,
 /// `host.setup` is `setup`, `host.onState(f)` hears what
-/// [`super::ServerVm::core_state`] says.
+/// [`super::ServerVm::core_state`] says, `host.chatRule(rule)` and
+/// `host.mute(user, on)` are [`RULE`] and [`MUTED`].
 pub(super) fn start(
     lua: &Lua,
     sources: Sources,
@@ -61,6 +79,23 @@ pub(super) fn start(
     host.set(
         "onState",
         lua.create_function(|lua, update: Function| lua.set_named_registry_value(UPDATE, update))?,
+    )?;
+
+    host.set(
+        "chatRule",
+        lua.create_function(|lua, rule: Value| lua.set_named_registry_value(RULE, rule))?,
+    )?;
+    host.set(
+        "mute",
+        lua.create_function(|lua, (user, on): (i64, bool)| {
+            let muted: Option<Table> = lua.named_registry_value(MUTED)?;
+            let muted = match muted {
+                Some(muted) => muted,
+                None => lua.create_table()?,
+            };
+            muted.raw_set(user, on)?;
+            lua.set_named_registry_value(MUTED, muted)
+        })?,
     )?;
 
     let loaded = lua.create_table()?;

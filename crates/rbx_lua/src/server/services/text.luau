@@ -96,6 +96,17 @@ function TEXT.GetTextSizeOffsetAsync(_)
 	return 0
 end
 
+-- `value` as the filter the game set for its chat leaves it (see
+-- `rbxnative.Chat`); untouched without one.
+local function filtered(value, player)
+	local rule = host.chat_rule()
+	if type(rule) ~= "function" or not player then
+		return value
+	end
+	local ok, result = pcall(rule, value, player)
+	return if ok and type(result) == "string" then result else string.rep("#", utf8.len(value) or #value)
+end
+
 local function filter(method, value, fromUserId)
 	serverOnly(method)
 	value = text(value)
@@ -105,7 +116,7 @@ local function filter(method, value, fromUserId)
 	end
 	task.wait()
 	local result, id = host.new("TextFilterResult", "TextFilterResult")
-	results[id] = value
+	results[id] = filtered(value, game:GetService("Players"):GetPlayerByUserId(fromUserId))
 	return result
 end
 
@@ -205,7 +216,7 @@ function CHAT.FilterStringAsync(_, value, playerFrom, playerTo)
 		fail("Chat:FilterStringAsync(): players must be Player instances")
 	end
 	task.wait()
-	return value
+	return filtered(value, playerFrom)
 end
 
 function CHAT.FilterStringForBroadcast(_, value, playerFrom)
@@ -217,7 +228,7 @@ function CHAT.FilterStringForBroadcast(_, value, playerFrom)
 	if not isPlayer(playerFrom) then
 		fail("Chat:FilterStringForBroadcast(): playerFrom must be a Player")
 	end
-	return value
+	return filtered(value, playerFrom)
 end
 
 local TABLES = { TextService = TEXT, TextFilterResult = RESULT, Chat = CHAT }
