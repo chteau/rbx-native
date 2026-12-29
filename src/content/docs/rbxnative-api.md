@@ -98,7 +98,7 @@ CoreGui:AddMenuItem({
 
 Everything you add comes back with a `:Remove()`.
 
-An `Icon` is an image, or the name of one of ours: `menu`, `play`, `gear`, `people`, `reset`, `leave`, `emote`, `keys`, `heart`, `close`, `back`, `check`, `bell`, `sound`, `screen`, `camera`, `star`, `shard`.
+An `Icon` is an image, or the name of one of ours: `menu`, `play`, `gear`, `people`, `person`, `reset`, `leave`, `emote`, `keys`, `heart`, `close`, `back`, `check`, `bell`, `sound`, `screen`, `camera`, `star`, `shard`.
 
 ## Your own settings
 

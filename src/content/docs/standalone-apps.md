@@ -48,6 +48,8 @@ Steps, jumps, landing, swimming and the rest have sounds of our own, made in cod
 
 A daytime sky with clouds, a sun and a moon, and all 39 materials that have a texture on Roblox. Same names, our own pictures: a brick wall is still a brick wall, but its bricks sit elsewhere. You can name them yourself too, like `rbxasset://rbxnative/materials/brick/color` or `rbxasset://rbxnative/sky/up`.
 
+Beams, trails and particles that use one of Roblox's built-in pictures get one of ours with the same job: a glow, a flame, smoke, sparks, a star.
+
 What's saved inside the place itself, like terrain and unions, goes along as it is. That part is on you.
 
 ## What the app can do
@@ -65,3 +67,5 @@ rbxnative export MyPlace.rbxl --out games --title "My Game" --target windows --u
 ```
 
 `--universe` is the experience the place belongs to, so a group's assets count as yours. `--check` only shows what would be left out. `--strict` stops when something would be missing. `--style classic` picks the other interface and `--replace` puts it over an earlier export. `rbxnative export --help` has the rest.
+
+To see how fast a game really runs, start it with `RBXPLAYER_STATS=1`. It prints the pictures it shows a second and what each one costs.
