@@ -4,6 +4,7 @@
 //! A phone only starts what is signed for it by an Apple account, which is
 //! the maker's to do: the app comes out unsigned.
 
+use super::icons::Icon;
 use super::zip::Zip;
 use super::{Version, SIDECAR};
 
@@ -170,10 +171,20 @@ fn ios_plist(names: &Names, icon: bool) -> String {
         more.push_str(&ads(names.admob));
     }
     if icon {
-        more.push_str(&format!(
-            "\t<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>\
-             <key>CFBundleIconFiles</key><array><string>{ICON}</string></array></dict></dict>\n"
-        ));
+        for (key, names) in [
+            ("CFBundleIcons", &[PHONE_ICON][..]),
+            (
+                "CFBundleIcons~ipad",
+                &[PHONE_ICON, PAD_ICON, BIG_PAD_ICON][..],
+            ),
+        ] {
+            let names = names.iter().map(|name| format!("<string>{name}</string>"));
+            more.push_str(&format!(
+                "\t<key>{key}</key><dict><key>CFBundlePrimaryIcon</key><dict>\
+                 <key>CFBundleIconFiles</key><array>{}</array></dict></dict>\n",
+                names.collect::<String>()
+            ));
+        }
     }
     plist(names, &more)
 }
@@ -190,8 +201,20 @@ fn ads(app: &str) -> String {
     )
 }
 
-/// An icon's name, without the end that says which screens it is for.
-const ICON: &str = "AppIcon60x60";
+/// The icons' names, without the end that says which screens they are for.
+/// The numbers are points: what the home screen of an iPhone, an iPad and the
+/// largest iPad show.
+const PHONE_ICON: &str = "AppIcon60x60";
+const PAD_ICON: &str = "AppIcon76x76";
+const BIG_PAD_ICON: &str = "AppIcon83.5x83.5";
+/// Each file with the pixels a side it has. The system draws the smaller ones
+/// for its settings and its search out of these.
+const ICONS: [(&str, &str, u32); 4] = [
+    (PHONE_ICON, "@2x.png", 120),
+    (PHONE_ICON, "@3x.png", 180),
+    (PAD_ICON, "@2x~ipad.png", 152),
+    (BIG_PAD_ICON, "@2x~ipad.png", 167),
+];
 
 /// The `.ipa`: the app's folder in a zip, unsigned.
 pub(super) fn ipa(
@@ -218,8 +241,10 @@ pub(super) fn ipa(
         zip.add(&format!("{folder}/{FRAMEWORKS}/{name}"), bytes, 4)?;
     }
     if !icon.is_empty() {
-        zip.add(&format!("{folder}/{ICON}@2x.png"), icon, 4)?;
-        zip.add(&format!("{folder}/{ICON}@3x.png"), icon, 4)?;
+        let icon = Icon::read(icon)?;
+        for (name, screens, side) in ICONS {
+            zip.add(&format!("{folder}/{name}{screens}"), &icon.png(side)?, 4)?;
+        }
     }
     for (name, text) in licences {
         zip.add(&format!("{folder}/licenses/{name}"), text.as_bytes(), 4)?;

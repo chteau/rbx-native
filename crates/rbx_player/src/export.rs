@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 mod aab;
 pub mod apk;
 mod apple;
+mod icons;
 mod jar;
 mod keys;
 mod play;
@@ -155,7 +156,7 @@ pub struct Request<'a> {
     /// The folder the app goes in, made if needed.
     pub out: &'a Path,
     pub title: &'a str,
-    /// A PNG for the window, or empty.
+    /// A PNG for the window and the home screen, or empty.
     pub icon: &'a [u8],
     /// What the system knows the app by (`com.you.game`), or `None` for one
     /// made of the title. An update has to have the same.
@@ -334,6 +335,12 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
                 &frameworks,
             );
             save(&app, &packed.map_err(ExportError::App)?)?;
+            if !request.icon.is_empty() {
+                let files = icons::catalog(request.icon).map_err(ExportError::Icon)?;
+                for (name, bytes) in files {
+                    save(&folder.join(icons::CATALOG).join(name), &bytes)?;
+                }
+            }
             folder.join("licenses")
         }
         target => {
@@ -421,6 +428,11 @@ fn clear_earlier(folder: &Path, app: &Path) -> Result<(), ExportError> {
         false => {
             if app.exists() {
                 std::fs::remove_file(app)?;
+            }
+            // Only the icon: more may have been put in the catalog since.
+            let icon = folder.join(icons::CATALOG).join(icons::ICON_SET);
+            if app.extension().is_some_and(|ending| ending == "ipa") && icon.exists() {
+                std::fs::remove_dir_all(icon)?;
             }
             std::fs::remove_dir_all(&licences)
         }

@@ -33,6 +33,7 @@ struct Setup {
     replace: bool,
     not_keys: Vec<String>,
     stores: Stores,
+    icon: Vec<u8>,
 }
 
 impl Setup {
@@ -44,6 +45,7 @@ impl Setup {
             replace: false,
             not_keys: Vec::new(),
             stores: Stores::default(),
+            icon: Vec::new(),
         }
     }
 
@@ -67,7 +69,7 @@ impl Setup {
             target,
             out: &self.dir.path().join("out"),
             title: "My: Game",
-            icon: &[],
+            icon: &self.icon,
             id: None,
             key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
@@ -241,6 +243,38 @@ fn an_ios_app_is_the_player_and_the_bundle_in_one_zip() {
     }
     assert!(has("<string>game.rbxnative.mygame</string>"));
     assert!(has("<string>ExtendedGamepad</string>"));
+}
+
+#[test]
+fn an_ios_app_has_its_icon_at_every_size_and_as_a_catalog() {
+    let face = rbx_assets::AssetRef::Native("textures/face.png".into());
+    let mut setup = Setup::new();
+    let (app, _) = setup.export(&apple_program(2), Target::Ios).unwrap();
+    let catalog = app.with_file_name(icons::CATALOG);
+    assert!(!catalog.exists(), "nothing was picked");
+
+    setup.icon = replace::bytes(&face).unwrap().to_vec();
+    setup.replace = true;
+    let (app, _) = setup.export(&apple_program(2), Target::Ios).unwrap();
+    let ipa = std::fs::read(&app).unwrap();
+    let has = |what: &str| ipa.windows(what.len()).any(|part| part == what.as_bytes());
+    for file in [
+        "AppIcon60x60@2x.png",
+        "AppIcon60x60@3x.png",
+        "AppIcon76x76@2x~ipad.png",
+        "AppIcon83.5x83.5@2x~ipad.png",
+    ] {
+        assert!(has(&format!("Payload/My_ Game.app/{file}")), "{file}");
+    }
+    assert!(has("<key>CFBundleIcons~ipad</key>"));
+    let picture = catalog.join(icons::ICON_SET).join("AppIcon.png");
+    let (_, width, height) = read_icon(&std::fs::read(&picture).unwrap()).unwrap();
+    assert_eq!((width, height), (1024, 1024));
+
+    // Without one again, the old one doesn't stay behind.
+    setup.icon.clear();
+    setup.export(&apple_program(2), Target::Ios).unwrap();
+    assert!(!picture.exists());
 }
 
 #[test]
