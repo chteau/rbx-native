@@ -62,7 +62,7 @@ const IMAGE_PROPERTIES: [&str; 34] = [
     "ResolvedImage",
 ];
 
-fn is_image_property(name: &str) -> bool {
+pub(super) fn is_image_property(name: &str) -> bool {
     let base = name.strip_suffix("Content").unwrap_or(name);
     base.starts_with("Skybox") || IMAGE_PROPERTIES.contains(&base)
 }
@@ -205,7 +205,7 @@ fn measure(uri: &str) -> Measured {
 /// Lays `image` over the grey checkerboard image editors draw under
 /// transparency, so a dark decal reads on the dark tooltip as well as a light
 /// one does.
-fn over_checkerboard(image: &mut image::RgbaImage) {
+pub(super) fn over_checkerboard(image: &mut image::RgbaImage) {
     const SQUARE: u32 = 8;
     for (x, y, pixel) in image.enumerate_pixels_mut() {
         let under = if (x / SQUARE + y / SQUARE).is_multiple_of(2) {

@@ -323,7 +323,7 @@ fn focus_moves_into_every_dock_that_can_hold_it() {
             (Panel::RemoteInspector, None),
             (Panel::LeakFinder, None),
             (Panel::LoadTest, None),
-            (Panel::AssetManager, None),
+            (Panel::AssetManager, Some(Entry::AssetSearch)),
         ]
     );
 }

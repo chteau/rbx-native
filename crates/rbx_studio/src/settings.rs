@@ -21,6 +21,7 @@ use crate::pacing::UnfocusedFps;
 use crate::shell::{Edge, SavedEdge, SavedGroup, SavedLayout};
 
 pub(crate) mod argon;
+mod asset_browser;
 mod bars;
 mod controls;
 mod dragger;
@@ -28,6 +29,7 @@ mod network_presets;
 mod output_display;
 mod team_presence;
 
+pub(crate) use asset_browser::AssetBrowser;
 pub(crate) use controls::{Controls, FEEL_SCALE_RANGE};
 pub(crate) use dragger::DraggerSettings;
 pub(crate) use network_presets::SavedNetworkPreset;
@@ -116,6 +118,7 @@ pub(crate) struct Settings {
     pub(crate) output_rich_text: bool,
     /// The rest of the Output panel's "level of detail" toggles.
     pub(crate) output_display: OutputDisplay,
+    pub(crate) asset_browser: AssetBrowser,
     /// Whether opening a script's Graph side tidies it, rather than
     /// restoring the layout saved for it.
     pub(crate) optimize_graph_on_open: bool,
@@ -280,6 +283,7 @@ impl Default for Settings {
             output_timestamps: false,
             output_rich_text: false,
             output_display: OutputDisplay::default(),
+            asset_browser: AssetBrowser::default(),
             optimize_graph_on_open: false,
             offline: false,
             mcp_server: true,
@@ -506,6 +510,7 @@ fn load_from(path: &Path) -> Settings {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         output_display: OutputDisplay::read(&value),
+        asset_browser: AssetBrowser::read(&value),
         optimize_graph_on_open: value
             .get("optimize_graph_on_open")
             .and_then(|v| v.as_bool())
@@ -859,6 +864,8 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
         "output_tables_expanded": settings.output_display.tables_expanded,
         "output_table_addresses": settings.output_display.table_addresses,
         "output_log_mode": settings.output_display.log_mode,
+        "asset_manager_side": settings.asset_browser.side(),
+        "asset_manager_tile": settings.asset_browser.size(),
         "optimize_graph_on_open": settings.optimize_graph_on_open,
         "increment_names": settings.increment_names,
         "expand_on_select": settings.expand_on_select,

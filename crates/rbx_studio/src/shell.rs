@@ -803,6 +803,7 @@ impl Shell {
             output_timestamps,
             output_rich_text,
             output_display,
+            asset_browser,
             optimize_graph_on_open,
             // The app-wide switch, applied once at launch (`main`): a window
             // opened later must not put back the value it was booted with.
@@ -1194,7 +1195,7 @@ impl Shell {
             tests: tests_dock::TestsDock::default(),
             bytecode: bytecode_dock::BytecodeDock::default(),
             toolbox: toolbox::ToolboxDock::default(),
-            asset_manager: asset_manager::AssetManager::default(),
+            asset_manager: asset_manager::AssetManager::new(asset_browser),
             find_place: find_in_place::FindInPlace::default(),
             profiler: profiler_dock::ProfilerDock::default(),
             remote_inspector: Default::default(),
@@ -2488,6 +2489,7 @@ impl Shell {
             output_timestamps: self.output_show_timestamps,
             output_rich_text: self.output_rich_text,
             output_display: self.output_display,
+            asset_browser: self.asset_manager.prefs(),
             optimize_graph_on_open: self.optimize_graph_on_open,
             offline: rbx_net::forced(),
             mcp_server: self.mcp_enabled,
@@ -2545,9 +2547,8 @@ impl Shell {
         let measure = canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
             .absolute()
             .inset_0();
-        div()
-            .relative()
-            .size_full()
+        let view = div().relative().size_full();
+        self.takes_assets(view, cx)
             // A Server & Clients window's view is framed as Studio frames
             // it: green for the server's, blue for a client's.
             .when_some(self.local_run_frame(), |this, color| {
@@ -2653,6 +2654,7 @@ impl Render for Shell {
             self.close_place_dialog(cx),
             self.playtests_export_dialog(cx),
             self.toolbox_notice_dialog(cx),
+            self.replace_asset_dialog(cx),
             self.video_upload_dialog(cx),
             self.rig_dialog_overlay(cx),
             self.animation_publish_overlay(cx),

@@ -291,6 +291,7 @@ impl Shell {
         // selection onto a new row, and it costs nothing twice.
         self.sync_explorer(changes, cx);
         self.plugins_dom_changed(changes, cx);
+        self.assets_dom_changed(changes);
         if touches_place(&self.dom, changes) {
             self.recovery.changed();
         }

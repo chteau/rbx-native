@@ -6,6 +6,8 @@
 //! at the instance's `Volume`. Pausing keeps the place, as in Studio; the
 //! end goes back to the start. One preview at a time, and nothing about the
 //! place changes.
+//!
+//! The Asset Manager plays through it too, with no instance to go by.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +24,7 @@ use crate::properties::{EditKind, PropertyRow};
 use crate::tokens;
 
 use super::rows::{expander, property_expandable, property_row_control, rail_slider};
-use super::Shell;
+use super::{asset_manager, Shell};
 
 const SOURCE: &str = key!("misc9-sound-source");
 
@@ -31,10 +33,13 @@ const POLL: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(super) struct SoundPreview {
-    /// The instance and URI the rest is about.
-    target: Option<(Ref, String)>,
+    /// The URI the rest is about, and the instance it was played from, if
+    /// it was.
+    target: Option<(Option<Ref>, String)>,
     loading: bool,
     clip: Option<Arc<Clip>>,
+    /// The clip's shape, for the Asset Manager.
+    bars: Arc<[f32]>,
     playback: Option<Playback>,
     /// Where a play starts from, in frames: a pause's place or a seek.
     position: usize,
@@ -46,6 +51,14 @@ pub(super) struct SoundPreview {
     plays: u64,
 }
 
+/// What the preview of one sound is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SoundState {
+    Stopped,
+    Loading,
+    Playing,
+}
+
 /// The asset properties a preview plays for `class`.
 fn is_sound_property(class: &str, name: &str) -> bool {
     matches!(
@@ -55,7 +68,7 @@ fn is_sound_property(class: &str, name: &str) -> bool {
 }
 
 impl SoundPreview {
-    fn is_for(&self, target: Ref, uri: &str) -> bool {
+    fn is_for(&self, target: Option<Ref>, uri: &str) -> bool {
         self.target
             .as_ref()
             .is_some_and(|(r, u)| *r == target && u == uri)
@@ -63,6 +76,24 @@ impl SoundPreview {
 
     fn playing(&self) -> bool {
         self.playback.is_some()
+    }
+
+    /// What `uri`, played from no instance, is doing.
+    pub(super) fn state_of(&self, uri: &str) -> SoundState {
+        match () {
+            _ if !self.is_for(None, uri) => SoundState::Stopped,
+            _ if self.loading => SoundState::Loading,
+            _ if self.playing() => SoundState::Playing,
+            _ => SoundState::Stopped,
+        }
+    }
+
+    /// `uri`'s shape, how far into it the preview is (0 to 1) and how many
+    /// seconds it lasts, once it was loaded from no instance.
+    pub(super) fn shape_of(&self, uri: &str) -> Option<(Arc<[f32]>, f32, f32)> {
+        let clip = self.clip.as_ref().filter(|_| self.is_for(None, uri))?;
+        let seconds = clip.frames() as f32 / clip.rate.max(1) as f32;
+        Some((self.bars.clone(), self.fraction(), seconds))
     }
 
     /// Where the rail sits, 0 to 1.
@@ -136,7 +167,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ours = self.sound_preview.is_for(target, &uri);
+        let ours = self.sound_preview.is_for(Some(target), &uri);
         let state = &self.sound_preview;
         let at = if ours { state.fraction() } else { 0. };
         // Every frame while it plays, not just each poll: a sound shorter
@@ -166,7 +197,9 @@ impl Shell {
         .text_color(color)
         .on_click(move |_, _, cx| {
             let uri = play_uri.clone();
-            handle.update(cx, |shell, cx| shell.toggle_sound_preview(target, uri, cx));
+            handle.update(cx, |shell, cx| {
+                shell.toggle_sound_preview(Some(target), uri, cx)
+            });
         });
         let button = self.properties_nav.claim(button, cx);
         let rail = self.preview_rail(cx);
@@ -217,7 +250,12 @@ impl Shell {
 impl Shell {
     /// The play/pause button: plays from the pause's place (the start for a
     /// sound not loaded yet), or pauses there.
-    fn toggle_sound_preview(&mut self, target: Ref, uri: String, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sound_preview(
+        &mut self,
+        target: Option<Ref>,
+        uri: String,
+        cx: &mut Context<Self>,
+    ) {
         cx.notify();
         if !self.sound_preview.is_for(target, &uri) {
             // Another sound: this one starts over, and the old one stops.
@@ -243,14 +281,16 @@ impl Shell {
         }
     }
 
-    fn load_sound_preview(&mut self, target: Ref, uri: String, cx: &mut Context<Self>) {
+    fn load_sound_preview(&mut self, target: Option<Ref>, uri: String, cx: &mut Context<Self>) {
         self.sound_preview.loading = true;
         cx.spawn(async move |shell, cx| {
             let wanted = uri.clone();
             let clip = cx
                 .background_spawn(async move {
-                    audio::decode(rbx_viewer::asset_bytes(&wanted)?)
-                        .map_err(|err| format!("{wanted}: {err}"))
+                    let clip = audio::decode(rbx_viewer::asset_bytes(&wanted)?)
+                        .map_err(|err| format!("{wanted}: {err}"))?;
+                    let bars: Arc<[f32]> = asset_manager::wave::bars(&clip.samples).into();
+                    Ok::<_, String>((clip, bars))
                 })
                 .await;
             let _ = shell.update(cx, |shell, cx| {
@@ -261,8 +301,9 @@ impl Shell {
                 shell.sound_preview.loading = false;
                 cx.notify();
                 match clip {
-                    Ok(clip) => {
+                    Ok((clip, bars)) => {
                         let clip = Arc::new(clip);
+                        shell.sound_preview.bars = bars;
                         shell.sound_preview.clip = Some(clip.clone());
                         shell.start_sound_preview(clip, cx);
                     }
@@ -285,9 +326,8 @@ impl Shell {
         let Some((target, _)) = self.sound_preview.target else {
             return;
         };
-        let volume = self
-            .dom
-            .get(target)
+        let volume = target
+            .and_then(|target| self.dom.get(target))
             .and_then(|instance| match instance.properties().get("Volume") {
                 Some(Variant::Float32(v)) => Some(*v),
                 Some(Variant::Float64(v)) => Some(*v as f32),
@@ -337,7 +377,7 @@ impl Shell {
 
     /// A click or drag on the rail: the sound carries on from there, or
     /// starts there on the next play.
-    fn seek_sound_preview(&mut self, fraction: f32, cx: &mut Context<Self>) {
+    pub(super) fn seek_sound_preview(&mut self, fraction: f32, cx: &mut Context<Self>) {
         let state = &mut self.sound_preview;
         let Some(clip) = state.clip.clone() else {
             return;

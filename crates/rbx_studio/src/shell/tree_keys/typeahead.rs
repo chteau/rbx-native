@@ -17,7 +17,7 @@ const TYPEAHEAD_TIMEOUT: Duration = Duration::from_millis(1000);
 /// One character, no modifiers: anything else is a command, and a tree that
 /// swallowed Ctrl+C to search for "c" would be worse than one with no
 /// type-ahead at all.
-pub(super) fn typeahead_char(keystroke: &Keystroke) -> Option<char> {
+pub(in crate::shell) fn typeahead_char(keystroke: &Keystroke) -> Option<char> {
     if keystroke.modifiers.control || keystroke.modifiers.alt || keystroke.modifiers.platform {
         return None;
     }
