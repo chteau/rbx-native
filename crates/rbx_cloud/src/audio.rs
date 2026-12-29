@@ -91,6 +91,29 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_down_while_roblox_processes_it_does_not_send_it_again() {
+        let path = std::env::temp_dir().join(format!("rbx-audio-429-{}.ogg", std::process::id()));
+        std::fs::write(&path, b"OggS").unwrap();
+        let (root, served) = serve(vec![
+            (403, "x-csrf-token: t\r\n", "{}"),
+            (200, "", r#"{"path":"operations/a1","done":false}"#),
+            (429, "retry-after: 0\r\n", "{}"),
+            (
+                200,
+                "",
+                r#"{"path":"operations/a1","done":true,"response":{"assetId":"42"}}"#,
+            ),
+        ]);
+        let client =
+            Client::with_session(crate::heartbeats::SessionCookie::mock()).with_apis_root(root);
+        let id = client.create_audio_asset("Door", "", Owner::User(7), &path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(id.unwrap(), 42);
+        let sent = served.join().unwrap();
+        assert!(sent[2].starts_with("GET ") && sent[3].starts_with("GET "));
+    }
+
+    #[test]
     fn an_upload_goes_to_the_group_and_never_costs_robux() {
         let path = std::env::temp_dir().join(format!("rbx-audio-{}.ogg", std::process::id()));
         std::fs::write(&path, b"OggS").unwrap();

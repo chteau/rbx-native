@@ -47,10 +47,20 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> 
     Ok(options)
 }
 
-/// Every file is looked at before the first one goes up.
+/// Every file is looked at before the first one goes up. The list knows a
+/// sound by its file name, so two files can't share one.
 pub fn check(options: &Options) -> Result<(), String> {
+    let mut names = BTreeMap::new();
     for file in &options.files {
-        audio::check(Path::new(file)).map_err(|why| format!("{file}: {why}"))?;
+        let path = Path::new(file);
+        audio::check(path).map_err(|why| format!("{file}: {why}"))?;
+        if let Some(other) = names.insert(path.file_stem(), file) {
+            if other != file {
+                return Err(format!(
+                    "{other} and {file} have the same name, and the list can only hold one: rename one"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -59,6 +69,8 @@ pub fn run(client: &Client, options: &Options) -> Result<(), String> {
     let account = client.whoami().map_err(|err| err.to_string())?;
     let owner = options.group.map_or(Owner::User(account.id), Owner::Group);
     let mut ids = load(&options.ids)?;
+    // Better to find out now than with an id in hand and nowhere to put it.
+    save(&options.ids, &ids)?;
     let total = options.files.len();
     let (mut refused, mut in_a_row) = (0, 0);
     for (n, file) in options.files.iter().enumerate() {
@@ -69,9 +81,9 @@ pub fn run(client: &Client, options: &Options) -> Result<(), String> {
         }
         match upload(client, owner, &name, path) {
             Ok(id) => {
+                println!("{}/{total} {file} {id}", n + 1);
                 ids.insert(name.into_owned(), id);
                 save(&options.ids, &ids)?;
-                println!("{}/{total} {file} {id}", n + 1);
                 in_a_row = 0;
             }
             Err(err) => {
@@ -165,6 +177,29 @@ mod tests {
         assert!(options.sign_in);
         assert!(parsed("ids.json").is_err());
         assert!(parsed("ids.json a.ogg --grup 7").is_err());
+    }
+
+    #[test]
+    fn two_files_with_one_name_are_refused() {
+        let dir = std::env::temp_dir().join(format!("rbx-same-name-{}", std::process::id()));
+        let files = ["a/door.ogg", "b/door.ogg", "b/bell.ogg"].map(|name| {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"OggS").unwrap();
+            path.to_str().unwrap().to_owned()
+        });
+        let of = |files: &[&String]| {
+            check(&Options {
+                files: files.iter().map(|&file| file.clone()).collect(),
+                ..Options::default()
+            })
+        };
+        let [a, b, bell] = &files;
+        let (same, apart, twice) = (of(&[a, bell, b]), of(&[a, bell]), of(&[a, a]));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(same.unwrap_err().contains("same name"));
+        assert_eq!(apart, Ok(()));
+        assert_eq!(twice, Ok(()));
     }
 
     #[test]
