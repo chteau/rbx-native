@@ -30,7 +30,9 @@ mod net;
 pub mod snapshot;
 mod view;
 
-pub use net::{Dropped, Guest, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION};
+pub use net::{
+    keep_for_clients, Dropped, Guest, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION,
+};
 use view::View;
 
 /// Where an instance keeps its attributes.

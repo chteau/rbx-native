@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use rbx_player::bundle::{self, Bundle};
-use rbx_player::export::{self, Request, Target, SIDECAR};
+use rbx_player::export::{self, Play, Request, Target, SIDECAR};
 use rbx_player::policy::Claims;
+use rbx_player::together::Mode;
 
 const USAGE: &str = "\
 Plays an exported game, or exports a place as one.
@@ -28,6 +29,16 @@ Plays an exported game, or exports a place as one.
       --key <file>                     the key Android apps are signed with, made
                                        if missing. Keep it: phones refuse an
                                        update signed with another one
+      --play <solo|friends|server>     alone (default), with friends in one
+                                       player's own game, or on your servers
+      --seats <n>                      players at once (default: 8)
+      --server <[name=]address:port>   a server in the players' menu; again for
+                                       more
+      --server-program <file>          rbxserver, to put with the server's files
+      --server-key <file>              the server's key, made if missing. Keep it:
+                                       players' copies look for that one
+      --relay <https://address>        a relay of yours, for players who can't
+                                       be reached straight away
       --mine <id>=<file>               the file of asset <id>. Give it only for
                                        what you made or may give away: it goes
                                        in the game on your word
@@ -96,6 +107,12 @@ struct Options {
     icon: Option<PathBuf>,
     id: Option<String>,
     key: Option<PathBuf>,
+    play: Mode,
+    seats: Option<u16>,
+    servers: Vec<String>,
+    relays: Vec<String>,
+    server_program: Option<PathBuf>,
+    server_key: Option<PathBuf>,
     mine: Vec<(u64, PathBuf)>,
     report: Option<PathBuf>,
     check: bool,
@@ -118,6 +135,18 @@ impl Options {
                 "--title" => options.title = Some(value()?),
                 "--id" => options.id = Some(value()?),
                 "--key" => options.key = Some(value()?.into()),
+                "--play" => {
+                    let name = value()?;
+                    options.play = Mode::parse(&name).ok_or(format!("no such way: {name}"))?;
+                }
+                "--seats" => {
+                    let seats = value()?.parse();
+                    options.seats = Some(seats.map_err(|_| "--seats takes a number")?);
+                }
+                "--server" => options.servers.push(value()?),
+                "--relay" => options.relays.push(value()?),
+                "--server-program" => options.server_program = Some(value()?.into()),
+                "--server-key" => options.server_key = Some(value()?.into()),
                 "--icon" => options.icon = Some(value()?.into()),
                 "--mine" => {
                     let given = value()?;
@@ -191,6 +220,21 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
             .ok_or("say where the signing key goes with --key <file>")?
             .join("android-signing-key.pem"),
     };
+    let server_key = match options.server_key {
+        Some(key) => key,
+        None => rbx_player::desktop::games_folder()
+            .ok_or("say where the server's key goes with --server-key <file>")?
+            .join("servers")
+            .join(format!("{}.key", export::file_name(&title))),
+    };
+    let play = Play {
+        mode: options.play,
+        seats: options.seats.unwrap_or(8),
+        servers: &options.servers,
+        relays: &options.relays,
+        program: options.server_program.as_deref(),
+        key: &server_key,
+    };
     let target = options.target.unwrap_or_else(Target::here);
     let (app, _) = export::export(&Request {
         place: &place,
@@ -205,11 +249,16 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
         title: &title,
         icon: icon.as_deref().unwrap_or_default(),
         claims: &claims,
+        play: Some(&play),
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
     if target == Target::Android {
         println!("Signed with {}. Keep that file.", key.display());
+    }
+    if options.play == Mode::Server {
+        println!("The server's files are in a folder beside it. Run rbxserver there.");
+        println!("Its key is {}. Keep that file.", server_key.display());
     }
     if target == Target::Ios {
         println!("It isn't signed. A phone takes it once you sign it with your Apple account.");
@@ -241,5 +290,7 @@ mod tests {
         assert!(parse(&["p.rbxl", "--nope"]).is_err());
         assert!(parse(&["p.rbxl", "--target", "amiga"]).is_err());
         assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
+        assert!(parse(&["p.rbxl", "--play", "chess"]).is_err());
+        assert!(parse(&["p.rbxl", "--seats", "many"]).is_err());
     }
 }

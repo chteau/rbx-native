@@ -13,6 +13,7 @@ use rbx_assets::{
     AssetCache, AssetFetcher, AssetRef, AssetResolver, FetchError, NativeContent, Sober,
 };
 use rbx_dom::Variant;
+use rbx_multiplayer::{lan, Host, HostSetup, Identity, Reason, Relay};
 use rbx_player::bundle::{self, Bundle, Meta};
 use rbx_player::game::{Game, Start};
 use rbx_player::store::close_off;
@@ -131,6 +132,19 @@ fn a_running_game_reaches_nothing_but_its_own_files() {
     std::fs::remove_file(&path).unwrap();
     assert!(close_off(&bundle));
     assert!(!close_off(&bundle), "it can't be done over");
+    // A game for one player: not even the multiplayer's socket opens.
+    let host = Host::open(HostSetup {
+        identity: Identity::fleeting(),
+        relay: Relay::None,
+        port: 0,
+        game: bundle.meta.together.game(),
+        lan: true,
+        per_address: 1,
+        names: Vec::new(),
+    });
+    assert_eq!(host.err(), Some(Reason::NotAllowed));
+    let search = lan::Search::start(&bundle.meta.together.game());
+    assert_eq!(search.err(), Some(Reason::NotAllowed));
 
     // The cache, the installs and the packages: gone, old handles too.
     for cache in [open, AssetCache::new(None).unwrap()] {

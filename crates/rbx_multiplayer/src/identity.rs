@@ -51,9 +51,14 @@ impl Identity {
         Ok(Identity::fleeting())
     }
 
+    /// The part others may know, as [`crate::Ticket`]s write it.
+    pub fn key(&self) -> String {
+        crate::ticket::base32(self.0.public().as_bytes())
+    }
+
     /// The key kept at `path`, made and saved if there is none. A file that
     /// isn't one is an error, not a new player: their saves hang on it.
-    fn at(path: &Path) -> io::Result<Identity> {
+    pub fn at(path: &Path) -> io::Result<Identity> {
         match std::fs::read(path) {
             Ok(bytes) => {
                 let bytes: [u8; 32] = (bytes.as_slice().try_into())
@@ -62,6 +67,9 @@ impl Identity {
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let made = Identity::fleeting();
+                if let Some(folder) = path.parent() {
+                    std::fs::create_dir_all(folder)?;
+                }
                 keep(path, &made.0.to_bytes())?;
                 Ok(made)
             }

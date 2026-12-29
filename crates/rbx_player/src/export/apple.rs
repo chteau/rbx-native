@@ -52,9 +52,19 @@ pub(super) struct Names<'a> {
     pub title: &'a str,
     pub file: &'a str,
     pub id: &'a str,
+    /// The game is played with others.
+    pub network: bool,
 }
 
+/// What the system shows when the game first looks for others nearby.
+const LOCAL_NETWORK: &str = "\t<key>NSLocalNetworkUsageDescription</key>\
+<string>To play with people on the same network.</string>\n";
+
 fn plist(names: &Names, more: &str) -> String {
+    let network = match names.network {
+        true => LOCAL_NETWORK,
+        false => "",
+    };
     let escape = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -73,7 +83,7 @@ fn plist(names: &Names, more: &str) -> String {
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
-{more}</dict>
+{more}{network}</dict>
 </plist>
 "#,
         title = escape(names.title),

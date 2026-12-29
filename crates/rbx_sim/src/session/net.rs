@@ -24,7 +24,7 @@ mod wire;
 pub use guest::{Guest, GuestSetup};
 pub(super) use host::{Guests, Sent};
 pub use message::VERSION as WIRE_VERSION;
-pub use shelf::Shelf;
+pub use shelf::{keep_for_clients, Shelf};
 
 /// A player on another machine, for as long as they are in this session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

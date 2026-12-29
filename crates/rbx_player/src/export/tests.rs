@@ -41,6 +41,15 @@ impl Setup {
     }
 
     fn export(&self, program: &[u8], target: Target) -> Result<(PathBuf, Report), ExportError> {
+        self.export_for(program, target, None)
+    }
+
+    fn export_for(
+        &self,
+        program: &[u8],
+        target: Target,
+        play: Option<&Play>,
+    ) -> Result<(PathBuf, Report), ExportError> {
         let player = self.dir.path().join("player");
         std::fs::write(&player, program).unwrap();
         export(&Request {
@@ -53,6 +62,7 @@ impl Setup {
             id: None,
             key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
+            play,
         })
     }
 }
@@ -239,4 +249,105 @@ fn every_title_gets_an_id_the_systems_take() {
     ] {
         assert!(!is_app_id(id), "{id}");
     }
+}
+
+fn play<'a>(mode: Mode, servers: &'a [String], key: &'a Path) -> Play<'a> {
+    Play {
+        mode,
+        seats: 12,
+        servers,
+        relays: &[],
+        program: None,
+        key,
+    }
+}
+
+/// A place with something only a server may know in every spot it can be,
+/// and a client script.
+fn secretive() -> Vec<u8> {
+    let mut dom = rbx_sim::conformance::bare_place();
+    let find = |dom: &WeakDom, class: &str| {
+        let is = |r: &rbx_dom::Ref| dom.get(*r).is_some_and(|i| i.class() == class);
+        dom.root_refs().iter().copied().find(is).unwrap()
+    };
+    let workspace = find(&dom, "Workspace");
+    let storage = find(&dom, "ServerStorage");
+    let scripts = find(&dom, "ServerScriptService");
+    let replicated = find(&dom, "ReplicatedStorage");
+    let folder = dom.new_instance("Folder", "SecretFolder", Some(storage));
+    for (class, parent, source) in [
+        ("Script", workspace, "print('SECRET in the world')"),
+        ("Script", scripts, "print('SECRET script')"),
+        ("ModuleScript", folder, "return 'SECRET module'"),
+        ("ModuleScript", replicated, "return 'shared by both'"),
+    ] {
+        let script = dom.new_instance(class, class, Some(parent));
+        dom.set_property(script, "Source", Variant::String(source.into()))
+            .unwrap();
+    }
+    rbx_binary::serialize(&dom).unwrap()
+}
+
+#[test]
+fn players_never_get_what_only_the_server_has() {
+    let mut setup = Setup::new();
+    setup.place = secretive();
+    let key = setup.dir.path().join("keys/server.key");
+    let servers = ["Europe=play.example.com:7777".to_owned()];
+    let play = play(Mode::Server, &servers, &key);
+    let (app, _) = setup
+        .export_for(b"\x7fELF player", Target::Linux, Some(&play))
+        .unwrap();
+
+    let players = Bundle::open(&app).unwrap();
+    let mut dom = rbx_sim::load::parse_place(players.place()).unwrap();
+    let mut left: Vec<_> = dom.root_refs().to_vec();
+    let mut sources = Vec::new();
+    while let Some(at) = left.pop() {
+        let instance = dom.get(at).unwrap();
+        assert_ne!(instance.name(), "SecretFolder");
+        if let Some(Variant::String(source)) = instance.properties().get("Source") {
+            sources.push(source.clone());
+        }
+        left.extend(instance.children());
+    }
+    sources.retain(|source| !source.is_empty());
+    assert_eq!(sources, ["return 'shared by both'"]);
+    // Written out again without compression to hide behind.
+    let text = rbx_xml::serialize(&dom).unwrap();
+    assert!(text.contains("shared by both"));
+    assert!(!text.to_lowercase().contains("secret"), "{text}");
+    dom.take_changes();
+
+    let folder = app.parent().unwrap().with_file_name("My_ Game server");
+    let server = server_bundle(&folder).unwrap();
+    assert_eq!(server.place(), setup.place);
+    assert_eq!(server.meta.together, players.meta.together);
+    let together = &players.meta.together;
+    assert_eq!((together.mode, together.seats), (Mode::Server, 12));
+    let own = rbx_multiplayer::Identity::at(&folder.join(SERVER_KEY)).unwrap();
+    assert_eq!(together.servers[0].name, "Europe");
+    assert_eq!(together.servers[0].ticket.host(), own.key());
+    // Both ends agree on the texts they share.
+    let before = rbx_sim::load::parse_place(&setup.place).unwrap();
+    assert!(rbx_sim::Shelf::of(&before).same(&rbx_sim::Shelf::of(&dom)));
+}
+
+#[test]
+fn friends_and_solo_copies_keep_everything() {
+    let mut setup = Setup::new();
+    setup.place = secretive();
+    let key = setup.dir.path().join("server.key");
+    let friends = play(Mode::Friends, &[], &key);
+    let (app, _) = setup
+        .export_for(b"\x7fELF player", Target::Linux, Some(&friends))
+        .unwrap();
+    let bundle = Bundle::open(&app).unwrap();
+    assert_eq!(bundle.place(), setup.place);
+    assert_eq!(bundle.meta.together.mode, Mode::Friends);
+    assert!(!key.exists(), "only a server has a key");
+    let nonsense = ["play.example.com".to_owned()];
+    let wrong = play(Mode::Server, &nonsense, &key);
+    let again = setup.export_for(&windows_program(), Target::Windows, Some(&wrong));
+    assert!(matches!(again, Err(ExportError::Play(_))));
 }

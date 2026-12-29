@@ -14,6 +14,7 @@ fn app(players: &[Vec<u8>]) -> App<'_> {
         title: "My Game",
         icon: b"a picture",
         players,
+        network: false,
         game: b"the game",
         licences: &[("OFL.txt", "free")],
     }

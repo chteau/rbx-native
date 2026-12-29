@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rbx_dom::{Variant, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
 use rustc_hash::FxHashMap;
 
 use crate::session::view::servers_own;
@@ -14,6 +14,38 @@ use crate::session::SERVER_ONLY;
 
 /// Shorter strings cost about what a number does.
 const LONG: usize = 96;
+
+/// Takes out of `place` what only a server may have, for the copy players
+/// get: everything in the services clients never see, and the source of
+/// each script only servers run. Its [`Shelf`] stays the same.
+pub fn keep_for_clients(place: &mut WeakDom) {
+    let hidden = |place: &WeakDom, r: &Ref| {
+        let class = place.get(*r).map(|i| i.class());
+        class.is_some_and(|class| SERVER_ONLY.contains(&class))
+    };
+    let mut stack = Vec::new();
+    for root in place.root_refs().to_vec() {
+        match hidden(place, &root) {
+            true => {
+                let children = place.get(root).map(|i| i.children().to_vec());
+                for child in children.unwrap_or_default() {
+                    place.remove(child);
+                }
+            }
+            false => stack.push(root),
+        }
+    }
+    while let Some(r) = stack.pop() {
+        let Some(instance) = place.get(r) else {
+            continue;
+        };
+        stack.extend(instance.children());
+        if servers_own(instance) {
+            let _ = place.set_property(r, "Source", Variant::String(String::new()));
+        }
+    }
+    place.take_changes();
+}
 
 /// Built from the place the game was exported with, before it runs. The
 /// host's and a guest's are the same when their games are.
@@ -67,6 +99,12 @@ impl Shelf {
             .map(|(i, text)| (Arc::clone(text), i as u32))
             .collect();
         Shelf { texts, at, digest }
+    }
+
+    /// Whether `other` holds the same texts: the two are copies of one
+    /// game.
+    pub fn same(&self, other: &Shelf) -> bool {
+        self.digest == other.digest && self.texts.len() == other.texts.len()
     }
 
     pub(super) fn digest(&self) -> u64 {

@@ -65,7 +65,8 @@ enum Value<'a> {
 }
 use Value::{Flags, Is, Number, Resource, Text};
 
-pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool) -> Vec<u8> {
+/// `network`: the game is played with others.
+pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network: bool) -> Vec<u8> {
     /// `@android:style/Theme.NoTitleBar.Fullscreen`.
     const FULLSCREEN: u32 = 0x0103_0007;
     /// `sensorLandscape`: either way up.
@@ -89,6 +90,15 @@ pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool) -> Vec<
             (Attr::TargetSdkVersion, Number(TARGET_SDK)),
         ],
     );
+    if network {
+        for name in [
+            "android.permission.INTERNET",
+            // iroh moves to another network when the phone does.
+            "android.permission.ACCESS_NETWORK_STATE",
+        ] {
+            xml.leaf("uses-permission", &[(Attr::Name, Text(name))]);
+        }
+    }
     // Without this a device with no touchscreen isn't offered the game.
     xml.leaf(
         "uses-feature",

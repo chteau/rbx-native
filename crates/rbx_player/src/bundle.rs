@@ -26,6 +26,8 @@ use sha2::{Digest, Sha256};
 
 use rbx_own::SKY_FILES;
 
+use crate::together::Together;
+
 const START: &[u8; 8] = b"RBXNGAME";
 const END: &[u8; 8] = b"RBXNGEND";
 /// Goes up when an older player could no longer read what is written.
@@ -68,6 +70,8 @@ pub struct Meta {
     pub icon: Vec<u8>,
     /// See [`crate::policy::Sorted::sky`].
     pub sky: BTreeMap<u64, &'static str>,
+    /// Alone, with friends, or on a server.
+    pub together: Together,
 }
 
 /// A bundle that passed every check, still in the bytes it came in.
@@ -87,7 +91,12 @@ pub fn write(
     let sky: BTreeMap<String, &str> = (meta.sky.iter())
         .map(|(id, side)| (id.to_string(), *side))
         .collect();
-    let json = json!({ "title": clean_title(&meta.title), "sky": sky }).to_string();
+    let json = json!({
+        "title": clean_title(&meta.title),
+        "sky": sky,
+        "together": meta.together.to_json(),
+    })
+    .to_string();
     if json.len() > MAX_META {
         return Err(BundleError::Invalid("the description is too long"));
     }
@@ -304,6 +313,7 @@ impl Bundle {
             title: clean_title(meta["title"].as_str().unwrap_or_default()),
             icon,
             sky: sky(&meta["sky"]),
+            together: Together::from_json(&meta["together"]),
         };
         Ok(Bundle {
             meta,
