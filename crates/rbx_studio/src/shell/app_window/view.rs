@@ -12,7 +12,7 @@ use rbx_player::together::Mode;
 use rbx_sim::own::Style;
 
 use super::{AppWindow, Phase};
-use crate::app_export::job::Doing;
+use crate::app_export::job::{Doing, Made};
 use crate::app_export::players::{server_system, TARGETS};
 use crate::app_export::Step;
 use crate::launcher::ui::{self, Weight};
@@ -473,7 +473,12 @@ impl AppWindow {
                 t!("appexport-exists", path = path.display()),
             ),
             Phase::Failed(why) => line(Some("circle-alert"), ui::red(), why.clone()),
-            Phase::Done(path) => line(
+            Phase::Done(Made { path, tries_ads }) if *tries_ads => line(
+                Some("triangle-alert"),
+                ui::accent(),
+                t!("appexport-done-test-ads", path = path.display()),
+            ),
+            Phase::Done(Made { path, .. }) => line(
                 Some("circle-check"),
                 ui::green(),
                 t!("appexport-done", path = path.display()),
@@ -513,8 +518,8 @@ impl AppWindow {
                 .on_click(cx.listener(move |this, _, _, cx| this.export(replace, cx))),
         };
         let show = match &self.phase {
-            Phase::Done(path) => {
-                let path = path.clone();
+            Phase::Done(made) => {
+                let path = made.path.clone();
                 let show = ui::button(
                     "app-export-show",
                     t!("appexport-show"),

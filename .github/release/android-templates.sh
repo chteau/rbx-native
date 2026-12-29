@@ -27,6 +27,13 @@ if "$aapt" dump permissions "$outputs/apk/shop/release/app-shop-release-unsigned
   echo "the shop's app asks for what only ads need" >&2
   exit 1
 fi
+for flavor in shop ads; do
+  gradle --no-daemon --quiet --project-dir "$project" \
+    :app:dependencies --configuration "${flavor}ReleaseRuntimeClasspath" >"$outputs/$flavor.txt"
+  python3 -I .github/release/android-licenses.py \
+    "$outputs/$flavor.txt" "${GRADLE_USER_HOME:-$HOME/.gradle}" >"$outputs/$flavor-licenses.txt"
+  echo "$outputs/$flavor-licenses.txt=templates/$flavor-licenses.txt"
+done
 for flavor in plain shop ads; do
   echo "$outputs/bundle/${flavor}Release/app-$flavor-release.aab=templates/$flavor.aab"
 done

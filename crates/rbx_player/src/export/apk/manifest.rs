@@ -117,6 +117,13 @@ pub(super) fn manifest(app: &super::App, library: &str) -> Vec<u8> {
             (Attr::Required, Is(false)),
         ],
     );
+    // Without this Android says there are no voices: `speech/system/android.rs`.
+    xml.open("queries", &[]);
+    xml.open("intent", &[]);
+    let voices = "android.intent.action.TTS_SERVICE";
+    xml.leaf("action", &[(Attr::Name, Text(voices))]);
+    xml.close();
+    xml.close();
     let mut application = vec![(Attr::Label, Text(app.title))];
     if !app.icon.is_empty() {
         application.push((Attr::Icon, Resource(ICON)));

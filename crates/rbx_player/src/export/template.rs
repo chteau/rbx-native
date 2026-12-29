@@ -75,6 +75,26 @@ impl Names<'_> {
     }
 }
 
+/// The notices of the libraries in `flavor`'s templates, as
+/// `.github/release/android-licenses.py` wrote them.
+pub(super) fn licences(folder: &Path, flavor: Flavor) -> Result<Option<String>, String> {
+    if flavor == Flavor::Plain {
+        return Ok(None);
+    }
+    let file = format!("{}-licenses.txt", flavor.name());
+    let file = folder.join(FOLDER).join(file);
+    let text = std::fs::read_to_string(&file).map_err(|why| missing(&file, &why))?;
+    Ok(Some(text))
+}
+
+fn missing(file: &Path, why: &std::io::Error) -> String {
+    format!(
+        "{} is missing ({why}). It comes with a released player; docs/shop-and-ads.md says how \
+         to build one",
+        file.display()
+    )
+}
+
 /// A built app, as its files.
 pub struct Template(BTreeMap<String, Vec<u8>>);
 
@@ -85,13 +105,7 @@ impl Template {
         let file = folder
             .join(FOLDER)
             .join(format!("{}.{ending}", flavor.name()));
-        let bytes = std::fs::read(&file).map_err(|why| {
-            format!(
-                "{} is missing ({why}). It comes with a released player; \
-                 docs/shop-and-ads.md says how to build one",
-                file.display()
-            )
-        })?;
+        let bytes = std::fs::read(&file).map_err(|why| missing(&file, &why))?;
         Template::read(bytes).ok_or_else(|| format!("{} is damaged", file.display()))
     }
 

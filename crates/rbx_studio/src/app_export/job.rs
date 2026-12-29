@@ -87,8 +87,14 @@ impl From<String> for Problem {
 pub(crate) struct Outcome {
     /// `None` when even the place couldn't be read.
     pub(crate) found: Option<Found>,
-    /// Where the app is, if one was asked for.
-    pub(crate) app: Result<Option<PathBuf>, Problem>,
+    /// The app, if one was asked for.
+    pub(crate) app: Result<Option<Made>, Problem>,
+}
+
+pub(crate) struct Made {
+    pub(crate) path: PathBuf,
+    /// Its ads are Google's test ads: nobody gave ids for that phone.
+    pub(crate) tries_ads: bool,
 }
 
 pub(crate) fn run(job: Job, mut said: impl FnMut(Doing)) -> Outcome {
@@ -156,7 +162,7 @@ fn make(
     not_keys: &[String],
     app: &App,
     said: &mut impl FnMut(Doing),
-) -> Result<PathBuf, Problem> {
+) -> Result<Made, Problem> {
     let icon = match &app.icon {
         Some(path) => std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?,
         None => Vec::new(),
@@ -209,7 +215,10 @@ fn make(
         stores: &stores,
     });
     match made {
-        Ok((path, _)) => Ok(path),
+        Ok((path, _)) => Ok(Made {
+            path,
+            tries_ads: stores.tries_ads(app.target),
+        }),
         Err(ExportError::Exists(path)) => Err(Problem::Exists(path)),
         Err(ExportError::Keys(_)) => Err(Problem::Keys),
         Err(err) => Err(Problem::Other(err.to_string())),

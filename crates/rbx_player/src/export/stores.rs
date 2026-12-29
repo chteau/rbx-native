@@ -144,6 +144,17 @@ impl Stores {
         }
     }
 
+    /// Whether the app for `target` has Google's test ads in it, which pay
+    /// nothing: nobody gave ids for that phone.
+    pub fn tries_ads(&self, target: Target) -> bool {
+        let own = match side(target) {
+            Some(Side::Google) => &self.ads.android,
+            Some(Side::Apple) => &self.ads.ios,
+            _ => return false,
+        };
+        self.ads.on && !self.kids && own.is_none()
+    }
+
     /// The app's id at AdMob, or nothing for one without ads.
     pub(super) fn admob(&self, target: Target) -> String {
         let units = side(target).and_then(|side| self.ads.units(side));
@@ -228,6 +239,7 @@ mod tests {
         assert_eq!(google.flavor(Target::Android), Flavor::Plain);
         google.ads = Ads::test();
         assert_eq!(google.flavor(Target::Ios), Flavor::Ads);
+        assert!(google.tries_ads(Target::Ios) && !google.tries_ads(Target::Linux));
         assert!(google.admob(Target::Ios).starts_with("ca-app-pub-"));
         google.kids = true;
         assert_eq!(google.flavor(Target::Ios), Flavor::Plain);

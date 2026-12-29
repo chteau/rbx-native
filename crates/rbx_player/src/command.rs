@@ -327,6 +327,9 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
     if stores.shop.test {
         println!("It has the made-up store: nothing in it is paid. Don't hand it out.");
     }
+    if stores.tries_ads(target) {
+        println!("Its ads are Google's test ads, which pay nothing. Yours go in a file: --ads.");
+    }
     if options.play == Mode::Server {
         println!("The server's files are in a folder beside it. Run rbxserver there.");
         println!("Its key is {}. Keep that file.", server_key.display());

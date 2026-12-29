@@ -14,7 +14,7 @@ use rbx_player::together::{Login, Mode, MOST_SEATS};
 use rbx_sim::own::Style;
 
 use super::Shell;
-use crate::app_export::job::{self, Doing, Found, Job, Players, Problem};
+use crate::app_export::job::{self, Doing, Found, Job, Made, Players, Problem};
 use crate::app_export::kept::Kept;
 use crate::app_export::stores::{AdsFrom, Chosen};
 use crate::home;
@@ -33,7 +33,7 @@ enum Phase {
     Working(Doing),
     Exists(PathBuf),
     Failed(String),
-    Done(PathBuf),
+    Done(Made),
 }
 
 struct AppWindow {
@@ -265,7 +265,7 @@ impl AppWindow {
                 view.found = outcome.found;
                 view.phase = match outcome.app {
                     Ok(None) => Phase::Idle,
-                    Ok(Some(path)) => Phase::Done(path),
+                    Ok(Some(made)) => Phase::Done(made),
                     Err(Problem::Exists(path)) => Phase::Exists(path),
                     Err(Problem::Keys) => Phase::Failed(t!("appexport-keys-stop").to_owned()),
                     Err(Problem::Other(why)) => Phase::Failed(why),

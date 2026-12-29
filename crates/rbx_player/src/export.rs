@@ -40,6 +40,8 @@ const LICENCE: &str = include_str!("../../../LICENSE");
 /// What the libraries' notices are called, beside a player and in an export.
 pub const LIBRARIES: &str = "THIRD-PARTY-LICENSES.html";
 /// Our own licence there, which also marks a folder as an export.
+/// The notices of Google's libraries, in an Android app with a store or ads.
+const GOOGLES: &str = "GOOGLE-LICENSES.txt";
 const OWN_LICENCE: &str = "RbxNative-LICENSE.txt";
 /// An icon past this is a mistake, and slows every start.
 const MAX_ICON_SIDE: u32 = 1024;
@@ -270,6 +272,14 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     texts.extend(replace::FONT_LICENCES);
     let libraries = libraries(request.player);
     texts.extend(libraries.as_deref().map(|text| (LIBRARIES, text)));
+    let google = match request.target {
+        Target::Android => {
+            let flavor = stores.flavor(Target::Android);
+            template::licences(stores::folder(request.player), flavor).map_err(ExportError::App)?
+        }
+        _ => None,
+    };
+    texts.extend(google.as_deref().map(|text| (GOOGLES, text)));
     let admob = stores.admob(request.target);
     let names = apple::Names {
         title: &title,

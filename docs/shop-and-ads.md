@@ -150,7 +150,7 @@ app = "ca-app-pub-1234567890~3333333333"
 rewarded = "ca-app-pub-1234567890/4444444444"
 ```
 
-A phone without its own block gets Google's test ads, which pay nothing.
+A phone without its own block gets Google's test ads, which pay nothing. The export tells you when that's the case.
 
 These rules are in the player and your scripts can't change them:
 
@@ -203,12 +203,12 @@ In Play Console you still have to fill in the content rating, the data safety fo
 
 Google's libraries aren't in our repository. Released players come with ready-made templates that have them. If you build from source, you only need them for app bundles, a shop or ads:
 
-- **Android:** JDK 17, Gradle 9.6 and the Android SDK, then `.github/release/android-templates.sh` from the root of the repository. It prints where each file goes, as `file=templates/name`. Put them there in `$RBXNATIVE_PLAYERS/android`, next to the `.so` files.
+- **Android:** JDK 17, Gradle 9.6, Python 3 and the Android SDK, then `.github/release/android-templates.sh` from the root of the repository. It prints where each file goes, as `file=templates/name`. Put them there in `$RBXNATIVE_PLAYERS/android`, next to the `.so` files.
 - **iOS:** a Mac with Xcode 16 or later, then `.github/release/ios-players.sh build-ios`. It prints `rbxplayer-shop`, `rbxplayer-ads` and `Frameworks`, which go next to `rbxplayer` in `$RBXNATIVE_PLAYERS/ios-arm64`.
 
 An app without a shop has none of Google's code. An app with a shop and no ads has only the billing library, and no permission for ads.
 
-The libraries in the templates have their own licenses, and Google's SDKs their own terms. You agree to those when you hand the app out.
+The libraries in the templates have their own licenses, and Google's SDKs their own terms. You agree to those when you hand the app out. An exported Android game has all of them listed, with their texts, in `GOOGLE-LICENSES.txt` in its `licenses` folder and inside the app.
 
 ## What we checked and what we couldn't
 
