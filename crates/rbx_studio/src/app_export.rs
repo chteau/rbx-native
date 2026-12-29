@@ -13,6 +13,7 @@ use rbx_player::policy::{is_roblox, Claims};
 pub(crate) mod job;
 pub(crate) mod kept;
 pub(crate) mod players;
+pub(crate) mod stores;
 
 /// Assets downloaded at once.
 const AT_ONCE: usize = 8;

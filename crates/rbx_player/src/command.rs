@@ -4,10 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::ads::Ads;
 use crate::export::{self, Format, Play, Request, Stores, Target};
 use crate::policy::Claims;
-use crate::shop::products::Products;
 use crate::together::Mode;
 use rbx_sim::own::Style;
 
@@ -105,7 +103,7 @@ struct Options {
     /// Only what `--mine` names: nothing is looked up.
     offline: bool,
     products: Option<PathBuf>,
-    ads: Option<String>,
+    ads: Option<PathBuf>,
     /// All but what is in those two files.
     stores: Stores,
 }
@@ -173,7 +171,7 @@ impl Options {
                 }
                 "--products" => options.products = Some(value()?.into()),
                 "--test-store" => options.stores.shop.test = true,
-                "--ads" => options.ads = Some(value()?),
+                "--ads" => options.ads = Some(value()?.into()),
                 "--for-kids" => options.stores.kids = true,
                 "--replace" => options.replace = true,
                 "--offline" => options.offline = true,
@@ -195,22 +193,8 @@ impl Options {
 
     /// What the game sells and shows, read from the developer's files.
     fn stores(&self) -> Result<Stores, String> {
-        let text = |path: &Path| {
-            std::fs::read_to_string(path).map_err(|err| format!("{}: {err}", path.display()))
-        };
-        let mut stores = self.stores.clone();
-        if let Some(path) = &self.products {
-            let products = Products::read(&text(path)?);
-            stores.shop.products = products.map_err(|why| format!("{}: {why}", path.display()))?;
-        }
-        stores.ads = match self.ads.as_deref() {
-            None => Ads::default(),
-            Some("test") => Ads::test(),
-            Some(file) => {
-                Ads::read(&text(Path::new(file))?).map_err(|why| format!("{file}: {why}"))?
-            }
-        };
-        Ok(stores)
+        let stores = self.stores.clone();
+        stores.with_files(self.products.as_deref(), self.ads.as_deref())
     }
 }
 

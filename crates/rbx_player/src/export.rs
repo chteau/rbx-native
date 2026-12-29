@@ -20,7 +20,7 @@ mod template;
 mod zip;
 
 pub use play::{server_bundle, Play, SERVER_KEY};
-pub use stores::{Format, Stores, Version};
+pub use stores::{Format, Stores, Version, TEST_ADS};
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};

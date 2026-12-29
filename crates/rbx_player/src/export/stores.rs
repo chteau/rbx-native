@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use super::template::Flavor;
 use super::{Request, Target};
 use crate::ads::Ads;
-use crate::shop::products::Side;
+use crate::shop::products::{Products, Side};
 use crate::shop::Shop;
 use crate::together::Mode;
 
+/// What stands for Google's test ads where a file of ads goes.
+pub const TEST_ADS: &str = "test";
 /// The most Google Play takes.
 const LAST_CODE: u32 = 2_100_000_000;
 
@@ -67,6 +69,30 @@ pub struct Stores {
 }
 
 impl Stores {
+    /// These, with what the game sells and shows from the developer's files.
+    /// `ads` can also be `test`, for Google's test ads.
+    pub fn with_files(
+        mut self,
+        products: Option<&Path>,
+        ads: Option<&Path>,
+    ) -> Result<Stores, String> {
+        let text = |path: &Path| {
+            std::fs::read_to_string(path).map_err(|why| format!("{}: {why}", path.display()))
+        };
+        if let Some(path) = products {
+            self.shop.products =
+                Products::read(&text(path)?).map_err(|why| format!("{}: {why}", path.display()))?;
+        }
+        self.ads = match ads {
+            None => Ads::default(),
+            Some(name) if name == Path::new(TEST_ADS) => Ads::test(),
+            Some(path) => {
+                Ads::read(&text(path)?).map_err(|why| format!("{}: {why}", path.display()))?
+            }
+        };
+        Ok(self)
+    }
+
     /// What is wrong with them for `target`, played like `mode`.
     pub(super) fn check(&self, target: Target, mode: Mode) -> Result<(), String> {
         if self.kids && self.ads.on {
@@ -178,7 +204,6 @@ pub(super) fn files_under(folder: &Path) -> std::io::Result<Vec<(String, PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shop::products::Products;
 
     fn selling(list: &str) -> Stores {
         Stores {

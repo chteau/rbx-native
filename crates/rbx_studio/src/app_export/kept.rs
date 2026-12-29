@@ -9,6 +9,8 @@ use rbx_player::together::Mode;
 use rbx_sim::own::Style;
 use serde::{Deserialize, Serialize};
 
+use super::stores::Chosen;
+
 const FILE: &str = "app-exports.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +25,7 @@ pub(crate) struct Kept {
     pub(crate) play: String,
     pub(crate) target: String,
     pub(crate) style: String,
+    pub(crate) stores: Chosen,
 }
 
 impl Kept {
@@ -83,6 +86,7 @@ fn keep_in(file: &Path, place: &Path, kept: Kept) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stores::AdsFrom;
     use super::*;
 
     #[test]
@@ -92,6 +96,10 @@ mod tests {
         let app = |title: &str, target, style| {
             let kept = Kept {
                 title: title.into(),
+                stores: Chosen {
+                    ads: AdsFrom::File("ads.toml".into()),
+                    ..Chosen::default()
+                },
                 ..Kept::default()
             };
             kept.with(target, style, Mode::Friends)

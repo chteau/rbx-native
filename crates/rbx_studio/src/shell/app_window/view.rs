@@ -18,6 +18,8 @@ use crate::app_export::Step;
 use crate::launcher::ui::{self, Weight};
 use crate::tokens;
 
+mod stores;
+
 /// Assets listed one by one; the rest are counted.
 const LISTED: usize = 60;
 
@@ -574,6 +576,7 @@ impl Render for AppWindow {
                             .child(self.app_card(cx))
                             .child(self.system_card(cx))
                             .child(self.players_card(cx))
+                            .child(self.stores_card(cx))
                             .child(self.style_card(cx))
                             .child(self.assets_card(cx)),
                     ),
