@@ -13,7 +13,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        // `PLACEHOLDER` in template.rs. Not the namespace: that one is in the
+        // `ID` in template.rs. Not the namespace: that one is in the
         // names of the classes, which stay.
         applicationId = "rbxnative.placeholder.app"
         minSdk = 28

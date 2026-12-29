@@ -227,6 +227,35 @@ jobs:
             esac
           done
 
+      # Apps that sell something or show ads. Without these the players are
+      # still good for all the others, and the export says what is missing.
+      - uses: actions/setup-java@v4
+        if: matrix.system == 'android'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.system == 'android'
+        with:
+          gradle-version: 9.6.0
+
+      - name: Android templates
+        if: matrix.system == 'android'
+        continue-on-error: true
+        run: |
+          .github/release/android-templates.sh > "$RUNNER_TEMP/list.txt"
+          mv "$RUNNER_TEMP/list.txt" "$RUNNER_TEMP/extra.txt"
+
+      - name: iPhone players with a store
+        if: startsWith(matrix.system, 'ios-')
+        continue-on-error: true
+        run: |
+          # Kept apart: it has the plain player's name until it is copied.
+          cp "target/$TARGETS/release/rbxplayer" "$RUNNER_TEMP/rbxplayer"
+          .github/release/ios-players.sh "$RUNNER_TEMP/ios" > "$RUNNER_TEMP/list.txt"
+          mv "$RUNNER_TEMP/list.txt" "$RUNNER_TEMP/extra.txt"
+
       - uses: actions/download-artifact@v4
         with:
           name: shared
@@ -235,12 +264,15 @@ jobs:
         shell: bash
         run: |
           files=()
+          if [ -f "$RUNNER_TEMP/extra.txt" ]; then
+            while IFS= read -r file; do files+=("$file"); done < "$RUNNER_TEMP/extra.txt"
+          fi
           for target in $TARGETS; do
             built="target/$target/release"
             case "$SYSTEM" in
               windows-*) files+=("$built/rbxplayer.exe" "$built/rbxserver.exe") ;;
               android) files+=("$built/librbx_player.so=librbx_player-${target%%-*}.so") ;;
-              ios-*) files+=("$built/rbxplayer") ;;
+              ios-*) files+=("$RUNNER_TEMP/rbxplayer") ;;
               *) files+=("$built/rbxplayer" "$built/rbxserver") ;;
             esac
           done
