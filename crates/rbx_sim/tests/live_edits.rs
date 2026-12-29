@@ -327,3 +327,67 @@ fn a_late_part_and_a_spent_attachment_need_no_whole_rebuild() {
     }
     assert_eq!(builds, Some(0), "{lines:?}");
 }
+
+/// A ragdoll getting up writes the attachments its joints hang on, those of
+/// joints that are switched off for the moment too: only that body is built
+/// again, not the city around it.
+#[test]
+fn moving_a_joints_attachment_needs_no_whole_rebuild() {
+    let (lines, builds) = run(
+        r#"
+        local function part(at, anchored)
+            local p = Instance.new("Part")
+            p.Size = Vector3.one
+            p.Position = at
+            p.Anchored = anchored
+            p.CanCollide = false
+            p.Parent = workspace
+            local a = Instance.new("Attachment")
+            a.Parent = p
+            return p, a
+        end
+        local body, hip = part(Vector3.new(0, 60, 0), true)
+        local leg, top = part(Vector3.new(0, 59, 0), false)
+        local joint = Instance.new("AnimationConstraint")
+        joint.IsKinematic = true
+        joint.Attachment0, joint.Attachment1 = hip, top
+        joint.Parent = leg
+        local hat, brim = part(Vector3.new(0, 61, 0), false)
+        local pin = Instance.new("RigidConstraint")
+        pin.Attachment0, pin.Attachment1 = brim, hip
+        pin.Parent = hat
+        task.wait(0.2)
+        print("ready")
+        for i = 1, 5 do
+            hip.CFrame = CFrame.new(0, -0.1 * i, 0)
+            top.CFrame = CFrame.new(0, 0.1 * i, 0)
+            task.wait(0.1)
+        end
+        print("held", leg.Position.Y > 57, hat.Position.Y > 57)
+        joint.Enabled = false
+        task.wait(0.1)
+        top.CFrame = CFrame.new(0, 0.2, 0)
+        task.wait(0.5)
+        print("let go", leg.Position.Y < 56, hat.Position.Y > 57)
+        joint:Destroy()
+        pin:Destroy()
+        task.wait(0.1)
+        hip.CFrame = CFrame.identity
+        task.wait(0.5)
+        print("off", hat.Position.Y < 57)
+        print("done")
+        "#,
+        3.0,
+    );
+    assert_eq!(
+        lines,
+        [
+            "ready",
+            "held true true",
+            "let go true true",
+            "off true",
+            "done"
+        ]
+    );
+    assert_eq!(builds, Some(0));
+}
