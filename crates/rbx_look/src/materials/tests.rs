@@ -70,7 +70,7 @@ fn every_map_repeats_without_a_seam() {
 fn normals_point_out_of_the_surface() {
     let brick = material_named("Brick").unwrap();
     let normals = draw(brick, Map::Normal, SIDE as u32).unwrap();
-    assert!(normals.rgba.chunks_exact(4).all(|p| p[2] > 127));
+    assert!(normals.rgba.as_chunks::<4>().0.iter().all(|p| p[2] > 127));
     // A slope that rises to the right leans left.
     let slope = Field::of(8, |x, _| if x < 0.9 { x } else { 0. });
     let map = normal_map(&slope, 1. / 8.);

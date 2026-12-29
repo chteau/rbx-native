@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! cargo run -p rbx_viewer --release --example own_look -- --out DIR \
-//!     [--only sheet,sky,outdoors,indoors] [--look roblox|fallback|own] \
+//!     [--only sheet,sky,outdoors,indoors,terrain] [--look roblox|fallback|own] \
 //!     [--size 1600x900]
 //! ```
 //!
@@ -88,6 +88,9 @@ fn main() {
         write("outdoors", &dom, [26., 13., 38.], [-2., 5., 0.], 60.);
         write("outdoors-ground", &dom, [6., 5.5, 30.], [-6., 3.5, 0.], 70.);
         write("outdoors-far", &dom, [70., 60., 130.], [0., 0., -10.], 60.);
+    }
+    if wants("terrain") {
+        write("terrain", &terrain(), [0., 62., 118.], [0., 4., 10.], 60.);
     }
     if wants("indoors") {
         write(
@@ -259,6 +262,38 @@ fn outdoors() -> WeakDom {
     place.block("Plastic", STRONG, [4., 4., 4.], [16., 2., 9.]);
     place.block("DiamondPlate", GREY, [6., 3., 5.], [-20., 1.5, 7.]);
     place.block("Cobblestone", GREY, [10., 3., 1.5], [24., 1.5, -2.]);
+    place.dom
+}
+
+/// A hill in strips, one for each material terrain can be painted with.
+fn terrain() -> WeakDom {
+    use rbx_terrain::{smooth_grid, Cell, Material, VoxelGrid};
+    const STRIP: usize = 3;
+    let solid: Vec<Material> = Material::paintable().filter(|m| m.is_solid()).collect();
+    let names: Vec<&str> = solid.iter().map(|m| m.name()).collect();
+    println!("terrain, left to right: {}", names.join(", "));
+    let across = solid.len() * STRIP;
+    let mut grid = VoxelGrid::new();
+    for x in 0..across {
+        for z in -20..20i32 {
+            let hill = 5. + 3.5 * (x as f32 * 0.16).sin() - z as f32 * 0.12;
+            for y in 0..12 {
+                let fill = ((hill - y as f32).clamp(0., 1.) * 255.) as u8;
+                if fill > 0 {
+                    let at = [x as i32 - across as i32 / 2, y - 5, z];
+                    grid.set(at, Cell::new(solid[x / STRIP], fill, 0));
+                }
+            }
+        }
+    }
+    let mut place = Place::new(10.);
+    let terrain = (place.dom).new_instance("Terrain", "Terrain", Some(place.world));
+    let raw = smooth_grid::encode(&grid);
+    let value = Variant::Unknown { type_id: 1, raw };
+    place
+        .dom
+        .set_property(terrain, "SmoothGrid", value)
+        .expect("Terrain");
     place.dom
 }
 
