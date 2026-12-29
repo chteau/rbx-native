@@ -78,8 +78,7 @@ const SKY_SPREAD: [f32; 5] = [1.0 / 9.0, 2.0 / 9.0, 3.0 / 9.0, 2.0 / 9.0, 1.0 / 
 /// What a layer of air takes from each of the four columns beside it, and
 /// from each of the four at its corners, as the sky comes down through it.
 /// These three are fitted on the real client: walls 8 to 432 studs high and 8
-/// to 400 wide, at 13 distances. Their foot is within 4% of it from 48 studs
-/// of width on; a narrower wall comes out up to a sixth too dark.
+/// to 400 wide, at 13 distances.
 const SIDE_SHARE: f32 = 0.025;
 const CORNER_SHARE: f32 = 0.0125;
 /// What a layer of a part's own cells lets through of that.
@@ -94,14 +93,16 @@ const SHADING_LAYERS: usize = 32;
 /// between two walls of 128 are close to black at the foot, 48 are as light as
 /// beside one of them. Fitted to 36 walls and alleys filmed on the real
 /// client, 8 to 48 studs wide, 8 to 256 high and 8 to 160 long.
-const ALLEY_SIDE_SHARE: f32 = 0.1626;
-const ALLEY_CORNER_SHARE: f32 = 0.0855;
-const ALLEY_THROUGH_PART: f32 = 0.105;
+const ALLEY_SIDE_SHARE: f32 = 0.1659;
+const ALLEY_CORNER_SHARE: f32 = 0.0818;
+const ALLEY_THROUGH_PART: f32 = 0.037;
 /// How much more of it there is than it takes to light a place fully, how it
 /// falls off from there, and what the darkest alley keeps.
-const ALLEY_GAIN: f32 = 2.7;
-const ALLEY_FALL: f32 = 0.7;
-const ALLEY_LEAST: f32 = 0.067;
+const ALLEY_GAIN: f32 = 2.45;
+const ALLEY_FALL: f32 = 0.663;
+const ALLEY_LEAST: f32 = 0.052;
+/// How much of [`beside_walls`]'s own shade goes on top, as a power of it.
+const WALL_FALL: f32 = 0.289;
 
 /// One part's box, as far as blocking light goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -598,7 +599,10 @@ pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
         .iter_mut()
         .zip(beside_walls(occupancy).iter().zip(&alleys))
     {
-        *value = value.min(*alley) * open;
+        *value = value.min(*alley);
+        if *open < 1.0 {
+            *value *= open.powf(WALL_FALL);
+        }
     }
     let toward = if toward.y > 0.0 { toward } else { Vec3::Y };
     let sun = propagate(occupancy, toward);
