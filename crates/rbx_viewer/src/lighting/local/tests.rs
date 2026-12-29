@@ -148,12 +148,8 @@ fn brightness_and_color_become_one_linear_radiance() {
         ],
     );
 
-    let expected = Vec3::new(
-        crate::scene::srgb_to_linear(1.0),
-        crate::scene::srgb_to_linear(0.5),
-        crate::scene::srgb_to_linear(0.0),
-    ) * 2.0
-        * RADIANCE_SCALE;
+    // Squared, as the client lights with every colour.
+    let expected = Vec3::new(1.0, 0.25, 0.0) * 2.0 * RADIANCE_SCALE;
     assert!(close(lights[0].color, expected));
 }
 

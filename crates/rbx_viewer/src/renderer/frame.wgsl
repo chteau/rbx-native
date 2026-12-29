@@ -16,6 +16,18 @@ fn to_frame(light: vec3<f32>) -> vec3<f32> {
     return select(sqrt(x), written, x <= vec3<f32>(1.0));
 }
 
+/// A decoded sRGB colour as the client's lighting has it: what was written,
+/// squared.
+fn squared(color: vec3<f32>) -> vec3<f32> {
+    let written = to_frame(color * FRAME_WHITE);
+    return written * written;
+}
+
+/// Light in those units, the frame's own square, as the rest of a pass has it.
+fn unsquared(light: vec3<f32>) -> vec3<f32> {
+    return from_frame(sqrt(max(light, vec3<f32>(0.0)) / FRAME_WHITE));
+}
+
 fn from_frame(value: vec3<f32>) -> vec3<f32> {
     let v = max(value, vec3<f32>(0.0));
     let light = select(

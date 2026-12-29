@@ -8,7 +8,6 @@
 //! cardinal normals, lets the shader rebuild it with three multiplies.
 
 use crate::assets::Image;
-use crate::scene::srgb_to_linear;
 
 const CHANNELS: usize = 4;
 pub(super) const FACES: usize = 6;
@@ -86,7 +85,7 @@ fn texels(face: usize, image: &Image) -> impl Iterator<Item = ([f32; 3], f32, [f
 
             let offset = (y as usize * width as usize + x as usize) * CHANNELS;
             let color = [0, 1, 2]
-                .map(|channel| srgb_to_linear(f32::from(image.pixels[offset + channel]) / 255.0));
+                .map(|channel| (f32::from(image.pixels[offset + channel]) / 255.0).powi(2));
 
             (direction, solid_angle, color)
         })

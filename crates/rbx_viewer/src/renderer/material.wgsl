@@ -149,10 +149,9 @@ const FORCE_FIELD_INTERSECTION_STUDS: f32 = 1.0;
 // `exp2(shininess * (dot(n, h) - 1))`.
 const SHININESS_MIN: f32 = 1.0;
 const SHININESS_MAX: f32 = 11.0;
-// The least of Plastic's strength, and of a metal's reflection, a
-// `SurfaceAppearance` keeps at full roughness (see `mapped_shade`).
+// The least of Plastic's strength a `SurfaceAppearance` keeps at full
+// roughness (see `mapped_shade`).
 const APPEARANCE_SPEC_FLOOR: f32 = 0.5;
-const APPEARANCE_METAL_FLOOR: f32 = 0.2;
 
 /// Everything a surface shader knows before its material is applied.
 struct MaterialInput {
@@ -364,7 +363,6 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
     surface.hidden = mapped.hidden;
     surface.normal = mapped.normal;
     surface.world_position = mapped.world_position;
-    surface.mirror_roughness = mapped.roughness;
     surface.roughness = mapped.roughness;
     surface.gloss = 1.0;
     surface.shininess = exp2(mix(SHININESS_MAX, SHININESS_MIN, mapped.roughness));
@@ -380,15 +378,7 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
     let glossy = 1.0 - mapped.roughness;
     surface.spec_strength = lighting.calibration.y
         * select(glossy, max(glossy, APPEARANCE_SPEC_FLOOR), mapped.appearance);
-    // A metal reflects its own colour where a dielectric reflects white, and
-    // the smoother it is the more of the sky it shows. A rough metal in a
-    // `SurfaceAppearance` still mirrors some (the grid metalness cone's white
-    // lines are as dim as the real client's at this share, not paint white).
-    surface.spec_tint = mix(vec3<f32>(1.0), surface.albedo, mapped.metalness);
-    surface.reflectance = max(
-        mapped.reflectance,
-        mapped.metalness * select(glossy, max(glossy, APPEARANCE_METAL_FLOOR), mapped.appearance)
-    );
+    surface.metalness = mapped.metalness;
     return shade(surface);
 }
 

@@ -133,13 +133,15 @@ fn a_game_without_an_asset_has_our_sky_and_materials() {
     // What the template's own `Sky` does: one upload on several sides. None
     // of them can be had, and nothing says which side a picture was for.
     let named = draw(&place(Some([1001, 1001, 1001, 1001, 1002, 1003, 1004]))).unwrap();
-    // A software adapter needn't draw the same picture twice to the last bit.
-    let off = named
-        .iter()
-        .zip(&plain)
-        .filter(|(a, b)| a.abs_diff(**b) > 3);
+    // The sky alone, on average: a software adapter needn't draw the same
+    // picture twice to the last bit, and another sky is tens of levels off.
+    let sky = (SIZE.0 * SIZE.1 / 3 * 4) as usize;
+    let apart = |(a, b): (&u8, &u8)| u32::from(a.abs_diff(*b));
+    let total: u32 = named[..sky].iter().zip(&plain[..sky]).map(apart).sum();
+    let worst = named[..sky].iter().zip(&plain[..sky]).map(apart).max();
+    let mean = total as f32 / sky as f32;
     assert!(
-        off.count() < plain.len() / 1000,
-        "another sky than the default one"
+        mean < 1.,
+        "another sky than the default one: {mean} levels off, {worst:?} at most"
     );
 }

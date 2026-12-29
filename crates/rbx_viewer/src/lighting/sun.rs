@@ -22,10 +22,10 @@ const HOURS_PER_DAY: f32 = 24.0;
 /// outside it might not.
 const MAX_LATITUDE_DEGREES: f32 = 90.0;
 
-/// Colour (sRGB) of the light by `ClockTime`, a straight line in sRGB from
-/// one to the next: whole from 6:30 to 17:30, yellow through dawn, gone in a
-/// quarter of an hour at dusk with a dim red left behind, and a dim grey
-/// moonlight at night.
+/// The light by `ClockTime`, as the colour whose square it is: a straight line
+/// from one to the next. Whole from 6:30 to 17:30, yellow through dawn, gone in
+/// a quarter of an hour at dusk with a dim red left behind, and a dim grey
+/// moonlight at night, that one filmed on the real client at nine hours.
 ///
 /// Measured in Studio 0.751 on a white plate facing the light, `Brightness` 2
 /// with no ambient or environment light, at fifty hours. It goes by the hour
@@ -33,7 +33,7 @@ const MAX_LATITUDE_DEGREES: f32 = 90.0;
 /// real client's 5 degrees up at 6:20 (the `tone_sun_5` fidelity scene) falls
 /// on the same line. `Technology` changes nothing.
 const LIGHT_BY_HOUR: [(f32, [f32; 3]); 10] = [
-    (0.0, [71.0, 71.0, 71.0]),
+    (0.0, [67.0, 67.0, 67.0]),
     (5.0, [32.0, 32.0, 32.0]),
     (6.0, [0.0, 0.0, 0.0]),
     (6.125, [203.0, 203.0, 0.0]),
@@ -42,22 +42,22 @@ const LIGHT_BY_HOUR: [(f32, [f32; 3]); 10] = [
     (17.75, [33.0, 33.0, 23.0]),
     (18.0, [32.0, 12.0, 12.0]),
     (18.5, [33.0, 33.0, 33.0]),
-    (HOURS_PER_DAY, [71.0, 71.0, 71.0]),
+    (HOURS_PER_DAY, [67.0, 67.0, 67.0]),
 ];
 
 /// Below this `sun_direction.y` the light comes from the moon: the sun still
 /// holds it at 19:15 and at 5:00, the moon has it at 19:30 and 4:30.
 pub(crate) const MOONRISE: f32 = -0.32;
 
-/// What the sun, or the moon at night, is multiplied by at `clock` hours, in
-/// linear light.
+/// The darkest the light gets under a full `EnvironmentDiffuseScale`.
+const FLOOR: f32 = 123.0;
+
+/// What the sun, or the moon at night, is multiplied by at `clock` hours.
 ///
-/// An `EnvironmentDiffuseScale` over a half keeps it from going dark: at 1 no
-/// channel falls under about 126 of 255, day or night, and the floor rises to
-/// there in a straight line in sRGB.
+/// An `EnvironmentDiffuseScale` keeps it from going dark: no channel falls
+/// under [`FLOOR`] of 255 times the scale, day or night. Filmed on the real
+/// client at midnight at 0, 0.5, 0.75 and 1, and at 20:00 and 4:45 at 1.
 pub(crate) fn light_at(clock: f32, environment_diffuse: f32) -> Vec3 {
-    const FLOOR: f32 = 126.0;
-    const FLOOR_SHARE: f32 = 0.14;
     let clock = clock.rem_euclid(HOURS_PER_DAY);
     let next = LIGHT_BY_HOUR
         .iter()
@@ -66,11 +66,10 @@ pub(crate) fn light_at(clock: f32, environment_diffuse: f32) -> Vec3 {
         .max(1);
     let ((from, a), (to, b)) = (LIGHT_BY_HOUR[next - 1], LIGHT_BY_HOUR[next]);
     let t = (clock - from) / (to - from);
-    let raised = (environment_diffuse * 2.0 - 1.0).clamp(0.0, 1.0);
+    let floor = FLOOR * environment_diffuse.clamp(0.0, 1.0);
     let channel = |i: usize| {
         let light = a[i] + (b[i] - a[i]) * t;
-        let floor = (FLOOR + FLOOR_SHARE * light).max(light);
-        crate::scene::srgb_to_linear((light + (floor - light) * raised) / 255.0)
+        (light.max(floor) / 255.0).powi(2)
     };
     Vec3::new(channel(0), channel(1), channel(2))
 }

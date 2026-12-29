@@ -71,7 +71,7 @@ fn place_of(parts: &[([u8; 3], f32)]) -> WeakDom {
         2,
         0.0,
         [60.0, 40.0, 1.0],
-        [8, 8, 8],
+        [0, 0, 0],
         SMOOTH_PLASTIC,
         0.0,
     );

@@ -75,7 +75,8 @@ pub(super) fn file(path: &str) -> Option<Vec<u8>> {
         Kind::Swirl => draw(128, |x, y| {
             let out = length(x, y);
             let turn = (y.atan2(x) * 3. + out * 9.).sin() * 0.5 + 0.5;
-            tint(turn * glow(x, y).sqrt() * out * 1.8, WHITE)
+            let left = (1. - x * x - y * y).max(0.);
+            tint(turn * left * left.sqrt() * out * 1.8, WHITE)
         }),
         Kind::Square => draw(16, |_, _| tint(1., WHITE)),
     }
@@ -121,10 +122,10 @@ fn length(x: f32, y: f32) -> f32 {
     (x * x + y * y).sqrt()
 }
 
-/// Bright in the middle, gone at the edge with no seam there.
+/// Bright in the middle, falling off like a bell and gone well before the edge.
 fn glow(x: f32, y: f32) -> f32 {
-    let left = (1. - x * x - y * y).max(0.);
-    left * left * left
+    const WIDE: f32 = 0.353;
+    0.9 * (-(x * x + y * y) / (WIDE * WIDE)).exp()
 }
 
 /// 1, falling to 0 just inside the picture's edge.

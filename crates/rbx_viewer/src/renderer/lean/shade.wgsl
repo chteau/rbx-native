@@ -10,8 +10,10 @@
 
 /// What the light at a point does to whatever surface is there.
 struct LeanLight {
-    // Times the surface's own colour.
-    diffuse: vec3<f32>,
+    // Times the surface's own colour: the sun and the sky, which a metal has no
+    // colour of its own under, and what lights everything.
+    aimed: vec3<f32>,
+    even: vec3<f32>,
     // Added, times the surface's strength and tint.
     specular: vec3<f32>,
     // What a reflective surface mirrors.
@@ -51,80 +53,32 @@ fn lean_sun_fresnel(v_dot_h: f32) -> f32 {
     return 1.0 + away4 * (SUN_FRESNEL_GAIN * away + GLINT_GAIN * away4);
 }
 
-struct LeanLocals {
-    diffuse: vec3<f32>,
-    specular: vec3<f32>,
-}
-
-/// What one lamp shining `radiance` from `to_light` adds.
-fn lean_lamp(sum: ptr<function, LeanLocals>, receiver: Receiver, to_light: vec3<f32>, radiance: vec3<f32>) {
-    let facing = dot(receiver.normal, to_light);
-    (*sum).diffuse += radiance * (1.0 - VOXEL_BACK * saturate(-facing));
-    let half_vector = normalize(to_light + receiver.to_eye);
-    (*sum).specular += radiance * (saturate(facing)
-        * exp2(receiver.shininess * (dot(receiver.normal, half_vector) - 1.0)));
-}
-
 /// `local_terms` as voxel lighting has it, the only kind below level 13.
-fn lean_locals(receiver: Receiver, count: u32) -> LeanLocals {
-    let position = receiver.position;
-    let normal = receiver.normal;
-    var sum: LeanLocals;
+fn lean_locals(position: vec3<f32>, normal: vec3<f32>, count: u32) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
     for (var index = 0u; index < count; index++) {
         let position_range = local_lights[index].position_range;
-        let color_face = local_lights[index].color_face;
-        let face = local_lights[index].cone_face;
-        let from_centre = position - position_range.xyz;
-        let axis = local_lights[index].direction_cone;
-        let pointed = dot(axis.xyz, axis.xyz) > 0.5;
-        let extent_u = length(face.yzw);
-        let spot = pointed && extent_u <= 0.0;
-        var range = position_range.w * VOXEL_REACH;
-        if spot {
-            range = voxel_spot_reach(position_range.w);
-        }
-        let reach_out = range + extent_u + color_face.w;
-        if dot(from_centre, from_centre) >= reach_out * reach_out {
+        let extent_v = local_lights[index].color_face.w;
+        let axis = local_lights[index].direction_cone.xyz;
+        let face = local_lights[index].cone_face.yzw;
+        let offset = position - position_range.xyz;
+        let extent_u = length(face);
+        let reach_out = voxel_reach(position_range.w, dot(axis, axis) > 0.5, extent_u > 0.0)
+            + extent_u + extent_v;
+        if dot(offset, offset) >= reach_out * reach_out {
             continue;
         }
-
+        var from_light = offset;
         if extent_u > 0.0 {
-            let across_u = face.yzw / extent_u;
-            let across_v = cross(axis.xyz, across_u);
-            let source = position_range.xyz
-                + across_u * clamp(dot(from_centre, across_u), -extent_u, extent_u)
-                + across_v * clamp(dot(from_centre, across_v), -color_face.w, color_face.w);
-            let offset = source - position;
-            let distance = length(offset);
-            let toward = max(dot(normal, axis.xyz), 0.0);
-            let read = position + axis.xyz * (toward * SURFACE_FACE_LIFT);
-            if distance >= range || dot(read - position_range.xyz, axis.xyz) <= 0.0 {
-                continue;
-            }
-            let glow = source + axis.xyz * (0.5 * position_range.w);
-            let class_scale = select(VOXEL_POINT, VOXEL_SURFACE, pointed);
-            lean_lamp(&sum, receiver, offset / max(distance, 1e-4), color_face.rgb
-                * (class_scale * voxel_falloff(length(read - glow) / (VOXEL_SURFACE_REACH * position_range.w))));
-            continue;
+            let across_u = face / extent_u;
+            let across_v = cross(axis, across_u);
+            from_light -= across_u * clamp(dot(offset, across_u), -extent_u, extent_u)
+                + across_v * clamp(dot(offset, across_v), -extent_v, extent_v);
         }
-
-        let distance = length(from_centre);
-        if distance >= range {
-            continue;
-        }
-        let from_light = from_centre / max(distance, 1e-4);
-        var strength: f32;
-        if spot {
-            // Read a voxel out from the surface but not along the beam, as
-            // `local_terms` does.
-            let lift = normal - axis.xyz * dot(normal, axis.xyz);
-            let read = from_centre + lift * SURFACE_FACE_LIFT;
-            let away = length(read);
-            strength = voxel_spot(away, dot(read, axis.xyz) / max(away, 1e-4), axis.w, position_range.w);
-        } else {
-            strength = VOXEL_POINT * voxel_falloff(distance / range);
-        }
-        lean_lamp(&sum, receiver, -from_light, color_face.rgb * strength);
+        let away = dot(normal, from_light) / max(length(from_light), 1e-4);
+        let light = local_lights[index];
+        sum += light.color_face.rgb
+            * (VOXEL_LAMP * voxel_strength(light, position, normal) * (1.0 - VOXEL_BACK * saturate(away)));
     }
     return sum;
 }
@@ -138,28 +92,22 @@ fn lean_light(world_position: vec3<f32>, normal: vec3<f32>, shininess: f32) -> L
 
     let access = lean_access(world_position, normal);
     let lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
-    var diffuse = (lighting.sun_color.rgb * facing
+    let aimed = (lighting.sun_color.rgb * facing
         + lighting.fill_color.rgb * saturate(dot(normal, lighting.lean_fill.xyz))) * lamp
-        + mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x)
         + lean_sky_ambient(normal) * access.x;
+    var even = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x);
     let half_vector = normalize(sun + to_eye);
     let highlight = exp2(shininess * (dot(normal, half_vector) - 1.0))
         * lean_sun_fresnel(dot(to_eye, half_vector))
         * (facing * lamp * SUN_SPECULAR);
-    var specular = lighting.sun_color.rgb * highlight;
+    let specular = lighting.sun_color.rgb * highlight;
     let count = u32(lighting.locals.x);
     if count > 0u {
-        var receiver: Receiver;
-        receiver.position = world_position;
-        receiver.normal = normal;
-        receiver.to_eye = to_eye;
-        receiver.shininess = shininess;
-        let lamps = lean_locals(receiver, count);
-        diffuse += lamps.diffuse * access.z;
-        specular += lamps.specular * access.z;
+        even += lean_locals(world_position, normal, count) * access.z;
     }
     return LeanLight(
-        diffuse,
+        aimed,
+        even,
         specular,
         mix(lighting.indoor_ambient.rgb, lighting.lean_env.rgb, access.x),
         to_eye,
@@ -183,14 +131,13 @@ fn lean_fade(color: vec3<f32>, to_eye: vec3<f32>, distance: f32) -> vec3<f32> {
 
 /// `shade` with the light already worked out.
 fn lean_lit(surface: Surface, light: LeanLight) -> vec3<f32> {
-    var color = surface.albedo * light.diffuse
-        + surface.spec_tint * light.specular * surface.spec_strength;
-    color = mix(
-        color,
-        light.environment * lighting.tuning.y * surface.spec_tint,
-        saturate(surface.reflectance)
-    );
-    return max(lean_fade(color * lighting.tuning.x, light.to_eye, light.distance), vec3<f32>(0.0));
+    let metal = metal_share(surface.metalness);
+    let own = squared(surface.albedo);
+    let albedo = mirrored_albedo(own, surface.reflectance, light.environment);
+    let color = albedo * (light.even + light.aimed * (1.0 - metal))
+        + mix(vec3<f32>(1.0), own, metal) * light.specular * surface.spec_strength
+        + light.environment * own * (metal * lighting.tuning.y);
+    return max(lean_fade(unsquared(color * lighting.tuning.x), light.to_eye, light.distance), vec3<f32>(0.0));
 }
 
 fn shade(surface: Surface) -> vec3<f32> {

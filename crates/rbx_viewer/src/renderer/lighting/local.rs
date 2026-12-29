@@ -112,14 +112,10 @@ pub(in crate::renderer) fn nearest(all: &[LocalLight], eye: Vec3, cap: usize) ->
     order.into_iter().map(|index| all[index]).collect()
 }
 
-/// How far past its `Range` a voxel-lit light shines, as `VOXEL_REACH` in
-/// lights.wgsl. A light under Future stops at its `Range`.
-const VOXEL_REACH: f32 = 1.3;
-
-/// Where in `lights` the ones that can reach anything `frustum` shows are.
+/// Where in `lights` the ones that can reach anything `frustum` shows are. A
+/// voxel-lit one goes the furthest, under Future it stops at its `Range`.
 pub(in crate::renderer) fn reaching(lights: &[LocalLight], frustum: &Frustum) -> Vec<usize> {
-    let reach =
-        |light: &LocalLight| light.range * VOXEL_REACH + light.face_u.length() + light.face_v.abs();
+    let reach = |light: &LocalLight| light.voxel_reach().max(light.range);
     (0..lights.len())
         .filter(|&index| frustum.visible(lights[index].position, reach(&lights[index])))
         .collect()
@@ -209,7 +205,7 @@ mod tests {
         let frustum = Frustum::new(&camera, Viewpoint::Free(pose), 1.0);
         let (ahead, behind, just_behind) = (at(-40.0, 8.0), at(40.0, 8.0), at(10.0, 8.0));
         let kept = reaching(&[ahead, behind, just_behind], &frustum);
-        // 10 studs back is past its Range of 8, but not past 1.3 times it.
+        // 10 studs back is past its Range of 8, but not past the grid's blur.
         assert_eq!(kept, vec![0, 2]);
 
         // A wide face reaches further than its centre does.
@@ -221,6 +217,13 @@ mod tests {
     #[test]
     fn the_reach_is_the_shader_s_own() {
         let shader = include_str!("../lights.wgsl");
-        assert!(shader.contains(&format!("const VOXEL_REACH: f32 = {VOXEL_REACH};")));
+        assert!(shader.contains("select(14.7 + 0.805 * range, 6.4 + 0.84 * range, pointed)"));
+        assert!(shader.contains("18.3 + 0.583 * range"));
+        let mut lamp = at(0.0, 10.0);
+        assert!((lamp.voxel_reach() - 22.75).abs() < 1e-3);
+        lamp.direction = Vec3::X;
+        assert!((lamp.voxel_reach() - 14.8).abs() < 1e-3);
+        lamp.face_u = Vec3::Y * 2.0;
+        assert!((lamp.voxel_reach() - 26.13).abs() < 1e-3);
     }
 }
