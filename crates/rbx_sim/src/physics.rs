@@ -2478,6 +2478,24 @@ impl World {
         index.get(&part).cloned().unwrap_or_default()
     }
 
+    /// The joints that hold their parts together by `attachment`: a
+    /// `RigidConstraint` or a kinematic `AnimationConstraint`.
+    pub(crate) fn rigid_on(&self, dom: &WeakDom, attachment: Ref) -> Vec<Ref> {
+        let by_it = |joint: &Ref| {
+            dom.get(*joint).is_some_and(|joint| {
+                ["Attachment0", "Attachment1"].iter().any(|name| {
+                    matches!(joint.properties().get(name), Some(Variant::Ref(a)) if *a == attachment)
+                })
+            })
+        };
+        let mut on = dom
+            .parent(attachment)
+            .map(|part| self.joints_of(part))
+            .unwrap_or_default();
+        on.retain(by_it);
+        on
+    }
+
     /// A script's velocity write.
     pub fn set_velocity(&mut self, part: Ref, velocity: Vector3Data, angular: bool) {
         let Some(index) = self.parts.get(&part).map(|p| p.assembly) else {

@@ -2873,12 +2873,10 @@ impl Simulation {
         }
         if self.db.is_subclass_of(class, "Attachment") {
             if self.world.is_joint(referent) && name != "Name" {
-                // Only the constraints built on it, when that's all it is.
-                let on = self.world.rigged_on(referent);
-                if on.is_empty() {
-                    self.dirty = true;
-                }
-                self.rerig.extend(on);
+                // Only what is built on it: a character getting up writes all
+                // its attachments, and nothing else in the place changed.
+                self.rerig.extend(self.world.rigged_on(referent));
+                self.rejoined.extend(self.world.rigid_on(&dom, referent));
             }
             return;
         }
