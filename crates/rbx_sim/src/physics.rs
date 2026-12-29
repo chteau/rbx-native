@@ -1146,6 +1146,9 @@ pub struct World {
     /// whichever is let go back (Studio).
     welded: HashMap<Ref, Pose>,
     posed: posed::Posed,
+    /// Parts given an offset in their body since the last step, see
+    /// [`World::apply_offsets`].
+    shifted: Vec<Ref>,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
@@ -1231,6 +1234,7 @@ impl World {
             reheld: HashSet::default(),
             welded: HashMap::default(),
             posed: posed::Posed::default(),
+            shifted: Vec::new(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
@@ -2420,8 +2424,28 @@ impl World {
         };
         placed.offset = offset;
         self.posed.forget(part);
-        if let Some(collider) = self.colliders.get_mut(placed.collider) {
-            collider.set_position_wrt_parent(offset);
+        self.shifted.push(part);
+    }
+
+    /// Hands the engine the offsets given since the last step, only those
+    /// that came out another. A model of anchored parts welded together is
+    /// moved by a script as one, part by part: the first one written moves
+    /// the body, which leaves the others where they stand, and each is then
+    /// put back where it was in it. The engine files a collider whose offset
+    /// it is given anew, and walks its tree of the whole world for it: 4 ms
+    /// a step in a city for a few cars driving by.
+    fn apply_offsets(&mut self) {
+        for part in std::mem::take(&mut self.shifted) {
+            let Some(placed) = self.parts.get(&part) else {
+                continue;
+            };
+            let Some(collider) = self.colliders.get(placed.collider) else {
+                continue;
+            };
+            let stands = collider.position_wrt_parent();
+            if stands.is_some_and(|at| !same_offset(at, &placed.offset)) {
+                self.colliders[placed.collider].set_position_wrt_parent(placed.offset);
+            }
         }
     }
 
@@ -2954,6 +2978,7 @@ impl World {
         self.moved_loose.clear();
         self.posed.clear();
         self.shared.borrow_mut().generation += 1;
+        self.apply_offsets();
         self.sync_terrain();
         self.reach_terrain(false);
         self.wake_touched();
@@ -3276,6 +3301,14 @@ impl World {
         }
         out
     }
+}
+
+/// Whether two offsets in a body are the same but for the rounding of the
+/// DOM's floats, which far from the origin is the larger part of a thousandth
+/// of a stud.
+fn same_offset(a: &Pose, b: &Pose) -> bool {
+    let turned = a.rotation.dot(b.rotation).abs().min(1.0);
+    (a.translation - b.translation).length_squared() <= 1e-6 && 1.0 - turned <= 1e-11
 }
 
 /// Whether two CFrames are the same place, to a part in ten thousand of

@@ -257,3 +257,75 @@ fn threads_make_no_difference() {
         }
     }
 }
+
+// A car of anchored parts welded together, driven by a script that writes
+// every part's CFrame each frame, as `PivotTo` does: the parts stand where
+// they were in the body, and the engine is told nothing of them (one part
+// given an offset has it walk its tree of the whole world). One really moved
+// on its own does move.
+#[test]
+fn a_welded_model_moved_as_one_gives_the_engine_no_new_offsets() {
+    use rbx_dom::{Variant, WeakDom};
+    use rbx_lua::server::CollisionGroups;
+    use rbx_reflection::ReflectionDatabase;
+
+    let db = ReflectionDatabase::embedded();
+    let at = |x: f32, z: f32| CFrameData {
+        position: Vector3Data { x, y: 7.3, z },
+        rotation: [0.6, 0.0, 0.8, 0.0, 1.0, 0.0, -0.8, 0.0, 0.6],
+    };
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let parts: Vec<_> = (0..4)
+        .map(|i| {
+            let part = dom.new_instance("Part", "Part", Some(workspace));
+            let place = Variant::CFrame(at(900.7 + 3.1 * i as f32, 411.9));
+            dom.set_property(part, "CFrame", place).unwrap();
+            dom.set_property(part, "Anchored", Variant::Bool(true))
+                .unwrap();
+            part
+        })
+        .collect();
+    for part in &parts[1..] {
+        let weld = dom.new_instance("WeldConstraint", "Weld", Some(workspace));
+        dom.set_property(weld, "Part0", Variant::Ref(parts[0]))
+            .unwrap();
+        dom.set_property(weld, "Part1", Variant::Ref(*part))
+            .unwrap();
+    }
+    let mut world = super::World::new(Default::default());
+    world.rebuild(&dom, &db, &CollisionGroups::default());
+    world.step(196.2, 1, false, &mut []);
+    let offsets = |world: &super::World| {
+        parts
+            .iter()
+            .map(|part| {
+                let collider = &world.colliders[world.parts[part].collider];
+                *collider.position_wrt_parent().unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let stands = |world: &super::World, i: usize| {
+        let collider = &world.colliders[world.parts[&parts[i]].collider];
+        cframe_of(collider.position()).position
+    };
+    let before = offsets(&world);
+
+    for frame in 1..20 {
+        let z = 411.9 + 0.37 * frame as f32;
+        for (i, part) in parts.iter().enumerate() {
+            world.teleport(*part, &at(900.7 + 3.1 * i as f32, z));
+        }
+        world.step(196.2, 1, false, &mut []);
+        assert!(offsets(&world) == before, "frame {frame}");
+        let last = stands(&world, 3);
+        assert!((last.z - z).abs() < 2e-3, "{last:?} on frame {frame}");
+        assert!((last.x - 910.0).abs() < 2e-3, "{last:?} on frame {frame}");
+    }
+
+    world.teleport(parts[2], &at(950.0, 400.0));
+    world.step(196.2, 1, false, &mut []);
+    let alone = stands(&world, 2);
+    assert!((alone.x - 950.0).abs() < 1e-3 && (alone.z - 400.0).abs() < 1e-3);
+    assert!((stands(&world, 3).x - 910.0).abs() < 2e-3);
+}
