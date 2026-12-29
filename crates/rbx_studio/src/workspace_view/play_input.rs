@@ -29,6 +29,9 @@ pub(crate) struct PlayInput {
     /// Keys (as `KeyCode` names) and mouse buttons down, so a repeat isn't
     /// a second press and losing focus releases them.
     keys: HashSet<String>,
+    /// A key was let go that wasn't down: another key's release came under
+    /// the wrong name (see [`Self::pressed_again`]).
+    stray: bool,
     buttons: HashSet<u8>,
     /// What the game asked of the mouse on the last frame.
     pub(crate) mouse: MouseBehavior,
@@ -217,10 +220,26 @@ impl PlayInput {
     /// A key pressed or released; `false` for one the game has no code for.
     pub(crate) fn key(&mut self, key: &str, pressed: bool, azerty: bool) -> bool {
         let Some(code) = key_code(key, azerty) else {
+            self.stray |= !pressed;
             return false;
         };
+        self.stray |= !pressed && !self.keys.contains(&code);
         self.code(code, pressed);
         true
+    }
+
+    /// A press of `key` that the platform doesn't call a repeat, before it
+    /// goes to [`Self::keystroke`]. X never says which presses are repeats,
+    /// so one of a key already down is taken for a repeat, unless a release
+    /// went astray since: X reports a letter let go after Shift as another
+    /// key, and then the key is let go here first.
+    pub(crate) fn pressed_again(&mut self, key: &str, azerty: bool) {
+        let Some(code) = key_code(key, azerty) else {
+            return;
+        };
+        if self.keys.contains(&code) && std::mem::take(&mut self.stray) {
+            self.code(code, false);
+        }
     }
 
     /// A platform keystroke pressed or released, with the Shift it was
@@ -316,6 +335,7 @@ impl PlayInput {
 
     /// Nothing stays held once the view loses the keyboard.
     pub(crate) fn release(&mut self) {
+        self.stray = false;
         for code in std::mem::take(&mut self.keys) {
             self.push(Input::Key { code, down: false });
         }
@@ -459,6 +479,45 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A key held on X sends press after press, none marked as a repeat:
+    /// the game hears one, and one release.
+    #[test]
+    fn a_held_key_is_one_press() {
+        let mut input = PlayInput::default();
+        for _ in 0..5 {
+            input.pressed_again("w", false);
+            input.key("w", true, false);
+        }
+        input.key("w", false, false);
+        let expected = [("W", true), ("W", false)];
+        assert_eq!(
+            keys_of(&mut input),
+            expected.map(|(code, down)| (code.to_owned(), down))
+        );
+    }
+
+    /// A release that came as another key's (known here or not): the next
+    /// press of the key is a new one, and the repeats after it are not.
+    #[test]
+    fn a_key_whose_release_went_astray_is_pressed_again() {
+        for astray in ["q", "no such key"] {
+            let mut input = PlayInput::default();
+            input.pressed_again("w", false);
+            input.key("w", true, false);
+            input.key(astray, false, false);
+            for _ in 0..3 {
+                input.pressed_again("w", false);
+                input.key("w", true, false);
+            }
+            let expected = [("W", true), ("W", false), ("W", true)];
+            assert_eq!(
+                keys_of(&mut input),
+                expected.map(|(code, down)| (code.to_owned(), down)),
+                "{astray}"
+            );
+        }
     }
 
     /// The keystrokes GPUI's Windows back end makes of a scan-code
