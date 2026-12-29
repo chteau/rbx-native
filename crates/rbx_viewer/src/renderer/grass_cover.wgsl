@@ -15,14 +15,19 @@ struct GrassLook {
 }
 
 // How much of the longest blade's height the carpet is about closed up to,
-// how much of the sun a stud across it takes, and of the sky a stud down.
-const GRASS_CLOSED: f32 = 0.62;
-const GRASS_THICKNESS: f32 = 1.6;
-const GRASS_SKY_THICKNESS: f32 = 0.75;
-// From far off the tips and the gaps between them run into one tone: the
-// distance, in studs, by which they are halfway there, and that tone.
-const GRASS_SHADE_FADE: f32 = 60.0;
-const GRASS_EVENED: vec2<f32> = vec2<f32>(0.36, 0.6);
+// how much of the sun a stud down takes (more, by this power, the further the
+// sun leans), and of the sky. These and the blades' own numbers in
+// `grass.wgsl` are fitted together on the real client from 12 to 250 studs
+// off, seen from straight above to along the ground, with the sun 9, 53 and
+// 75 degrees up.
+const GRASS_CLOSED: f32 = 0.45;
+const GRASS_THICKNESS: f32 = 2.2;
+const GRASS_SLANT_POWER: f32 = 1.5;
+const GRASS_SKY_THICKNESS: f32 = 0.7;
+// Far off only the lit tips are left to see: the distance, in studs, by which
+// the shade between them is halfway gone, and the share of the sky they get.
+const GRASS_SHADE_FADE: f32 = 270.0;
+const GRASS_FAR_SKY: f32 = 0.5;
 
 // `scatter::density_at`, per blade.
 fn grass_density(look: GrassLook, studs: f32) -> f32 {
@@ -41,7 +46,8 @@ fn grass_cover(look: GrassLook, height: f32, studs: f32) -> vec2<f32> {
     let depth = max(look.tint.w * GRASS_CLOSED - height, 0.0) * density;
     let light = normalize(lighting.sun_direction.xyz);
     let slant = length(light.xz) / max(abs(light.y), 0.1);
-    let shade = exp(-depth * vec2<f32>(GRASS_THICKNESS * slant, GRASS_SKY_THICKNESS));
+    let thickness = GRASS_THICKNESS * pow(slant, GRASS_SLANT_POWER);
+    let shade = exp(-depth * vec2<f32>(thickness, GRASS_SKY_THICKNESS));
     let far = studs * studs / (studs * studs + GRASS_SHADE_FADE * GRASS_SHADE_FADE);
-    return mix(shade, mix(vec2<f32>(1.0), GRASS_EVENED, density), far);
+    return mix(shade, vec2<f32>(1.0, mix(1.0, GRASS_FAR_SKY, density)), far);
 }

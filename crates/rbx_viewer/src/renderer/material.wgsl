@@ -292,7 +292,7 @@ struct Mapped {
     // Towards the eye, for the rim a `ForceField` brightens at.
     to_eye: vec3<f32>,
     /// `Surface`'s.
-    hidden: vec2<f32>,
+    hidden: vec3<f32>,
     // `MaterialInput`'s, passed through.
     pattern: f32,
     edge: f32,

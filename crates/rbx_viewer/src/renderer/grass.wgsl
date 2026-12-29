@@ -36,6 +36,22 @@ const GRASS_WIDTH: f32 = 0.5;
 // How white a blade goes where it mirrors the sun, and how narrowly.
 const GRASS_GLINT: f32 = 0.35;
 const GRASS_GLINT_POWER: f32 = 60.0;
+// The sun on a blade, for one unit of it on a face turned right to it: this
+// much under a sun straight above, and more by this power of the sun's height
+// the lower it gets. At 9 degrees the client's blades are lit twice as bright
+// as a white wall facing the sun.
+const GRASS_SUN: f32 = 0.41;
+const GRASS_SUN_POWER: f32 = 0.8;
+// The lowest sun that was filmed, as its height: under it nothing is added.
+const GRASS_LOWEST_SUN: f32 = 0.15;
+// How much of that hangs on the way the blade faces.
+const GRASS_RELIEF: f32 = 0.6;
+// The share of the sky's own light a blade gets: hardly any, it is lit by the
+// ambient light and the sun.
+const GRASS_SKY: f32 = 0.15;
+// The white a blade shows from straight above, in squared colour. None is
+// left along the ground.
+const GRASS_SHEEN: f32 = 0.035;
 
 @vertex
 fn vs_main(vertex: BladeVertex, blade: BladeInstance) -> GrassOut {
@@ -59,7 +75,7 @@ fn vs_main(vertex: BladeVertex, blade: BladeInstance) -> GrassOut {
     // Each blade also rests leaning its own way, straight as a spike.
     let rest_angle = fract(blade.shape.z * 7.31) * GRASS_TAU;
     let rest = vec3<f32>(cos(rest_angle), 0.0, sin(rest_angle))
-        * mix(0.05, 0.65, fract(blade.shape.z * 5.77));
+        * mix(0.1, 0.95, fract(blade.shape.z * 5.77));
     // Only the wind curves it over: the tip sweeps along an arc, keeping
     // roughly the blade's length.
     let bend = rest * t + wind * lean * t * t;
@@ -82,30 +98,29 @@ fn vs_main(vertex: BladeVertex, blade: BladeInstance) -> GrassOut {
 @fragment
 fn fs_main(in: GrassOut) -> @location(0) vec4<f32> {
     // Thin and upright: in the real client the blades light up from either
-    // side, the more the lower the sun, whichever way they stand. A little of
-    // the blade's own face, turned to the sun, is left for relief, and is what
-    // now and then catches the sun.
+    // side, the more the lower the sun, whichever way they stand. The normal
+    // is the ground's, so what `shade` finds for the sun is its height, and
+    // `hidden` makes that the light a blade gets.
     let light = normalize(lighting.sun_direction.xyz);
     let lamp = select(-light, light, light.y > 0.0);
     let face = select(-in.face, in.face, dot(in.face, lamp) > 0.0) / max(length(in.face), 1e-3);
-    let level = vec3<f32>(lamp.x, 0.0, lamp.z);
-    let aside = level / max(length(level), 1e-3);
-    var surface = plastic(
-        grass.tint.rgb,
-        normalize(aside * 0.7 + vec3<f32>(0.0, 0.35, 0.0) + face * 0.6),
-        in.world_position,
-        0.0,
-    );
+    var surface = plastic(grass.tint.rgb, vec3<f32>(0.0, 1.0, 0.0), in.world_position, 0.0);
     // No sheen of the sky, which the real blades never show, against the light
     // least of all: only a blade that happens to mirror the sun goes pale.
     surface.gloss = 0.0;
     let to_eye = normalize(lighting.camera.xyz - in.world_position);
+    let above = GRASS_SHEEN * to_eye.y * to_eye.y;
+    surface.albedo = from_frame(sqrt(squared(surface.albedo) + vec3<f32>(above))) / FRAME_WHITE;
     let mirror = saturate(dot(face, normalize(lamp + to_eye))) * step(0.0, dot(face, to_eye));
     // A low sun lights the blades without one.
     let glint = pow(mirror, GRASS_GLINT_POWER) * smoothstep(0.2, 0.6, lamp.y);
     surface.albedo = mix(surface.albedo, vec3<f32>(1.0), glint * GRASS_GLINT);
     surface.spec_strength = 0.0;
+    let height = max(lamp.y, GRASS_LOWEST_SUN);
+    let relief = 1.0 + GRASS_RELIEF * (2.0 * saturate(dot(face, lamp)) - 1.0);
+    let caught = GRASS_SUN * relief / (pow(height, GRASS_SUN_POWER) * height);
     // Clamped, as a sample outside the blade reads past its corners.
-    surface.hidden = 1.0 - saturate(in.cover);
+    let cover = saturate(in.cover);
+    surface.hidden = 1.0 - vec3<f32>(cover.x * caught, cover.y, GRASS_SKY);
     return framed(vec4<f32>(shade(surface), 1.0));
 }

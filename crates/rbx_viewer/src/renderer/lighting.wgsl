@@ -176,8 +176,9 @@ struct Surface {
     shininess: f32,
     spec_strength: f32,
     /// How much of the lamps (x) and of the ambient and the sky (y) whatever
-    /// stands around it takes: nothing but in a carpet of grass.
-    hidden: vec2<f32>,
+    /// stands around it takes, and of the sky's own light on top (z): nothing
+    /// but in a carpet of grass. Below 0 is more than a face would get.
+    hidden: vec3<f32>,
 }
 
 /// A surface with Plastic's material constants, which is also what every
@@ -549,7 +550,7 @@ fn shade(surface: Surface) -> vec3<f32> {
     // Indoor `Ambient` everywhere, `OutdoorAmbient` above it and the sky's own
     // light only as far as the grid sees the sky.
     let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x);
-    let sky = sky_ambient(normal) * access.x;
+    let sky = sky_ambient(normal) * (access.x * (1.0 - surface.hidden.z));
     let metal = metal_share(surface.metalness);
     let own = squared(surface.albedo);
     let f0 = mix(vec3<f32>(DIELECTRIC_F0), own, metal);
