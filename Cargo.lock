@@ -8630,16 +8630,22 @@ dependencies = [
 name = "rbx_server"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "httparse",
  "rbx_binary",
  "rbx_dom",
  "rbx_lua",
  "rbx_multiplayer",
  "rbx_player",
  "rbx_sim",
+ "ring",
+ "rustls",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
+ "ureq",
 ]
 
 [[package]]

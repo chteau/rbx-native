@@ -1,9 +1,16 @@
 //! `rbxserver`: runs a game exported to be played on a server, from the
 //! folder the export made. No window, no graphics card, no sound.
 
+mod accounts;
+mod ai;
 mod config;
 mod hall;
+mod keep;
 mod log;
+mod outside;
+mod people;
+mod random;
+mod rate;
 mod room;
 
 use std::path::{Path, PathBuf};
@@ -19,9 +26,12 @@ use rbx_player::export::{server_bundle, SERVER_KEY, SIDECAR};
 use rbx_player::together::Mode;
 use rbx_sim::own::Own;
 
+use accounts::Accounts;
+use ai::Ai;
 use config::Config;
 use hall::Hall;
 use log::Log;
+use people::People;
 use room::Setup;
 
 const HELP: &str = "\
@@ -61,6 +71,9 @@ fn main() -> ExitCode {
     }
     let result = Ready::read(&folder.unwrap_or_else(here)).and_then(|ready| match check {
         true => {
+            for note in ready.config.accounts.notes(&ready.bundle.meta.together) {
+                println!("{note}.");
+            }
             println!("Everything is ready.");
             Ok(())
         }
@@ -106,7 +119,10 @@ impl Ready {
             );
         }
         let config = Config::read(folder, &bundle.meta.title)?;
-        let mut wrong = config.check(together);
+        let mut wrong = config.check(folder, together);
+        if let Err(why) = Accounts::check(&folder.join(&config.saves)) {
+            wrong.push(why);
+        }
         if let Err(why) = rbx_player::game::read_place(bundle.place()) {
             wrong.push(why);
         }
@@ -148,6 +164,7 @@ fn serve(ready: Ready) -> Result<(), String> {
     } = ready;
     let log = Log::open(&folder.join(&config.logs))
         .map_err(|why| format!("the log can't be written: {why}"))?;
+    let log = Arc::new(log);
     if !rbx_player::store::close_off_assets(&bundle) {
         return Err("another game already ran in this process".to_owned());
     }
@@ -157,6 +174,11 @@ fn serve(ready: Ready) -> Result<(), String> {
         "" => bundle.meta.title.clone(),
         name => name.to_owned(),
     };
+    let saves = folder.join(&config.saves);
+    let own_log = Arc::clone(&log);
+    let accounts = Accounts::open(&config.accounts, &name, &folder, &saves, own_log)?;
+    let key = config.ai.key(&config.secrets);
+    let ai = Ai::open(&config.ai, key, &saves, Arc::clone(&log))?;
     let setup = Arc::new(Setup {
         place: bundle.place().to_vec(),
         seats: config.seats(together),
@@ -179,11 +201,34 @@ fn serve(ready: Ready) -> Result<(), String> {
             exported: true,
             mode: together.mode.name(),
             words: config.chat.words.clone(),
+            logins: match &accounts {
+                Some(accounts) => (accounts.logins().iter())
+                    .map(|login| login.name().to_owned())
+                    .collect(),
+                None => Vec::new(),
+            },
+            ai: match &ai {
+                Some(ai) => ai.company().to_owned(),
+                None => String::new(),
+            },
             ..Own::default()
         },
+        people: People { accounts, ai },
         log,
     });
     let say = |text: &str| setup.log.say("server", text);
+    // Open for as long as the server is.
+    let _page = match &setup.people.accounts {
+        Some(accounts) if !accounts.logins().is_empty() => {
+            let page = accounts.serve(&config.accounts, &folder)?;
+            say(&format!("the accounts page listens on {}", page.at));
+            for note in config.accounts.notes(together) {
+                say(&note);
+            }
+            Some(page)
+        }
+        _ => None,
+    };
 
     let host = Host::open(HostSetup {
         identity,
@@ -209,7 +254,7 @@ fn serve(ready: Ready) -> Result<(), String> {
     let (stop_saving, stopped) = mpsc::channel();
     let saving = std::thread::spawn({
         let setup = Arc::clone(&setup);
-        move || save_now_and_then(&setup.log, &stopped)
+        move || save_now_and_then(&setup, &stopped)
     });
 
     let mut invite = String::new();
@@ -249,27 +294,35 @@ fn serve(ready: Ready) -> Result<(), String> {
     let _ = saving.join();
     host.close();
     save_stores().map_err(|why| format!("the DataStores can't be written: {why}"))?;
+    if let Some(ai) = &setup.people.ai {
+        ai.save()
+            .map_err(|why| format!("what players said about the AI can't be written: {why}"))?;
+    }
     say("stopped");
     Ok(())
 }
 
-fn save_now_and_then(log: &Log, stopped: &mpsc::Receiver<()>) {
+fn save_now_and_then(setup: &Setup, stopped: &mpsc::Receiver<()>) {
+    let log = &setup.log;
     let mut wait = SAVE;
     let mut failed = false;
     while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
         let began = Instant::now();
-        let result = save_stores();
+        let result = save_stores().and_then(|()| match &setup.people.ai {
+            Some(ai) => ai.save(),
+            None => Ok(()),
+        });
         wait = SAVE.max(began.elapsed() * 20);
         match result {
             Err(why) if !failed => {
                 log.say(
                     "server",
-                    &format!("the DataStores can't be written: {why}. Trying again"),
+                    &format!("what is saved can't be written: {why}. Trying again"),
                 );
                 failed = true;
             }
             Ok(()) if failed => {
-                log.say("server", "the DataStores are written again");
+                log.say("server", "what is saved is written again");
                 failed = false;
             }
             _ => {}
