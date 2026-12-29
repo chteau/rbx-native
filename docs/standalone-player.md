@@ -75,7 +75,7 @@ RBXPLAYER_STATS=1 "./My Game"
 
 ## What doesn't work yet
 
-- Gamepads on a phone. On a computer, plug one in and play, also halfway through.
+- Gamepads on a phone are written but nobody has tried one yet. The touch controls go away while you play with one and come back when you touch the screen.
 - Purchases on a computer and in games with friends (always answered "not bought"). On phones they're written but nobody has tried them in a real store yet, see [shop-and-ads.md](shop-and-ads.md).
 - Teleports outside of `rbxserver`.
 - Text can wrap in another spot than on Roblox, our font isn't as wide.

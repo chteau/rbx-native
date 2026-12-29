@@ -7,11 +7,12 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use mlua::{Function, Lua, MultiValue, Table, Value};
-use rbx_dom::Change;
+use mlua::{Function, IntoLua, Lua, MultiValue, Table, Value};
+use rbx_dom::{Change, Ref};
 
 use crate::engine::json::{encode, from_json};
 use crate::engine::{engine, Host};
+use crate::instance::LuaInstance;
 use crate::output::LineKind;
 
 /// Something the interface asks of whoever runs the game.
@@ -22,11 +23,24 @@ pub struct CoreRequest {
     pub value: serde_json::Value,
 }
 
+/// What stands over a head: a name, a health bar or both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoreName {
+    /// The part it is over.
+    pub head: Ref,
+    /// Empty for the bar alone.
+    pub text: String,
+    /// The share of its health that is left, for one with the bar.
+    pub health: Option<f32>,
+}
+
 /// Luau of the engine's own, by the name `import` finds it under.
 pub type Sources = &'static [(&'static str, &'static str)];
 
 /// Where the interface's `update(state)` is kept.
 const UPDATE: &str = "rbxn.core_update";
+/// Where its `names(list)` is kept.
+const NAMES: &str = "rbxn.core_names";
 
 /// The chat rule of a game played with others: absent, there is none (chat
 /// as on Roblox, unfiltered); `false`, no text is let through; a function,
@@ -51,7 +65,8 @@ pub(super) struct Requests(RefCell<VecDeque<CoreRequest>>);
 /// Runs the `entry` source and gives what it returns: a table, the
 /// `rbxnative` global from then on. `host.request(name, value)` asks,
 /// `host.setup` is `setup`, `host.onState(f)` hears what
-/// [`super::ServerVm::core_state`] says, `host.chatRule(rule)` and
+/// [`super::ServerVm::core_state`] says and `host.onNames(f)` what
+/// [`super::ServerVm::core_names`] does, `host.chatRule(rule)` and
 /// `host.mute(user, on)` are [`RULE`] and [`MUTED`].
 pub(super) fn start(
     lua: &Lua,
@@ -79,6 +94,10 @@ pub(super) fn start(
     host.set(
         "onState",
         lua.create_function(|lua, update: Function| lua.set_named_registry_value(UPDATE, update))?,
+    )?;
+    host.set(
+        "onNames",
+        lua.create_function(|lua, names: Function| lua.set_named_registry_value(NAMES, names))?,
     )?;
 
     host.set(
@@ -131,6 +150,21 @@ pub(super) fn start(
     Ok(())
 }
 
+/// Calls the function the interface left under `key`, if it did, with what
+/// `news` makes, once the scripts running now are through.
+fn tell(lua: &Lua, key: &str, news: impl FnOnce(&Lua) -> mlua::Result<Value>) -> mlua::Result<()> {
+    let hears: Value = lua.named_registry_value(key)?;
+    let Value::Function(hears) = hears else {
+        return Ok(());
+    };
+    let thread = lua.create_thread(hears)?;
+    let news = MultiValue::from_vec(vec![news(lua)?]);
+    let engine = engine(lua);
+    let mut scheduler = engine.scheduler.borrow_mut();
+    scheduler.deferred.push_back((thread, news));
+    Ok(())
+}
+
 impl super::ServerVm {
     /// Gives the game's scripts `rbxnative`, made by running `entry` of
     /// `sources`. Call before any of them start.
@@ -152,18 +186,27 @@ impl super::ServerVm {
 
     /// Tells the interface what the game is up to.
     pub fn core_state(&mut self, state: &serde_json::Value) -> Vec<Change> {
+        self.guarded(|lua| tell(lua, UPDATE, |lua| from_json(lua, state)))
+    }
+
+    /// Tells the interface everything that stands over heads now.
+    pub fn core_names(&mut self, names: &[CoreName]) -> Vec<Change> {
         self.guarded(|lua| {
-            let update: Value = lua.named_registry_value(UPDATE)?;
-            let Value::Function(update) = update else {
-                return Ok(());
-            };
-            let thread = lua.create_thread(update)?;
-            engine(lua)
-                .scheduler
-                .borrow_mut()
-                .deferred
-                .push_back((thread, MultiValue::from_vec(vec![from_json(lua, state)?])));
-            Ok(())
+            tell(lua, NAMES, |lua| {
+                let ctx = engine(lua).ctx.clone();
+                let list = lua.create_table()?;
+                for name in names {
+                    let row = lua.create_table()?;
+                    row.set(
+                        "head",
+                        LuaInstance::new(name.head, ctx.clone()).into_lua(lua)?,
+                    )?;
+                    row.set("text", name.text.as_str())?;
+                    row.set("health", name.health)?;
+                    list.push(row)?;
+                }
+                Ok(Value::Table(list))
+            })
         })
     }
 

@@ -3,8 +3,10 @@
 //! app's assets.
 
 mod native;
+mod phone;
 
 pub(crate) use native::native;
+pub(crate) use phone::{fill_screen, Phone};
 
 use std::ffi::CString;
 use std::io::Read;
@@ -49,6 +51,10 @@ fn play(app: AndroidApp) -> Result<(), String> {
         .build()
         .map_err(|err| format!("could not open a window: {err}"))?;
     crate::desktop::play_on(events, bundle, None)
+}
+
+pub(crate) fn app() -> Option<&'static AndroidApp> {
+    APP.get()
 }
 
 /// Runs `with` on the app's activity. `None` when Java had something against

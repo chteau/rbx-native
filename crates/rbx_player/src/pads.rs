@@ -1,5 +1,4 @@
-//! The gamepads of a computer, as the game hears them. A phone's come
-//! through its own events, which this doesn't read.
+//! The gamepads of a computer or a phone, as the game hears them.
 
 use std::collections::HashMap;
 
@@ -9,10 +8,18 @@ use rbx_sim::Input;
 mod evdev;
 #[cfg(target_os = "linux")]
 use evdev::System;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 mod gilrs;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 use gilrs::System;
+#[cfg(any(test, target_os = "android"))]
+mod android;
+#[cfg(target_os = "android")]
+pub(crate) use android::{Motion, System};
+#[cfg(target_os = "ios")]
+mod ios;
+#[cfg(target_os = "ios")]
+use ios::System;
 
 /// The most a game can tell apart (`Gamepad1` to `Gamepad8`).
 const MOST: u8 = 8;
@@ -40,6 +47,12 @@ pub struct Pads {
 }
 
 impl Pads {
+    /// Where what a phone's pads do is put in.
+    #[cfg(target_os = "android")]
+    pub(crate) fn system(&mut self) -> &mut System {
+        &mut self.system
+    }
+
     /// What the pads did since the last call. While the window is behind
     /// another, `listening` is false: only plugging in and out counts then.
     pub fn take(&mut self, listening: bool) -> Vec<Input> {

@@ -2,7 +2,8 @@
 //! yet: Apple doesn't say which thread the sound comes on, and if it is the
 //! one the game waits on, the line comes too late and our own voice says it.
 
-use std::ffi::CString;
+use std::collections::HashMap;
+use std::ffi::{c_char, CStr, CString};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +19,10 @@ use crate::audio::Clip;
 const PATIENCE: Duration = Duration::from_secs(10);
 /// `AVSpeechUtteranceDefaultSpeechRate`, of 0 to 1.
 const PACE: f32 = 0.5;
+/// `AVSpeechSynthesisVoiceGenderMale` and `Female`; 0 is one nobody said it
+/// of.
+const MALE: isize = 1;
+const FEMALE: isize = 2;
 
 #[link(name = "AVFoundation", kind = "framework")]
 extern "C" {}
@@ -25,6 +30,9 @@ extern "C" {}
 #[derive(Default)]
 pub(super) struct Platform {
     speaker: Option<Retained<AnyObject>>,
+    /// The voices picked so far, by language and whether it's a woman's:
+    /// asking for all there are takes the system a while.
+    voices: HashMap<(&'static str, bool), Retained<AnyObject>>,
 }
 
 #[derive(Default)]
@@ -42,7 +50,11 @@ impl Voice for Platform {
 impl Platform {
     fn hear(&mut self, words: &Words) -> Option<Clip> {
         let text = CString::new(words.text.as_str()).ok()?;
-        let language = CString::new(words.language).ok()?;
+        let wanted = (words.language, words.female);
+        if !self.voices.contains_key(&wanted) {
+            self.voices.insert(wanted, pick(words)?);
+        }
+        let voice = &**self.voices.get(&wanted)?;
         let heard = Arc::new(Mutex::new(Heard::default()));
         let (done, ended) = mpsc::channel();
         let into = Arc::clone(&heard);
@@ -61,13 +73,6 @@ impl Platform {
         // SAFETY: the classes and methods are AVFoundation's and
         // Foundation's, with the types their headers say.
         unsafe {
-            let language: *mut AnyObject =
-                msg_send![class!(NSString), stringWithUTF8String: language.as_ptr()];
-            let voice: *mut AnyObject =
-                msg_send![class!(AVSpeechSynthesisVoice), voiceWithLanguage: language];
-            if voice.is_null() {
-                return None;
-            }
             let text: *mut AnyObject =
                 msg_send![class!(NSString), stringWithUTF8String: text.as_ptr()];
             let line: *mut AnyObject =
@@ -92,6 +97,66 @@ impl Platform {
             rate: heard.rate,
         })
     }
+}
+
+/// The best voice on this phone for `words`. Of those that fit as well as
+/// each other it's the one the system would take, or else the first. When
+/// the list has none, it is whatever the system has for the language.
+fn pick(words: &Words) -> Option<Retained<AnyObject>> {
+    let language = CString::new(words.language).ok()?;
+    // SAFETY: the classes and methods are AVFoundation's and Foundation's,
+    // with the types their headers say; what they give is there until the
+    // caller's pool ends, and the one picked is kept.
+    unsafe {
+        let language: *mut AnyObject =
+            msg_send![class!(NSString), stringWithUTF8String: language.as_ptr()];
+        let usual: *mut AnyObject =
+            msg_send![class!(AVSpeechSynthesisVoice), voiceWithLanguage: language];
+        let usual_name = text_of(usual, |voice| msg_send![voice, identifier]);
+        let all: *mut AnyObject = msg_send![class!(AVSpeechSynthesisVoice), speechVoices];
+        let count: usize = msg_send![all, count];
+        let mut best = None;
+        for at in 0..count {
+            let voice: *mut AnyObject = msg_send![all, objectAtIndex: at];
+            let Some(language) = text_of(voice, |voice| msg_send![voice, language]) else {
+                continue;
+            };
+            let gender: isize = msg_send![voice, gender];
+            let female = match gender {
+                MALE => Some(false),
+                FEMALE => Some(true),
+                _ => None,
+            };
+            let Some(fits) = words.fit(&language, female) else {
+                continue;
+            };
+            let name = text_of(voice, |voice| msg_send![voice, identifier]);
+            let fits = (fits, name.is_some() && name == usual_name);
+            if best.as_ref().is_none_or(|(known, _)| fits > *known) {
+                best = Some((fits, voice));
+            }
+        }
+        Retained::retain(best.map_or(usual, |(_, voice)| voice))
+    }
+}
+
+/// The `NSString` that `read` gives for `of`, if there is one.
+///
+/// # Safety
+/// `of` is an object or null, and `read` gives an `NSString` of it or null.
+unsafe fn text_of(
+    of: *mut AnyObject,
+    read: impl FnOnce(*mut AnyObject) -> *mut AnyObject,
+) -> Option<String> {
+    if of.is_null() {
+        return None;
+    }
+    let text = read(of);
+    if text.is_null() {
+        return None;
+    }
+    let bytes: *const c_char = msg_send![text, UTF8String];
+    (!bytes.is_null()).then(|| CStr::from_ptr(bytes).to_string_lossy().into_owned())
 }
 
 /// Adds the first channel of `buffer`; `false` for the empty one that ends a

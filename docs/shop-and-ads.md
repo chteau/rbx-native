@@ -197,7 +197,14 @@ In Play Console you still have to fill in the content rating, the data safety fo
 
 - The app needs iOS 15 with a shop or ads, and iOS 14 without.
 - It comes with a privacy manifest for what the player itself does, `GADApplicationIdentifier` and Google's list of ad networks. If your game collects something, add that before you sign.
-- **The icon isn't enough for the App Store.** Apple wants an asset catalog made by Xcode, and we only put picture files in. The app installs and runs, but an upload may be refused until you add one.
+- **Your icon is in the app at every size, and beside it as `Assets.xcassets`.** The App Store only takes an icon out of a compiled asset catalog, and only Apple's tools can compile one, so that step is yours before you sign. Unzip the `.ipa`, then on a Mac with Xcode:
+
+  ```sh
+  xcrun actool Assets.xcassets --compile "Payload/My Game.app" --platform iphoneos --minimum-deployment-target 14.0 --target-device iphone --target-device ipad --app-icon AppIcon --output-partial-info-plist icon.plist
+  ```
+
+  Put what `icon.plist` says into the app's `Info.plist`, in place of the `CFBundleIcons` keys there. Nobody has tried this with one of our exports yet. Without it the app still installs and runs.
+- Pick a square icon of 1024 by 1024 pixels. A smaller one is scaled up, one that isn't square gets white beside it, and see-through parts turn white: Apple refuses those.
 
 ## Building the templates yourself
 
