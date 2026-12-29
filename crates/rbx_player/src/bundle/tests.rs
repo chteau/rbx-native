@@ -157,3 +157,22 @@ fn a_title_is_one_short_line() {
     assert_eq!(clean_title("\n"), "Game");
     assert_eq!(clean_title(&"a".repeat(500)).len(), MAX_TITLE);
 }
+
+#[test]
+fn a_bundle_in_memory_reads_like_one_in_a_file() {
+    let bytes = sample();
+    let bundle = Bundle::read(bytes.clone()).unwrap();
+    assert_eq!(bundle.meta, meta());
+    assert_eq!(bundle.place(), b"the place");
+    assert_eq!(bundle.assets().count(), 2);
+    let mut cut = bytes.clone();
+    cut.drain(..4);
+    assert!(matches!(Bundle::read(cut), Err(BundleError::Truncated)));
+    let mut damaged = bytes;
+    damaged[20] ^= 1;
+    assert!(matches!(Bundle::read(damaged), Err(BundleError::Checksum)));
+    assert!(matches!(
+        Bundle::read(b"short".to_vec()),
+        Err(BundleError::Missing)
+    ));
+}

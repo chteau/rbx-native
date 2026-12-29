@@ -7306,8 +7306,11 @@ dependencies = [
 name = "rbx_player"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "cpal",
+ "crc32fast",
  "futures",
+ "libc",
  "png 0.18.1",
  "pollster 1.0.1",
  "pulseaudio",
@@ -7322,6 +7325,7 @@ dependencies = [
  "rbx_reflection",
  "rbx_sim",
  "rbx_viewer",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

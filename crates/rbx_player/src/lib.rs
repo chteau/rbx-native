@@ -6,9 +6,12 @@
 //! - [`export`] turns a place file and a player binary into an app.
 //! - [`store::close_off`] shuts the process in with the bundle's assets.
 //! - [`game`] runs the place on a thread of its own; [`view`] draws it and
-//!   takes input. Neither knows about windows, so a phone host can drive
-//!   them as `desktop` does.
+//!   takes input. Neither knows about windows, so another host can
+//!   drive them as `desktop` does.
+//! - `desktop` is the window, on phones too; `android` starts it there.
 
+#[cfg(all(target_os = "android", feature = "desktop"))]
+mod android;
 pub mod bundle;
 #[cfg(feature = "desktop")]
 pub mod desktop;

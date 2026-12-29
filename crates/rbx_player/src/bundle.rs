@@ -236,6 +236,27 @@ impl Bundle {
         Bundle::parse(bytes)
     }
 
+    /// A bundle handed over whole, as a phone's app holds it.
+    pub fn read(mut bytes: Vec<u8>) -> Result<Bundle, BundleError> {
+        let (payload, end) = bytes
+            .split_last_chunk::<TRAILER>()
+            .ok_or(BundleError::Missing)?;
+        let trailer = Trailer::parse(end).ok_or(BundleError::Missing)?;
+        if trailer.version != VERSION {
+            return Err(BundleError::Version {
+                found: trailer.version,
+            });
+        }
+        if trailer.length != payload.len() as u64 {
+            return Err(BundleError::Truncated);
+        }
+        if Sha256::digest(payload)[..] != trailer.digest {
+            return Err(BundleError::Checksum);
+        }
+        bytes.truncate(bytes.len() - TRAILER);
+        Bundle::parse(bytes)
+    }
+
     /// The payload's fields, each within what is left of it.
     fn parse(bytes: Vec<u8>) -> Result<Bundle, BundleError> {
         let mut at = Reader::new(&bytes);

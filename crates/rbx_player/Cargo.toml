@@ -9,6 +9,8 @@ description = "Runs an exported place as an app of its own: no editor, no Roblox
 [lib]
 name = "rbx_player"
 path = "src/lib.rs"
+# The shared library is what an Android app loads.
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "rbxplayer"
@@ -38,6 +40,10 @@ serde_json = "1"
 thiserror = "2"
 # A bundle's checksum, the version rbx_lua and rbx_play use.
 sha2 = "0.10"
+# An Android app's zip and signature; all three already in Cargo.lock.
+crc32fast = "1"
+base64 = "0.22"
+ring = "0.17"
 # Writing the images drawn in code, and reading the window icon.
 png = "0.18"
 winit = { version = "0.30", optional = true }
@@ -52,6 +58,11 @@ pulseaudio = { version = "0.3", optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = { version = "0.15", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android's own activity, no Java of ours in the app.
+winit = { version = "0.30", features = ["android-native-activity"] }
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

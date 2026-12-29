@@ -4,9 +4,11 @@
 //! On Linux and Windows the bundle is appended to the player, one file to
 //! hand out. A Mach-O's signature covers the whole file, so on macOS the
 //! bundle goes in the app's `Resources` and the player stays as it was
-//! signed.
+//! signed. An Android app is a zip around the player and the bundle ([`apk`]).
 
 use std::path::{Path, PathBuf};
+
+pub mod apk;
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
@@ -24,6 +26,7 @@ pub enum Target {
     Linux,
     Windows,
     MacOs,
+    Android,
 }
 
 impl Target {
@@ -43,6 +46,7 @@ impl Target {
             "linux" => Target::Linux,
             "windows" => Target::Windows,
             "macos" => Target::MacOs,
+            "android" => Target::Android,
             _ => return None,
         })
     }
@@ -52,13 +56,16 @@ impl Target {
             Target::Linux => "Linux",
             Target::Windows => "Windows",
             Target::MacOs => "macOS",
+            Target::Android => "Android",
         }
     }
 
     /// Whether `program` starts like one of this system's.
     fn runs(self, program: &[u8]) -> bool {
         let magics: &[&[u8]] = match self {
-            Target::Linux => &[b"\x7fELF"],
+            Target::Android => return apk::abi(program).is_some(),
+            // A Linux program; an Android library is one too, but not to run.
+            Target::Linux => return program.starts_with(b"\x7fELF"),
             Target::Windows => &[b"MZ"],
             // 64-bit, and a universal binary of several.
             Target::MacOs => &[&[0xcf, 0xfa, 0xed, 0xfe], &[0xca, 0xfe, 0xba, 0xbe]],
@@ -75,8 +82,12 @@ pub enum ExportError {
     Player(PathBuf, Target),
     #[error("{} already has a game in it; export with a plain player", .0.display())]
     Taken(PathBuf),
+    #[error("the Android app can't be made: {0}")]
+    Android(String),
     #[error("the icon can't be used: {0}")]
     Icon(String),
+    #[error("{0} can't be an app's id: use words of letters and digits with dots between, like com.you.game")]
+    Id(String),
     #[error("{} is already there", .0.display())]
     Exists(PathBuf),
     #[error(transparent)]
@@ -97,7 +108,8 @@ pub enum ExportError {
 pub struct Request<'a> {
     /// A `.rbxl` or `.rbxlx` file's bytes.
     pub place: &'a [u8],
-    /// A built player for `target`.
+    /// A built player for `target`; for Android its library, or a folder of
+    /// them for different processors.
     pub player: &'a Path,
     pub target: Target,
     /// The folder the app goes in, made if needed.
@@ -105,6 +117,11 @@ pub struct Request<'a> {
     pub title: &'a str,
     /// A PNG for the window, or empty.
     pub icon: &'a [u8],
+    /// What the system knows the app by (`com.you.game`), or `None` for one
+    /// made of the title. An update has to have the same.
+    pub id: Option<&'a str>,
+    /// The file with the key Android apps are signed with, made if needed.
+    pub key: &'a Path,
     /// The assets the user handed over as theirs.
     pub claims: &'a Claims,
 }
@@ -127,19 +144,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     if !request.icon.is_empty() {
         read_icon(request.icon).map_err(ExportError::Icon)?;
     }
-    let mut player = std::fs::read(request.player).map_err(|source| ExportError::Read {
-        path: request.player.to_owned(),
-        source,
-    })?;
-    if !request.target.runs(&player) {
-        return Err(ExportError::Player(
-            request.player.to_owned(),
-            request.target,
-        ));
-    }
-    if bundle::is_in(request.player) {
-        return Err(ExportError::Taken(request.player.to_owned()));
-    }
+    let mut players = players(request)?;
     let title = bundle::clean_title(request.title);
     let meta = Meta {
         title: title.clone(),
@@ -149,7 +154,13 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let game = bundle::write(&meta, request.place, &sorted.packed)?;
 
     let name = file_name(&title);
+    let id = match request.id {
+        Some(id) if is_app_id(id) => id.to_owned(),
+        Some(id) => return Err(ExportError::Id(id.to_owned())),
+        None => app_id(&title),
+    };
     let app = match request.target {
+        Target::Android => request.out.join(&name).join(format!("{name}.apk")),
         Target::Linux => request.out.join(&name).join(&name),
         Target::Windows => request.out.join(&name).join(format!("{name}.exe")),
         Target::MacOs => request.out.join(format!("{name}.app")),
@@ -161,31 +172,82 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     if folder.exists() {
         return Err(ExportError::Exists(folder.to_owned()));
     }
+    let mut texts = vec![("RbxNative-LICENSE.txt", LICENCE)];
+    texts.extend(replace::FONT_LICENCES);
     let licences = match request.target {
+        Target::Android => {
+            let key = apk::Key::open(request.key).map_err(ExportError::Android)?;
+            let packed = apk::App {
+                id: &id,
+                title: &title,
+                icon: request.icon,
+                players: &players,
+                game: &game,
+                licences: &texts,
+            };
+            let packed = apk::write(&packed, &key).map_err(ExportError::Android)?;
+            save(&app, &packed)?;
+            folder.join("licenses")
+        }
         Target::MacOs => {
             let contents = app.join("Contents");
             save(
                 &contents.join("Info.plist"),
-                plist(&title, &name).as_bytes(),
+                plist(&title, &name, &id).as_bytes(),
             )?;
-            save_program(&contents.join("MacOS").join(&name), &player)?;
+            save_program(&contents.join("MacOS").join(&name), &players[0])?;
             save(&contents.join("Resources").join(SIDECAR), &game)?;
             contents.join("Resources/licenses")
         }
         target => {
+            let player = &mut players[0];
             if target == Target::Windows {
-                hide_console(&mut player);
+                hide_console(player);
             }
             player.extend_from_slice(&game);
-            save_program(&app, &player)?;
+            save_program(&app, player)?;
             folder.join("licenses")
         }
     };
-    save(&licences.join("RbxNative-LICENSE.txt"), LICENCE.as_bytes())?;
-    for (file, text) in replace::FONT_LICENCES {
+    for (file, text) in texts {
         save(&licences.join(file), text.as_bytes())?;
     }
     Ok((app, sorted.report))
+}
+
+/// The player, checked to be one for the target and to have no game in it
+/// yet; for Android there may be several.
+fn players(request: &Request) -> Result<Vec<Vec<u8>>, ExportError> {
+    let fail = |path: &Path| {
+        let path = path.to_owned();
+        move |source| ExportError::Read { path, source }
+    };
+    let mut files = vec![request.player.to_owned()];
+    if request.target == Target::Android && request.player.is_dir() {
+        let found = std::fs::read_dir(request.player).map_err(fail(request.player))?;
+        files = found.flatten().map(|file| file.path()).collect();
+        files.retain(|file| file.extension().is_some_and(|end| end == "so"));
+        files.sort();
+    }
+    let mut players: Vec<Vec<u8>> = Vec::new();
+    for file in &files {
+        let player = std::fs::read(file).map_err(fail(file))?;
+        let twice = players.iter().any(|p| apk::abi(p) == apk::abi(&player));
+        if !request.target.runs(&player) || request.target == Target::Android && twice {
+            return Err(ExportError::Player(file.clone(), request.target));
+        }
+        if bundle::is_in(file) {
+            return Err(ExportError::Taken(file.clone()));
+        }
+        players.push(player);
+    }
+    match players.is_empty() {
+        true => Err(ExportError::Player(
+            request.player.to_owned(),
+            request.target,
+        )),
+        false => Ok(players),
+    }
 }
 
 fn save(path: &Path, bytes: &[u8]) -> Result<(), ExportError> {
@@ -262,21 +324,40 @@ pub fn file_name(title: &str) -> String {
     kept.to_owned()
 }
 
-fn plist(title: &str, name: &str) -> String {
-    let escape = |text: &str| {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
+/// Whether both Android and Apple's systems take `id`: two or more words of
+/// ASCII letters and digits, none starting with a digit.
+fn is_app_id(id: &str) -> bool {
+    let word = |word: &str| {
+        word.starts_with(|c: char| c.is_ascii_alphabetic())
+            && word.chars().all(|c| c.is_ascii_alphanumeric())
     };
-    // An identifier may only hold ASCII letters, digits, dots and hyphens.
-    let id: String = name
+    id.len() <= 150 && id.contains('.') && id.split('.').all(word)
+}
+
+fn app_id(title: &str) -> String {
+    let word: String = title
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
         .to_ascii_lowercase();
-    let id = match id.is_empty() {
-        true => "game".to_owned(),
-        false => id,
+    let odd = title.chars().any(|c| c.is_alphanumeric() && !c.is_ascii());
+    let sum = match odd || word.is_empty() {
+        // Titles in other scripts would all come out the same.
+        true => format!("{:08x}", crc32fast::hash(title.as_bytes())),
+        false => String::new(),
+    };
+    let start = match word.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        true => "",
+        false => "g",
+    };
+    format!("game.rbxnative.{start}{word}{sum}")
+}
+
+fn plist(title: &str, name: &str, id: &str) -> String {
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -286,7 +367,7 @@ fn plist(title: &str, name: &str) -> String {
 	<key>CFBundleName</key><string>{title}</string>
 	<key>CFBundleDisplayName</key><string>{title}</string>
 	<key>CFBundleExecutable</key><string>{name}</string>
-	<key>CFBundleIdentifier</key><string>game.rbxnative.{id}</string>
+	<key>CFBundleIdentifier</key><string>{id}</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>

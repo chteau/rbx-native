@@ -7,6 +7,7 @@ use super::{adapter, backend_order, instance_on, timed_device};
 
 /// A window's surface and the device that draws for it.
 pub struct WindowGpu {
+    instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub surface: wgpu::Surface<'static>,
     /// Ready for [`wgpu::Surface::configure`] at the size asked for.
@@ -35,6 +36,18 @@ impl WindowGpu {
         Err(why)
     }
 
+    /// A surface of the same device for `window` again: a phone takes it
+    /// away from an app put aside.
+    pub fn reopen<W>(&mut self, window: &Arc<W>) -> Result<(), String>
+    where
+        Arc<W>: Into<wgpu::SurfaceTarget<'static>>,
+    {
+        self.surface = (self.instance.create_surface(window.clone()))
+            .map_err(|err| format!("could not draw in the window: {err}"))?;
+        self.surface.configure(&self.device, &self.config);
+        Ok(())
+    }
+
     fn on<W>(
         backends: wgpu::Backends,
         window: &Arc<W>,
@@ -54,6 +67,7 @@ impl WindowGpu {
             .ok_or("the graphics card can't show this window")?;
         let (device, queue) = timed_device(&adapter)?;
         Ok(WindowGpu {
+            instance,
             adapter,
             surface,
             config,

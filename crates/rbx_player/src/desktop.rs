@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use rbx_lua::server::Device;
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -38,6 +39,12 @@ const PIXELS_PER_NOTCH: f64 = 20.;
 /// Plays `bundle` in a window until it is closed. Shuts the process off from
 /// the network and the machine's Roblox files first, for good.
 pub fn play(bundle: Bundle) -> Result<(), String> {
+    let events = EventLoop::new().map_err(|err| format!("could not open a window: {err}"))?;
+    play_on(events, bundle)
+}
+
+/// [`play`] with the system's events coming from `events`.
+pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), String> {
     if !crate::store::close_off(&bundle) {
         return Err("another game already ran in this process".into());
     }
@@ -45,7 +52,6 @@ pub fn play(bundle: Bundle) -> Result<(), String> {
     let icon = icon(&bundle.meta.icon);
     let place = bundle.place().to_vec();
     drop(bundle);
-    let events = EventLoop::new().map_err(|err| format!("could not open a window: {err}"))?;
     let mut host = Host {
         saves: saves(&title),
         title,
@@ -86,12 +92,28 @@ struct Open {
 
 impl ApplicationHandler for Host {
     fn resumed(&mut self, events: &ActiveEventLoop) {
+        if let Some(open) = self.open.as_mut() {
+            let back = open.screen.reopen(&open.window);
+            open.view.pause(false);
+            open.refit();
+            if let Err(why) = back {
+                self.fail(events, why);
+            }
+            return;
+        }
         let Some(place) = self.place.take() else {
             return;
         };
         match self.start(events, place) {
             Ok(open) => self.open = Some(open),
             Err(why) => self.fail(events, why),
+        }
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        if let Some(open) = self.open.as_mut() {
+            open.view.pause(true);
+            open.screen.hide();
         }
     }
 
@@ -200,12 +222,16 @@ impl Open {
         }
     }
 
+    fn refit(&mut self) {
+        let shape = shape(&self.window);
+        self.screen.resize(shape.width, shape.height);
+        self.view.resize(shape);
+    }
+
     fn heard(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let shape = shape(&self.window);
-                self.screen.resize(shape.width, shape.height);
-                self.view.resize(shape);
+                self.refit();
             }
             WindowEvent::KeyboardInput {
                 event,
@@ -360,6 +386,15 @@ fn icon(png: &[u8]) -> Option<Icon> {
 /// Where this game keeps its DataStores: the system's folder for programs'
 /// data, under a name of its own.
 fn saves(title: &str) -> Option<PathBuf> {
+    Some(
+        games_folder()?
+            .join(crate::export::file_name(title))
+            .join("saves.json"),
+    )
+}
+
+/// Where the user's exported games keep what is theirs.
+pub fn games_folder() -> Option<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
     let base = if cfg!(windows) {
         PathBuf::from(set("APPDATA")?)
@@ -371,9 +406,5 @@ fn saves(title: &str) -> Option<PathBuf> {
             None => PathBuf::from(set("HOME")?).join(".local/share"),
         }
     };
-    Some(
-        base.join("rbxnative-games")
-            .join(crate::export::file_name(title))
-            .join("saves.json"),
-    )
+    Some(base.join("rbxnative-games"))
 }

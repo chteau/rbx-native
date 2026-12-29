@@ -50,6 +50,8 @@ impl Setup {
             out: &self.dir.path().join("out"),
             title: "My: Game",
             icon: &[],
+            id: None,
+            key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
         })
     }
@@ -147,4 +149,47 @@ fn an_icon_reads_whatever_its_colours() {
     let (rgba, width, height) = read_icon(&png).unwrap();
     assert_eq!(rgba.len(), (width * height * 4) as usize);
     assert!(read_icon(b"not a picture").is_err());
+}
+
+#[test]
+fn an_android_app_carries_the_same_bundle() {
+    let setup = Setup::new();
+    let mut library = b"\x7fELF\x02\x01\x01".to_vec();
+    library.resize(16, 0);
+    library.extend([3, 0, 0xb7, 0]);
+    let (app, _) = setup.export(&library, Target::Android).unwrap();
+    assert_eq!(app.file_name().unwrap(), "My_ Game.apk");
+    let apk = std::fs::read(&app).unwrap();
+    let at = |what: &[u8]| apk.windows(what.len()).position(|part| part == what);
+    let name = at(b"assets/game.rbxgame").unwrap();
+    let text = at(b"assets/licenses/").unwrap();
+    assert!(name < text);
+    assert!(setup.dir.path().join("key.pem").is_file());
+    // A Linux program is not a library a phone can load.
+    let setup = Setup::new();
+    let program = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x02\0\x3e\0";
+    assert!(setup.export(program, Target::Android).is_err());
+}
+
+#[test]
+fn every_title_gets_an_id_the_systems_take() {
+    assert_eq!(app_id("My: Game"), "game.rbxnative.mygame");
+    assert_eq!(app_id("2 Fast"), "game.rbxnative.g2fast");
+    assert_ne!(
+        app_id("\u{30b2}\u{30fc}\u{30e0}"),
+        app_id("\u{904a}\u{622f}")
+    );
+    for title in ["My: Game", "2 Fast", "\u{30b2}", "!!"] {
+        assert!(is_app_id(&app_id(title)), "{title}");
+    }
+    assert!(is_app_id("com.you.game"));
+    for id in [
+        "game",
+        "com..game",
+        "com.2d.game",
+        "com.a b",
+        "com.you.game\"/>",
+    ] {
+        assert!(!is_app_id(id), "{id}");
+    }
 }

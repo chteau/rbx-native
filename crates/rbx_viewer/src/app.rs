@@ -142,6 +142,7 @@ impl Viewer<'_> {
             mut config,
             device,
             queue,
+            ..
         } = gpu::WindowGpu::open(&window, (size.width, size.height))?;
         // Shading happens on linear values, so an sRGB target is preferred: the hardware
         // re-encodes on write instead of the image coming out washed out.

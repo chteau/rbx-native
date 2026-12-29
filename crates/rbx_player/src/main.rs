@@ -16,11 +16,18 @@ Plays an exported game, or exports a place as one.
   rbxplayer export <place> --out <folder> [options]
       Makes an app of a .rbxl or .rbxlx file.
 
-      --target <linux|windows|macos>   what it runs on (default: this system)
+      --target <linux|windows|macos|android>
+                                       what it runs on (default: this system)
       --player <file>                  a player built for that system
-                                       (default: this program)
+                                       (default: this program). For Android the
+                                       library, or a folder of them
       --title <text>                   the window's title (default: the file's name)
       --icon <png>                     the window's icon
+      --id <com.you.game>              what the system knows the app by; keep it
+                                       the same for updates
+      --key <file>                     the key Android apps are signed with, made
+                                       if missing. Keep it: phones refuse an
+                                       update signed with another one
       --mine <id>=<file>               the file of asset <id>. Give it only for
                                        what you made or may give away: it goes
                                        in the game on your word
@@ -87,6 +94,8 @@ struct Options {
     player: Option<PathBuf>,
     title: Option<String>,
     icon: Option<PathBuf>,
+    id: Option<String>,
+    key: Option<PathBuf>,
     mine: Vec<(u64, PathBuf)>,
     report: Option<PathBuf>,
     check: bool,
@@ -107,6 +116,8 @@ impl Options {
                 }
                 "--player" => options.player = Some(value()?.into()),
                 "--title" => options.title = Some(value()?),
+                "--id" => options.id = Some(value()?),
+                "--key" => options.key = Some(value()?.into()),
                 "--icon" => options.icon = Some(value()?.into()),
                 "--mine" => {
                     let given = value()?;
@@ -174,10 +185,19 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
         name.to_string_lossy().into_owned()
     });
     let icon = options.icon.as_deref().map(read).transpose()?;
+    let key = match options.key {
+        Some(key) => key,
+        None => rbx_player::desktop::games_folder()
+            .ok_or("say where the signing key goes with --key <file>")?
+            .join("android-signing-key.pem"),
+    };
+    let target = options.target.unwrap_or_else(Target::here);
     let (app, _) = export::export(&Request {
         place: &place,
         player: options.player.as_deref().unwrap_or(program),
-        target: options.target.unwrap_or_else(Target::here),
+        target,
+        id: options.id.as_deref(),
+        key: &key,
         out: options
             .out
             .as_deref()
@@ -188,6 +208,9 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
+    if target == Target::Android {
+        println!("Signed with {}. Keep that file.", key.display());
+    }
     Ok(())
 }
 

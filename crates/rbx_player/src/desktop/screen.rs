@@ -12,6 +12,8 @@ use winit::window::Window;
 pub(super) struct Screen {
     gpu: WindowGpu,
     blitter: TextureBlitter,
+    /// Whether there is a window to show pictures in right now.
+    shown: bool,
 }
 
 impl Screen {
@@ -24,7 +26,25 @@ impl Screen {
         let blitter = TextureBlitterBuilder::new(&gpu.device, gpu.config.format)
             .sample_type(wgpu::FilterMode::Linear)
             .build();
-        Ok(Screen { gpu, blitter })
+        Ok(Screen {
+            gpu,
+            blitter,
+            shown: true,
+        })
+    }
+
+    /// The app is put aside, and its window with it.
+    pub(super) fn hide(&mut self) {
+        self.shown = false;
+    }
+
+    /// The app is back, in `window` anew.
+    pub(super) fn reopen(&mut self, window: &Arc<Window>) -> Result<(), String> {
+        if !self.shown {
+            self.gpu.reopen(window)?;
+            self.shown = true;
+        }
+        Ok(())
     }
 
     /// The device the game is to be drawn on.
@@ -35,11 +55,16 @@ impl Screen {
     pub(super) fn resize(&mut self, width: u32, height: u32) {
         let gpu = &mut self.gpu;
         (gpu.config.width, gpu.config.height) = (width.max(1), height.max(1));
-        gpu.surface.configure(&gpu.device, &gpu.config);
+        if self.shown {
+            gpu.surface.configure(&gpu.device, &gpu.config);
+        }
     }
 
     /// Shows `picture`, a texture of this device holding encoded sRGB.
     pub(super) fn show(&mut self, picture: &wgpu::Texture) -> Result<(), String> {
+        if !self.shown {
+            return Ok(());
+        }
         let WindowGpu {
             surface,
             config,
