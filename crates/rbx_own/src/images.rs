@@ -1,6 +1,8 @@
 //! Images drawn pixel by pixel. Coordinates run from -1 to 1, right and
 //! down, over the image.
 
+mod particles;
+
 use rbx_look::sky::Side;
 
 const GREY: [f32; 3] = [0.47, 0.49, 0.53];
@@ -12,11 +14,8 @@ pub(super) fn describe(path: &str) -> Option<&'static str> {
         _ if of_the_sky(path).is_some() => "RbxNative's own daytime sky",
         "textures/face.png" => "a simple face drawn in code",
         "textures/spawnlocation.png" => "a ring drawn in code",
-        "textures/particles/fire_main.dds"
-        | "textures/particles/smoke_main.dds"
-        | "textures/particles/sparkles_main.dds" => "a soft dot drawn in code",
         _ if is_scroll_bar(path) => "a flat scroll bar",
-        _ => return None,
+        _ => return particles::describe(path),
     })
 }
 
@@ -28,18 +27,8 @@ pub(super) fn file(path: &str) -> Option<Vec<u8>> {
             let ring = disc(x, y, 0.8, 0.03) - disc(x, y, 0.62, 0.03);
             tint(ring + disc(x, y, 0.25, 0.03), [1.; 3])
         }),
-        "textures/particles/fire_main.dds" | "textures/particles/smoke_main.dds" => {
-            draw(64, |x, y| tint(0.7 * disc(x, y, 0.5, 0.5), [1.; 3]))
-        }
-        "textures/particles/sparkles_main.dds" => draw(64, |x, y| {
-            // Four thin rays that fade outward.
-            let ray = |along: f32, across: f32| {
-                (1. - along.abs()).max(0.) * (1. - across.abs() * 12.).max(0.)
-            };
-            tint((ray(x, y) + ray(y, x)).min(1.), [1.; 3])
-        }),
         _ if is_scroll_bar(path) => draw(16, |_, _| tint(1., GREY)),
-        _ => look(&of_the_sky(path)?),
+        _ => particles::file(path).or_else(|| look(&of_the_sky(path)?)),
     }
 }
 
