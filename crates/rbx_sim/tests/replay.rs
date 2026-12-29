@@ -208,7 +208,7 @@ fn a_place_with_a_terrain_content_map_replays() {
         .unwrap_or_else(|| dom.new_instance("Terrain", "Terrain", Some(workspace)));
     let map = Variant::Unknown {
         type_id: 0x23,
-        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0],
+        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0].into(),
     };
     dom.set_property(terrain, "VoxelGridAssetContentMap", map)
         .unwrap();

@@ -565,7 +565,7 @@ fn saved_terrain(
         let Some(i) = dom.get(r) else { continue };
         if i.class() == "Terrain" {
             return Ok(match i.properties().get("SmoothGrid") {
-                Some(rbx_dom::Variant::Unknown { raw, .. }) => Some(raw.clone()),
+                Some(rbx_dom::Variant::Unknown { raw, .. }) => Some(raw.to_vec()),
                 _ => None,
             });
         }

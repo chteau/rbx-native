@@ -263,14 +263,14 @@ fn baked_asset(child_data: Vec<u8>, blob: Vec<u8>) -> Vec<u8> {
         "ChildData".into(),
         Variant::Unknown {
             type_id: 0x01,
-            raw: child_data,
+            raw: child_data.into(),
         },
     );
     properties.insert(
         "MeshData".into(),
         Variant::Unknown {
             type_id: 0x01,
-            raw: blob,
+            raw: blob.into(),
         },
     );
     dom.insert(asset);
@@ -314,7 +314,7 @@ fn a_union_carrying_only_a_baked_mesh_inline_draws_it_with_nothing_to_fetch() {
         "MeshData2".into(),
         Variant::Unknown {
             type_id: 0x1c,
-            raw: scrambled(&two_triangles()),
+            raw: scrambled(&two_triangles()).into(),
         },
     );
     let dom = dom_with(instance);
@@ -373,14 +373,14 @@ fn a_union_whose_inline_tree_will_not_carve_draws_its_own_bake() {
         "ChildData2".into(),
         Variant::Unknown {
             type_id: 0x1c,
-            raw: inline_bytes(&fallback_leaves(2)),
+            raw: inline_bytes(&fallback_leaves(2)).into(),
         },
     );
     properties.insert(
         "MeshData2".into(),
         Variant::Unknown {
             type_id: 0x1c,
-            raw: scrambled(&two_triangles()),
+            raw: scrambled(&two_triangles()).into(),
         },
     );
     let dom = dom_with(instance);
@@ -500,7 +500,7 @@ fn an_intersection_draws_its_solid_mesh() {
         "SolidMeshHolder".into(),
         Variant::Unknown {
             type_id: 0x1c,
-            raw: STUDIO_SOLID_MESH.to_vec(),
+            raw: STUDIO_SOLID_MESH.to_vec().into(),
         },
     );
     let dom = dom_with(instance);

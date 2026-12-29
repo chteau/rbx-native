@@ -278,6 +278,38 @@ fn the_chat_bar_sends_to_everyone_in_general() {
     assert_eq!(lines[0].user_id, 1);
 }
 
+/// Live Roblox (2026-12-29): the server hears what is typed, a script's
+/// `SendAsync` and `/e`, each once, and so does the client.
+#[test]
+fn chatted_fires_on_the_server_and_the_client() {
+    let hear =
+        "local function hear(p) p.Chatted:Connect(function(m) print('heard ' .. m) end) end ";
+    let mut session = playing(
+        &format!("{hear} for _, p in game.Players:GetPlayers() do hear(p) end game.Players.PlayerAdded:Connect(hear)"),
+        &format!(
+            "{hear} hear(game.Players.LocalPlayer) \
+             local all = game:GetService('TextChatService'):WaitForChild('TextChannels') \
+             all:WaitForChild('RBXGeneral'):SendAsync('scripted')"
+        ),
+    );
+    let sim = session.sim_mut(Peer::Client(0)).unwrap();
+    sim.chat_say("hello");
+    sim.chat_say("/e dance");
+    session.run_for(0.2);
+    let output = session.take_output();
+    for peer in [Peer::Client(0), Peer::Server] {
+        let heard: Vec<&String> = output
+            .iter()
+            .filter(|(from, _)| *from == peer)
+            .flat_map(|(_, output)| output.lines())
+            .filter(|line| line.starts_with("heard"))
+            .collect();
+        assert_eq!(heard, ["heard scripted", "heard hello", "heard /e dance"]);
+    }
+    let said = session.sim_mut(Peer::Client(0)).unwrap().take_chat();
+    assert!(said.iter().all(|line| line.text != "/e dance"), "{said:?}");
+}
+
 #[test]
 fn emit_and_clear_reach_the_renderer() {
     let server = r#"

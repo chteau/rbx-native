@@ -62,7 +62,7 @@ fn blob_variant(bytes: Vec<u8>) -> Variant {
         Ok(text) => Variant::String(text),
         Err(err) => Variant::Unknown {
             type_id: 0x01,
-            raw: err.into_bytes(),
+            raw: err.into_bytes().into(),
         },
     }
 }

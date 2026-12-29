@@ -58,7 +58,7 @@ fn blob(dom: &WeakDom, property: &str) -> Vec<u8> {
         .get(property)
     {
         Some(Variant::String(text)) => text.as_bytes().to_vec(),
-        Some(Variant::Unknown { raw, .. }) => raw.clone(),
+        Some(Variant::Unknown { raw, .. }) => raw.to_vec(),
         other => panic!("{property} is {other:?}"),
     }
 }
@@ -104,8 +104,15 @@ fn write_place_for_studio() {
     let terrain = terrain_ref(&dom);
     let grid = our_grid();
     let set = |dom: &mut WeakDom, name: &str, raw: Vec<u8>| {
-        dom.set_property(terrain, name, Variant::Unknown { type_id: 1, raw })
-            .unwrap();
+        dom.set_property(
+            terrain,
+            name,
+            Variant::Unknown {
+                type_id: 1,
+                raw: raw.into(),
+            },
+        )
+        .unwrap();
     };
     set(
         &mut dom,

@@ -67,7 +67,7 @@ fn raw(ctx: &Ctx, curve: Ref) -> Vec<u8> {
         .and_then(|i| i.properties().get("ValuesAndTimes"))
     {
         Some(Variant::String(s)) => s.as_bytes().to_vec(),
-        Some(Variant::Unknown { raw, .. }) => raw.clone(),
+        Some(Variant::Unknown { raw, .. }) => raw.to_vec(),
         _ => Vec::new(),
     }
 }
@@ -175,7 +175,10 @@ fn write(ctx: &Ctx, curve: Ref, class: &str, keys: &[Key]) {
     let _ = ctx.dom_mut().set_property(
         curve,
         "ValuesAndTimes",
-        Variant::Unknown { type_id: 0x01, raw },
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
     );
 }
 

@@ -479,3 +479,24 @@ fn holed_blocks_at_every_fidelity() {
         std::fs::write(path, rbx_binary::serialize(&dom).unwrap()).unwrap();
     }
 }
+
+/// Studio leaves `CollisionFidelity` out of its files; live Roblox reads it
+/// back from the collision data (2026-12-29).
+#[test]
+fn a_saved_operation_knows_its_fidelity_from_its_collision() {
+    let (mut dom, workspace) = place();
+    let union = dom.new_instance("UnionOperation", "Union", Some(workspace));
+    let read = |dom: &WeakDom| saved_property(dom.get(union).unwrap(), "CollisionFidelity");
+    assert_eq!(read(&dom), None);
+    dom.set_property(
+        union,
+        "PhysicalConfigData",
+        shared(b"CSGPHS\0\0\0\0BLOCK".to_vec()),
+    )
+    .unwrap();
+    assert_eq!(read(&dom), Some(Variant::Enum(2)));
+    // One set since goes over it.
+    dom.set_property(union, "CollisionFidelity", Variant::Enum(1))
+        .unwrap();
+    assert_eq!(read(&dom), None);
+}

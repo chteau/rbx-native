@@ -613,7 +613,10 @@ fn a_union_cloned_from_storage_draws_in_a_frame_and_in_the_world() {
             ("ChildData2", Vec::new()),
             ("SolidMeshHolder", raw.to_vec()),
         ] {
-            let value = Variant::Unknown { type_id: 0x1c, raw };
+            let value = Variant::Unknown {
+                type_id: 0x1c,
+                raw: raw.into(),
+            };
             dom.set_property(union, name, value).unwrap();
         }
         union

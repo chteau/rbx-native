@@ -11,7 +11,7 @@ fn place(grid: Option<&VoxelGrid>) -> WeakDom {
             "SmoothGrid".into(),
             Variant::Unknown {
                 type_id: 1,
-                raw: rbx_terrain::smooth_grid::encode(grid),
+                raw: rbx_terrain::smooth_grid::encode(grid).into(),
             },
         );
     }
@@ -56,7 +56,7 @@ fn an_unreadable_grid_draws_nothing_and_says_why() {
         "SmoothGrid".into(),
         Variant::Unknown {
             type_id: 1,
-            raw: vec![9, 5],
+            raw: vec![9, 5].into(),
         },
     );
     let database = database();
@@ -129,7 +129,7 @@ fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
             "SmoothGrid".into(),
             Variant::Unknown {
                 type_id: 1,
-                raw: rbx_terrain::smooth_grid::encode(grid),
+                raw: rbx_terrain::smooth_grid::encode(grid).into(),
             },
         );
     };

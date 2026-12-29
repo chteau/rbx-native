@@ -8,7 +8,7 @@ fn grid(dom: &WeakDom) -> Option<Vec<u8>> {
         let i = dom.get(r)?;
         if i.class() == "Terrain" {
             return match i.properties().get("SmoothGrid") {
-                Some(Variant::Unknown { raw, .. }) => Some(raw.clone()),
+                Some(Variant::Unknown { raw, .. }) => Some(raw.to_vec()),
                 _ => None,
             };
         }

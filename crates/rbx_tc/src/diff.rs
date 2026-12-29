@@ -36,13 +36,13 @@ fn value_of(model: &Model, v: &Variant) -> Option<Value> {
             rot: c.rotation,
         },
         Variant::Ref(r) => Value::Ref(Some(model.server_id(*r)?)),
-        Variant::Unknown { type_id: 0x08, raw } => Value::Binary(raw.clone()),
+        Variant::Unknown { type_id: 0x08, raw } => Value::Binary(raw.to_vec()),
         Variant::Unknown { type_id: 0x06, raw } if raw.len() == 16 => {
             Value::Shared(raw.as_slice().try_into().ok()?)
         }
         Variant::Unknown { type_id, raw } => Value::Raw {
             ty: *type_id,
-            bytes: raw.clone(),
+            bytes: raw.to_vec(),
         },
         _ => return None,
     })

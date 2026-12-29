@@ -96,7 +96,7 @@ fn instances(chunks: &[Chunk]) -> Result<Classes, BinaryError> {
     Ok(classes)
 }
 
-fn shared_strings(chunks: &[Chunk]) -> Result<Vec<Vec<u8>>, BinaryError> {
+fn shared_strings(chunks: &[Chunk]) -> Result<Vec<rbx_dom::Blob>, BinaryError> {
     match chunks_named(chunks, "SSTR").next() {
         Some(chunk) => sstr::parse(&chunk.data),
         None => Ok(Vec::new()),
@@ -109,7 +109,7 @@ fn shared_strings(chunks: &[Chunk]) -> Result<Vec<Vec<u8>>, BinaryError> {
 fn apply_properties(
     chunks: &[Chunk],
     classes: &mut Classes,
-    shared: &[Vec<u8>],
+    shared: &[rbx_dom::Blob],
 ) -> Vec<(String, String)> {
     let mut names = Vec::new();
     let mut held: HashMap<i32, usize> = HashMap::new();
