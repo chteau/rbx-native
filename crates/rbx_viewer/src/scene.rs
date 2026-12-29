@@ -368,15 +368,11 @@ pub(crate) struct Scene {
 const EMPTY_EXTENT: f32 = 32.0;
 
 impl Scene {
-    /// Extracts drawable parts from a DOM.
+    /// Extracts drawable parts from a DOM, with the ground of the scene this
+    /// one replaces, if any (see [`terrain::Terrain::plan`]).
     ///
     /// A place with no parts and no terrain frames an [`EMPTY_EXTENT`] box
     /// round the origin. The `Result` is kept for the callers' sake.
-    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
-        Scene::from_dom_on(dom, database, None)
-    }
-
-    /// [`Scene::from_dom`] with the ground of the scene this one replaces.
     pub(crate) fn from_dom_on(
         dom: &WeakDom,
         database: &ReflectionDatabase,
@@ -465,6 +461,11 @@ impl Scene {
         // the same placements the emitters did.
         scene.adornments = adornment::plan(dom, database, &placements);
         Ok(scene)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+        Scene::from_dom_on(dom, database, None)
     }
 
     pub(crate) fn parts(&self) -> &[Part] {
@@ -903,6 +904,7 @@ impl Scene {
                 part.suppressed = true;
             }
         }
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.resolved_file_meshes = resolved;
         self.apply_resolved_unions();
         // A landing mid-pose rebuilt every rig at rest; put each back where
@@ -1069,6 +1071,7 @@ impl Scene {
             &mut self.materials,
             evaluations,
         );
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.unions_resolved.absorb(resolution);
         // `push_part`, not a raw extend: `self.standing` has to know every
         // one of these by referent too, the same as any other part, or a

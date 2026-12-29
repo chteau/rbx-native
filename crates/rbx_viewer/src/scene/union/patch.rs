@@ -3,10 +3,13 @@
 //! draws as, a computed mesh or the additive pieces recovered from its
 //! operation tree, against a boolean this place has already carved.
 //!
-//! Nothing here evaluates anything: a boolean is a function of the asset's
-//! bytes alone, so the tree and mesh [`super::resolve`] carved are kept by
-//! whoever owns the place (`load::Resident`) and re-read here. Moving or
-//! recolouring a union is then a matrix and a colour, never a BSP build.
+//! A boolean is a function of the asset's bytes alone, so the tree and mesh
+//! [`super::resolve`] carved are kept by whoever owns the place
+//! (`load::Resident`) and re-read here. Moving or recolouring a union is then
+//! a matrix and a colour, never a BSP build. Only a union that arrived with
+//! its own tree, in a shape the place never had, is carved here ([`carve`]).
+
+use std::sync::Arc;
 
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, WeakDom};
@@ -14,7 +17,7 @@ use rbx_reflection::ReflectionDatabase;
 
 use super::super::material::Catalog;
 use super::super::{Part, Resolved, ResolvedInstance};
-use super::{from_operation, Entry, Evaluated, Evaluations};
+use super::{baked, from_operation, Entry, Evaluated, Evaluations};
 
 /// The single-instance counterpart of [`super::plan`], see
 /// `filemesh::patch::replan`.
@@ -25,6 +28,34 @@ pub(in crate::scene) fn replan(
     materials: &mut Catalog,
 ) -> Option<Entry> {
     from_operation(dom, database, referent, materials)
+}
+
+/// Carves the tree `entry`'s union carries inline. `false` where it names
+/// assets nested in it that have not been downloaded, which only a load
+/// asks for.
+pub(in crate::scene) fn carve(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    entry: &Entry,
+    evaluations: &mut Evaluations,
+) -> bool {
+    let Some(instance) = dom.get(entry.referent) else {
+        return false;
+    };
+    let properties = instance.properties();
+    let Some(document) = super::inline_document(instance.class(), properties) else {
+        return false;
+    };
+    let bake = super::tree::child_data(properties).and_then(|_| baked::mesh_data(properties));
+    let nested = Default::default();
+    let size = Some(entry.initial_size);
+    let evaluated = super::evaluate(document, database, &nested, size, bake);
+    let Some(evaluated) = evaluated else {
+        return false;
+    };
+    let known = &mut evaluations.known;
+    known.insert(entry.asset.clone(), evaluated.map(Arc::new));
+    true
 }
 
 impl Evaluations {
@@ -43,6 +74,17 @@ impl Evaluated {
     /// one computed mesh rather than as its recovered pieces.
     pub(in crate::scene) fn is_carved(&self) -> bool {
         self.mesh.is_some()
+    }
+
+    /// The computed mesh under both the keys a union can draw it by.
+    pub(in crate::scene) fn meshes(
+        &self,
+        asset: &AssetRef,
+    ) -> impl Iterator<Item = (AssetRef, Arc<rbx_mesh::SkinnedMesh>)> {
+        let keys = [super::painted_key(asset), asset.clone()];
+        let mesh = self.mesh.clone();
+        keys.into_iter()
+            .filter_map(move |key| Some((key, mesh.clone()?)))
     }
 }
 

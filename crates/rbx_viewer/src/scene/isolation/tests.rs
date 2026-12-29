@@ -129,7 +129,7 @@ fn resync(scene: &mut Scene, dom: &WeakDom, referent: u32) -> Drawn {
             &ReflectionDatabase::embedded(),
             Ref::new(referent),
             known,
-            &UnionEvaluations::default(),
+            &mut UnionEvaluations::default(),
         )
         .expect("a patch, not a rebuild")
         .drawn

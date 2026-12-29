@@ -787,7 +787,7 @@ impl Patcher<'_> {
             self.database,
             referent,
             self.known_layers,
-            &self.resident.unions,
+            &mut self.resident.unions,
         )
     }
 

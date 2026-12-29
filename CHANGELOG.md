@@ -2,6 +2,7 @@
 
 ## v0.5.1
 
+- **Local Run doesn't freeze when a script brings in a union.** The whole picture was built again for every union in a new shape. Now only that union is made, right when it comes in (@chteau)
 - **A game that changes a lot of terrain doesn't freeze anymore.** Filling or loading a big map stopped the picture until every piece of ground was rebuilt. That happens in the background now, nearest first, and pieces that didn't change are kept (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
 - **Local Run: unions collide like they do on Roblox.** Studio's current files keep a union's collision in a newer format Local Run didn't read, so it guessed one from the mesh. It now uses the saved pieces, and a union set to Box collides as its box. It also weighs, balances and spins as saved, and `CollisionFidelity` reads what you set in Studio instead of always Default (@chteau)
