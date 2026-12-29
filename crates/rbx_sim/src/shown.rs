@@ -2,9 +2,8 @@
 //! a frame's change log means for a picture that only holds what is in the
 //! game's tree. The editor's viewport and the standalone player share it.
 
-use std::collections::HashSet;
-
 use rbx_dom::{Change, Ref, WeakDom};
+use rustc_hash::FxHashSet as HashSet;
 
 /// What a copy of `dom` needs after `changes`, as `WeakDom::snapshot` has
 /// it, with whatever left the game's tree (parented to nil, or under
@@ -14,7 +13,8 @@ pub fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snapshot> {
         .into_iter()
         .map(|snapshot| {
             let at = snapshot.referent();
-            let hidden = !dom.root_refs().contains(&at) && !dom.in_tree(at);
+            // The roots last: a list to go through, for the few in no tree.
+            let hidden = !dom.in_tree(at) && !dom.root_refs().contains(&at);
             if hidden {
                 rbx_dom::Snapshot::absent(at)
             } else {
@@ -32,7 +32,7 @@ pub fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snapshot> {
 /// script keeping a folder of parts aside left them drawn, and got the
 /// folder back empty.
 pub fn whole_moves(dom: &WeakDom, changes: Vec<Change>) -> Vec<Change> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut out = changes;
     for at in 0..out.len() {
         let Change::Parent { referent, old, .. } = out[at] else {
@@ -86,15 +86,18 @@ pub fn hidden(from: &WeakDom, referent: Ref) -> bool {
 }
 
 /// `changes` without a repeated write to the same property.
-pub fn dedupe(changes: Vec<Change>) -> Vec<Change> {
-    let mut seen: HashSet<(Ref, String)> = HashSet::new();
-    changes
-        .into_iter()
-        .filter(|change| match change {
-            Change::Property { referent, name } => seen.insert((*referent, name.clone())),
+pub fn dedupe(mut changes: Vec<Change>) -> Vec<Change> {
+    let first: Vec<bool> = {
+        let mut seen: HashSet<(Ref, &str)> = HashSet::default();
+        let kept = changes.iter().map(|change| match change {
+            Change::Property { referent, name } => seen.insert((*referent, name.as_str())),
             _ => true,
-        })
-        .collect()
+        });
+        kept.collect()
+    };
+    let mut first = first.into_iter();
+    changes.retain(|_| first.next().unwrap_or(true));
+    changes
 }
 
 #[cfg(test)]
@@ -113,6 +116,32 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(dedupe(dom.take_changes()).len(), 1);
+    }
+
+    #[test]
+    fn what_is_left_of_a_log_keeps_its_order() {
+        let write = |id: u32, name: &str| Change::Property {
+            referent: Ref::new(id),
+            name: name.to_string(),
+        };
+        let added = Change::Added(Ref::new(2));
+        let log = vec![
+            write(1, "CFrame"),
+            added.clone(),
+            write(1, "CFrame"),
+            write(2, "CFrame"),
+            added.clone(),
+            write(1, "Size"),
+            write(2, "CFrame"),
+        ];
+        let left = vec![
+            write(1, "CFrame"),
+            added.clone(),
+            write(2, "CFrame"),
+            added,
+            write(1, "Size"),
+        ];
+        assert_eq!(dedupe(log), left);
     }
 
     #[test]
