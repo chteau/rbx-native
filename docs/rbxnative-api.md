@@ -8,7 +8,7 @@ if rbxnative then
 end
 ```
 
-`rbxnative.CoreGui` is for LocalScripts. `rbxnative.App` can be read from anywhere.
+`rbxnative.CoreGui` is for LocalScripts. `rbxnative.App` can be read from anywhere. `rbxnative.Multiplayer` and `rbxnative.Chat` are in [multiplayer](multiplayer.md).
 
 ## The app
 
@@ -88,7 +88,7 @@ CoreGui:AddMenuItem({
 
 - `AddMenuItem({ Text, Icon, Order, KeepOpen, Callback })` adds a line. The menu closes after a click unless you set `KeepOpen`.
 - `AddPage({ Name, Icon, Order, Build })` adds a whole page. `Build(frame)` fills it with your own UI. Return a function if you need to clean up when the page goes away.
-- `SetPageEnabled(name, on)` hides one of the built-in pages: `Players`, `Settings`, `Emotes` or `Controls`. `Reset` hides the reset entry.
+- `SetPageEnabled(name, on)` hides one of the built-in pages: `Players`, `Account`, `Settings`, `Emotes` or `Controls`. `Reset` hides the reset entry.
 - `OpenMenu(page)`, `CloseMenu()`, `IsMenuOpen()`, and the `MenuOpened` and `MenuClosed` events.
 - `SetLogo(nil)` brings the title back.
 
@@ -130,3 +130,33 @@ CoreGui:Notify({
 ```
 
 `StarterGui:SetCore("SendNotification", ...)` shows up the same way.
+
+## Logins and AI
+
+For games on a server of yours. [Logins and AI text](accounts-and-ai.md) has the whole story and how to set them up.
+
+In a LocalScript:
+
+| | |
+|---|---|
+| `Account:IsAvailable()` | Whether players can log in here |
+| `Account:IsLoggedIn()` | `false` for a guest |
+| `Account:GetProvider()` | `"Google"`, `"Apple"`, `"Discord"` or `nil` |
+| `Account:GetProviders()` | A list, if they linked more than one |
+| `Account:Prompt()` | Shows the Account page |
+| `Account.Changed` | A login was linked, or they logged out |
+| `AI:IsAvailable()` | Whether `TextGenerator` can write for this player |
+| `AI:Report(text)` | Reports an answer. `false` if it isn't one of the last ten |
+
+In a Script:
+
+| | |
+|---|---|
+| `Account:IsAvailable()` | |
+| `Account:IsLoggedIn(player)`, `Account:GetProviders(player)`, `Account:Prompt(player)` | |
+| `Account.Changed` | Gives you the player |
+| `Account.Deleting:Connect(function(userId) end)` | Somebody deleted their account: delete what you saved for them |
+| `AI:IsAvailable()`, `AI:IsAvailable(player)` | Set up at all, and for this player |
+| `AI.Reported` | Gives you the player and the answer's text |
+
+Both are there in every game, so you don't have to check for them. Without a server `IsAvailable` just says `false`.
