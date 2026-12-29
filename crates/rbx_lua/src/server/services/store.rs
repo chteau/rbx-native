@@ -305,6 +305,19 @@ impl Data {
             .collect()
     }
 
+    /// Whether `text` is in a key there is, or in what it holds.
+    pub fn mentions(&self, text: &str) -> bool {
+        let buckets = self.stores.values();
+        let mut keys = buckets.flat_map(|bucket| &bucket.keys);
+        keys.any(|(key, versions)| {
+            let last = versions.last().filter(|version| !version.deleted);
+            last.is_some_and(|last| {
+                let value = last.value.as_deref().unwrap_or_default();
+                key.contains(text) || value.contains(text) || last.users.contains(text)
+            })
+        })
+    }
+
     pub fn owns(&self, user: i64, item: &str) -> bool {
         self.owned
             .get(&user.to_string())
