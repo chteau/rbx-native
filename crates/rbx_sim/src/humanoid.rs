@@ -1064,13 +1064,7 @@ impl Humanoids {
     ) -> Option<crate::physics::Floor> {
         const AIR: u32 = 1792;
         let c = self.characters.get(&id)?;
-        let floor = world.floor_under(
-            c.root,
-            &c.own,
-            c.stand,
-            c.half,
-            c.yaw,
-        );
+        let floor = world.floor_under(c.root, &c.own, c.stand, c.half, c.yaw);
         let material = floor
             .filter(|_| c.state != State::Swimming)
             .map_or(AIR, |f| {

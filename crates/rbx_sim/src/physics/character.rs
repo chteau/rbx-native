@@ -286,8 +286,8 @@ impl World {
             .map(|c| c.collision_groups())
     }
 
-    /// The floor under `root`, up to [`FLOOR_REACH`] past its standing
-    /// height: the mean of a grid of rays (see [`FOOTPRINT`]). What it's made
+    /// The floor under `root`, up to `FLOOR_REACH` past its standing
+    /// height: the mean of a grid of rays (see `FOOTPRINT`). What it's made
     /// of and how it moves are the middlemost ray's.
     pub fn floor_under(
         &self,
@@ -459,15 +459,8 @@ impl World {
                 }
                 None => drive.spin = 0.0,
             }
-            let look = || {
-                self.floor_under(
-                    drive.root,
-                    &drive.own,
-                    drive.stand,
-                    drive.half,
-                    drive.yaw,
-                )
-            };
+            let look =
+                || self.floor_under(drive.root, &drive.own, drive.stand, drive.half, drive.yaw);
             let floor = match drive.mode {
                 DriveMode::Ground if substep == 0 => look(),
                 DriveMode::Ground => drive.floor,
