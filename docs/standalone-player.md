@@ -1,65 +1,46 @@
 # Standalone games
 
-You can turn a place into an app that runs by itself. Whoever plays it needs no Roblox, no Roblox account and no internet. It's early, and it's a command for now. There's no button in the editor yet.
+File > Export > Export as App turns a place into an app that runs by itself. Whoever plays it needs no Roblox, no Roblox account and no internet. How to change the interface from Luau is in [rbxnative-api.md](rbxnative-api.md).
 
-## Make one
+## From a terminal
 
-You need a player built for the system the game is for:
+```
+rbxnative export MyPlace.rbxl --out games --title "My Game" --target windows --universe 123456
+```
+
+It uses the sign-in stored by the editor to find out which assets are yours. `--universe` is the experience the place belongs to, so its group's assets count.
+
+- `--target` is `windows`, `linux`, `macos`, `android` or `ios`.
+- `--check` only tells you what would be left out. `--strict` stops when the place needs something that has nothing in its place. `--report file.json` saves the whole list.
+- `--style classic` picks the other interface.
+- `--replace` puts it over an earlier export.
+- `--offline` looks nothing up. Hand over your files with `--mine 123456=picture.png` or `--mine-dir folder`, named by asset id.
+
+## The players
+
+An app is a player with your game attached. Released versions of the editor download the one for each system the first time you need it, and check it against the signed `SHA256SUMS`. If you build from source, build the player too:
 
 ```
 cargo build --release -p rbx_player
 ```
 
-Then:
-
-```
-rbxplayer export MyPlace.rbxl --out games --title "My Game"
-```
-
-Add `--target windows --player path/to/rbxplayer.exe` to make a Windows game on Linux, and so on for `linux` and `macos`.
-
-- **Linux and Windows:** a folder with one program in it, the game included.
-- **macOS:** a `.app`. It isn't signed, so sign it yourself before you hand it out.
-
-`--check` only tells you what would be left out. `--strict` stops when the place needs something that has nothing in its place. `--report file.json` saves the whole list.
+The editor finds it next to itself. For other systems, put players in a folder and point `RBXNATIVE_PLAYERS` at it: `windows-x64/rbxplayer.exe`, `linux-x64/rbxplayer`, `macos-arm64/rbxplayer`, `android/*.so`, `ios-arm64/rbxplayer`. `.github/release/android-env.sh` prints what cargo needs for Android.
 
 ## Which assets go in
 
-Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox. So the export only packs what you hand it.
+Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox.
 
-- **Ours:** Manrope and JetBrains Mono, both under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
-- **Yours:** files you give with `--mine 123456=picture.png`, or `--mine-dir folder` with files named by their asset id. Only do that for things you made or are allowed to give away. An asset id in your place proves nothing, so ids alone are never packed.
-- **Blocked:** everything else. That's all `rbxasset://` files, Roblox's materials, sky, sounds, animations and fonts, and any asset nobody said was theirs. The report lists each one and what uses it.
+- **Ours:** the sky, materials, character, animations, icons and effects we made, plus Manrope and JetBrains Mono under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
+- **Yours:** made by whoever owns the game, by its group, or by the person who owns the group. Roblox says who made each one.
+- **Blocked:** everything else. That's all of Roblox's own files (`rbxasset://`, its materials, sky, sounds, animations and fonts) and everybody else's uploads. The report lists each one, who made it and what uses it.
 
-A file you hand over for an id we know is Roblox's is refused too. We can't know who really made a file, so that part is on you. Same for what is saved inside the place itself, like terrain and unions: it goes along as it is.
+A file you hand over for an id we know is Roblox's is refused too. What's saved inside the place itself, like terrain and unions, goes along as it is, so that part is on you.
 
-A game that runs only sees the files packed with it. It never opens a Roblox or Studio install, never downloads anything, never calls Roblox, and never reads your keys or your sign-in. The network is off for the whole program, so `HttpService` fails too.
+A game that runs only sees the files packed with it. It never opens a Roblox or Studio install, never downloads anything, never calls Roblox, and never reads your keys or your sign-in.
 
-## What you get instead
+## What doesn't work yet
 
-| Roblox's | In an exported game |
-| --- | --- |
-| Material textures | A plain surface in the part's color |
-| Default sky, sun and moon | A gradient, drawn by code |
-| Default character | Plain blocks with a simple face |
-| Walk, run, jump, climb, swim, sit, tool | Simple swinging arms and legs, made by code |
-| Fonts | Manrope, or JetBrains Mono for code |
-| Default particles, spawn pad, scroll bars | Simple shapes, drawn by code |
-| Default sounds | Silence |
-
-These still need a real free replacement: material textures (terrain too), character sounds, emotes and moods, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
-
-## What works
-
-Scripts, physics, the character, the camera, your own GUI, sounds you packed, keyboard and mouse. F11 is full screen. DataStores are saved on the player's computer.
-
-## What doesn't yet
-
-- Multiplayer. It's one player, on their own.
-- Gamepads. The game understands them, but the window doesn't read them yet.
-- Roblox's own screens: chat, player list, health bar, backpack and the Escape menu. Close the window to leave.
+- Gamepads on a phone. On a computer, plug one in and play, also halfway through.
 - Purchases (always answered "not bought") and teleports.
-- An icon on the file itself. `--icon` sets the window's icon, which macOS doesn't show.
-- Android and iOS. The part that runs and draws the game doesn't know about windows, so a phone app can use it, but nobody wrote that app yet.
-
-Before you sell or share a game: this folder doesn't include the licenses of the Rust libraries in the player yet. The editor's own packages have them in `THIRD-PARTY-LICENSES.html`.
+- Our character sounds are still missing, so walking and jumping are silent.
+- Text can wrap in another spot than on Roblox, our font isn't as wide.

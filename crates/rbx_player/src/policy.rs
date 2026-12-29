@@ -28,18 +28,28 @@ pub use rbx_own::OWN_PREFIX;
 /// from, and its instances are in the place already.
 const NOT_LOADED: &[&str] = &["PackageLink"];
 
-/// Files the person exporting says are theirs to give away, by asset id.
+/// Files that may go along, by asset id, and who made the ones that may not.
 #[derive(Debug, Default)]
 pub struct Claims {
     files: BTreeMap<u64, Vec<u8>>,
+    others: BTreeMap<u64, String>,
 }
 
 impl Claims {
-    /// `bytes` are asset `id`, and the caller has the user's word that they
-    /// own it or may redistribute it. Never call this for an id alone, or
-    /// with something downloaded on the user's behalf.
+    /// `bytes` are asset `id`, and either the caller has the user's word that
+    /// they own it or may redistribute it, or Roblox said its maker is who
+    /// the game belongs to (`rbx_cloud::ExportRights`). Never call this for
+    /// an id alone: that it can be downloaded says nothing.
     pub fn confirm(&mut self, id: u64, bytes: Vec<u8>) {
+        self.others.remove(&id);
         self.files.insert(id, bytes);
+    }
+
+    /// Asset `id` is `maker`'s, who the game doesn't belong to.
+    pub fn made_by(&mut self, id: u64, maker: &str) {
+        if !self.files.contains_key(&id) {
+            self.others.insert(id, maker.to_owned());
+        }
     }
 
     pub fn ids(&self) -> impl Iterator<Item = u64> + '_ {
@@ -62,6 +72,8 @@ pub enum Reason {
     Roblox,
     /// Only Roblox's web services can answer it.
     RobloxWeb,
+    /// Uploaded by somebody the game doesn't belong to.
+    Others,
     /// Somebody's upload, and nobody said whose.
     Unconfirmed,
 }
@@ -71,6 +83,7 @@ impl Reason {
         match self {
             Reason::Roblox => "made by Roblox",
             Reason::RobloxWeb => "only Roblox's servers have it",
+            Reason::Others => "made by somebody else",
             Reason::Unconfirmed => "not confirmed as yours",
         }
     }
@@ -106,6 +119,7 @@ pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
         AssetRef::Thumb(_) => Verdict::Blocked(Reason::RobloxWeb),
         _ if is_roblox(reference) => Verdict::Blocked(Reason::Roblox),
         AssetRef::Id(id) if claims.files.contains_key(id) => Verdict::Yours,
+        AssetRef::Id(id) if claims.others.contains_key(id) => Verdict::Blocked(Reason::Others),
         _ => Verdict::Blocked(Reason::Unconfirmed),
     }
 }
@@ -180,6 +194,10 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         entries.push(Entry {
             name: reference.uri(),
             verdict: judge(&reference, claims),
+            maker: match &reference {
+                AssetRef::Id(id) => claims.others.get(id).cloned(),
+                _ => None,
+            },
             replacement: match &reference {
                 AssetRef::Id(id) => sky.get(id).map(|side| AssetRef::Native((*side).into())),
                 _ => None,
@@ -194,6 +212,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         entries.push(Entry {
             name: format!("the {name} material"),
             verdict: Verdict::Blocked(Reason::Roblox),
+            maker: None,
             replacement: Some(replace::MATERIAL),
             users,
         });

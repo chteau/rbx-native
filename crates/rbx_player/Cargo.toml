@@ -21,7 +21,7 @@ required-features = ["desktop"]
 default = ["desktop"]
 # The window, the sound output and the event loop of Linux, Windows and
 # macOS. A phone host builds the library without it and drives `View` itself.
-desktop = ["dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal"]
+desktop = ["dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal", "dep:evdev", "dep:gilrs"]
 
 [dependencies]
 rbx_dom = { path = "../rbx_dom" }
@@ -56,9 +56,14 @@ futures = { version = "0.3", optional = true }
 # The same two outputs the editor plays through.
 [target.'cfg(target_os = "linux")'.dependencies]
 pulseaudio = { version = "0.3", optional = true }
+# Gamepads from the kernel: `gilrs` would need libudev to build and to run.
+evdev = { version = "0.13", optional = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = { version = "0.15", optional = true }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+gilrs = { version = "0.11", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Android's own activity, no Java of ours in the app.

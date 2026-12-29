@@ -666,7 +666,8 @@ impl Session {
                     Action::Input(input) => sim.input(input),
                     Action::Viewport(size) => sim.set_viewport(size),
                     Action::SafeInsets(insets) => sim.set_safe_insets(insets),
-                    Action::MenuOpen(open) => sim.set_menu_open(open),
+                    // Ours tells the game itself.
+                    Action::MenuOpen(open) if !sim.has_own() => sim.set_menu_open(open),
                     Action::Chat(text) => sim.chat_say(&text),
                     Action::Reset => sim.reset_character(),
                     Action::Command(source) => sim.run_command(&source),

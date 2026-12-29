@@ -7,6 +7,7 @@ use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
+use crate::game_settings::Interface;
 use crate::key_store;
 use crate::launcher::old_key::{self, OldKey};
 use crate::launcher::ui;
@@ -522,6 +523,22 @@ impl SettingsWindow {
             })
             .collect(),
         );
+        let interface = crate::game_settings::get().interface;
+        let interface_picker = segmented(
+            "play-interface",
+            26.,
+            [
+                (Interface::Roblox, t!("settingswindow3-interface-roblox")),
+                (Interface::RbxNative, "RbxNative"),
+                (Interface::Classic, t!("settingswindow3-interface-classic")),
+            ]
+            .into_iter()
+            .map(|(each, label)| {
+                let pick = self.shell_fn(move |shell, cx| shell.set_play_interface(each, cx));
+                (label, interface == each, pick)
+            })
+            .collect(),
+        );
         let own_window = self.shell.read(cx).play.own_window;
         let updates = self.updates_section(cx);
         vec![
@@ -586,6 +603,11 @@ impl SettingsWindow {
                         .describe(t!("settingswindow3-play-client-describe"))
                         .changed(client != PlayClient::Automatic, |shell, cx| {
                             shell.set_play_client(PlayClient::Automatic, cx)
+                        }),
+                    Row::new(t!("settingswindow3-interface"), interface_picker)
+                        .describe(t!("settingswindow3-interface-describe"))
+                        .changed(interface != Interface::Roblox, |shell, cx| {
+                            shell.set_play_interface(Interface::Roblox, cx)
                         }),
                     Row::new(
                         t!("settingswindow3-play-own-window"),

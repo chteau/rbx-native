@@ -756,6 +756,8 @@ impl Simulation {
             core.hotbar = None;
             core.players = None;
             core.emotes = None;
+            core.own = true;
+            core.asked = self.take_own_requests();
         }
         core
     }
@@ -769,6 +771,11 @@ impl Simulation {
         let entry = if client { "Client" } else { "Server" };
         let changes = self.vm.start_own(crate::own::SOURCES, entry, &own.setup());
         self.apply(changes);
+    }
+
+    /// Whether our interface is over this client's game.
+    pub(crate) fn has_own(&self) -> bool {
+        self.own.is_some()
     }
 
     /// What the player asked of the host through our interface since the

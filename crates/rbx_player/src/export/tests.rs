@@ -29,6 +29,7 @@ struct Setup {
     dir: tempfile::TempDir,
     place: Vec<u8>,
     claims: Claims,
+    replace: bool,
 }
 
 impl Setup {
@@ -37,6 +38,7 @@ impl Setup {
             dir: tempfile::tempdir().unwrap(),
             place: place(),
             claims: Claims::default(),
+            replace: false,
         }
     }
 
@@ -44,6 +46,8 @@ impl Setup {
         let player = self.dir.path().join("player");
         std::fs::write(&player, program).unwrap();
         export(&Request {
+            style: Default::default(),
+            replace: self.replace,
             place: &self.place,
             player: &player,
             target,
@@ -123,6 +127,26 @@ fn a_wrong_or_used_player_is_refused() {
     assert!(matches!(again, Err(ExportError::Taken(_))));
     let twice = setup.export(b"\x7fELF program", Target::Linux);
     assert!(matches!(twice, Err(ExportError::Exists(_))));
+}
+
+#[test]
+fn an_export_replaces_an_earlier_one_and_nothing_else() {
+    let mut setup = Setup::new();
+    let (app, _) = setup.export(b"\x7fELF one", Target::Linux).unwrap();
+    let mine = app.with_file_name("notes.txt");
+    std::fs::write(&mine, b"keep me").unwrap();
+    setup.replace = true;
+    let (again, _) = setup.export(b"\x7fELF two", Target::Linux).unwrap();
+    assert_eq!(again, app);
+    assert!(std::fs::read(&app).unwrap().starts_with(b"\x7fELF two"));
+    assert_eq!(std::fs::read(&mine).unwrap(), b"keep me");
+
+    // A folder of the same name that isn't an export is never touched.
+    let folder = app.parent().unwrap();
+    std::fs::remove_dir_all(folder.join("licenses")).unwrap();
+    let refused = setup.export(b"\x7fELF three", Target::Linux);
+    assert!(matches!(refused, Err(ExportError::Exists(_))));
+    assert!(std::fs::read(&app).unwrap().starts_with(b"\x7fELF two"));
 }
 
 #[test]

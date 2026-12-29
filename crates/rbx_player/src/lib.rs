@@ -14,11 +14,14 @@
 #[cfg(all(target_os = "android", feature = "desktop"))]
 mod android;
 pub mod bundle;
+pub mod command;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod export;
 pub mod game;
 mod kept;
+#[cfg(all(feature = "desktop", not(any(target_os = "android", target_os = "ios"))))]
+mod pads;
 pub mod policy;
 pub mod report;
 pub mod store;

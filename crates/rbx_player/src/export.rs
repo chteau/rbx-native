@@ -17,12 +17,15 @@ use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
 use crate::report::Report;
 use rbx_own as replace;
+use rbx_sim::own::Style;
 
 /// The bundle's file name when it isn't inside the player.
 pub const SIDECAR: &str = "game.rbxgame";
 const LICENCE: &str = include_str!("../../../LICENSE");
 /// What the libraries' notices are called, beside a player and in an export.
 pub const LIBRARIES: &str = "THIRD-PARTY-LICENSES.html";
+/// Our own licence there, which also marks a folder as an export.
+const OWN_LICENCE: &str = "RbxNative-LICENSE.txt";
 /// An icon past this is a mistake, and slows every start.
 const MAX_ICON_SIDE: u32 = 1024;
 
@@ -58,7 +61,8 @@ impl Target {
         })
     }
 
-    fn name(self) -> &'static str {
+    /// The system as people call it, the same in every language.
+    pub fn name(self) -> &'static str {
         match self {
             Target::Linux => "Linux",
             Target::Windows => "Windows",
@@ -130,6 +134,10 @@ pub struct Request<'a> {
     pub id: Option<&'a str>,
     /// The file with the key Android apps are signed with, made if needed.
     pub key: &'a Path,
+    /// The style the game's interface opens in.
+    pub style: Style,
+    /// Whether an earlier export of the same name makes way for this one.
+    pub replace: bool,
     /// The assets the user handed over as theirs.
     pub claims: &'a Claims,
 }
@@ -146,7 +154,8 @@ fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> 
 }
 
 /// Writes the app and says where it is. What was left out of it is in the
-/// report; nothing already in the folder is overwritten.
+/// report. Nothing already in the folder is overwritten, except an earlier
+/// export when [`Request::replace`] says so.
 pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let sorted = sorted(request.place, request.claims)?;
     if !request.icon.is_empty() {
@@ -158,6 +167,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         title: title.clone(),
         icon: request.icon.to_vec(),
         sky: sorted.sky.clone(),
+        style: request.style,
     };
     let game = bundle::write(&meta, request.place, &sorted.packed)?;
 
@@ -178,10 +188,10 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         Target::MacOs => app.as_path(),
         _ => app.parent().unwrap_or(request.out),
     };
-    if folder.exists() {
+    if folder.exists() && !request.replace {
         return Err(ExportError::Exists(folder.to_owned()));
     }
-    let mut texts = vec![("RbxNative-LICENSE.txt", LICENCE)];
+    let mut texts = vec![(OWN_LICENCE, LICENCE)];
     texts.extend(replace::FONT_LICENCES);
     let libraries = libraries(request.player);
     texts.extend(libraries.as_deref().map(|text| (LIBRARIES, text)));
@@ -190,6 +200,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         file: &name,
         id: &id,
     };
+    clear_earlier(folder, &app)?;
     let licences = match request.target {
         Target::Android => {
             let key = apk::Key::open(request.key).map_err(ExportError::App)?;
@@ -235,6 +246,37 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         apple::seal(&app);
     }
     Ok((app, sorted.report))
+}
+
+/// Takes away what an earlier export wrote to `folder`: the app and its
+/// licences, nothing else that may be there. A folder no export made is left
+/// alone and stops this one.
+fn clear_earlier(folder: &Path, app: &Path) -> Result<(), ExportError> {
+    if !folder.exists() {
+        return Ok(());
+    }
+    // On macOS the app is the folder.
+    let whole = folder == app;
+    let licences = match whole {
+        true => folder.join("Contents/Resources/licenses"),
+        false => folder.join("licenses"),
+    };
+    if !licences.join(OWN_LICENCE).is_file() {
+        return Err(ExportError::Exists(folder.to_owned()));
+    }
+    let clear = || match whole {
+        true => std::fs::remove_dir_all(folder),
+        false => {
+            if app.exists() {
+                std::fs::remove_file(app)?;
+            }
+            std::fs::remove_dir_all(&licences)
+        }
+    };
+    clear().map_err(|source| ExportError::Write {
+        path: folder.to_owned(),
+        source,
+    })
 }
 
 /// The notices of the libraries compiled into a player, which come with the

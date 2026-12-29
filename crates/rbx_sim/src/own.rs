@@ -38,6 +38,21 @@ pub enum Style {
     RbxNative,
 }
 
+impl Style {
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Classic => "Classic",
+            Style::RbxNative => "RbxNative",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Style> {
+        [Style::Classic, Style::RbxNative]
+            .into_iter()
+            .find(|style| style.name().eq_ignore_ascii_case(name))
+    }
+}
+
 /// What the host says of itself and of the game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Own {
@@ -64,10 +79,7 @@ impl Own {
             "exported": self.exported,
             "touch": self.touch,
             "windowed": self.windowed,
-            "style": match self.style {
-                Style::Classic => "Classic",
-                Style::RbxNative => "RbxNative",
-            },
+            "style": self.style.name(),
             "kept": self.kept,
         })
     }

@@ -1,0 +1,132 @@
+# The rbxnative API
+
+Scripts get a global called `rbxnative` when the game runs on our own runtime: in an exported app, and in Local Run once you pick our interface for it (Settings › Files & recovery › Play › Local Run interface). It isn't there on Roblox, so check for it first and the same place keeps working on both:
+
+```lua
+if rbxnative then
+	rbxnative.CoreGui:SetTitle("Tower of Doom")
+end
+```
+
+`rbxnative.CoreGui` is for LocalScripts. `rbxnative.App` can be read from anywhere.
+
+## The app
+
+| | |
+|---|---|
+| `rbxnative.version` | The version of RbxNative the game runs on |
+| `App.Platform` | `"Windows"`, `"macOS"`, `"Linux"`, `"Android"` or `"iOS"` |
+| `App.Exported` | `true` in an app, `false` in the editor |
+| `App.Title` | The game's name |
+| `App:Quit()` | Closes the game. DataStores and `BindToClose` get their time first |
+| `App:SetFullscreen(on)` | Does nothing on a phone, it's always full screen there |
+| `App:IsFullscreen()` | |
+
+The last three are for LocalScripts.
+
+## Two styles
+
+The interface comes in two styles. `RbxNative` is our own look. `Classic` is laid out the way Roblox players know it. You pick one when you export, and a script can switch it while the game runs:
+
+```lua
+rbxnative.CoreGui:SetStyle("Classic")
+print(rbxnative.CoreGui:GetStyle())
+```
+
+## Your colors
+
+`SetTheme` takes the values you want to change and leaves the rest alone. Everything on screen repaints at once. `false` puts one back to its default.
+
+```lua
+rbxnative.CoreGui:SetTheme({
+	Accent = Color3.fromRGB(255, 170, 60),
+	CornerRadius = 4,
+	Font = Enum.Font.FredokaOne,
+})
+```
+
+| Value | What it colors |
+|---|---|
+| `Accent`, `AccentText` | Buttons, switches, what's selected, and the text on it |
+| `Background` | Behind the menu |
+| `Surface`, `Raised` | Panels, and what sits on them |
+| `Line` | Thin borders |
+| `Text`, `Muted` | Normal text, and quieter text |
+| `Danger`, `Good` | Low health and leaving, healing and success |
+| `CornerRadius` | In pixels, for a whole panel. Smaller things take a share of it |
+| `SurfaceTransparency` | 0 to 1 |
+| `Font`, `MonoFont` | A `Font`, an `Enum.Font` or a font file |
+
+`GetTheme()` gives you all of them. In an app, a font you didn't pack falls back to Manrope.
+
+## Turning parts off
+
+```lua
+rbxnative.CoreGui:SetEnabled("Health", false)
+```
+
+The parts are `Menu`, `TopBar`, `Hotbar`, `Health`, `PlayerList` and `Notices`. `IsEnabled(name)` tells you if one is on. `StarterGui:SetCoreGuiEnabled` works too, like on Roblox.
+
+`GetInstance(name)` hands you the part's own instance, so you can move it, restyle it or put things in it. Changing the style builds new ones, so ask again after `SetStyle`.
+
+## The menu
+
+```lua
+local CoreGui = rbxnative.CoreGui
+
+CoreGui:SetTitle("Tower of Doom")
+CoreGui:SetLogo("rbxassetid://123456")
+
+CoreGui:AddMenuItem({
+	Text = "Back to the lobby",
+	Icon = "back",
+	Callback = function()
+		CoreGui:CloseMenu()
+	end,
+})
+```
+
+- `AddMenuItem({ Text, Icon, Order, KeepOpen, Callback })` adds a line. The menu closes after a click unless you set `KeepOpen`.
+- `AddPage({ Name, Icon, Order, Build })` adds a whole page. `Build(frame)` fills it with your own UI. Return a function if you need to clean up when the page goes away.
+- `SetPageEnabled(name, on)` hides one of the built-in pages: `Players`, `Settings`, `Emotes` or `Controls`. `Reset` hides the reset entry.
+- `OpenMenu(page)`, `CloseMenu()`, `IsMenuOpen()`, and the `MenuOpened` and `MenuClosed` events.
+- `SetLogo(nil)` brings the title back.
+
+Everything you add comes back with a `:Remove()`.
+
+An `Icon` is an image, or the name of one of ours: `menu`, `play`, `gear`, `people`, `reset`, `leave`, `emote`, `keys`, `heart`, `close`, `back`, `check`, `bell`, `sound`, `screen`, `camera`, `star`, `shard`.
+
+## Your own settings
+
+They show up on the Settings page next to ours. Give one an `Id` and the player's choice is remembered between runs. Your callback hears the saved value right away.
+
+```lua
+CoreGui:AddSetting({
+	Kind = "Slider",
+	Id = "shake",
+	Text = "Camera shake",
+	Hint = "Turn it down if it makes you dizzy",
+	Min = 0, Max = 1, Step = 0.1, Default = 1,
+	Callback = function(value)
+		workspace:SetAttribute("Shake", value)
+	end,
+})
+```
+
+`Kind` is `Toggle` (the default), `Slider`, `Choice` (with `Options = { "Low", "High" }`) or `Button`. What you get back has `:Get()`, `:Set(value)` and `:Remove()`.
+
+## Notices
+
+```lua
+CoreGui:Notify({
+	Title = "Boss incoming",
+	Text = "Get to the bridge",
+	Icon = "bell",
+	Duration = 6,
+	Buttons = {
+		{ Text = "Take me there", Callback = goToBridge },
+	},
+})
+```
+
+`StarterGui:SetCore("SendNotification", ...)` shows up the same way.

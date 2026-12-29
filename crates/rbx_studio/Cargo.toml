@@ -50,6 +50,8 @@ rbx_cloud = { path = "../rbx_cloud" }
 # Each material's default physical properties (Mass, CurrentPhysicalProperties).
 rbx_materials = { path = "../rbx_materials" }
 rbx_sim = { path = "../rbx_sim" }
+# Making an app of a place. Without its window: the editor never plays one.
+rbx_player = { path = "../rbx_player", default-features = false }
 # Play/Test without Studio: probe, channel, tunnel, launcher, embedding.
 rbx_play = { path = "../rbx_play" }
 # The Security Audit dock runs the whole-place remote/script audit.
@@ -253,6 +255,7 @@ zip = { version = "8", default-features = false, features = ["deflate"] }
 flate2 = "1"
 
 [dev-dependencies]
+tempfile = "3"
 rbx_autorig = { path = "../rbx_autorig", features = ["test-humanoid"] }
 # GPUI's headless test window/entity harness (`#[gpui_kit::test]`,
 # `TestAppContext`), for the dock registration regression test in

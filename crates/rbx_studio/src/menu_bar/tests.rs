@@ -2,7 +2,7 @@ use gpui_kit::{Action, OwnedMenuItem};
 
 use super::menus::{menus_with, Betas};
 use super::{
-    menus, MenuAbout, MenuClosePlace, MenuExportFbx, MenuExportGltf, MenuInsertTemplate,
+    menus, MenuAbout, MenuClosePlace, MenuExportApp, MenuExportFbx, MenuExportGltf, MenuInsertTemplate,
     MenuLinkRobloxPlace, MenuMergePlace, MenuOpenAutoSaves, MenuOpenLogs, MenuPlaceholder,
     MenuPublishAsNew, MenuPublishToRoblox, MenuSave, MenuSaveToFile, MenuSaveToRoblox,
     MenuVersionHistory,
@@ -191,6 +191,7 @@ fn file_saves_and_publishes_to_roblox_as_two_live_commands() {
     // live, and neither one Ctrl+S's own Save. Export is its own submenu.
     assert!(runs(&file, "Save to File", &MenuSave));
     assert!(runs(&file, "Save to File As\u{2026}", &MenuSaveToFile));
+    assert!(runs(&file, "Export as App\u{2026}", &MenuExportApp));
     assert!(runs(&file, "Export as glTF\u{2026}", &MenuExportGltf));
     assert!(runs(&file, "Export as FBX\u{2026}", &MenuExportFbx));
 }

@@ -81,6 +81,9 @@ jobs:
           cargo about generate --config .github/release/about.toml \
             --manifest-path crates/rbx_studio/Cargo.toml \
             -o THIRD-PARTY-LICENSES.html .github/release/about.hbs
+          cargo about generate --config .github/release/about.toml \
+            --manifest-path crates/rbx_player/Cargo.toml \
+            -o PLAYER-LICENSES.html .github/release/about.hbs
 
       - uses: actions/upload-artifact@v4
         with:
@@ -88,6 +91,7 @@ jobs:
           path: |
             release-notes.md
             THIRD-PARTY-LICENSES.html
+            PLAYER-LICENSES.html
           if-no-files-found: error
 
   build:
@@ -154,9 +158,97 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # What Export as App makes games with, one package per system.
+  player:
+    name: Player (${{ matrix.system }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # A system whose player doesn't build is left out of the release: the
+      # editor says it has none for it.
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows-x64
+            runner: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - system: macos-arm64
+            runner: macos-latest
+            targets: aarch64-apple-darwin
+          - system: linux-x64
+            runner: ubuntu-22.04
+            targets: x86_64-unknown-linux-gnu
+          - system: android
+            runner: ubuntu-latest
+            targets: aarch64-linux-android x86_64-linux-android
+          - system: ios-arm64
+            runner: macos-latest
+            targets: aarch64-apple-ios
+    continue-on-error: true
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SYSTEM: ${{ matrix.system }}
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Add the targets
+        shell: bash
+        run: rustup target add $TARGETS
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: player-${{ matrix.system }}
+
+      - name: cargo fetch
+        shell: bash
+        run: cargo fetch --locked
+
+      - name: Android toolchain
+        if: matrix.system == 'android'
+        run: |
+          for target in $TARGETS; do
+            .github/release/android-env.sh "$ANDROID_NDK_LATEST_HOME" "$target" >> "$GITHUB_ENV"
+          done
+
+      - name: cargo build --release
+        shell: bash
+        run: |
+          part=(--bin rbxplayer)
+          [ "$SYSTEM" != android ] || part=(--lib)
+          for target in $TARGETS; do
+            cargo build --release --locked -p rbx_player "${part[@]}" --target "$target"
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared
+
+      - name: Package
+        shell: bash
+        run: |
+          files=()
+          for target in $TARGETS; do
+            built="target/$target/release"
+            case "$SYSTEM" in
+              windows-*) files+=("$built/rbxplayer.exe") ;;
+              android) files+=("$built/librbx_player.so=librbx_player-${target%%-*}.so") ;;
+              *) files+=("$built/rbxplayer") ;;
+            esac
+          done
+          .github/release/player.sh "$VERSION" "$SYSTEM" dist "${files[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-player-${{ matrix.system }}
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Sign and publish
-    needs: [prepare, build]
+    needs: [prepare, build, player]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -131,6 +131,7 @@ mod accent;
 mod activity;
 mod align;
 mod anim_editor;
+mod app_export;
 mod argon_client;
 mod audio;
 mod auto_level;
@@ -301,6 +302,10 @@ fn main() {
             &arguments,
             rbx_loren::cli::Overrides::default(),
         ));
+    }
+    // `rbxstudio export <place>`: a place as an app of its own, no window.
+    if std::env::args().nth(1).as_deref() == Some("export") {
+        std::process::exit(app_export::main(std::env::args().skip(2)));
     }
     // The update-planning helper the OS runs every minute: no window.
     if std::env::args().nth(1).as_deref() == Some(update_planning::helper::TICK_FLAG) {

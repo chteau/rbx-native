@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use rbx_player::bundle::{self, Bundle};
-use rbx_player::export::{self, Request, Target, SIDECAR};
-use rbx_player::policy::Claims;
+use rbx_player::command::{self, Host, OPTIONS};
+use rbx_player::export::SIDECAR;
 
 const USAGE: &str = "\
 Plays an exported game, or exports a place as one.
@@ -16,27 +16,7 @@ Plays an exported game, or exports a place as one.
   rbxplayer export <place> --out <folder> [options]
       Makes an app of a .rbxl or .rbxlx file.
 
-      --target <linux|windows|macos|android|ios>
-                                       what it runs on (default: this system)
-      --player <file>                  a player built for that system
-                                       (default: this program). For Android the
-                                       library, or a folder of them
-      --title <text>                   the window's title (default: the file's name)
-      --icon <png>                     the window's icon
-      --id <com.you.game>              what the system knows the app by; keep it
-                                       the same for updates
-      --key <file>                     the key Android apps are signed with, made
-                                       if missing. Keep it: phones refuse an
-                                       update signed with another one
-      --mine <id>=<file>               the file of asset <id>. Give it only for
-                                       what you made or may give away: it goes
-                                       in the game on your word
-      --mine-dir <folder>              the same for a folder of files named by
-                                       their asset id (123456.png)
-      --report <file>                  what is in and what isn't, as JSON
-      --check                          only say it, write no app
-      --strict                         fail if the place needs something that is
-                                       left out with nothing in its place";
+";
 
 fn main() -> ExitCode {
     match run() {
@@ -56,14 +36,25 @@ fn run() -> Result<(), String> {
     }
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
-        Some("--game") => play(Path::new(&args.next().ok_or(USAGE)?)),
-        Some("export") => export(Options::parse(args)?, &program),
+        Some("--game") => play(Path::new(&args.next().ok_or_else(usage)?)),
+        Some("export") => {
+            let host = Host {
+                player: Some(program),
+                keys: rbx_player::desktop::games_folder(),
+                owned: None,
+            };
+            command::run(args, host)
+        }
         Some("--help" | "-h") => {
-            println!("{USAGE}");
+            println!("{USAGE}{OPTIONS}");
             Ok(())
         }
-        _ => Err(USAGE.to_owned()),
+        _ => Err(usage()),
     }
+}
+
+fn usage() -> String {
+    format!("{USAGE}{OPTIONS}")
 }
 
 fn play(game: &Path) -> Result<(), String> {
@@ -86,160 +77,3 @@ fn carried(program: &Path) -> Option<PathBuf> {
     .find(|file| file.is_file())
 }
 
-#[derive(Default)]
-struct Options {
-    place: PathBuf,
-    out: Option<PathBuf>,
-    target: Option<Target>,
-    player: Option<PathBuf>,
-    title: Option<String>,
-    icon: Option<PathBuf>,
-    id: Option<String>,
-    key: Option<PathBuf>,
-    mine: Vec<(u64, PathBuf)>,
-    report: Option<PathBuf>,
-    check: bool,
-    strict: bool,
-}
-
-impl Options {
-    fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
-        let mut options = Options::default();
-        while let Some(arg) = args.next() {
-            let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
-            match arg.as_str() {
-                "--out" => options.out = Some(value()?.into()),
-                "--target" => {
-                    let name = value()?;
-                    let target = Target::parse(&name);
-                    options.target = Some(target.ok_or(format!("no such target: {name}"))?);
-                }
-                "--player" => options.player = Some(value()?.into()),
-                "--title" => options.title = Some(value()?),
-                "--id" => options.id = Some(value()?),
-                "--key" => options.key = Some(value()?.into()),
-                "--icon" => options.icon = Some(value()?.into()),
-                "--mine" => {
-                    let given = value()?;
-                    let (id, file) = given
-                        .split_once('=')
-                        .and_then(|(id, file)| Some((id.trim().parse().ok()?, file)))
-                        .ok_or("--mine takes <id>=<file>")?;
-                    options.mine.push((id, file.into()));
-                }
-                "--mine-dir" => options.mine.extend(files_by_id(Path::new(&value()?))?),
-                "--report" => options.report = Some(value()?.into()),
-                "--check" => options.check = true,
-                "--strict" => options.strict = true,
-                flag if flag.starts_with("--") => return Err(format!("no such option: {flag}")),
-                place if options.place.as_os_str().is_empty() => options.place = place.into(),
-                extra => return Err(format!("one place at a time: {extra}")),
-            }
-        }
-        if options.place.as_os_str().is_empty() {
-            return Err(USAGE.to_owned());
-        }
-        Ok(options)
-    }
-}
-
-/// The files in `folder` whose name is an asset id.
-fn files_by_id(folder: &Path) -> Result<Vec<(u64, PathBuf)>, String> {
-    let files = std::fs::read_dir(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
-    let mut found: Vec<(u64, PathBuf)> = files
-        .flatten()
-        .map(|file| file.path())
-        .filter_map(|path| Some((path.file_stem()?.to_str()?.parse().ok()?, path)))
-        .collect();
-    found.sort();
-    Ok(found)
-}
-
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))
-}
-
-fn export(options: Options, program: &Path) -> Result<(), String> {
-    let place = read(&options.place)?;
-    let mut claims = Claims::default();
-    for (id, file) in &options.mine {
-        claims.confirm(*id, read(file)?);
-    }
-    let checked = export::check(&place, &claims).map_err(|err| err.to_string())?;
-    print!("{checked}");
-    if let Some(path) = &options.report {
-        std::fs::write(path, format!("{:#}\n", checked.to_json()))
-            .map_err(|err| format!("{}: {err}", path.display()))?;
-    }
-    let gaps = checked.gaps().count();
-    if options.strict && gaps > 0 {
-        return Err(format!(
-            "\n{gaps} assets the place needs are left out with nothing in their place."
-        ));
-    }
-    if options.check {
-        return Ok(());
-    }
-    let title = options.title.unwrap_or_else(|| {
-        let name = options.place.file_stem().unwrap_or_default();
-        name.to_string_lossy().into_owned()
-    });
-    let icon = options.icon.as_deref().map(read).transpose()?;
-    let key = match options.key {
-        Some(key) => key,
-        None => rbx_player::desktop::games_folder()
-            .ok_or("say where the signing key goes with --key <file>")?
-            .join("android-signing-key.pem"),
-    };
-    let target = options.target.unwrap_or_else(Target::here);
-    let (app, _) = export::export(&Request {
-        place: &place,
-        player: options.player.as_deref().unwrap_or(program),
-        target,
-        id: options.id.as_deref(),
-        key: &key,
-        out: options
-            .out
-            .as_deref()
-            .ok_or("say where with --out <folder>")?,
-        title: &title,
-        icon: icon.as_deref().unwrap_or_default(),
-        claims: &claims,
-    })
-    .map_err(|err| err.to_string())?;
-    println!("\nWrote {}", app.display());
-    if target == Target::Android {
-        println!("Signed with {}. Keep that file.", key.display());
-    }
-    if target == Target::Ios {
-        println!("It isn't signed. A phone takes it once you sign it with your Apple account.");
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(args: &[&str]) -> Result<Options, String> {
-        Options::parse(args.iter().map(|arg| (*arg).to_owned()))
-    }
-
-    #[test]
-    fn a_file_is_claimed_by_id_and_path_together() {
-        let options = parse(&["p.rbxl", "--mine", "12=a=b.png", "--out", "o"]).unwrap();
-        assert_eq!(options.mine, [(12, PathBuf::from("a=b.png"))]);
-        assert_eq!(options.place, Path::new("p.rbxl"));
-        assert!(parse(&["p.rbxl", "--mine", "12"]).is_err());
-        assert!(parse(&["p.rbxl", "--mine", "x=a.png"]).is_err());
-    }
-
-    #[test]
-    fn mistakes_are_named() {
-        assert!(parse(&[]).is_err());
-        assert!(parse(&["p.rbxl", "--out"]).is_err());
-        assert!(parse(&["p.rbxl", "--nope"]).is_err());
-        assert!(parse(&["p.rbxl", "--target", "amiga"]).is_err());
-        assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
-    }
-}

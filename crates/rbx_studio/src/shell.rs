@@ -5,6 +5,7 @@
 
 mod align;
 mod animation;
+mod app_window;
 mod argon_diff_window;
 mod argon_sync;
 mod asset_manager;
@@ -374,6 +375,8 @@ pub(crate) struct Shell {
     ugc_validator: Option<WindowHandle<gpui_kit::component::Root>>,
     ugc_face: Option<WindowHandle<gpui_kit::component::Root>>,
     ugc_upload: Option<WindowHandle<gpui_kit::component::Root>>,
+    /// Export as App, while open, see `app_window`.
+    app_export: Option<WindowHandle<gpui_kit::component::Root>>,
     /// The Accessory Fitting Tool, while open, see `ugc::fitting`.
     ugc_fitting: Option<WindowHandle<gpui_kit::component::Root>>,
     /// Undo and redo steps installed so far, for windows that keep instances
@@ -1154,6 +1157,7 @@ impl Shell {
             ugc_validator: None,
             ugc_face: None,
             ugc_upload: None,
+            app_export: None,
             ugc_fitting: None,
             history_installs: 0,
             theme_install: settings_window::ThemeInstall::Idle,
@@ -1511,6 +1515,11 @@ impl Shell {
                 _ if spec == "upload" => shell.open_ugc_upload(None, None, cx),
                 _ => shell.open_ugc_validator(None, kind, cx),
             }
+        }
+
+        // `RBX_STUDIO_APP_EXPORT=1` opens Export as App, for a screenshot.
+        if std::env::var_os("RBX_STUDIO_APP_EXPORT").is_some() {
+            shell.open_app_export(cx);
         }
 
         // `RBX_STUDIO_FACE=1` opens Face Preview on the selection, for a

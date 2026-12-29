@@ -1166,6 +1166,7 @@ impl Shell {
             carried = arriving.carried;
         }
         let user_settings = crate::game_settings::get().user_settings();
+        let own = self.own_interface();
         let playing = player.is_some();
         let here = self.play.live.local.here.take();
         let spawn_here = here.filter(|_| playing && windows.is_none());
@@ -1186,6 +1187,9 @@ impl Shell {
         let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         let (worker, started) = Worker::spawn(move || {
             let mut session = rbx_sim::Session::new(place)?;
+            if let Some(own) = own {
+                session.set_own(own);
+            }
             // Every run is recorded, for Replay and Save recording.
             session.record_place(seed, held);
             session.warm_storages();
@@ -1657,6 +1661,20 @@ impl Shell {
     /// camera and control scripts pick it up); the run's sound takes the
     /// volume and device; the MicroProfiler row opens or shuts its dock.
     /// The view's own (quality, frame cap, fullscreen) apply as it draws.
+    /// The interface of an exported app, when the next run has that one.
+    fn own_interface(&self) -> Option<rbx_sim::own::Own> {
+        let style = crate::game_settings::get().interface.style()?;
+        let title = self.path.file_stem().unwrap_or_default();
+        Some(rbx_sim::own::Own {
+            title: title.to_string_lossy().into_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            platform: rbx_player::export::Target::here().name().to_owned(),
+            style,
+            kept: crate::game_settings::kept(),
+            ..Default::default()
+        })
+    }
+
     pub(super) fn local_run_settings(
         &mut self,
         settings: crate::game_settings::GameSettings,

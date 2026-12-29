@@ -97,3 +97,7 @@ settingswindow3-play-client-describe = What Play sets sail with. Let the wind ch
 settingswindow3-play-own-window = Keep Roblox in its own window
 settingswindow3-play-own-window-describe = Fer Real Roblox: the game sails alongside the editor instead o’ inside the 3D view. The MCP’s mouse an’ keyboard tools can’t reach it out there.
 settingswindow3-play-own-window-describe-mac = Fer Real Roblox: the game stays in a window instead o’ takin’ the whole screen.
+settingswindow3-interface = Local Run riggin’
+settingswindow3-interface-roblox = Like Roblox’s (default)
+settingswindow3-interface-classic = Classic
+settingswindow3-interface-describe = The menu, hotbar, health an’ crew list over a Local Run. RbxNative an’ Classic be the two a shipped app can fly, an’ they hand yer scripts the rbxnative API. Takes hold on the next voyage.

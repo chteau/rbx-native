@@ -40,6 +40,8 @@ pub struct Entry {
     /// The reference as the place writes it, or a built-in's name.
     pub name: String,
     pub verdict: Verdict,
+    /// Who made it, when that is why it stays out.
+    pub maker: Option<String>,
     /// What a player shows or plays instead of a blocked one, if anything.
     pub replacement: Option<&'static str>,
     pub users: Users,
@@ -68,6 +70,16 @@ impl Report {
             .filter(|e| e.replacement.is_none() && e.users.from_place)
     }
 
+    /// The uploads nobody has said anything about yet.
+    pub fn unconfirmed(&self) -> impl Iterator<Item = u64> + '_ {
+        self.blocked()
+            .filter(|e| e.verdict == Verdict::Blocked(Reason::Unconfirmed))
+            .filter_map(|e| match rbx_assets::AssetRef::parse(&e.name) {
+                Ok(rbx_assets::AssetRef::Id(id)) => Some(id),
+                _ => None,
+            })
+    }
+
     pub fn to_json(&self) -> Value {
         let entries: Vec<Value> = self
             .entries
@@ -82,6 +94,7 @@ impl Report {
                     "asset": e.name,
                     "status": status,
                     "why": why,
+                    "maker": e.maker,
                     "replacement": e.replacement,
                     "users": e.users.first,
                     "user_count": e.users.total,
@@ -100,7 +113,12 @@ impl fmt::Display for Report {
             .filter(|e| e.verdict == Verdict::Yours)
             .count();
         writeln!(f, "{packed} of your assets are in the game.")?;
-        for reason in [Reason::Unconfirmed, Reason::Roblox, Reason::RobloxWeb] {
+        for reason in [
+            Reason::Others,
+            Reason::Unconfirmed,
+            Reason::Roblox,
+            Reason::RobloxWeb,
+        ] {
             let mut listed = self
                 .blocked()
                 .filter(|e| e.verdict == Verdict::Blocked(reason))
@@ -109,12 +127,11 @@ impl fmt::Display for Report {
                 writeln!(f, "\nLeft out, {}:", reason.text())?;
             }
             for entry in listed {
-                writeln!(
-                    f,
-                    "  {} -> {}",
-                    entry.name,
-                    entry.replacement.unwrap_or("nothing")
-                )?;
+                write!(f, "  {}", entry.name)?;
+                if let Some(maker) = &entry.maker {
+                    write!(f, " by {maker}")?;
+                }
+                writeln!(f, " -> {}", entry.replacement.unwrap_or("nothing"))?;
                 let shown = entry.users.first.len().min(SHOWN);
                 write!(f, "      used by {}", entry.users.first[..shown].join(", "))?;
                 match entry.users.total - shown {

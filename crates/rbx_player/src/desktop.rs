@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rbx_lua::server::Device;
-use rbx_sim::own::Own;
+use rbx_sim::own::{Own, Style};
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -50,12 +50,14 @@ pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), Strin
         return Err("another game already ran in this process".into());
     }
     let title = bundle.meta.title.clone();
+    let style = bundle.meta.style;
     let icon = icon(&bundle.meta.icon);
     let place = bundle.place().to_vec();
     drop(bundle);
     let mut host = Host {
         saves: saves(&title),
         title,
+        style,
         icon,
         place: Some(place),
         open: None,
@@ -69,6 +71,7 @@ pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), Strin
 
 struct Host {
     title: String,
+    style: Style,
     icon: Option<Icon>,
     saves: Option<PathBuf>,
     /// The place, until the window it runs in is there.
@@ -84,6 +87,8 @@ struct Open {
     view: View,
     held: Held,
     fingers: Fingers,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pads: crate::pads::Pads,
     /// Where the cursor is, in points.
     cursor: [f32; 2],
     /// Whether the cursor is held in place for the game.
@@ -156,6 +161,10 @@ impl ApplicationHandler for Host {
         let Some(open) = self.open.as_mut() else {
             return;
         };
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        for input in open.pads.take(open.window.has_focus()) {
+            open.view.input(input);
+        }
         let stepped = match open.view.advance(open.screen.gpu()) {
             Ok(stepped) => stepped,
             Err(why) => return self.fail(events, why),
@@ -203,6 +212,7 @@ impl Host {
             device: device(),
             own: Own {
                 title: self.title.clone(),
+                style: self.style,
                 version: env!("CARGO_PKG_VERSION").into(),
                 platform: platform().into(),
                 windowed: !cfg!(any(target_os = "android", target_os = "ios")),
@@ -218,6 +228,8 @@ impl Host {
             view,
             held: Held::default(),
             fingers: Fingers::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            pads: Default::default(),
             cursor: [0.; 2],
             locked: false,
         })

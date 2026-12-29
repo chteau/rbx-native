@@ -668,6 +668,8 @@ fn read_core(r: &mut In) -> R<CoreGui> {
         emote_failures: Vec::new(),
         // A collaborator's view opens on the game, no loading screen.
         loading_screen_removed: false,
+        own: false,
+        asked: Vec::new(),
     })
 }
 

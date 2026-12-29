@@ -173,6 +173,12 @@ pub struct CoreGui {
     /// The game took the default loading screen down
     /// (`ReplicatedFirst:RemoveDefaultLoadingScreen()`): it shows its own.
     pub loading_screen_removed: bool,
+    /// Our own interface is over the game (see [`crate::own`]) and draws the
+    /// menu, hotbar, health and player list itself. Not sent to a
+    /// collaborator's view, whose menu stays the editor's.
+    pub own: bool,
+    /// What the player asked of the host through it, handed over once.
+    pub asked: Vec<crate::own::HostRequest>,
 }
 
 /// One tool in the hotbar.
