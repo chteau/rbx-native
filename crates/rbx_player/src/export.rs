@@ -9,12 +9,18 @@
 
 use std::path::{Path, PathBuf};
 
+mod aab;
 pub mod apk;
 mod apple;
+mod jar;
 mod play;
+mod proto;
+mod stores;
+mod template;
 mod zip;
 
 pub use play::{server_bundle, Play, SERVER_KEY};
+pub use stores::{Format, Stores, Version};
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
@@ -22,7 +28,10 @@ use crate::report::Report;
 use crate::together::Mode;
 use rbx_own as replace;
 use rbx_sim::own::Style;
+use template::{Flavor, Template};
 
+/// What the developer's upload key is called where no place is given for it.
+pub const UPLOAD_KEY: &str = "android-upload-key.pem";
 /// The bundle's file name when it isn't inside the player.
 pub const SIDECAR: &str = "game.rbxgame";
 const LICENCE: &str = include_str!("../../../LICENSE");
@@ -108,6 +117,8 @@ pub enum ExportError {
     Exists(PathBuf),
     #[error("the game can't be played together: {0}")]
     Play(String),
+    #[error("{0}")]
+    Stores(String),
     #[error(transparent)]
     Bundle(#[from] BundleError),
     #[error("could not write {}: {source}", .path.display())]
@@ -139,6 +150,8 @@ pub struct Request<'a> {
     /// made of the title. An update has to have the same.
     pub id: Option<&'a str>,
     /// The file with the key Android apps are signed with, made if needed.
+    /// For an app bundle it's the developer's upload key, which has to be
+    /// there.
     pub key: &'a Path,
     /// The style the game's interface opens in.
     pub style: Style,
@@ -148,6 +161,8 @@ pub struct Request<'a> {
     pub claims: &'a Claims,
     /// `None` for a game for one player.
     pub play: Option<&'a Play<'a>>,
+    /// What it sells and shows, and what the stores want of it.
+    pub stores: &'a Stores,
 }
 
 /// Sorts the place's assets without writing anything: what an export would
@@ -168,6 +183,11 @@ fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> 
 /// settings always stay.
 pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let sorted = sorted(request.place, request.claims)?;
+    let stores = request.stores;
+    let mode = request.play.map_or(Mode::Solo, |play| play.mode);
+    stores
+        .check(request.target, mode)
+        .map_err(ExportError::Stores)?;
     if !request.icon.is_empty() {
         read_icon(request.icon).map_err(ExportError::Icon)?;
     }
@@ -191,11 +211,17 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         icon: request.icon.to_vec(),
         style: request.style,
         together,
+        shop: stores.shop.clone(),
+        ads: stores.ads.clone(),
+        kids: stores.kids,
     };
     let bundles = play::bundles(&meta, request.place, &sorted.packed)?;
     let game = bundles.game;
     let app = match request.target {
-        Target::Android => request.out.join(&name).join(format!("{name}.apk")),
+        Target::Android => {
+            let ending = stores.format.ending();
+            request.out.join(&name).join(format!("{name}.{ending}"))
+        }
         Target::Linux => request.out.join(&name).join(&name),
         Target::Windows => request.out.join(&name).join(format!("{name}.exe")),
         Target::MacOs => request.out.join(format!("{name}.app")),
@@ -217,27 +243,40 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     texts.extend(replace::FONT_LICENCES);
     let libraries = libraries(request.player);
     texts.extend(libraries.as_deref().map(|text| (LIBRARIES, text)));
+    let admob = stores.admob(request.target);
     let names = apple::Names {
         title: &title,
         file: &name,
         id: &id,
         network,
+        version: &stores.version,
+        admob: &admob,
+        store: stores.flavor(request.target) != Flavor::Plain,
     };
-    clear_earlier(folder, &app)?;
-    let licences = match request.target {
+    // Whatever may still be wrong is found before an earlier one goes.
+    let packed = match request.target {
         Target::Android => {
-            let key = apk::Key::open(request.key).map_err(ExportError::App)?;
             let packed = apk::App {
                 id: &id,
                 title: &title,
                 icon: request.icon,
                 players: &players,
                 game: &game,
-                network,
+                // Google's own code asks its servers.
+                network: network || stores.flavor(request.target) != Flavor::Plain,
+                version: &stores.version.name,
+                code: stores.version.code,
                 licences: &texts,
             };
-            let packed = apk::write(&packed, &key).map_err(ExportError::App)?;
-            save(&app, &packed)?;
+            Some(android(request, &packed).map_err(ExportError::App)?)
+        }
+        _ => None,
+    };
+    let frameworks = frameworks(request)?;
+    clear_earlier(folder, &app)?;
+    let licences = match request.target {
+        Target::Android => {
+            save(&app, &packed.unwrap_or_default())?;
             folder.join("licenses")
         }
         Target::MacOs => {
@@ -249,7 +288,14 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
             contents.join("Resources/licenses")
         }
         Target::Ios => {
-            let packed = apple::ipa(&names, &players[0], &game, request.icon, &texts);
+            let packed = apple::ipa(
+                &names,
+                &players[0],
+                &game,
+                request.icon,
+                &texts,
+                &frameworks,
+            );
             save(&app, &packed.map_err(ExportError::App)?)?;
             folder.join("licenses")
         }
@@ -273,6 +319,47 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         play.save_server(&folder, &game)?;
     }
     Ok((app, sorted.report))
+}
+
+/// An Android app or app bundle. Without anything of Google's in it an app
+/// needs no template.
+fn android(request: &Request, app: &apk::App) -> Result<Vec<u8>, String> {
+    let stores = request.stores;
+    let flavor = stores.flavor(request.target);
+    let admob = stores.admob(request.target);
+    let template = || {
+        let folder = stores::folder(request.player);
+        Template::open(folder, flavor, stores.format.ending())
+    };
+    match (stores.format, flavor) {
+        (Format::Aab, _) => {
+            let key = jar::UploadKey::open(request.key)?;
+            aab::write(template()?, app, &admob, &key)
+        }
+        (Format::Apk, Flavor::Plain) => apk::write(app, &apk::Key::open(request.key)?),
+        (Format::Apk, _) => {
+            let template = template()?;
+            apk::write_from(template, app, &admob, &apk::Key::open(request.key)?)
+        }
+    }
+}
+
+/// Google's frameworks for an iPhone app with ads: names and contents.
+fn frameworks(request: &Request) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
+    if request.stores.flavor(request.target) != Flavor::Ads {
+        return Ok(Vec::new());
+    }
+    let folder = stores::folder(request.player).join(apple::FRAMEWORKS);
+    let fail = |path: &Path| {
+        let path = path.to_owned();
+        move |source| ExportError::Read { path, source }
+    };
+    let files = stores::files_under(&folder).map_err(fail(&folder))?;
+    let read = |(name, path): (String, PathBuf)| -> Result<(String, Vec<u8>), ExportError> {
+        let bytes = std::fs::read(&path).map_err(fail(&path))?;
+        Ok((name, bytes))
+    };
+    files.into_iter().map(read).collect()
 }
 
 /// Takes away what an earlier export wrote to `folder`: the app and its
@@ -323,7 +410,7 @@ fn players(request: &Request) -> Result<Vec<Vec<u8>>, ExportError> {
         let path = path.to_owned();
         move |source| ExportError::Read { path, source }
     };
-    let mut files = vec![request.player.to_owned()];
+    let mut files = vec![stores::player(request)];
     if request.target == Target::Android && request.player.is_dir() {
         let found = std::fs::read_dir(request.player).map_err(fail(request.player))?;
         files = found.flatten().map(|file| file.path()).collect();

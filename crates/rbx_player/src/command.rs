@@ -4,8 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::export::{self, Play, Request, Target};
+use crate::ads::Ads;
+use crate::export::{self, Format, Play, Request, Stores, Target};
 use crate::policy::Claims;
+use crate::shop::products::Products;
 use crate::together::Mode;
 use rbx_sim::own::Style;
 
@@ -21,7 +23,21 @@ pub const OPTIONS: &str = "      --target <linux|windows|macos|android|ios>
                                        the same for updates
       --key <file>                     the key Android apps are signed with, made
                                        if missing. Keep it: phones refuse an
-                                       update signed with another one
+                                       update signed with another one. An aab
+                                       takes your upload key, an RSA one
+      --format <apk|aab>               for Android: an app to put on a phone
+                                       (default), or a bundle for Google Play
+      --version-name <1.2.0>           the version players see (default: 1.0)
+      --version-code <n>               the number stores compare: one more for
+                                       every upload (default: 1)
+      --products <products.toml>       what the game sells through the phone's
+                                       store: docs/shop-and-ads.md says how to
+                                       write it
+      --test-store                     sells it in a made-up store, where nothing
+                                       is paid, to try the game out
+      --ads <ads.toml>                 ads on phones, or \"test\" for Google's test
+                                       ads
+      --for-kids                       the game is made for children: no ads in it
       --play <solo|friends|server>     alone (default), with friends in one
                                        player's own game, or on your servers
       --seats <n>                      players at once (default: 8)
@@ -88,6 +104,10 @@ struct Options {
     universe: Option<u64>,
     /// Only what `--mine` names: nothing is looked up.
     offline: bool,
+    products: Option<PathBuf>,
+    ads: Option<String>,
+    /// All but what is in those two files.
+    stores: Stores,
 }
 
 impl Options {
@@ -140,6 +160,21 @@ impl Options {
                     let name = value()?;
                     options.style = Style::parse(&name).ok_or(format!("no such style: {name}"))?;
                 }
+                "--format" => {
+                    let name = value()?;
+                    let format = Format::parse(&name);
+                    options.stores.format = format.ok_or(format!("no such format: {name}"))?;
+                }
+                "--version-name" => options.stores.version.name = value()?,
+                "--version-code" => {
+                    let code = value()?.parse();
+                    options.stores.version.code =
+                        code.map_err(|_| "--version-code takes a number")?;
+                }
+                "--products" => options.products = Some(value()?.into()),
+                "--test-store" => options.stores.shop.test = true,
+                "--ads" => options.ads = Some(value()?),
+                "--for-kids" => options.stores.kids = true,
                 "--replace" => options.replace = true,
                 "--offline" => options.offline = true,
                 "--check" => options.check = true,
@@ -152,7 +187,30 @@ impl Options {
         if options.place.as_os_str().is_empty() {
             return Err(format!("say which place\n\n{OPTIONS}"));
         }
+        if options.stores.shop.test && options.products.is_none() {
+            return Err("--test-store needs something to sell: --products <file>".to_owned());
+        }
         Ok(options)
+    }
+
+    /// What the game sells and shows, read from the developer's files.
+    fn stores(&self) -> Result<Stores, String> {
+        let text = |path: &Path| {
+            std::fs::read_to_string(path).map_err(|err| format!("{}: {err}", path.display()))
+        };
+        let mut stores = self.stores.clone();
+        if let Some(path) = &self.products {
+            let products = Products::read(&text(path)?);
+            stores.shop.products = products.map_err(|why| format!("{}: {why}", path.display()))?;
+        }
+        stores.ads = match self.ads.as_deref() {
+            None => Ads::default(),
+            Some("test") => Ads::test(),
+            Some(file) => {
+                Ads::read(&text(Path::new(file))?).map_err(|why| format!("{file}: {why}"))?
+            }
+        };
+        Ok(stores)
     }
 }
 
@@ -175,6 +233,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 /// Runs `export` with `args`, the ones after the word itself.
 pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String> {
     let options = Options::parse(args)?;
+    let stores = options.stores()?;
     let place = read(&options.place)?;
     let mut claims = Claims::default();
     claims.beside(&rbx_assets::beside::folder_of(&options.place));
@@ -204,11 +263,16 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         name.to_string_lossy().into_owned()
     });
     let icon = options.icon.as_deref().map(read).transpose()?;
+    let target = options.target.unwrap_or_else(Target::here);
+    let bundle = target == Target::Android && stores.format == Format::Aab;
     let key = match options.key {
         Some(key) => key,
         None => (host.keys.as_ref())
             .ok_or("say where the signing key goes with --key <file>")?
-            .join("android-signing-key.pem"),
+            .join(match bundle {
+                true => export::UPLOAD_KEY,
+                false => "android-signing-key.pem",
+            }),
     };
     let server_key = match options.server_key {
         Some(key) => key,
@@ -225,7 +289,6 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         program: options.server_program.as_deref(),
         key: &server_key,
     };
-    let target = options.target.unwrap_or_else(Target::here);
     let player = options.player.or(host.player);
     let (app, _) = export::export(&Request {
         place: &place,
@@ -245,11 +308,15 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         replace: options.replace,
         claims: &claims,
         play: Some(&play),
+        stores: &stores,
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
     if target == Target::Android {
         println!("Signed with {}. Keep that file.", key.display());
+    }
+    if stores.shop.test {
+        println!("It has the made-up store: nothing in it is paid. Don't hand it out.");
     }
     if options.play == Mode::Server {
         println!("The server's files are in a folder beside it. Run rbxserver there.");
@@ -287,5 +354,26 @@ mod tests {
         assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
         assert!(parse(&["p.rbxl", "--play", "chess"]).is_err());
         assert!(parse(&["p.rbxl", "--seats", "many"]).is_err());
+        assert!(parse(&["p.rbxl", "--format", "zip"]).is_err());
+        assert!(parse(&["p.rbxl", "--version-code", "1.0"]).is_err());
+        assert!(parse(&["p.rbxl", "--test-store"]).is_err());
+    }
+
+    #[test]
+    fn a_shop_and_ads_come_from_their_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("products.toml");
+        std::fs::write(&file, "[[product]]\nproduct = 5\ngoogle = \"coins\"\n").unwrap();
+        let file = file.to_str().unwrap();
+        let options = parse(&["p.rbxl", "--products", file, "--ads", "test"]).unwrap();
+        let stores = options.stores().unwrap();
+        assert!(!stores.shop.is_empty() && !stores.shop.test && stores.ads.on);
+
+        std::fs::write(file, "[[product]]\ngoogle = \"coins\"\n").unwrap();
+        let why = options.stores().unwrap_err();
+        assert!(why.contains("products.toml") && why.contains("game_pass"));
+        let options = parse(&["p.rbxl", "--ads", "nowhere.toml", "--format", "aab"]).unwrap();
+        assert_eq!(options.stores.format, Format::Aab);
+        assert!(options.stores().is_err());
     }
 }

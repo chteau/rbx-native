@@ -30,6 +30,7 @@ struct Setup {
     place: Vec<u8>,
     claims: Claims,
     replace: bool,
+    stores: Stores,
 }
 
 impl Setup {
@@ -39,6 +40,7 @@ impl Setup {
             place: place(),
             claims: Claims::default(),
             replace: false,
+            stores: Stores::default(),
         }
     }
 
@@ -67,6 +69,7 @@ impl Setup {
             key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
             play,
+            stores: &self.stores,
         })
     }
 }
@@ -375,3 +378,5 @@ fn friends_and_solo_copies_keep_everything() {
     let again = setup.export_for(&windows_program(), Target::Windows, Some(&wrong));
     assert!(matches!(again, Err(ExportError::Play(_))));
 }
+
+mod selling;

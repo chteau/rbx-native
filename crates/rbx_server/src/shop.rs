@@ -7,7 +7,7 @@
 //! that ask the stores, so no room ever waits. [`till::Till`] is one room's.
 
 mod apple;
-mod der;
+mod certificate;
 mod google;
 mod ledger;
 pub mod till;

@@ -10,6 +10,7 @@ use ring::digest::{digest, Context, SHA256};
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
 
+use crate::der::{write as der, SEQUENCE};
 use crate::export::zip::{Parts, DIRECTORY_AT};
 
 /// ECDSA with SHA-256 over a digest of 1 MB pieces.
@@ -82,7 +83,7 @@ fn keep(file: &Path, text: &str) -> std::io::Result<()> {
     std::io::Write::write_all(&mut options.open(file)?, text.as_bytes())
 }
 
-fn pem(text: &str, name: &str) -> Option<Vec<u8>> {
+pub fn pem(text: &str, name: &str) -> Option<Vec<u8>> {
     let (_, rest) = text.split_once(&format!("-----BEGIN {name}-----"))?;
     let (body, _) = rest.split_once(&format!("-----END {name}-----"))?;
     let body: String = body.split_whitespace().collect();
@@ -100,21 +101,6 @@ fn signature(pair: &EcdsaKeyPair, bytes: &[u8]) -> Result<Vec<u8>, String> {
     let signature = signature.map_err(|_| "the app could not be signed")?;
     Ok(signature.as_ref().to_vec())
 }
-
-/// A piece of DER.
-fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let length: usize = parts.iter().map(|part| part.len()).sum();
-    let mut out = vec![tag];
-    match length {
-        0..0x80 => out.push(length as u8),
-        0x80..0x100 => out.extend([0x81, length as u8]),
-        _ => out.extend([0x82, (length >> 8) as u8, length as u8]),
-    }
-    out.extend(parts.concat());
-    out
-}
-
-const SEQUENCE: u8 = 0x30;
 
 /// The public key with what kind it is: an elliptic curve's, P-256.
 fn public_key(pair: &EcdsaKeyPair) -> Vec<u8> {

@@ -15,6 +15,8 @@ fn app(players: &[Vec<u8>]) -> App<'_> {
         icon: b"a picture",
         players,
         network: false,
+        version: "1.2",
+        code: 7,
         game: b"the game",
         licences: &[("OFL.txt", "free")],
     }
@@ -117,4 +119,88 @@ fn a_key_is_made_once_and_kept() {
     std::fs::write(&file, "mine").unwrap();
     assert!(Key::open(&file).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"mine");
+}
+
+/// A text of the binary manifest, in either way they are written.
+fn holds(file: &[u8], text: &str) -> bool {
+    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let has = |part: &[u8]| file.windows(part.len()).any(|one| one == part);
+    has(text.as_bytes()) || has(&wide)
+}
+
+/// What our own writer makes of the stand-ins is read back and becomes what
+/// it makes of the game's own names.
+#[test]
+fn a_template_becomes_the_games_own() {
+    let players = [library(0xb7)];
+    let game = App {
+        network: true,
+        ..app(&players)
+    };
+    let stand_in = App {
+        id: "rbxnative.placeholder.app",
+        title: "RBXNATIVE_TITLE",
+        version: "RBXNATIVE_VERSION",
+        code: 1,
+        ..app(&players)
+    };
+    let stand_in = App {
+        network: true,
+        ..stand_in
+    };
+    let made = manifest::manifest(&stand_in, LIBRARY);
+    let names = game.names("ca-app-pub-1~2");
+    let patched = patch::manifest(&made, &names).unwrap();
+    for text in ["RBXNATIVE_TITLE", "RBXNATIVE_VERSION", "placeholder"] {
+        assert!(!holds(&patched, text), "{text}");
+    }
+    assert_eq!(patched, manifest::manifest(&game, LIBRARY));
+
+    let table = patch::resources(&manifest::resources(stand_in.id, ICON), &names);
+    assert_eq!(table.unwrap(), manifest::resources(game.id, ICON));
+}
+
+/// Google's tools write some of them in UTF-8.
+#[test]
+fn texts_in_utf8_are_read_too() {
+    let texts = ["RBXNATIVE_TITLE", "caf\u{e9}"];
+    let file = manifest::chunk(0x0003, &[], &patch::pool_utf8(&texts));
+    let players = [library(0xb7)];
+    let game = app(&players);
+    let patched = patch::manifest(&file, &game.names("")).unwrap();
+    let own = [game.title.to_owned(), "caf\u{e9}".to_owned()];
+    assert_eq!(
+        patched,
+        manifest::chunk(0x0003, &[], &manifest::strings(&own))
+    );
+    assert!(patch::manifest(&file[..file.len() - 4], &game.names("")).is_none());
+    assert!(patch::manifest(b"no", &game.names("")).is_none());
+}
+
+#[test]
+fn an_app_with_a_store_is_made_from_its_template() {
+    let players = [library(0xb7)];
+    let game = app(&players);
+    let stand_in = App {
+        id: "rbxnative.placeholder.app",
+        title: "RBXNATIVE_TITLE",
+        ..app(&players)
+    };
+    let template = Template::made_up(&[
+        (MANIFEST, manifest::manifest(&stand_in, LIBRARY)),
+        (TABLE, manifest::resources(stand_in.id, ICON)),
+        ("classes.dex", b"code".to_vec()),
+    ]);
+    let (key, _) = Key::new().unwrap();
+    let apk = write_from(template, &game, "", &key).unwrap();
+    let files = files(&apk);
+    let file = |name: &str| {
+        let mut all = files.iter();
+        &all.find(|(found, ..)| found == name).unwrap().2
+    };
+    assert_eq!(file("classes.dex"), b"code");
+    assert_eq!(file("base/res/mipmap-xxxhdpi-v4/x.png"), game.icon);
+    assert_eq!(file("assets/game.rbxgame"), game.game);
+    assert!(holds(file(MANIFEST), game.title));
+    assert!(!files.iter().any(|(name, ..)| name.starts_with("META-INF")));
 }

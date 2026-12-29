@@ -1,3 +1,4 @@
+use rbx_player::der::write as der;
 use ring::rand::SystemRandom;
 use ring::signature::{
     EcdsaKeyPair, EcdsaSigningAlgorithm, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING,
@@ -8,18 +9,6 @@ use serde_json::json;
 use super::*;
 
 const NOW: u64 = 1_790_000_000;
-
-/// DER, written.
-fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let inside = parts.concat();
-    let mut out = vec![tag];
-    match inside.len() {
-        n @ 0..=0x7f => out.push(n as u8),
-        n => out.extend([0x82, (n >> 8) as u8, n as u8]),
-    }
-    out.extend(inside);
-    out
-}
 
 fn oid(bytes: &[u8]) -> Vec<u8> {
     der(0x06, &[bytes])

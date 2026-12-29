@@ -1,15 +1,12 @@
 //! Just enough of X.509 to look at the three certificates an App Store
 //! signature comes with. It says no to anything it doesn't know.
 
+use rbx_player::der::{Der, Part, BITS, OCTETS, OID, SEQUENCE};
 use ring::signature::{
     UnparsedPublicKey, VerificationAlgorithm, ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_FIXED,
     ECDSA_P256_SHA384_ASN1, ECDSA_P384_SHA256_ASN1, ECDSA_P384_SHA384_ASN1,
 };
 
-const SEQUENCE: u8 = 0x30;
-const OID: u8 = 0x06;
-const BITS: u8 = 0x03;
-const OCTETS: u8 = 0x04;
 const UTC_TIME: u8 = 0x17;
 const TIME: u8 = 0x18;
 /// The version and the extensions, inside a certificate's body.
@@ -21,48 +18,6 @@ const P384: &[u8] = &[0x2b, 0x81, 0x04, 0x00, 0x22];
 const WITH_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
 const WITH_SHA384: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03];
 const BASIC_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x13];
-
-/// What is left to read of some DER.
-struct Der<'a>(&'a [u8]);
-
-/// One value: its tag, what is in it, and all of it with the tag.
-struct Part<'a> {
-    tag: u8,
-    inside: &'a [u8],
-    whole: &'a [u8],
-}
-
-impl<'a> Der<'a> {
-    fn next(&mut self) -> Option<Part<'a>> {
-        let all = self.0;
-        let (&tag, rest) = all.split_first()?;
-        let (&first, rest) = rest.split_first()?;
-        let (length, rest) = match first {
-            0..=0x7f => (usize::from(first), rest),
-            0x81..=0x83 => {
-                let (bytes, rest) = rest.split_at_checked(usize::from(first & 0x7f))?;
-                let length = bytes.iter().fold(0, |sum, b| (sum << 8) | usize::from(*b));
-                (length, rest)
-            }
-            _ => return None,
-        };
-        let (inside, rest) = rest.split_at_checked(length)?;
-        self.0 = rest;
-        Some(Part {
-            tag,
-            inside,
-            whole: &all[..all.len() - rest.len()],
-        })
-    }
-
-    fn take(&mut self, tag: u8) -> Option<Part<'a>> {
-        self.next().filter(|part| part.tag == tag)
-    }
-
-    fn open(&mut self, tag: u8) -> Option<Der<'a>> {
-        self.take(tag).map(|part| Der(part.inside))
-    }
-}
 
 pub struct Certificate<'a> {
     body: &'a [u8],
@@ -91,11 +46,11 @@ impl<'a> Certificate<'a> {
 
         let mut parts = Der(body.inside);
         parts.take(VERSION)?;
-        parts.next()?; // the serial number
+        parts.value()?; // the serial number
         parts.take(SEQUENCE)?; // the algorithm again
         let issuer = parts.take(SEQUENCE)?.whole;
         let mut held = parts.open(SEQUENCE)?;
-        let (from, until) = (time(&held.next()?)?, time(&held.next()?)?);
+        let (from, until) = (time(&held.value()?)?, time(&held.value()?)?);
         let subject = parts.take(SEQUENCE)?.whole;
         let mut key = parts.open(SEQUENCE)?;
         let mut kind = key.open(SEQUENCE)?;
@@ -104,7 +59,7 @@ impl<'a> Certificate<'a> {
         let key = bits(key.take(BITS)?.inside)?;
 
         let mut extensions = Vec::new();
-        while let Some(part) = parts.next() {
+        while let Some(part) = parts.value() {
             if part.tag != EXTENSIONS {
                 continue;
             }
@@ -112,10 +67,10 @@ impl<'a> Certificate<'a> {
             while !list.0.is_empty() {
                 let mut one = list.open(SEQUENCE)?;
                 let name = one.take(OID)?.inside;
-                let mut value = one.next()?;
+                let mut value = one.value()?;
                 if value.tag != OCTETS {
                     // Whether it is critical comes before it.
-                    value = one.next()?;
+                    value = one.value()?;
                 }
                 extensions.push((name, value.inside));
             }

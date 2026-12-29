@@ -20,6 +20,7 @@ pub mod ads;
 mod android;
 pub mod bundle;
 pub mod command;
+pub mod der;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod export;

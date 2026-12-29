@@ -11,7 +11,7 @@ use rbx_player::shop::products::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::der::Certificate;
+use super::certificate::Certificate;
 use super::{Proven, Refusal};
 
 /// The SHA-256 of "Apple Root CA - G3", the one certificate every App Store
