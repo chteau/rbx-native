@@ -84,6 +84,42 @@ fn matches_goldens(hand: usize) {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// Frame by frame, not only where they end up: characters step onto blocks
+/// and climb slopes as the recorded ones did (the median test only sees the
+/// last frame), and one on a slope too steep for it stays at its foot,
+/// stepping up and sliding back.
+#[test]
+fn characters_climb_steps_and_slopes_frame_for_frame() {
+    let names = ["HumanoidStep".to_owned(), "HumanoidSlope".to_owned()];
+    let ours = conformance::run_some_in_sim(600.0, &names, None).expect("both run in rbx_sim");
+    let heights = |v: &serde_json::Value| -> Vec<f64> {
+        (v.as_array().unwrap().iter())
+            .map(|y| y.as_f64().unwrap())
+            .collect()
+    };
+    for (test, trace, within) in [
+        ("HumanoidStep", "_r15_15", 0.06),
+        ("HumanoidStep", "_r6_2", 0.06),
+        ("HumanoidSlope", "_s30", 0.1),
+        ("HumanoidSlope", "_s60", 0.4),
+    ] {
+        let golden = conformance::golden(test).unwrap();
+        let ours = heights(&ours[test][trace]);
+        // The nearest pass: they start a fraction of a frame apart.
+        let off = (golden["raw"].as_array().unwrap().iter())
+            .map(|pass| {
+                (heights(&pass[trace]).iter().zip(&ours))
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max)
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(off < within, "{test}.{trace}: {off} studs off: {ours:?}");
+    }
+    let steep = heights(&ours["HumanoidSlope"]["_s60m"]);
+    let foot = steep[30..].iter().all(|y| (0.6..1.3).contains(y));
+    assert!(foot, "not held at the slope's foot: {steep:?}");
+}
+
 /// Water, without the goldens: a character dropped in falls freely until
 /// its middle is about a stud from the surface (its legs going in first
 /// don't slow it), and one that reaches a pool's bottom bounces off it and
