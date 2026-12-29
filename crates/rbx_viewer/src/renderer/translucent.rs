@@ -95,6 +95,11 @@ impl Translucent {
         self.items.is_empty()
     }
 
+    /// Whether [`Translucent::prepare`] left anything to draw this frame.
+    pub(super) fn in_view(&self) -> bool {
+        !self.runs.is_empty()
+    }
+
     /// Whether any `ForceField` is drawn: its shimmer moves with the clock.
     pub(super) fn has_force_field(&self) -> bool {
         self.items.iter().any(|item| item.force_field)

@@ -113,12 +113,20 @@ impl Renderer {
     /// same texture be bound for a `ForceField` to measure itself against
     /// (see `renderer::scene_depth`). Nothing drawn here writes depth, every
     /// blended pipeline is built with depth writes off, so it loses nothing.
+    ///
+    /// Not even begun with nothing to blend: the picture stays as it is, and
+    /// loading, resolving and storing it whole again is what a phone's GPU is
+    /// slowest at.
     pub(super) fn translucent_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
         cull: &MainCull<'_>,
     ) {
+        let water = self.surroundings().terrain && self.terrain.has_water();
+        if !(water || self.translucent.in_view() || self.filemesh.blends_in_view()) {
+            return;
+        }
         let (view, resolve) = targets.color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rbxview scene translucent"),
@@ -156,7 +164,7 @@ impl Renderer {
                 .draw(&mut pass, &self.meshes, (&self.blended, &self.inside));
         }
         self.filemesh.draw_blended(&mut pass, bindings);
-        if self.surroundings().terrain && self.terrain.has_water() {
+        if water {
             pass.set_pipeline(self.filemesh.plain_pipeline(true));
             pass.set_bind_group(0, bindings.frame, &[]);
             pass.set_bind_group(1, bindings.materials, &[]);
@@ -170,13 +178,24 @@ impl Renderer {
 
     /// Everything else that blends over the opaque half, in the order it was
     /// drawn in when all of it was one pass: the translucent decals, then the
-    /// adornments the place asks for, then the editor's own cues.
+    /// adornments the place asks for, then the editor's own cues. Left out like
+    /// [`Renderer::translucent_pass`] when there is none of it, which is most
+    /// frames of a game.
     pub(super) fn overlay_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
         cull: &MainCull<'_>,
     ) {
+        let decals = self.quality.decals && self.textured.blends_in_view(cull);
+        let cues = !self.selection.is_empty()
+            || !self.hover.is_empty()
+            || !self.preview.is_empty()
+            || self.draggers.triangles().is_some();
+        if !(decals || cues) {
+            return;
+        }
+
         let (view, resolve) = targets.color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rbxview scene overlay"),
@@ -204,7 +223,6 @@ impl Renderer {
             multiview_mask: None,
         });
 
-        let decals = self.quality.decals && !self.textured.is_empty();
         if decals {
             pass.set_bind_group(0, &self.frame.bind_group, &[]);
             self.textured.draw_blended(&mut pass, &self.meshes, cull);

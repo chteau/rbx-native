@@ -400,6 +400,11 @@ impl FileMeshes {
         self.run(pass, bindings, &self.opaque_pipelines, batches);
     }
 
+    /// Whether [`FileMeshes::prepare`] left anything blended to draw.
+    pub(super) fn blends_in_view(&self) -> bool {
+        self.blended.iter().any(|blended| blended.drawn > 0)
+    }
+
     /// Draws the translucent meshes in the order [`FileMeshes::prepare`] worked
     /// out, after everything opaque in the frame.
     pub(super) fn draw_blended(&self, pass: &mut wgpu::RenderPass<'_>, bindings: Bindings<'_>) {

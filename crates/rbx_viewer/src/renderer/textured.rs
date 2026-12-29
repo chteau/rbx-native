@@ -546,6 +546,16 @@ impl Textured {
         self.draw(pass, meshes, cull, &self.opaque_pipeline, &self.opaque);
     }
 
+    /// Whether [`Textured::draw_blended`] would draw anything.
+    pub(super) fn blends_in_view(&self, cull: &MainCull<'_>) -> bool {
+        self.blended.groups().iter().any(|group| {
+            let runs = group
+                .slots
+                .visible_runs(|at, radius| cull.in_view(at, radius));
+            !runs.is_empty()
+        })
+    }
+
     /// Draws the translucent face instances with the depth buffer read-only, so
     /// they blend over whatever is already there in whichever order they come.
     pub(super) fn draw_blended(
