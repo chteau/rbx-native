@@ -42,11 +42,12 @@ pub(crate) fn needs_roblox(action: &dyn Action) -> bool {
 
 /// The MCP tools that only call Roblox: refused at once offline, with
 /// [`mcp_refusal`], rather than failing on the first request.
-pub(crate) const MCP_TOOLS: [&str; 6] = [
+pub(crate) const MCP_TOOLS: [&str; 7] = [
     "search_asset",
     "insert_asset",
     "import_model",
     "upload_image",
+    "upload_audio",
     "publish_new_experience",
     "http_get",
 ];

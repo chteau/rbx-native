@@ -1,13 +1,14 @@
 //! The asset and content-generation tools: searching the Creator Store and
 //! an inventory, inserting an asset by id, importing a model file or free
-//! kit model (ours), uploading images, and the AI
-//! generation tools, whose backend Roblox keeps to Studio.
+//! kit model (ours), uploading images and sounds, and the
+//! AI generation tools, whose backend Roblox keeps to Studio.
 //!
 //! Everything here reaches Roblox through Open Cloud with the editor's API
 //! key, so it runs off the UI thread: a lookup as [`Session::deferred`]
 //! work, an insert as [`Session::inserting`], whose download the shell
 //! grafts into the place.
 
+mod audio;
 mod generate;
 mod images;
 mod import;
@@ -38,6 +39,7 @@ pub(super) fn run(name: &str, arguments: &Value, session: &mut Session) -> Optio
         insert::NAME => insert::run(arguments, session),
         rig::NAME => rig::run(arguments, session),
         import::NAME => import::run(arguments, session),
+        audio::NAME => audio::upload(arguments, session),
         images::UPLOAD => images::upload(arguments, session),
         images::STORE => images::store(arguments),
         generate::MESH | generate::MATERIAL | generate::PROCEDURAL => generate::refuse(name),

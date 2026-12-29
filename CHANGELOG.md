@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Upload a whole folder of sounds from the command line.** `rbxcloud upload-audio ids.json sounds/*.ogg` puts each file on Roblox and writes its asset id to `ids.json`, to you or to a group with `--group`. Stop it halfway or hit the monthly limit and the next run carries on from there. It never spends Robux, and with `--sign-in` it shows a code to approve on your phone and signs out when it's done. AI assistants get it too: the MCP server's new `upload_audio` tool takes sound files on your computer, for you or a group (@chteau)
 - **Saving a big place takes a lot less memory.** After you'd deleted anything, a save made a second copy of the whole place first, just to number it again. It numbers things as it writes now: a 46 MB place peaked at 2.9 GB instead of 4.5 (@chteau)
 - **Local Run: a crowd of ragdolls no longer brings a big place to a crawl.** Each time a character got up or a script moved an `Attachment` a joint hangs on, the physics of the whole place were built again, every wall and union included: a long freeze in a city, over and over. Only that character is now (@chteau)
 - **`shared` always gives the latest value.** A script that read `shared.Something` got the value it had when that script loaded, for good, however often another script changed it since. `_G` was fine. Both read what's there now (@chteau)
