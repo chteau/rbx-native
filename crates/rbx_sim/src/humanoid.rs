@@ -1802,6 +1802,15 @@ impl Humanoids {
                 self.destroy.push(weld);
             }
             let _ = dom.remove_property(seat, "Occupant");
+            // Nobody drives it any more, whatever keys are still held.
+            if dom.get(seat).is_some_and(|i| i.class() == "VehicleSeat") {
+                for name in ["ThrottleFloat", "SteerFloat"] {
+                    set(dom, db, seat, name, Variant::Float32(0.0));
+                }
+                for name in ["Throttle", "Steer"] {
+                    set(dom, db, seat, name, Variant::Int32(0));
+                }
+            }
             self.events
                 .push(signal(humanoid, "Seated", vec![Arg::Bool(false), Arg::Nil]));
         }
