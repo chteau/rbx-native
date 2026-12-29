@@ -14,7 +14,6 @@
 //! in memory, never written out under a name the file chose. The checksum
 //! catches damage; it doesn't say who made the file.
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
@@ -23,8 +22,6 @@ use std::path::Path;
 use rbx_assets::AssetRef;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-
-use rbx_own::SKY_FILES;
 
 const START: &[u8; 8] = b"RBXNGAME";
 const END: &[u8; 8] = b"RBXNGEND";
@@ -66,8 +63,6 @@ pub struct Meta {
     pub title: String,
     /// A PNG, or empty.
     pub icon: Vec<u8>,
-    /// See [`crate::policy::Sorted::sky`].
-    pub sky: BTreeMap<u64, &'static str>,
 }
 
 /// A bundle that passed every check, still in the bytes it came in.
@@ -84,10 +79,7 @@ pub fn write(
     place: &[u8],
     assets: &[(AssetRef, Vec<u8>)],
 ) -> Result<Vec<u8>, BundleError> {
-    let sky: BTreeMap<String, &str> = (meta.sky.iter())
-        .map(|(id, side)| (id.to_string(), *side))
-        .collect();
-    let json = json!({ "title": clean_title(&meta.title), "sky": sky }).to_string();
+    let json = json!({ "title": clean_title(&meta.title) }).to_string();
     if json.len() > MAX_META {
         return Err(BundleError::Invalid("the description is too long"));
     }
@@ -135,17 +127,6 @@ pub fn write(
 fn put(out: &mut Vec<u8>, length: &[u8], bytes: &[u8]) {
     out.extend(length);
     out.extend(bytes);
-}
-
-/// The sky panels a description names, those that are one.
-fn sky(value: &Value) -> BTreeMap<u64, &'static str> {
-    let known = |side: &Value| {
-        let side = side.as_str()?;
-        SKY_FILES.iter().find(|path| **path == side).copied()
-    };
-    (value.as_object().into_iter().flatten())
-        .filter_map(|(id, side)| Some((id.parse().ok()?, known(side)?)))
-        .collect()
 }
 
 /// A title fit for a window: one line, no control characters, not endless.
@@ -303,7 +284,6 @@ impl Bundle {
         let meta = Meta {
             title: clean_title(meta["title"].as_str().unwrap_or_default()),
             icon,
-            sky: sky(&meta["sky"]),
         };
         Ok(Bundle {
             meta,

@@ -107,10 +107,11 @@ pub(super) fn celestial_bodies(dom: &WeakDom, referent: Option<Ref>) -> Vec<(Ass
 
     let texture = |name: &str, default: &str| {
         let uri = properties.get(name).and_then(asset_uri).unwrap_or(default);
-        AssetRef::parse(uri)
+        let reference = AssetRef::parse(uri)
             .ok()
-            .filter(|reference| *reference != AssetRef::Empty)
-            .map(crate::look::dressed)
+            .filter(|reference| *reference != AssetRef::Empty)?;
+        crate::look::within_reach(reference)
+            .or_else(|| AssetRef::parse(default).ok().map(crate::look::dressed))
     };
     let size = |name: &str, default: f32| match properties.get(name) {
         Some(&Variant::Float32(degrees)) if degrees > 0.0 => degrees,
@@ -160,8 +161,9 @@ pub(super) fn star_count(dom: &WeakDom, referent: Option<Ref>) -> u32 {
     }
 }
 
-/// Reads the six skybox panels off a `Sky`, or `None` if any of them is empty
-/// or unparseable, a partial sky is worse than the plain black background.
+/// Reads the six skybox panels off a `Sky`, or `None` if any of them is empty,
+/// unparseable or, where ours can take over, out of reach: a partial sky is
+/// worse than the default one.
 pub(super) fn panels(dom: &WeakDom, referent: Ref) -> Option<Vec<(AssetRef, Quad)>> {
     let properties = dom.get(referent)?.properties();
 
@@ -169,7 +171,8 @@ pub(super) fn panels(dom: &WeakDom, referent: Ref) -> Option<Vec<(AssetRef, Quad
         .into_iter()
         .map(|face: SkyFace| {
             let reference = AssetRef::parse(asset_uri(properties.get(face.property())?)?).ok()?;
-            (reference != AssetRef::Empty).then(|| (crate::look::dressed(reference), quad(face)))
+            let reference = crate::look::within_reach(reference)?;
+            (reference != AssetRef::Empty).then(|| (reference, quad(face)))
         })
         .collect()
 }

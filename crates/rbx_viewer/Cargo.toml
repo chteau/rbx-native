@@ -94,6 +94,7 @@ web-sys = { version = "0.3", features = ["Window", "Response", "HtmlCanvasElemen
 console_error_panic_hook = "0.1"
 
 [dev-dependencies]
+rbx_net = { path = "../rbx_net" }
 # `batch`'s own tests write throwaway place files to disk; already resolved in
 # the lockfile via `rbx_parser_cli`'s dev-dependency of the same name.
 tempfile = "3"

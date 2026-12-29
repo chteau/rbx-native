@@ -68,6 +68,14 @@ pub(crate) fn dressed(reference: AssetRef) -> AssetRef {
     }
 }
 
+/// `reference` as [`dressed`] has it, or `None` when it can't be had and
+/// ours may be shown in its place.
+pub(crate) fn within_reach(reference: AssetRef) -> Option<AssetRef> {
+    let reference = dressed(reference);
+    let gone = look() != Look::Roblox && rbx_assets::out_of_reach(&reference);
+    (!gone).then_some(reference)
+}
+
 /// Our picture for the built-in material's map or default sky's file that
 /// `reference` names.
 fn stand_in(reference: &AssetRef) -> Option<AssetRef> {

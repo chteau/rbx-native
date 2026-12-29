@@ -231,6 +231,14 @@ impl AssetCache {
     }
 }
 
+/// Whether asking for the upload `reference` is sure to fail: it isn't on
+/// disk, and there is no network to get it from. `false` promises nothing.
+pub fn out_of_reach(reference: &AssetRef) -> bool {
+    matches!(reference, AssetRef::Id(_))
+        && rbx_net::is_offline()
+        && AssetCache::new(None).is_ok_and(|cache| !cache.contains(reference))
+}
+
 /// How much the downloaded-asset cache may hold before the least recently
 /// used entries go: 32 GiB, roomy enough that an existing cache isn't cut
 /// down the first time this runs. `RBX_NATIVE_ASSET_CACHE_MB` sets a tighter one.

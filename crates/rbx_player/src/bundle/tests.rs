@@ -4,7 +4,6 @@ fn meta() -> Meta {
     Meta {
         title: "Tower".into(),
         icon: vec![1, 2, 3],
-        sky: [(43, "sky/sky512_up.tex")].into(),
     }
 }
 

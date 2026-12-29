@@ -27,7 +27,7 @@ Add `--target windows --player path/to/rbxplayer.exe` to make a Windows game on 
 
 Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox. So the export only packs what you hand it.
 
-- **Ours:** Manrope and JetBrains Mono, both under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
+- **Ours:** Manrope and JetBrains Mono, both under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game. Our sky and materials are made by RbxNative's own code and are under its MIT license.
 - **Yours:** files you give with `--mine 123456=picture.png`, or `--mine-dir folder` with files named by their asset id. Only do that for things you made or are allowed to give away. An asset id in your place proves nothing, so ids alone are never packed.
 - **Blocked:** everything else. That's all `rbxasset://` files, Roblox's materials, sky, sounds, animations and fonts, and any asset nobody said was theirs. The report lists each one and what uses it.
 
@@ -39,15 +39,26 @@ A game that runs only sees the files packed with it. It never opens a Roblox or 
 
 | Roblox's | In an exported game |
 | --- | --- |
-| Material textures | A plain surface in the part's color |
-| Default sky, sun and moon | A gradient, drawn by code |
+| Material textures, terrain too | Our own for every material, with color, relief, gloss and metal. Painted by code when a place uses one |
+| Default sky, sun and moon | Our own daytime sky with clouds, and our own sun and moon |
 | Default character | Plain blocks with a simple face |
 | Walk, run, jump, climb, swim, sit, tool | Simple swinging arms and legs, made by code |
 | Fonts | Manrope, or JetBrains Mono for code |
 | Default particles, spawn pad, scroll bars | Simple shapes, drawn by code |
 | Default sounds | Silence |
 
-These still need a real free replacement: material textures (terrain too), character sounds, emotes and moods, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
+These still need a real free replacement: character sounds, emotes and moods, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
+
+### Our sky and materials
+
+They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
+
+A place can use them on purpose, in the editor too:
+
+- `rbxasset://rbxnative/materials/brick/color`, and `normal`, `roughness` or `metalness` for the other maps. Any material name in lower case works. Only metals have `metalness`.
+- `rbxasset://rbxnative/sky/up`, `dn`, `lf`, `rt`, `ft` and `bk`, plus `sun` and `moon`. They fit the properties of a `Sky`.
+
+In the editor and in Local Run you still see Roblox's sky and materials. Ours only fill in when Roblox's can't be had, for example offline with nothing downloaded yet.
 
 ## What works
 

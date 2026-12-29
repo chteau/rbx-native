@@ -123,11 +123,17 @@ fn family(name: &str, files: &[FontFile]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The default sky's panel for the side `property` of a `Sky` names.
-pub fn sky_side(property: &str) -> Option<&'static str> {
-    let side = property.strip_prefix("Skybox")?.to_ascii_lowercase();
-    let is_it = |path: &&&str| path.strip_prefix("sky/sky512_") == Some(&format!("{side}.tex"));
-    SKY_FILES.iter().find(is_it).copied()
+/// The default sky's file for what `property` of a `Sky` names.
+pub fn sky_file(property: &str) -> Option<&'static str> {
+    let file = match property {
+        "SunTextureId" => "sky/sun.jpg".to_owned(),
+        "MoonTextureId" => "sky/moon.jpg".to_owned(),
+        _ => {
+            let side = property.strip_prefix("Skybox")?.to_ascii_lowercase();
+            format!("sky/sky512_{side}.tex")
+        }
+    };
+    SKY_FILES.iter().find(|path| **path == file).copied()
 }
 
 /// `path` as the tables here write it: Roblox's paths are case-blind and
