@@ -49,7 +49,7 @@ pub(super) fn needs(name: &str, arguments: &Value) -> Vec<Capability> {
         "insert_asset" | "insert_rig" => vec![EditPlace],
         "import_model" if has("path") => vec![EditPlace, CloudUpload, Files],
         "import_model" => vec![EditPlace, CloudUpload],
-        "upload_image" => vec![CloudUpload, Files],
+        "upload_image" | "upload_audio" => vec![CloudUpload, Files],
         "publish_new_experience" => vec![ReadPlace, CloudUpload],
         "store_image" => vec![Files],
         _ => Vec::new(),

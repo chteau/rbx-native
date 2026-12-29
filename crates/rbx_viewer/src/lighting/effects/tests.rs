@@ -121,6 +121,78 @@ fn a_disabled_colour_correction_leaves_no_grade_at_all() {
     assert_eq!(effects.color_correction, None);
 }
 
+// A day's lighting script beside the place's own effects: both count.
+#[test]
+fn two_effects_of_a_kind_add_up() {
+    let number = Variant::Float32;
+    let effects = read_effects(&[
+        (
+            "ColorCorrectionEffect",
+            &[
+                ("Contrast", number(-0.5)),
+                (
+                    "TintColor",
+                    Variant::Color3(rbx_dom::Color3Data {
+                        r: 0.5,
+                        g: 1.0,
+                        b: 1.0,
+                    }),
+                ),
+            ],
+        ),
+        (
+            "ColorCorrectionEffect",
+            &[
+                ("Contrast", number(-0.5)),
+                ("Brightness", number(0.1)),
+                (
+                    "TintColor",
+                    Variant::Color3(rbx_dom::Color3Data {
+                        r: 0.5,
+                        g: 1.0,
+                        b: 0.5,
+                    }),
+                ),
+            ],
+        ),
+        (
+            "BloomEffect",
+            &[
+                ("Intensity", number(1.0)),
+                ("Size", number(24.0)),
+                ("Threshold", number(0.8)),
+            ],
+        ),
+        (
+            "BloomEffect",
+            &[
+                ("Intensity", number(0.5)),
+                ("Size", number(56.0)),
+                ("Threshold", number(0.4)),
+            ],
+        ),
+        (
+            "SunRaysEffect",
+            &[("Intensity", number(0.25)), ("Spread", number(0.75))],
+        ),
+        (
+            "SunRaysEffect",
+            &[("Intensity", number(0.25)), ("Spread", number(0.25))],
+        ),
+    ]);
+
+    let grade = effects.color_correction.expect("enabled");
+    assert_eq!((grade.contrast, grade.brightness), (-1.0, 0.1));
+    assert_eq!(grade.tint, Vec3::new(0.25, 1.0, 0.5));
+    let bloom = effects.bloom;
+    assert_eq!(
+        (bloom.intensity, bloom.size, bloom.threshold),
+        (1.5, 56.0, 0.4)
+    );
+    let rays = effects.sun_rays.expect("enabled");
+    assert_eq!((rays.intensity, rays.spread), (0.5, 0.75));
+}
+
 // `Enabled` defaults to true and a place that never touched it does not write
 // it out, so a property-less effect has to count as enabled.
 #[test]
@@ -193,9 +265,9 @@ fn a_grade_lifts_a_grey_and_leaves_it_grey() {
 
     let graded = grade.apply(Vec3::splat(0.5));
 
-    // 0.5 -> 0.6 -> (0.6 - 0.5) * 1.1 + 0.5 = 0.61, and grey has no saturation
-    // to stretch.
-    assert!((graded.x - 0.61).abs() < 1e-5, "{graded:?}");
+    // Contrast leaves middle grey alone, brightness adds its tenth, and grey
+    // has no saturation to stretch.
+    assert!((graded.x - 0.6).abs() < 1e-5, "{graded:?}");
     assert!((graded.x - graded.y).abs() < 1e-6 && (graded.y - graded.z).abs() < 1e-6);
 }
 
@@ -231,7 +303,7 @@ fn full_desaturation_collapses_a_colour_onto_its_own_luma() {
 }
 
 #[test]
-fn a_tint_multiplies_before_anything_is_added() {
+fn a_tint_multiplies_after_everything_else() {
     let tinted = ColorCorrection {
         brightness: 0.5,
         contrast: 0.0,
@@ -239,9 +311,8 @@ fn a_tint_multiplies_before_anything_is_added() {
         tint: Vec3::new(0.0, 1.0, 1.0),
     };
 
-    // Red is killed by the tint, then lifted by brightness like every other
-    // channel, brightness after tint, not before.
-    assert!((tinted.apply(Vec3::ONE).x - 0.5).abs() < 1e-6);
+    // Red is killed by the tint, brightness and all.
+    assert_eq!(tinted.apply(Vec3::ONE).x, 0.0);
     assert!((tinted.apply(Vec3::ONE).y - 1.5).abs() < 1e-6);
 }
 
@@ -415,3 +486,20 @@ mod sun_rays;
 
 #[path = "tests/depth_of_field.rs"]
 mod depth_of_field;
+
+// create.roblox.com/docs, PostEffect: they work in Lighting and in the
+// current Camera. One in a camera that isn't current does nothing.
+#[test]
+fn effects_in_the_current_camera_count_too() {
+    let (mut dom, lighting) = lighting_with(&[]);
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let camera = dom.new_instance("Camera", "Camera", Some(workspace));
+    dom.new_instance("BlurEffect", "Blur", Some(camera));
+    let database = ReflectionDatabase::embedded();
+    assert_eq!(read(&dom, &database, lighting).blur, None);
+
+    dom.set_property(workspace, "CurrentCamera", Variant::Ref(camera))
+        .unwrap();
+    let blur = read(&dom, &database, lighting).blur;
+    assert_eq!(blur.map(|blur| blur.size), Some(24.0));
+}

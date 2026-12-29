@@ -20,6 +20,8 @@ pub(crate) struct Reached {
     pub(crate) parts: FastSet<Ref>,
     pub(crate) meshes: Vec<AssetRef>,
     pub(crate) images: Vec<AssetRef>,
+    /// Those past the most asked for, still owed.
+    pub(crate) rest: FastSet<Ref>,
 }
 
 /// What [`Resolved::take_in`] changed.
@@ -58,17 +60,24 @@ impl Plan {
 
     /// The parts drawn with one of `assets`, the clothed parts of `models`
     /// and the parts in `owed`, each with everything on the same character
-    /// that is dressed or fitted along with it.
+    /// that is dressed or fitted along with it. Past `most` of the first and
+    /// last kind the others are only listed.
     pub(crate) fn reached(
         &self,
         assets: &HashSet<&AssetRef>,
         models: &FastSet<Ref>,
         owed: &FastSet<Ref>,
+        most: usize,
     ) -> Reached {
         let mut characters = models.clone();
         let mut parts = FastSet::default();
+        let mut rest = FastSet::default();
         for entry in self.entries.iter() {
             if owed.contains(&entry.referent) || !assets.is_empty() && entry.draws_with(assets) {
+                if parts.len() >= most {
+                    rest.insert(entry.referent);
+                    continue;
+                }
                 parts.insert(entry.referent);
                 characters.extend(entry.characters());
             }
@@ -101,7 +110,9 @@ impl Plan {
             meshes.extend(entry.wrap.iter().flat_map(wrap::Wrap::meshes).cloned());
             true
         });
+        rest.retain(|part| !parts.contains(part));
         Reached {
+            rest,
             parts,
             meshes: meshes.into_iter().collect(),
             images: images.into_iter().collect(),

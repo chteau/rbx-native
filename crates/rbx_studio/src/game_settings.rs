@@ -84,6 +84,31 @@ pub(crate) struct GameSettings {
     pub(crate) player_names: bool,
     /// `BadgeVisible`.
     pub(crate) badge_visible: bool,
+    /// Whose interface the next run has.
+    pub(crate) interface: Interface,
+}
+
+/// The menu, hotbar, health bar and player list over a running game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Interface {
+    /// As close to the real client's as the editor draws it.
+    #[default]
+    Roblox,
+    /// An exported app's, in its two styles (`rbx_sim::own`): scripts get
+    /// `rbxnative` with it.
+    RbxNative,
+    Classic,
+}
+
+impl Interface {
+    pub(crate) fn style(self) -> Option<rbx_sim::own::Style> {
+        match self {
+            Interface::Roblox => None,
+            Interface::RbxNative => Some(rbx_sim::own::Style::RbxNative),
+            Interface::Classic => Some(rbx_sim::own::Style::Classic),
+        }
+    }
 }
 
 impl Default for GameSettings {
@@ -115,6 +140,7 @@ impl Default for GameSettings {
             ui_navigation: true,
             player_names: true,
             badge_visible: true,
+            interface: Interface::Roblox,
         }
     }
 }
@@ -214,6 +240,22 @@ impl GameSettings {
             locale: self.game_locale.clone().unwrap_or_default(),
         }
     }
+
+    /// These with what our own interface's Settings page changes.
+    pub(crate) fn with_user(mut self, user: &rbx_lua::server::UserSettings) -> GameSettings {
+        self.master_volume = user.master_volume;
+        self.graphics_manual = user.saved_quality > 0;
+        if self.graphics_manual {
+            self.graphics_level = user.saved_quality.min(10) as u8;
+        }
+        self.mouse_sensitivity = user.mouse_sensitivity;
+        self.camera_inverted = user.camera_inverted;
+        self.shift_lock_switch = user.shift_lock_switch;
+        self.reduced_motion = user.reduced_motion;
+        self.performance_stats = user.performance_stats;
+        self.clamp();
+        self
+    }
 }
 
 /// The menu's quality step (1 to 10) as an `Enum.QualityLevel` level.
@@ -280,6 +322,21 @@ pub(crate) fn cycle<T: PartialEq + Copy>(cycle: &[T], current: T, forward: bool)
     }]
 }
 
+/// What a game's own settings (`CoreGui:AddSetting`) were left at, for the
+/// editor's next run of it.
+static KEPT: RwLock<Option<serde_json::Value>> = RwLock::new(None);
+
+pub(crate) fn kept() -> serde_json::Value {
+    let kept = KEPT.read().ok().and_then(|kept| kept.clone());
+    kept.unwrap_or_default()
+}
+
+pub(crate) fn keep(value: serde_json::Value) {
+    if let Ok(mut kept) = KEPT.write() {
+        *kept = Some(value);
+    }
+}
+
 static CURRENT: RwLock<Option<GameSettings>> = RwLock::new(None);
 
 /// The settings now.
@@ -321,6 +378,23 @@ mod tests {
         assert_eq!(sensitivity_label(0.2), "0.2");
         assert_eq!(typed_sensitivity(" 2.5 "), Some(2.5));
         assert_eq!(typed_sensitivity("abc"), None);
+    }
+
+    #[test]
+    fn our_settings_page_changes_only_what_it_shows() {
+        let before = GameSettings {
+            framerate_cap: 120,
+            ..GameSettings::default()
+        };
+        let mut user = before.user_settings();
+        user.saved_quality = 7;
+        user.master_volume = 0.3;
+        let after = before.clone().with_user(&user);
+        assert_eq!(after.quality_level(), Some(7));
+        assert_eq!(after.master_volume, 0.3);
+        assert_eq!(after.framerate_cap, 120);
+        user.saved_quality = 0;
+        assert_eq!(after.with_user(&user).quality_level(), None);
     }
 
     #[test]

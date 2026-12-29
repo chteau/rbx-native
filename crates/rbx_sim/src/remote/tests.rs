@@ -211,6 +211,9 @@ fn every_message_and_value_crosses_unchanged() {
             }),
             emote_failures: vec![crate::emotes::EmoteFailure::NotR15],
             loading_screen_removed: false,
+            // These two stay with the host.
+            own: false,
+            asked: Vec::new(),
         }),
         chat: vec![ChatLine {
             prefix: "a:".into(),

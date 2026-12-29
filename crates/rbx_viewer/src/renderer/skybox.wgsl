@@ -39,5 +39,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // It still goes through the atmosphere and the exposure, or the horizon
     // would stay the panel's own blue while every distant surface hazes white.
     let sky = textureSample(image, image_sampler, in.uv).rgb;
-    return vec4<f32>(shade_sky(sky, normalize(in.direction)), 1.0);
+    return framed(vec4<f32>(shade_sky(sky, normalize(in.direction)), 1.0));
 }

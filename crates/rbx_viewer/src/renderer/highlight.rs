@@ -287,11 +287,8 @@ impl Highlights {
 
     /// Both passes, in order: the mask, then the paint over the scene.
     ///
-    /// Runs after every other scene pass (see `Renderer::draw`) because a
-    /// highlight is documented as calling attention to an object rather than
-    /// as being part of it, and before the resolve, so it is tone mapped
-    /// with the rest of the frame, the way this renderer's other in-scene
-    /// cues already are.
+    /// Masks and paints in one go, into the scene before the resolve, so it is
+    /// tone mapped with the rest of the frame.
     pub(super) fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -403,7 +400,7 @@ impl Highlights {
             .as_ref()
             .is_none_or(|(made_for, _)| *made_for != color)
         {
-            let composite = Composite::new(device, color, self.format.samples, Onto::Frame);
+            let composite = Composite::new(device, color, self.format.samples, self.onto);
             gpu.composite = Some((color, composite));
         }
         let Some((_, composite)) = &gpu.composite else {

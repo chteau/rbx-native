@@ -8,7 +8,7 @@ use crate::quality::QualityLevel;
 // compile.
 #[test]
 fn the_shader_reads_the_wedge_flag_the_layout_supplies() {
-    assert!(DECAL_SHADER.contains("@location(11) base_wedge: u32"));
+    assert!(DECAL_SHADER.contains("@location(11) wedge: u32"));
     assert!(DECAL_SHADER.contains("@location(15) to_unit_3: vec4<f32>"));
     assert_eq!(INSTANCE_ATTRIBUTES.len(), 14);
     assert_eq!(INSTANCE_ATTRIBUTES[9].shader_location, 11);
@@ -17,6 +17,60 @@ fn the_shader_reads_the_wedge_flag_the_layout_supplies() {
         INSTANCE_ATTRIBUTES[13].offset + INSTANCE_ATTRIBUTES[13].format.size(),
         std::mem::size_of::<DecalRaw>() as wgpu::BufferAddress
     );
+}
+
+/// What a face is culled by: every corner its part's shape can reach,
+/// however it is turned, and nothing at all for one on a mesh.
+#[test]
+fn a_face_is_culled_by_its_part_s_box_and_never_on_a_mesh() {
+    use crate::textures::{MeshFace, Projection};
+    use glam::{Mat4, Quat, Vec3};
+
+    let model = Mat4::from_scale_rotation_translation(
+        Vec3::new(8.0, 1.0, 3.0),
+        Quat::from_rotation_y(0.7),
+        Vec3::new(40.0, -3.0, 9.0),
+    );
+    let face = FaceInstance {
+        referent: rbx_dom::Ref::new(1),
+        cut: 0,
+        kind: ShapeKind::Box,
+        model,
+        mesh: None,
+        projection: Projection {
+            normal: Vec3::Y,
+            u: Vec3::X,
+            v: Vec3::Z,
+            uv_scale: [1.0; 2],
+            uv_offset: [0.0; 2],
+        },
+        tint: [1.0; 3],
+        alpha: 1.0,
+        pixelated: false,
+    };
+
+    let (center, radius) = sphere(&face);
+    for corner in [
+        Vec3::splat(0.5),
+        Vec3::new(-0.5, 0.5, 0.5),
+        Vec3::splat(-0.5),
+    ] {
+        let world = model.transform_point3(corner);
+        assert!(world.distance(center) <= radius + 1e-4, "{world} outside");
+    }
+    assert!(radius < 10.0, "and stays tight enough to cull: {radius}");
+
+    let mesh = Some(MeshFace {
+        key: 1,
+        to_unit: Mat4::IDENTITY,
+    });
+    assert_eq!(sphere(&FaceInstance { mesh, ..face }), EVERYWHERE);
+    let broken = Mat4::from_cols_array(&[f32::NAN; 16]);
+    let broken = FaceInstance {
+        model: broken,
+        ..face
+    };
+    assert_eq!(sphere(&broken), EVERYWHERE);
 }
 
 fn group(value: u8) -> Group {

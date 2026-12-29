@@ -41,11 +41,13 @@ struct PostUniform {
     // eye plane too, see camera::orthographic_range), meaningless when x is
     // 0. w unused.
     camera: vec4<f32>,
+    // rgb: the sun rays' colour this hour, see lighting::sun::rays_at.
+    sun_ray_color: vec4<f32>,
 }
 
-// Rec. 709 luma, which the saturation term rotates around. Mirrors `LUMA` in
-// `lighting::effects`, whose `apply` is this grade in Rust.
-const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+// What a ColorCorrectionEffect takes as the grey of a colour, on gamma-encoded
+// values. Mirrors `LUMA` in `lighting::effects`.
+const GRADE_LUMA: vec3<f32> = vec3<f32>(0.343, 0.535, 0.122);
 // The `*Srgb` target's encode, near enough, so the grade below can work on the
 // same values the screen shows and undo itself before the target re-encodes.
 const DISPLAY_GAMMA: f32 = 2.2;
@@ -111,6 +113,12 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 
 fn source_texel() -> vec2<f32> {
     return 1.0 / vec2<f32>(textureDimensions(source));
+}
+
+/// The light of a texel of the scene (see `frame.wgsl`). Everything past the
+/// scene here is in light.
+fn light(texel: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(from_frame(texel.rgb), texel.a);
 }
 
 /// Four bilinear taps at the corners of one destination texel, i.e. a 4x4 box
@@ -221,10 +229,23 @@ fn fs_threshold(in: VertexOutput) -> @location(0) vec4<f32> {
     for (var y = 0; y < 4; y++) {
         for (var x = 0; x < 4; x++) {
             let at = clamp(corner + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-            sum += glows(textureLoad(source, at, 0)) * weights[x] * weights[y];
+            sum += glows(light(textureLoad(source, at, 0))) * weights[x] * weights[y];
         }
     }
     return vec4<f32>(sum / 64.0, 1.0);
+}
+
+/// The first level of the blurred frame: `box_sample`, of the scene's light.
+@fragment
+fn fs_blur_seed(in: VertexOutput) -> @location(0) vec4<f32> {
+    let offset = source_texel();
+    var sum = vec3<f32>(0.0);
+    for (var y = -1; y <= 1; y += 2) {
+        for (var x = -1; x <= 1; x += 2) {
+            sum += light(textureSample(source, source_sampler, in.uv + vec2<f32>(f32(x), f32(y)) * offset)).rgb;
+        }
+    }
+    return vec4<f32>(sum * 0.25, 1.0);
 }
 
 @fragment
@@ -251,43 +272,46 @@ fn fs_upsample(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 const SUN_RAY_TAPS: i32 = 24;
-/// The glow's colour at Intensity 1 and how fast it fades, as a fraction of
-/// the frame's height per unit of Spread. Measured on the real client (the
-/// `sun_rays` fidelity scene against the same view without the effect): at
-/// Intensity 0.3 and Spread 0.8 it adds (0.46, 0.17, 0) in linear light a
-/// third of the frame from the sun and still (0.19, 0.06, 0) at the far
-/// edge, washing the sky and the floor alike, darker only where something
-/// stands between the pixel and the sun. Refitted once the sky panels stopped
-/// being mirrored (fidelity pass 5): the near floor takes less of the glow
-/// than the sky, so only what is past 250 studs counts as open.
-const SUN_RAY_TINT: vec3<f32> = vec3<f32>(4.1, 1.5, 0.0);
-const SUN_RAY_REACH: f32 = 0.81;
-const SUN_RAY_OPEN_STUDS: f32 = 250.0;  // fitted on `sun_rays`
 
-/// A glow from the sun over the whole frame, fading with the distance to it,
-/// times how much of the straight line from the pixel to the sun is open in
-/// the depth buffer, which is what leaves the shafts behind whatever stands in
-/// the way. Open is sky or anything past [`SUN_RAY_OPEN_STUDS`]: the real
-/// client washes a far floor as it does the sky, and only what stands near
-/// casts a shaft (the `sun_rays` scene). Each pixel starts its march at its own fraction of a
-/// step (interleaved gradient noise), so the taps' fixed spacing never lines
-/// up into bands across the frame; what is left is a fine grain.
+/// A glow round the sun, in the hour's own colour (`post.sun_ray_color`),
+/// over everything alike: sky, ground and whatever stands in front. Fitted
+/// on the real client, a row of posts filmed at 14 hours, 5 spreads and 4
+/// intensities, each with the effect and without it. What it adds, in light
+/// before the tone curve:
+///
+/// * grows straight with Intensity;
+/// * falls with the distance to the sun on screen, `r` in frame heights, as
+///   `strength / (r^2 + width^2)^1.5`. A wider Spread reaches further and is
+///   dimmer in the middle;
+/// * is cut by what stands on the straight line from the pixel to the sun.
+///   Only sky counts as open, however far the ground is, and the line counts
+///   for more the nearer it gets to the sun, from nothing at the pixel. So a
+///   thin pole against the sky is washed as much as the sky beside it.
+///
+/// The sun's size and the sky's own picture change nothing. Each pixel
+/// starts its march at its own fraction of a step (interleaved gradient
+/// noise), so the taps' fixed spacing never lines up into bands.
 fn sun_rays(uv: vec2<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(scene_depth));
     let to_sun = post.sun_rays.xy - uv;
-    let distance = length(to_sun * vec2<f32>(size.x / size.y, 1.0));
+    let across = to_sun * vec2<f32>(size.x / size.y, 1.0);
     let last = vec2<i32>(size) - vec2<i32>(1);
 
     let pixel = uv * size;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
     var open = 0.0;
+    var total = 0.0;
     for (var tap = 1; tap <= SUN_RAY_TAPS; tap++) {
-        let at = uv + to_sun * ((f32(tap) - jitter) / f32(SUN_RAY_TAPS));
-        let texel = clamp(vec2<i32>(at * size), vec2<i32>(0), last);
-        open += select(0.0, 1.0, view_distance(textureLoad(scene_depth, texel, 0)) > SUN_RAY_OPEN_STUDS);
+        let along = (f32(tap) - jitter) / f32(SUN_RAY_TAPS);
+        let texel = clamp(vec2<i32>((uv + to_sun * along) * size), vec2<i32>(0), last);
+        open += select(0.0, along, view_distance(textureLoad(scene_depth, texel, 0)) >= BACKGROUND_DISTANCE);
+        total += along;
     }
-    let reach = SUN_RAY_REACH * max(post.sun_rays.w, 0.05);
-    return SUN_RAY_TINT * exp(-distance / reach) * (open / f32(SUN_RAY_TAPS));
+    let spread = post.sun_rays.w;
+    let width = 0.045 + spread * (0.41 + 0.16 * spread);
+    let strength = 0.01 + spread * (0.46 + 0.34 * spread);
+    let fade = pow(dot(across, across) + width * width, -1.5);
+    return post.sun_ray_color.rgb * strength * fade * (open / total);
 }
 
 /// Studs the depth-of-field blur ramps in over past the sharp zone's own edge, as
@@ -355,7 +379,7 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     // the now-blurred base rather than on top of the sharp geometry pass.
     // Read only where one of the two effects wants it: a full-screen read of
     // an HDR texture is worth sparing an old GPU.
-    let scene = textureSample(source, source_sampler, in.uv);
+    let scene = light(textureSample(source, source_sampler, in.uv));
     var blurred = scene.rgb;
     if post.misc.y > 0.5 || post.misc.w > 0.5 {
         blurred = textureSample(blur, blur_sampler, in.uv).rgb;
@@ -411,14 +435,13 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
         // Graded after the tone map, on gamma-encoded values: Roblox's grade
         // runs on the displayable frame, and a +0.1 Brightness has to lift
         // black by a tenth of the screen's range, done in linear light it
-        // lifted it to sRGB 89 and greyed whole places out. The order (tint,
-        // brightness, contrast about middle grey, saturation) is this
-        // renderer's own choice; `ColorCorrection::apply` is the same grade
-        // in Rust, where it is unit-tested.
+        // lifted it to sRGB 89 and greyed whole places out. The order and the
+        // weights are filmed on the real client; `ColorCorrection::apply` is
+        // the same grade in Rust, where it is unit-tested.
         var display = pow(mapped, vec3<f32>(1.0 / DISPLAY_GAMMA));
-        display = display * post.tint.rgb + vec3<f32>(post.correction.x);
+        display = mix(vec3<f32>(dot(display, GRADE_LUMA)), display, 1.0 + post.correction.z);
         display = (display - vec3<f32>(0.5)) * (1.0 + post.correction.y) + vec3<f32>(0.5);
-        display = mix(vec3<f32>(dot(display, LUMA)), display, 1.0 + post.correction.z);
+        display = (display + vec3<f32>(post.correction.x)) * post.tint.rgb;
         mapped = pow(saturate(display), vec3<f32>(DISPLAY_GAMMA));
     }
 

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use rbx_dom::{Instance, Ref, Variant, WeakDom};
+use rbx_dom::{read_columns, Instance, PropName, Ref, Variant, WeakDom};
 
 use crate::chunk::{read_chunks, Chunk};
 use crate::chunks::{inst, prnt, prop, sstr};
@@ -112,16 +112,9 @@ fn apply_properties(
     shared: &[rbx_dom::Blob],
 ) -> Vec<(String, String)> {
     let mut names = Vec::new();
-    let mut held: HashMap<i32, usize> = HashMap::new();
-    for header in chunks_named(chunks, "PROP").flat_map(|c| prop::parse_header(&c.data)) {
-        *held.entry(header.class_id).or_default() += 1;
-    }
-    for (id, count) in held {
-        let instances = (classes.of_id.get(&id)).map(|&at| &mut classes.all[at].instances);
-        for instance in instances.into_iter().flatten().flatten() {
-            instance.properties_mut().reserve(count);
-        }
-    }
+    // By class, its properties in the file's order.
+    let mut held: Vec<Vec<prop::PropHeader>> = Vec::new();
+    held.resize_with(classes.all.len(), Vec::new);
     for chunk in chunks_named(chunks, "PROP") {
         let Ok(header) = prop::parse_header(&chunk.data) else {
             continue;
@@ -129,26 +122,55 @@ fn apply_properties(
         let Some(&at) = classes.of_id.get(&header.class_id) else {
             continue;
         };
-        let Class { name, instances } = &mut classes.all[at];
-        names.push((name.clone(), header.name.clone()));
+        names.push((classes.all[at].name.clone(), header.name.clone()));
+        held[at].push(header);
+    }
+    for (Class { instances, .. }, held) in classes.all.iter_mut().zip(held) {
+        apply_class(instances, &held, shared);
+    }
+    names
+}
 
-        let values = prop::decode(&header, instances.len(), shared);
-        let key = rbx_dom::PropName::from(header.name.as_str());
-
+fn apply_class(
+    instances: &mut [Option<Instance>],
+    held: &[prop::PropHeader],
+    shared: &[rbx_dom::Blob],
+) {
+    let count = instances.len();
+    // The last of a name is the one that counts, and `Name` isn't a
+    // property here.
+    let last: HashMap<PropName, usize> = (held.iter().enumerate())
+        .filter(|(_, header)| header.name != NAME_PROPERTY)
+        .map(|(at, header)| (header.name.as_str().into(), at))
+        .collect();
+    let (made, left) = read_columns(count, last.keys().copied().collect(), |name| {
+        let header = &held[last[&name]];
+        // Whole, or it is filled in below for those it has a value for.
+        prop::decode(header, count, shared).into_iter().collect()
+    });
+    for (instance, properties) in instances.iter_mut().zip(made) {
+        if let Some(instance) = instance {
+            *instance.properties_mut() = properties;
+        }
+    }
+    for header in held {
+        let key = PropName::from(header.name.as_str());
+        if header.name != NAME_PROPERTY && !left.contains(&key) {
+            continue;
+        }
+        let values = prop::decode(header, count, shared);
         for (instance, value) in instances.iter_mut().zip(values) {
             let (Some(instance), Some(value)) = (instance, value) else {
                 continue;
             };
-
-            match (header.name.as_str(), &value) {
-                (NAME_PROPERTY, Variant::String(name)) => instance.set_name(name.clone()),
-                _ => {
+            match (header.name.as_str(), value) {
+                (NAME_PROPERTY, Variant::String(name)) => instance.set_name(name),
+                (_, value) => {
                     instance.properties_mut().insert(key, value);
                 }
             }
         }
     }
-    names
 }
 
 fn apply_parents(dom: &mut WeakDom, chunks: &[Chunk]) -> Result<(), BinaryError> {

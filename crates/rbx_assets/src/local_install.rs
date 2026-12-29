@@ -58,6 +58,9 @@ impl LocalInstall {
     /// variable gates the first, not the platform: it is unset everywhere
     /// but Windows, but a shell that exports it (Wine, say) turns it on.
     pub(crate) fn new() -> Option<Self> {
+        if crate::sealed::is_sealed() {
+            return None;
+        }
         let versions_dir = match std::env::var_os("LOCALAPPDATA") {
             Some(local_app_data) => Some(versions_dir_under(Path::new(&local_app_data))),
             None => vinegar_versions_dir(),

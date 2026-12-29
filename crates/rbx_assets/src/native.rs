@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use crate::error::AssetError;
 use crate::legacy::{self, LegacyIds};
 use crate::local_install::LocalInstall;
+use crate::sealed;
 use crate::sober::Sober;
 
 const SETUP_CDN: &str = "https://setup.rbxcdn.com";
@@ -98,6 +99,9 @@ impl NativeContent {
     /// Studio content package contains it, or failing that from a local
     /// install. The caller decides what to keep from [`Fetched::source`].
     pub(crate) fn fetch(&self, path: &str) -> Result<Fetched, AssetError> {
+        if sealed::is_sealed() {
+            return Err(AssetError::NativeFileNotFound(path.to_string()));
+        }
         self.fetch_from_cdn(path)
             .map(|bytes| Fetched {
                 bytes,
@@ -109,6 +113,9 @@ impl NativeContent {
     /// The public asset Roblox serves for a classic `path` no package
     /// holds any more (see [`crate::legacy`]).
     pub(crate) fn legacy_id(&self, path: &str) -> Option<u64> {
+        if sealed::is_sealed() {
+            return None;
+        }
         self.legacy.id_for(path, legacy::search_catalog)
     }
 

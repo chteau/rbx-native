@@ -17,6 +17,9 @@ const ALPHA_OVERLAY: u32 = 0;
 const ALPHA_TRANSPARENCY: u32 = 1;
 const ALPHA_TINT_MASK: u32 = 2;
 
+/// `Enum.MaterialPattern.Organic`.
+const PATTERN_ORGANIC: u32 = 1;
+
 /// Studio's "MaterialVariant Alpha Mode" beta, which this renderer follows
 /// only when the host switches it on (see [`set_variant_alpha_modes`]).
 static VARIANT_ALPHA_MODES: AtomicBool = AtomicBool::new(false);
@@ -51,6 +54,12 @@ pub(crate) enum VariantAlpha {
     /// The alpha says where the part's colour tints the map: fully where it
     /// is opaque, not at all where it is clear.
     TintMask = 3,
+    /// The map is a finished picture, and the ground's colour turns its hue,
+    /// saturation and brightness by as much as it is away from the colour the
+    /// material was drawn for. Only
+    /// the ground of a place without the 2022 materials, whose table has the
+    /// room for it.
+    Recolored = 4,
 }
 
 /// Whether the host switched alpha modes on, see [`set_variant_alpha_modes`].
@@ -93,6 +102,7 @@ pub(super) fn variant(
             .and_then(asset_uri)
             .and_then(|uri| AssetRef::parse(uri).ok())
             .filter(|reference| *reference != AssetRef::Empty)
+            .map(crate::look::dressed)
     });
     // A file that leaves `AlphaMode` out holds the default, Opaque, which
     // is also every value this table does not name.
@@ -113,5 +123,9 @@ pub(super) fn variant(
         studs_per_tile,
         maps,
         alpha,
+        organic: matches!(
+            properties.get("MaterialPattern"),
+            Some(&Variant::Enum(PATTERN_ORGANIC))
+        ),
     }
 }

@@ -57,9 +57,26 @@ pub(crate) struct Slot {
     pub(crate) kind: Kind,
     pub(crate) studs_per_tile: f32,
     pub(crate) alpha: VariantAlpha,
+    /// Tiled without a visible repeat, `Enum.MaterialPattern.Organic`.
+    pub(crate) organic: bool,
 }
 
+/// Set in the kind's own byte for an organic slot, `KIND_ORGANIC` in
+/// `renderer/material.wgsl`.
+const KIND_ORGANIC: u32 = 0x80;
+
 impl Slot {
+    /// The kind as the shaders read it, with the pattern in its top bit.
+    pub(crate) fn kind_byte(&self) -> u32 {
+        self.kind as u32 | if self.organic { KIND_ORGANIC } else { 0 }
+    }
+
+    /// [`Slot::kind_byte`] and, in the byte above it, what the colour map's
+    /// alpha does: `VARIANT_ALPHA_SHIFT` in `renderer/material.wgsl`.
+    pub(crate) fn shading(&self) -> u32 {
+        self.kind_byte() | (self.alpha as u32) << 8
+    }
+
     /// Whether the colour map's alpha leaves holes in what wears it.
     pub(crate) fn cuts_out(&self) -> bool {
         self.alpha == VariantAlpha::Transparency
@@ -74,6 +91,7 @@ struct Def {
     studs_per_tile: f32,
     maps: Maps,
     alpha: VariantAlpha,
+    organic: bool,
 }
 
 /// `MaterialService`: which texture set the place asks for, the variants it
@@ -109,6 +127,7 @@ impl Slot {
             kind: Kind::Plastic,
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             alpha: VariantAlpha::Ignored,
+            organic: false,
         }
     }
 }
@@ -129,6 +148,7 @@ impl Catalog {
                 studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
                 maps: Maps::default(),
                 alpha: VariantAlpha::Ignored,
+                organic: false,
             }],
             images: HashMap::new(),
         }
@@ -142,6 +162,21 @@ impl Catalog {
         database: &ReflectionDatabase,
     ) -> Slot {
         let def = self.define(properties, database);
+        self.claim(def)
+    }
+
+    /// The slot one face of the ground made of built-in material `name` asks
+    /// for, `None` where that is the one a part of it would.
+    pub(crate) fn ground_slot(&mut self, name: &str, face: rbx_materials::Face) -> Option<Slot> {
+        if crate::look::material(name).is_some() {
+            return None;
+        }
+        let set = self.service.set;
+        let material = rbx_materials::terrain(name, set, face)?;
+        Some(self.claim(ground(material, set)))
+    }
+
+    fn claim(&mut self, def: Def) -> Slot {
         let layer = match self.defs.iter().position(|known| same(known, &def)) {
             Some(layer) => layer,
             None => {
@@ -173,18 +208,40 @@ impl Catalog {
         };
         // The mode describes the colour map's alpha, so without that map
         // (not downloaded yet, or never named) there is nothing for it to do.
-        let colored = def.maps[MapKind::Color.index()]
-            .as_ref()
-            .is_some_and(|reference| self.images.contains_key(reference));
+        let color = def.maps[MapKind::Color.index()].as_ref();
+        let colored = color.is_some_and(|reference| self.images.contains_key(reference));
         Slot {
             layer,
             kind,
-            studs_per_tile: def.studs_per_tile,
+            studs_per_tile: color
+                .and_then(crate::look::stood_in)
+                .unwrap_or(def.studs_per_tile),
             alpha: match kind {
                 Kind::Textured if colored => def.alpha,
                 _ => VariantAlpha::Ignored,
             },
+            organic: def.organic,
         }
+    }
+
+    /// Whether a layer is the built-in material `name` rather than a variant
+    /// standing in for it.
+    pub(crate) fn is_built_in(&self, layer: u32, name: &str) -> bool {
+        self.defs
+            .get(layer as usize)
+            .is_some_and(|def| same(def, &builtin(name, self.service.set)))
+    }
+
+    /// The same for the ground, whose faces may have packs of their own.
+    pub(crate) fn is_ground(&self, layer: u32, name: &str) -> bool {
+        let own = |face| rbx_materials::terrain(name, self.service.set, face);
+        self.is_built_in(layer, name)
+            || self.defs.get(layer as usize).is_some_and(|def| {
+                rbx_materials::Face::ALL
+                    .into_iter()
+                    .filter_map(own)
+                    .any(|material| same(def, &ground(material, self.service.set)))
+            })
     }
 
     /// Whether any of a layer's maps actually decoded, with `--no-materials`,
@@ -213,6 +270,11 @@ impl Catalog {
     /// fallback is decided rather than written down.
     pub(crate) fn resolve(&mut self, images: HashMap<AssetRef, Arc<Image>>) {
         self.images = images;
+    }
+
+    /// Which generation of the built-in materials the place asks for.
+    pub(crate) fn set(&self) -> Set {
+        self.service.set
     }
 
     pub(crate) fn layers(&self) -> usize {
@@ -272,6 +334,7 @@ impl Catalog {
                 studs_per_tile: def.studs_per_tile,
                 maps: def.maps.clone(),
                 alpha: def.alpha,
+                organic: def.organic,
             },
             None => builtin(name, self.service.set),
         }
@@ -330,6 +393,7 @@ fn builtin(name: &str, set: Set) -> Def {
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             maps: Maps::default(),
             alpha: VariantAlpha::Ignored,
+            organic: false,
         };
     };
 
@@ -344,18 +408,50 @@ fn builtin(name: &str, set: Set) -> Def {
         rbx_materials::Flavor::Solid => Kind::Textured,
     };
 
+    if let Some(own) = crate::look::material(material.name()) {
+        return Def {
+            kind,
+            studs_per_tile: own.studs_per_tile,
+            maps: MapKind::ALL.map(|map| crate::look::map_of(own, map)),
+            alpha: VariantAlpha::Ignored,
+            organic: own.organic,
+        };
+    }
+
+    pack(kind, material, set)
+}
+
+/// One face of the ground, see [`rbx_materials::terrain`].
+fn ground(material: &rbx_materials::Material, set: Set) -> Def {
+    let mut def = pack(Kind::Textured, material, set);
+    if set == Set::Legacy {
+        def.alpha = VariantAlpha::Recolored;
+    }
+    def
+}
+
+fn pack(kind: Kind, material: &rbx_materials::Material, set: Set) -> Def {
     Def {
         kind,
         studs_per_tile: material.studs_per_tile(),
         maps: MapKind::ALL.map(|map| material.map(map).map(AssetRef::Id)),
-        alpha: VariantAlpha::Ignored,
+        // Filmed on the real client over all 39 and the ground: the alpha of
+        // a 2022 colour map says where the part's colour tints it, which is
+        // what keeps the mortar between bricks pale.
+        alpha: match set {
+            Set::Current if material.map(MapKind::Color).is_some() => VariantAlpha::TintMask,
+            _ => VariantAlpha::Ignored,
+        },
+        organic: false,
     }
 }
 
-/// Reads `MaterialService`, which a place file may leave out entirely, in
-/// which case every part is a built-in 2022 material. `alpha_modes` is
-/// whether each variant's `AlphaMode` is honoured (see
-/// [`set_variant_alpha_modes`]).
+/// Reads `MaterialService`. Roblox takes `Use2022MaterialsXml` as off unless
+/// the file says otherwise, so a place without the property, or without the
+/// service, has the materials of before 2022: filmed in the real client. A
+/// model on its own says nothing about the place it will go in, and shows the
+/// 2022 ones. `alpha_modes` is whether each variant's `AlphaMode` is honoured
+/// (see [`set_variant_alpha_modes`]).
 pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes: bool) -> Service {
     let mut service = Service {
         set: Set::Current,
@@ -364,10 +460,14 @@ pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes:
         referents: FastSet::default(),
     };
 
-    let Some(referent) = super::descendants(dom).find(|&referent| {
-        dom.get(referent)
-            .is_some_and(|i| i.class() == MATERIAL_SERVICE)
-    }) else {
+    let find = |class: &str| {
+        super::descendants(dom)
+            .find(|&referent| dom.get(referent).is_some_and(|i| i.class() == class))
+    };
+    let Some(referent) = find(MATERIAL_SERVICE) else {
+        if find("Workspace").is_some() {
+            service.set = Set::Legacy;
+        }
         return service;
     };
     let Some(instance) = dom.get(referent) else {
@@ -375,7 +475,8 @@ pub(super) fn service(dom: &WeakDom, database: &ReflectionDatabase, alpha_modes:
     };
     service.referents.insert(referent);
 
-    if let Some(&Variant::Bool(false)) = instance.properties().get("Use2022MaterialsXml") {
+    let current = instance.properties().get("Use2022MaterialsXml");
+    if !matches!(current, Some(Variant::Bool(true))) {
         service.set = Set::Legacy;
     }
     for (property, value) in instance.properties() {
@@ -432,6 +533,7 @@ fn same(left: &Def, right: &Def) -> bool {
         && left.studs_per_tile.to_bits() == right.studs_per_tile.to_bits()
         && left.maps == right.maps
         && left.alpha == right.alpha
+        && left.organic == right.organic
 }
 
 #[cfg(test)]

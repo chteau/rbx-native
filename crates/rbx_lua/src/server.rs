@@ -20,12 +20,15 @@ mod hooks;
 pub(crate) use hooks::wait_for_child;
 mod input;
 pub(crate) mod log_out;
+mod own;
+pub use own::{CoreName, CoreRequest, Sources};
 mod pathfinding;
 pub use pathfinding::{PathRequest, Waypoint};
 mod query;
 mod reflection;
 mod remote;
 mod report;
+mod selling;
 mod services;
 pub(crate) use services::Background;
 mod styles;
@@ -62,11 +65,13 @@ pub use input::VirtualInput;
 pub use query::{QueryFilter, QueryHit, QueryShape};
 pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
+pub use services::shop::{Goods, ShopFront};
 pub use services::snapshot::{Stores, StoresRestored};
 pub use services::{
-    measure_text, set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators,
-    Device, LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
-    TextMeasure, UserSettings, WebSession,
+    check_stores, measure_text, save_stores, set_text_measure, settle_stores, stores_mention,
+    web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device, LiveData, Notice,
+    PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest, Teleports, TextAnswer,
+    TextAsk, TextMeasure, TextModel, UserSettings, WebSession,
 };
 pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};
 
@@ -389,6 +394,8 @@ pub struct ServerVm {
     loaded: Rc<Cell<bool>>,
     services: Rc<services::Runtime>,
     styles: styles::Shared,
+    /// What our own interface asks of the host.
+    own: Rc<own::Requests>,
     budget: Duration,
 }
 
@@ -518,6 +525,7 @@ impl ServerVm {
             loaded,
             services,
             styles,
+            own: Rc::default(),
             budget: Duration::from_secs(10),
         })
     }
@@ -870,6 +878,12 @@ impl ServerVm {
         self.services.configure(config);
     }
 
+    /// What player `user`, about to join, brings from a teleport; `None` for
+    /// one who comes by themselves.
+    pub fn arrives(&self, user: i64, arrival: Option<Arrival>) {
+        self.services.arrives(user, arrival);
+    }
+
     /// The player's own settings (`UserSettings()`, the Escape menu's).
     /// They land on `UserSettings().GameSettings`, `GuiService`'s
     /// preferences and the local player's `LocaleId` (each firing its
@@ -944,6 +958,16 @@ impl ServerVm {
     /// `Player:GetNetworkPing()` returns.
     pub fn set_network_ping(&self, seconds: f64) {
         self.services.ping.set(seconds);
+    }
+
+    /// The round trip to one player, over the VM's own
+    /// ([`Self::set_network_ping`]); `None` once they left.
+    pub fn set_player_ping(&self, player: Ref, seconds: Option<f64>) {
+        let mut pings = self.services.pings.borrow_mut();
+        match seconds {
+            Some(seconds) => pings.insert(player, seconds),
+            None => pings.remove(&player),
+        };
     }
 
     /// What `Player:GetNetworkPing()` returns, in seconds.

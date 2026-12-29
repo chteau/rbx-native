@@ -47,6 +47,8 @@ fn trail(lifetime: f32) -> Trail {
         texture: rbx_assets::AssetRef::Empty,
         texture_length: 1.0,
         light_emission: 0.0,
+        light_influence: 0.0,
+        brightness: 1.0,
         referent: rbx_dom::Ref::new(1),
         attachments: [rbx_dom::Ref::new(0); 2],
     }

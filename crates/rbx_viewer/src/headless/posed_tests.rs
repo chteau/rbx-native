@@ -12,7 +12,7 @@ use super::*;
 use crate::assets::{Failure, Image};
 
 /// [`Triangles`], with one white texel for every image.
-struct Painted;
+pub(super) struct Painted;
 
 impl crate::load::Source for Painted {
     fn image(&self, _: &AssetRef) -> Result<Image, Failure> {
@@ -32,7 +32,7 @@ impl crate::load::Source for Painted {
     }
 }
 
-fn opened(dom: &WeakDom) -> Headless {
+pub(super) fn opened(dom: &WeakDom) -> Headless {
     let mut headless = noop_headless();
     headless.toggles.textures = true;
     headless.resident = Resident::fed_by(Arc::new(Painted));
@@ -41,18 +41,18 @@ fn opened(dom: &WeakDom) -> Headless {
     headless
 }
 
-fn standing(x: f32) -> CFrameData {
+pub(super) fn standing(x: f32) -> CFrameData {
     CFrameData {
         position: Vector3Data { x, y: 5.0, z: 0.0 },
         rotation: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0],
     }
 }
 
-fn set(dom: &mut WeakDom, referent: Ref, name: &str, value: Variant) {
+pub(super) fn set(dom: &mut WeakDom, referent: Ref, name: &str, value: Variant) {
     dom.set_property(referent, name, value).expect("writes");
 }
 
-fn part(dom: &mut WeakDom, class: &str, parent: Ref, x: f32) -> Ref {
+pub(super) fn part(dom: &mut WeakDom, class: &str, parent: Ref, x: f32) -> Ref {
     let part = dom.new_instance(class, class, Some(parent));
     if class == "MeshPart" {
         let mesh = Variant::String("rbxassetid://101".into());
@@ -68,14 +68,14 @@ fn part(dom: &mut WeakDom, class: &str, parent: Ref, x: f32) -> Ref {
     part
 }
 
-fn decal(dom: &mut WeakDom, parent: Ref) -> Ref {
+pub(super) fn decal(dom: &mut WeakDom, parent: Ref) -> Ref {
     let decal = dom.new_instance("Decal", "Decal", Some(parent));
     let image = Variant::String("rbxassetid://7".into());
     set(dom, decal, "Texture", image);
     decal
 }
 
-fn tag(dom: &mut WeakDom, parent: Ref) -> Ref {
+pub(super) fn tag(dom: &mut WeakDom, parent: Ref) -> Ref {
     let tag = dom.new_instance("BillboardGui", "Tag", Some(parent));
     let side = UDim {
         scale: 2.0,
@@ -89,7 +89,7 @@ fn tag(dom: &mut WeakDom, parent: Ref) -> Ref {
 }
 
 /// Where everything is drawn, and every canvas hung.
-fn drawn(headless: &mut Headless) -> (Vec<String>, [Vec<String>; 5]) {
+pub(super) fn drawn(headless: &mut Headless) -> (Vec<String>, [Vec<String>; 5]) {
     let mut tags: Vec<String> = (headless.loaded.scene().drawn_gui_spaces().iter())
         .map(|gui| format!("{:?} {:?} {:?}", gui.referent, gui.adornee, gui.anchor))
         .collect();
@@ -195,6 +195,55 @@ fn what_is_on_a_posed_part_goes_with_it_whatever_changed_in_between() {
     posing.dom.remove(new);
     posing.patch();
     posing.pose(&all);
+}
+
+// What a model brings is named one by one and built once, wherever in the log
+// each of it stands: a decal made ahead of the part it ends up on is painted
+// all the same.
+#[test]
+fn a_model_put_in_is_drawn_whole_in_whatever_order_its_log_names_it() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    part(&mut dom, "Part", workspace, 0.0);
+    dom.take_changes();
+    let headless = opened(&dom);
+    let mut posing = Posing {
+        dom,
+        headless,
+        at: 0.0,
+    };
+
+    let dom = &mut posing.dom;
+    let early = dom.new_instance("Decal", "Early", None);
+    let image = Variant::String("rbxassetid://7".into());
+    set(dom, early, "Texture", image);
+    let outer = dom.new_instance("Model", "Outer", Some(workspace));
+    let inner = dom.new_instance("Model", "Inner", Some(outer));
+    let block = part(dom, "Part", inner, 10.0);
+    let mesh = part(dom, "MeshPart", inner, 20.0);
+    let shaped = part(dom, "Part", inner, 30.0);
+    dom.new_instance("BlockMesh", "Mesh", Some(shaped));
+    for on in [block, mesh, shaped] {
+        decal(dom, on);
+        tag(dom, on);
+    }
+    dom.set_parent(early, Some(block));
+    posing.patch();
+
+    let (tags, [meshes, shapes, .., decals]) = drawn(&mut posing.headless);
+    assert_eq!(
+        [tags.len(), meshes.len(), shapes.len(), decals.len()],
+        [3, 1, 3, 4],
+        "all of it is in the picture"
+    );
+    posing.pose(&[block, mesh]);
+
+    // One model out of the other, then taken away.
+    posing.dom.set_parent(inner, Some(workspace));
+    posing.dom.remove(outer);
+    posing.patch();
+    posing.dom.remove(inner);
+    posing.patch();
 }
 
 #[test]

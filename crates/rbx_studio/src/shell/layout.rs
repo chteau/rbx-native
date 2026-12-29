@@ -350,6 +350,16 @@ impl Panel {
         )
     }
 
+    /// The least room it needs at `edge` to be of use when it opens there:
+    /// the Asset Manager shows two rows of tiles, where a bottom dock sized
+    /// for Output has space for the top of one.
+    fn needs(self, edge: Edge) -> f32 {
+        match (self, edge) {
+            (Panel::AssetManager, Edge::Bottom) => 2. * tokens::dock_height(),
+            _ => 0.,
+        }
+    }
+
     /// Whether its strip controls are a toolbar that takes the rest of the
     /// strip, rather than one overflow button beside the tabs.
     pub(crate) fn has_toolbar(self) -> bool {
@@ -711,6 +721,12 @@ impl Layout {
         if !matches!(self.home_of(panel), Home::Docked { .. }) {
             self.detach(panel);
             self.seat(panel);
+            if let Home::Docked { edge, .. } = self.home_of(panel) {
+                let needed = panel.needs(edge);
+                if self.size(edge) < needed {
+                    self.resize(edge, needed);
+                }
+            }
         }
         self.activate(panel);
     }

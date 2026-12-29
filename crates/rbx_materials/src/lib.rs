@@ -11,8 +11,10 @@
 mod grade;
 pub mod physics;
 mod table;
+mod terrain;
 
 pub use grade::{grade_for, Grade};
+pub use terrain::{terrain, Face};
 
 /// Which generation of texture packs a place asks for, through
 /// `MaterialService.Use2022MaterialsXml`.
@@ -129,6 +131,24 @@ pub fn material(name: &str, set: Set) -> Option<&'static Material> {
         Set::Legacy => find(&table::LEGACY, name),
     };
     legacy.or_else(|| find(&table::CURRENT, name))
+}
+
+/// The built-in material asset `id` is a map of, and which one, if it is:
+/// those are Roblox's own uploads whatever place names them.
+pub fn builtin_map(id: u64) -> Option<(&'static str, MapKind)> {
+    table::CURRENT
+        .iter()
+        .chain(&table::LEGACY)
+        .chain(terrain::all())
+        .find_map(|material| {
+            let is_it = |&kind: &MapKind| material.map(kind) == Some(id);
+            let kind = MapKind::ALL.into_iter().find(is_it)?;
+            Some((material.name, kind))
+        })
+}
+
+pub fn is_builtin_map(id: u64) -> bool {
+    builtin_map(id).is_some()
 }
 
 fn find(rows: &'static [Material], name: &str) -> Option<&'static Material> {

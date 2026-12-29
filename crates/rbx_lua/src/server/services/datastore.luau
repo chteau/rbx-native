@@ -18,6 +18,16 @@ local function ds(op, ...)
 	return host["ds_" .. op](...)
 end
 
+-- `put`, unless the key is no longer at the version read (`entry`): then
+-- nothing is written, and nil says to read again.
+local function swap(entry, ...)
+	if host.live() then
+		return host.ds_live("put", ...)
+	end
+	local bucket, name, text, users, meta = ...
+	return host.ds_swap(bucket, name, text, users, meta, entry and entry.version)
+end
+
 local objects = {} -- instance id -> what it is
 local stores = {} -- bucket -> store instance
 local budgets = {} -- request type name -> { left, at }
@@ -465,11 +475,9 @@ function STORE.SetAsync(self, key, value, ids, options)
 	return entry.version
 end
 
-function STORE.UpdateAsync(self, key, transform)
-	local bucket, name = locate(self, key)
-	func(transform)
-	request(kinds(self, { "UpdateAsync", "StandardWrite" }, { "UpdateAsync", "OrderedWrite" }), name, "UpdateAsync")
-	local entry = ds("get", bucket, name)
+-- Writes what `transform` makes of `entry`: the new entry, `false` when it
+-- makes nothing, nil when another server wrote the key meanwhile.
+local function transformed(self, entry, transform, bucket, name)
 	local old = entry and decode(entry.value)
 	local value, ids, meta
 	if self.ordered then
@@ -478,7 +486,7 @@ function STORE.UpdateAsync(self, key, transform)
 		value, ids, meta = transform(old, entry and keyInfo(entry) or nil)
 	end
 	if value == nil then
-		return nil, nil
+		return false
 	end
 	local text = self.ordered and orderedValue(value) or encode(value, "update")
 	local users = self.ordered and "[]" or userIds(ids)
@@ -491,7 +499,21 @@ function STORE.UpdateAsync(self, key, transform)
 			fail("511: Metadata attribute size exceeds 300 bytes limit.")
 		end
 	end
-	local written = ds("put", bucket, name, text, users, metaText)
+	return swap(entry, bucket, name, text, users, metaText)
+end
+
+function STORE.UpdateAsync(self, key, transform)
+	local bucket, name = locate(self, key)
+	func(transform)
+	request(kinds(self, { "UpdateAsync", "StandardWrite" }, { "UpdateAsync", "OrderedWrite" }), name, "UpdateAsync")
+	local entry, written
+	repeat
+		entry = ds("get", bucket, name)
+		written = transformed(self, entry, transform, bucket, name)
+	until written ~= nil
+	if written == false then
+		return nil, nil
+	end
 	if self.ordered then
 		return decode(written.value)
 	end
@@ -504,12 +526,15 @@ function STORE.IncrementAsync(self, key, delta, ids, options)
 	local users = self.ordered and "[]" or userIds(ids)
 	local meta = self.ordered and "{}" or metadata(options)
 	request(kinds(self, { "SetIncrementAsync", "StandardWrite" }, { "SetIncrementSortedAsync", "OrderedWrite" }), name, "IncrementAsync")
-	local entry = ds("get", bucket, name)
-	local old = entry and decode(entry.value) or 0
-	if type(old) ~= "number" or old ~= math.floor(old) then
-		rejected(24, "Key value is not numeric.")
-	end
-	local written = ds("put", bucket, name, host.encode(old + delta), users, meta)
+	local old, written
+	repeat
+		local entry = ds("get", bucket, name)
+		old = entry and decode(entry.value) or 0
+		if type(old) ~= "number" or old ~= math.floor(old) then
+			rejected(24, "Key value is not numeric.")
+		end
+		written = swap(entry, bucket, name, host.encode(old + delta), users, meta)
+	until written
 	if self.ordered then
 		return old + delta
 	end

@@ -53,8 +53,8 @@ use gpui_kit::{Context, Entity, Keystroke};
 use super::Shell;
 
 mod typeahead;
-pub(super) use typeahead::Typeahead;
-use typeahead::{typeahead_char, typeahead_target};
+use typeahead::typeahead_target;
+pub(super) use typeahead::{typeahead_char, Typeahead};
 
 /// What a keystroke means to the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

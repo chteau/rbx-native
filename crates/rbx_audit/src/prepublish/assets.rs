@@ -1,8 +1,8 @@
-//! `broken-asset` and `assets-not-checked`.
+//! `broken-asset`, `assets-not-checked` and `local-asset`.
 
 use std::collections::{BTreeMap, HashMap};
 
-use rbx_assets::AssetRef;
+use rbx_assets::{beside, AssetRef};
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
@@ -141,7 +141,39 @@ pub(super) fn check(
         }
     }
     findings.extend(twin_conflict(dom, db));
+    findings.extend(local_only(dom));
     findings
+}
+
+/// One finding per file kept beside the place that something uses, scripts
+/// included: Roblox has none of them.
+fn local_only(dom: &WeakDom) -> impl Iterator<Item = Finding> + '_ {
+    let mut users: BTreeMap<AssetRef, Vec<Ref>> = BTreeMap::new();
+    for instance in instances(dom) {
+        for key in rbx_assets::refs::in_instance(dom, instance.referent()) {
+            if beside::name_of(&key).is_some() {
+                users.entry(key).or_default().push(instance.referent());
+            }
+        }
+    }
+    users.into_iter().map(|(key, users)| {
+        let others = match users.len() - 1 {
+            0 => String::new(),
+            1 => " (and 1 other use)".to_string(),
+            n => format!(" (and {n} other uses)"),
+        };
+        Finding {
+            check: Check::LocalAsset,
+            severity: Severity::High,
+            instance: users[0],
+            path: full_name(dom, users[0]),
+            line: None,
+            message: format!(
+                "`{}` is only on this computer, so it won't load on Roblox{others}. Upload it from the Asset Manager first.",
+                key.uri()
+            ),
+        }
+    })
 }
 
 /// One finding for every ContentId whose `Content` twin holds another value

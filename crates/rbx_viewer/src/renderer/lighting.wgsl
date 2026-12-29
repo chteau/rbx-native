@@ -66,7 +66,7 @@ struct LightingUniform {
     // reflects the scene (`water.wgsl`). They come from the graphics
     // quality level (see `crate::quality`), not from the place.
     quality: vec4<f32>,
-    // `Clouds.Color`, linear.
+    // `Clouds.Color`, as written.
     clouds_color: vec4<f32>,
     // x: Cover, 0 drawing nothing. y: Density.
     clouds_extra: vec4<f32>,
@@ -128,7 +128,13 @@ const PLASTIC_SHININESS: f32 = 15.0;
 const SUN_SPECULAR: f32 = 0.35;
 // The strength itself is `lighting.calibration.y`, 0.28 unless the user has
 // recalibrated it (Studio Settings › Viewport › Advanced).
-const PLASTIC_ROUGHNESS: f32 = 0.25;
+const PLASTIC_ROUGHNESS: f32 = 0.62;
+// SmoothPlastic is glossier: read off a floor of it on the real client, from
+// its reflection of the sky and from its sun highlight alike. Plastic's is the
+// one value that fits every plain scene the client was captured in.
+const SMOOTH_PLASTIC_ROUGHNESS: f32 = 0.45;
+// What a `Reflectance` part shows of the sky is sharper than its gloss.
+const MIRROR_ROUGHNESS: f32 = 0.25;
 
 // Roblox samples its environment probe at `(0.089 + roughness * 0.911) * 5`,
 // the 5 being the top mip of its own probe. That fraction is only meaningful
@@ -157,15 +163,22 @@ struct Surface {
     albedo: vec3<f32>,
     normal: vec3<f32>,
     world_position: vec3<f32>,
-    /// How much of the environment probe replaces the shaded colour outright:
-    /// `BasePart.Reflectance`, or a metal's own metalness (see material.wgsl).
+    /// `BasePart.Reflectance`: how much of the surface's own colour is the
+    /// sky's in it instead.
     reflectance: f32,
+    /// 1 on a metal, see `metal_share`.
+    metalness: f32,
+    /// What the sun's highlight and the sky's gloss are worked out from.
     roughness: f32,
+    /// How much of both it gets, 0 on what never shines.
+    gloss: f32,
+    /// The same highlight for the place's own lights, as Blinn-Phong.
     shininess: f32,
     spec_strength: f32,
-    /// White on a dielectric; the albedo on a metal, which is the whole of what
-    /// makes gold look like gold and not like painted plastic.
-    spec_tint: vec3<f32>,
+    /// How much of the lamps (x) and of the ambient and the sky (y) whatever
+    /// stands around it takes, and of the sky's own light on top (z): nothing
+    /// but in a carpet of grass. Below 0 is more than a face would get.
+    hidden: vec3<f32>,
 }
 
 /// A surface with Plastic's material constants, which is also what every
@@ -181,10 +194,11 @@ fn plastic(
     surface.normal = normal;
     surface.world_position = world_position;
     surface.reflectance = reflectance;
+    surface.metalness = 0.0;
     surface.roughness = PLASTIC_ROUGHNESS;
+    surface.gloss = 1.0;
     surface.shininess = PLASTIC_SHININESS;
     surface.spec_strength = lighting.calibration.y;
-    surface.spec_tint = vec3<f32>(1.0);
     return surface;
 }
 
@@ -249,7 +263,7 @@ fn env_level(roughness: f32) -> f32 {
     return clamp(top_mip - PROBE_LOG2_FACE + probe, 0.0, top_mip);
 }
 
-const SKY_UP_GAIN: f32 = 1.4;
+const SKY_UP_GAIN: f32 = 1.1;
 
 /// The sky's own irradiance on a surface, rebuilt from the six cardinal values
 /// the uniform carries: an ambient cube, whose squared weights sum to one for
@@ -257,8 +271,7 @@ const SKY_UP_GAIN: f32 = 1.4;
 ///
 /// The light from straight above is lifted by [`SKY_UP_GAIN`] once the sun
 /// is up: the real client lights a floor in shadow by day that much more
-/// than the sky's integral gives (`studio_lighting`'s floor shadow read
-/// 27,58,82 against 39,74,99), while at dusk (`evening`) it gives no more.
+/// than the sky's integral gives, and no more at dusk (`evening`).
 fn sky_ambient(normal: vec3<f32>) -> vec3<f32> {
     let weight = normal * normal;
     let x = select(lighting.sky_irradiance[1], lighting.sky_irradiance[0], normal.x >= 0.0);
@@ -274,6 +287,14 @@ fn sky_ambient(normal: vec3<f32>) -> vec3<f32> {
 // wall reads the air on its own side rather than the voxel its part shares
 // with the other side.
 const SKY_GRID_LIFT: f32 = 4.0;
+// The same for a wall's sky alone, which the real client reads a little
+// further out: walls at every half stud of the grid agree on it.
+const SKY_WALL_LIFT: f32 = 6.3;
+// How far out of a surface that lift starts, in studs. Most ceilings and floors
+// sit exactly on a line of the grid, where rounding alone would pick the layer
+// above for one pixel and the one below for the next: from here all of them
+// read the one the surface faces.
+const SKY_GRID_NUDGE: f32 = 0.05;
 // Over how many studs the grid fades to open sky at its edges, so moving it
 // with the camera never shows a seam.
 const SKY_GRID_FADE: f32 = 16.0;
@@ -287,15 +308,28 @@ fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec2<f32>(1.0);
     }
-    // Lifted along the normal, and along its level part alone, keeping the
-    // brighter: a face turned down still reads the room's air under a roof,
-    // but the underside of a ball on the baseplate doesn't read the
-    // baseplate's own cells.
+    let near = sky_grid_before(world_position, normal).xy;
     let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let upright = dot(level, level);
+    if upright < 0.01 {
+        return near;
+    }
+    let surface = world_position + normal * SKY_GRID_NUDGE;
+    let far = sky_grid_at(surface + level * SKY_WALL_LIFT).x;
+    return vec2<f32>(mix(near.x, far, upright), near.y);
+}
+
+/// The grid in front of a surface: lifted along the normal, and along its
+/// level part alone, keeping the brighter. A face turned down still reads the
+/// room's air under a roof, but the underside of a ball on the baseplate
+/// doesn't read the baseplate's own cells.
+fn sky_grid_before(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let surface = world_position + normal * SKY_GRID_NUDGE;
     return max(
-        sky_grid_at(world_position + normal * SKY_GRID_LIFT),
-        sky_grid_at(world_position + level * SKY_GRID_LIFT),
-    ).xy;
+        sky_grid_at(surface + normal * SKY_GRID_LIFT),
+        sky_grid_at(surface + level * SKY_GRID_LIFT),
+    );
 }
 
 /// How much of the voxel-lit local lights reaches this surface, read from the
@@ -306,11 +340,7 @@ fn light_share(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
     if lighting.sky_grid_min.w < 0.5 {
         return 1.0;
     }
-    let level = vec3<f32>(normal.x, 0.0, normal.z);
-    return max(
-        sky_grid_at(world_position + normal * SKY_GRID_LIFT).z,
-        sky_grid_at(world_position + level * SKY_GRID_LIFT).z,
-    );
+    return sky_grid_before(world_position, normal).z;
 }
 
 fn sky_grid_at(point: vec3<f32>) -> vec3<f32> {
@@ -373,31 +403,70 @@ fn lamp_visibility(world_position: vec3<f32>, normal: vec3<f32>, facing: f32) ->
     return lit / (taps * taps);
 }
 
-/// How much of the sky a dielectric face mirrors at this angle (Schlick's
-/// curve): a tenth of `spec_strength` looking straight at it, all of it at
-/// grazing. Without it every face facing the camera picked up a sheet of sky,
-/// greying a red part's front to (152, 142, 162) where the real client keeps
-/// it at (112, 29, 31) under the Baseplate template's lighting.
-fn env_fresnel(normal: vec3<f32>, to_eye: vec3<f32>) -> f32 {
-    let grazing = 1.0 - saturate(dot(normal, to_eye));
-    return ENV_F0 + (ENV_F90 - ENV_F0) * pow(grazing, 5.0);
+/// The sky as light on the frame's own square.
+fn squared_sky(sky: vec3<f32>) -> vec3<f32> {
+    return squared(sky / FRAME_WHITE) * FRAME_WHITE;
 }
 
-const ENV_F0: f32 = 0.1;
-const ENV_F90: f32 = 0.4;
-
-/// What the sun's highlight is multiplied by at the half vector's angle to
-/// the eye, 1 face-on: the white glare a low sun leaves across a plain floor
-/// toward it (`atmosphere`, `sun_rays`, `morning`: some 100 levels over the
-/// floor where the sun's mirror image would be, still 25 at a dozen degrees
-/// aside). Steeper than Schlick's fifth power, so a sun beside or behind the
-/// eye leaves the far floor as it was (`studio_lighting`, 143 near to 148
-/// far; the surface's own angle to the eye drew 160 far, a fifth power 155).
-fn sun_fresnel(v_dot_h: f32) -> f32 {
-    let away = 1.0 - saturate(v_dot_h);
-    return 1.0 + SUN_FRESNEL_GAIN * pow(away, 5.0) + GLINT_GAIN * pow(away, 8.0);
+/// How much of a metal a surface is. The real client only makes one as far as
+/// `EnvironmentSpecularScale` (`tuning.y`) says: at 0 polished Metal is paint.
+fn metal_share(metalness: f32) -> f32 {
+    return saturate(metalness * lighting.tuning.y);
 }
 
+/// The surface's own colour, some of it the sky's where it has `Reflectance`.
+/// Whatever lights the surface lights that too, so a mirror in the dark is
+/// dark, and `EnvironmentSpecularScale` has no say (the real client, at five
+/// scales, in ambient light and in the sun).
+fn mirrored_albedo(albedo: vec3<f32>, reflectance: f32, sky: vec3<f32>) -> vec3<f32> {
+    return mix(albedo, sky / FRAME_WHITE, saturate(reflectance));
+}
+
+/// How much of the sky a face of this roughness shows at this angle, looked at
+/// straight on it shows `f0`: Karis' analytic fit of the split-sum BRDF
+/// ("Physically Based Shading on Mobile"). The real client's plain floor in
+/// shade follows it to a few hundredths at every angle from 2 to 30 degrees,
+/// at the roughness its sun highlight has too: a fifth of the sky from ten
+/// degrees down, a fifteenth at thirty.
+fn env_brdf(f0: vec3<f32>, roughness: f32, n_dot_v: f32) -> vec3<f32> {
+    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    let gain = 1.0 + ROUGH_SHEEN * max(roughness - PLASTIC_ROUGHNESS, 0.0);
+    return max(f0 * (r.z - 1.04 * a004) + 1.04 * a004 + r.w, vec3<f32>(0.0)) * gain;
+}
+
+const DIELECTRIC_F0: f32 = 0.04;
+/// What materials rougher than Plastic show over that: Concrete shines nearly as
+/// much as Marble on the real client.
+const ROUGH_SHEEN: f32 = 4.2;
+
+/// The sun's highlight per unit of light falling on the face: GGX with
+/// Smith's shadowing and Schlick's Fresnel. Fitted on the same floor filmed
+/// with the sun 7 to 52 degrees up, where it takes [`SUN_HIGHLIGHT`] of what
+/// the formula gives.
+fn sun_highlight(
+    f0: vec3<f32>,
+    roughness: f32,
+    n_dot_l: f32,
+    n_dot_v: f32,
+    n_dot_h: f32,
+    v_dot_h: f32,
+) -> vec3<f32> {
+    // A mirror's highlight would be a point no pixel holds.
+    let rough = max(roughness, 0.1);
+    let alpha2 = rough * rough * rough * rough;
+    let lobe = n_dot_h * n_dot_h * (alpha2 - 1.0) + 1.0;
+    let k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    let shadowing = (n_dot_l * (1.0 - k) + k) * (n_dot_v * (1.0 - k) + k);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_dot_h, 5.0);
+    return fresnel * (SUN_HIGHLIGHT * alpha2 / (lobe * lobe) / (4.0 * shadowing));
+}
+
+const SUN_HIGHLIGHT: f32 = 0.74;
+/// The user's own dial for gloss (`lighting.calibration.y`) at rest.
+const SPEC_STRENGTH_AT_REST: f32 = 0.28;
+
+/// How `lean/shade.wgsl` lifts its cheaper highlight toward a low sun.
 const SUN_FRESNEL_GAIN: f32 = 24.0;
 const GLINT_GAIN: f32 = 60.0;
 
@@ -412,6 +481,38 @@ fn fill_direction() -> vec3<f32> {
 }
 
 const TWILIGHT_BAND: f32 = 0.1;
+
+// Whether this pass draws on the frame (see `frame.wgsl`). `lean::source` turns it off where a
+// picture is drawn straight to what a display shows (a `ViewportFrame`).
+const GAMMA_FRAME: bool = true;
+
+fn framed(color: vec4<f32>) -> vec4<f32> {
+    if !GAMMA_FRAME {
+        return color;
+    }
+    return vec4<f32>(to_frame(color.rgb), color.a);
+}
+
+/// The light on a matte white face, with nothing on the way to the eye: what
+/// `shade` gives its albedo.
+fn light_on(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let light = normalize(lighting.sun_direction.xyz);
+    let facing = dot(normal, light);
+    let fill_facing = dot(normal, fill_direction());
+    let lamp = lighting.shadow_lamp.x;
+    let visibility = lamp_visibility(position, normal, select(fill_facing, facing, lamp > 0.0));
+    let access = sky_access(position, normal);
+    let grid_lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
+    let direct = lighting.sun_color.rgb * saturate(facing) * select(grid_lamp, visibility, lamp > 0.5)
+        + lighting.fill_color.rgb * saturate(fill_facing) * select(grid_lamp, visibility, lamp < -0.5);
+    let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x)
+        + sky_ambient(normal) * access.x;
+    let locals = local_terms(
+        Receiver(position, normal, normal, 1.0, 0.0),
+        u32(max(lighting.locals.x, 0.0))
+    );
+    return (direct + ambient + locals.diffuse) * lighting.tuning.x;
+}
 
 /// The whole model, per fragment: two lamps, ambient, specular, environment,
 /// exposure and fog. Returns linear colour clamped to the displayable range,
@@ -439,30 +540,42 @@ fn shade(surface: Surface) -> vec3<f32> {
     // surface gets. Where the map does shade a lamp it is the sharper of the
     // two, and the grid's 4-stud cells would only smudge a dark rim around
     // the foot of every part on top. `GlobalShadows` off turns it off.
-    let access = sky_access(surface.world_position, normal);
+    let access = sky_access(surface.world_position, normal) * vec2<f32>(1.0 - surface.hidden.y, 1.0);
     let grid_lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
-    let sun_lit = select(grid_lamp, visibility, lamp > 0.5);
-    let fill_lit = select(grid_lamp, visibility, lamp < -0.5);
+    let sun_lit = select(grid_lamp, visibility, lamp > 0.5) * (1.0 - surface.hidden.x);
+    let fill_lit = select(grid_lamp, visibility, lamp < -0.5) * (1.0 - surface.hidden.x);
     let direct = lighting.sun_color.rgb * saturate(facing) * sun_lit
         + lighting.fill_color.rgb * saturate(fill_facing) * fill_lit;
 
     // Indoor `Ambient` everywhere, `OutdoorAmbient` above it and the sky's own
     // light only as far as the grid sees the sky.
-    let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x)
-        + sky_ambient(normal) * access.x;
+    let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x);
+    let sky = sky_ambient(normal) * (access.x * (1.0 - surface.hidden.z));
+    let metal = metal_share(surface.metalness);
+    let own = squared(surface.albedo);
+    let f0 = mix(vec3<f32>(DIELECTRIC_F0), own, metal);
 
     let half_vector = normalize(light + to_eye);
-    let specular = surface.spec_strength
-        * exp2(surface.shininess * (dot(normal, half_vector) - 1.0))
-        * sun_fresnel(dot(to_eye, half_vector))
+    let n_dot_v = saturate(dot(normal, to_eye));
+    let gloss = surface.gloss * lighting.calibration.y / SPEC_STRENGTH_AT_REST;
+    let specular = gloss
+        * sun_highlight(
+            f0,
+            surface.roughness,
+            saturate(facing),
+            n_dot_v,
+            saturate(dot(normal, half_vector)),
+            saturate(dot(to_eye, half_vector))
+        )
         * saturate(facing)
         * sun_lit;
 
     // A closed-in surface mirrors the room, which is no brighter than its
     // ambient, not the sky.
+    let mirrored = reflect(-to_eye, normal);
     let environment = mix(
         lighting.indoor_ambient.rgb,
-        env_sample(reflect(-to_eye, normal), env_level(surface.roughness)),
+        squared_sky(env_sample(mirrored, env_level(surface.roughness))),
         access.x
     );
 
@@ -479,26 +592,27 @@ fn shade(surface: Surface) -> vec3<f32> {
         u32(max(lighting.locals.x, 0.0))
     );
 
+    var albedo = own;
+    if surface.reflectance > 0.0 {
+        albedo = mirrored_albedo(
+            albedo,
+            surface.reflectance,
+            squared_sky(env_sample(mirrored, env_level(MIRROR_ROUGHNESS))),
+        );
+    }
+    // A metal has no colour of its own under the sun and the sky, only what it
+    // mirrors of them. Ambient light, and lamps in the voxel grid, light it like
+    // anything else.
+    let aimed = direct + sky + locals.diffuse * (1.0 - lighting.locals.y);
+    let even = ambient + locals.diffuse * lighting.locals.y;
     // Only the environment reflection follows EnvironmentSpecularScale
     // (`tuning.y`); the sun's own highlight stays whole at every value.
-    var color = surface.albedo * (direct + ambient + locals.diffuse)
-        + (specular * lighting.sun_color.rgb * SUN_SPECULAR
-            + locals.specular
-            + environment * lighting.tuning.y * lighting.env_specular.x * surface.spec_strength
-                * env_fresnel(normal, to_eye))
-            * surface.spec_tint;
-    // Reflectance is a straight crossfade to the reflection, with no Fresnel:
-    // that is literally what Roblox does. Gated by EnvironmentSpecularScale
-    // like every other use of `environment` above, Lighting's own docs describe
-    // the property as "specular light derived from the environment" in general,
-    // not specifically the roughness-driven term, and Reflectance's crossfade is
-    // exactly that, just dialled per-part instead of per-material.
-    color = mix(
-        color,
-        environment * lighting.tuning.y * surface.spec_tint,
-        saturate(surface.reflectance)
-    );
-    color *= lighting.tuning.x;
+    var color = albedo * (even + aimed * (1.0 - metal))
+        + (specular * lighting.sun_color.rgb
+            + locals.specular * mix(vec3<f32>(1.0), own, metal)
+            + environment * (lighting.tuning.y * lighting.env_specular.x * gloss)
+                * env_brdf(f0, surface.roughness, n_dot_v));
+    color = unsquared(color * lighting.tuning.x);
 
     return max(fade(color, to_eye, distance), vec3<f32>(0.0));
 }

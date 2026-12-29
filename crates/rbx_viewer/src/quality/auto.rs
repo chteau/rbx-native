@@ -14,9 +14,8 @@
 //! rather than off a clock: a host only records frames it actually drew, so an
 //! idle view neither ages the dwell timers nor lets a level drift while nothing
 //! is being rendered. It also makes every rule here testable without sleeping.
-//! The side effect is that a view running well under budget ages its timers
-//! slower than the wall clock (the budget it does not spend is not counted),
-//! which slows climbing down rather than falling.
+//! A frame that took less than its budget counts for the whole of it: that is
+//! how long it was on the screen of a host drawing at the target.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -70,7 +69,8 @@ const LEAP_DOWN_BUDGET: f32 = 2.0;
 const LEAP_DOWN_FRAMES: usize = 8;
 /// A run is shorter where every frame in it is that slow: [`WINDOW`] never
 /// holds eight frames of a machine at 5 fps, which walked down the levels one
-/// at a time, half a minute and more, where one at 15 leapt.
+/// at a time, half a minute and more, where one at 15 leapt. Counted across
+/// the steps in between: at a frame a second or worse the window holds one.
 const LEAP_DOWN_ALL: usize = 3;
 /// At five times the budget no four levels will do.
 const FAR_BUDGET: f32 = 5.0;
@@ -103,6 +103,11 @@ const MOST_GAIN: f32 = 0.2;
 /// can turn GPU-bound later, but probing every few seconds would flicker.
 const FLOOR_HOLD: Duration = Duration::from_secs(30);
 const LONGEST_FLOOR: Duration = Duration::from_secs(300);
+/// Frames costing this many times what they did when a floor was found are of
+/// another scene, which it says nothing about.
+const ANOTHER_SCENE: f32 = 1.5;
+/// How much dearer frames get, lower down, before it is the scene that grew.
+const GROWN_SCENE: f32 = 1.05;
 /// Same clamps as the frame budget elsewhere: keeps the arithmetic clear of zero
 /// and of infinity when a caller passes a rate a display never had.
 const TARGET_HZ: (f32, f32) = (1.0, 1000.0);
@@ -141,6 +146,10 @@ pub struct FrameRateManager {
     /// The frame times the average is taken over, oldest first.
     window: VecDeque<Duration>,
     windowed: Duration,
+    /// How long those frames had the screen, see [`FrameRateManager::turn`].
+    spanned: Duration,
+    /// How many frames in a row have been far over budget, up to this one.
+    slow: usize,
     /// Frames left to ignore before the next decision: the warm-up, then the
     /// settling after every step.
     skip: Skip,
@@ -158,6 +167,8 @@ pub struct FrameRateManager {
     /// The lowest level allowed while `floor_left` lasts, and how long the
     /// next floor will last.
     floor: u8,
+    /// What frames cost where the floor was found.
+    floor_cost: Duration,
     floor_left: Duration,
     floor_for: Duration,
 }
@@ -184,6 +195,8 @@ impl FrameRateManager {
             level: level.clamp(QualityLevel::MIN, QualityLevel::MAX),
             window: VecDeque::new(),
             windowed: Duration::ZERO,
+            spanned: Duration::ZERO,
+            slow: 0,
             skip: WARMUP,
             over: Duration::ZERO,
             under: Duration::ZERO,
@@ -191,6 +204,7 @@ impl FrameRateManager {
             pending: None,
             descent: None,
             floor: QualityLevel::MIN,
+            floor_cost: Duration::ZERO,
             floor_left: Duration::ZERO,
             floor_for: FLOOR_HOLD,
         }
@@ -200,8 +214,13 @@ impl FrameRateManager {
     /// the level can change, and nothing the host spent waiting for a clock.
     pub fn record(&mut self, frame: Duration) {
         self.push(frame);
-        self.hold = self.hold.saturating_sub(frame);
-        self.floor_left = self.floor_left.saturating_sub(frame);
+        self.slow = match frame > self.budget.mul_f32(LEAP_DOWN_BUDGET) {
+            true => self.slow.saturating_add(1),
+            false => 0,
+        };
+        let turn = self.turn(frame);
+        self.hold = self.hold.saturating_sub(turn);
+        self.floor_left = self.floor_left.saturating_sub(turn);
         if self.floor_left.is_zero() {
             self.floor = QualityLevel::MIN;
         }
@@ -214,7 +233,7 @@ impl FrameRateManager {
             self.over += frame;
             self.under = Duration::ZERO;
         } else if self.room_for(average, 1) {
-            self.under += frame;
+            self.under += turn;
             self.over = Duration::ZERO;
             self.descent = None;
         } else {
@@ -224,6 +243,10 @@ impl FrameRateManager {
         }
 
         if self.over >= DOWN_AFTER {
+            if average > self.floor_cost.mul_f32(ANOTHER_SCENE) {
+                self.floor = QualityLevel::MIN;
+                self.floor_for = FLOOR_HOLD;
+            }
             if !self.paid_off(average) {
                 return;
             }
@@ -266,7 +289,7 @@ impl FrameRateManager {
     fn fall(&self, average: Duration) -> i16 {
         let slow = self.budget.mul_f32(LEAP_DOWN_BUDGET);
         let run = self.window.len() >= LEAP_DOWN_FRAMES
-            || (self.window.len() >= LEAP_DOWN_ALL && self.window.iter().all(|f| *f > slow));
+            || self.slow >= LEAP_DOWN_ALL.max(self.window.len());
         if !run || average <= slow {
             1
         } else if average > self.budget.mul_f32(HOPELESS_BUDGET) {
@@ -291,6 +314,13 @@ impl FrameRateManager {
         if crossed == 0 {
             return true;
         }
+        // Dearer than before the step down: that is the scene growing, not the
+        // step failing. A street still coming in was drawn at 20 fps for as
+        // long as the floor held.
+        if average > cost.mul_f32(GROWN_SCENE) {
+            self.descent = Some((self.level, average));
+            return true;
+        }
         let wanted = (MIN_GAIN * crossed as f32).min(MOST_GAIN);
         if average <= cost.mul_f32(1.0 - wanted) {
             return true;
@@ -298,6 +328,7 @@ impl FrameRateManager {
 
         self.descent = None;
         self.floor = from;
+        self.floor_cost = cost;
         self.floor_left = self.floor_for;
         self.floor_for = (self.floor_for * 2).min(LONGEST_FLOOR);
         self.step(i16::from(from) - i16::from(self.level));
@@ -311,14 +342,25 @@ impl FrameRateManager {
         self.pending.take()
     }
 
+    /// How long a frame that cost `frame` was on the screen: one drawn sooner
+    /// still had its whole turn there. Counting its work alone, a machine
+    /// doing well took half a minute to get back a level lost in its first
+    /// seconds.
+    fn turn(&self, frame: Duration) -> Duration {
+        frame.max(self.budget)
+    }
+
     fn push(&mut self, frame: Duration) {
         self.window.push_back(frame);
         self.windowed += frame;
+        self.spanned += self.turn(frame);
         // One sample is always kept: an average of nothing has no meaning, and a
         // single frame longer than the whole window is exactly the stall the
         // level has to answer.
-        while self.windowed > WINDOW && self.window.len() > 1 {
-            self.windowed -= self.window.pop_front().unwrap_or_default();
+        while self.spanned > WINDOW && self.window.len() > 1 {
+            let oldest = self.window.pop_front().unwrap_or_default();
+            self.windowed -= oldest;
+            self.spanned -= self.turn(oldest);
         }
     }
 
@@ -341,6 +383,7 @@ impl FrameRateManager {
 
         self.window.clear();
         self.windowed = Duration::ZERO;
+        self.spanned = Duration::ZERO;
         self.over = Duration::ZERO;
         self.under = Duration::ZERO;
         self.skip = SETTLE;

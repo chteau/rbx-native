@@ -4,6 +4,7 @@
 //! Bind group 1 of every surface pipeline (see `renderer::pipeline`), so a part
 //! and a file mesh sample their material exactly the same way.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Mutex, Weak};
@@ -11,8 +12,7 @@ use std::sync::{Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use rbx_assets::AssetRef;
-use rbx_materials::MapKind;
+use rbx_materials::{MapKind, Set};
 
 use super::texture::{self, Chain, Upload};
 use crate::assets::Image;
@@ -62,6 +62,8 @@ pub(super) struct Materials {
     /// the very same texels, the common case for any edit that is not a new
     /// material, and keep them (see [`Materials::holds`]).
     maps: Vec<Maps>,
+    /// Which set the place asks for: the same map is regraded by it.
+    set: Set,
 }
 
 pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -130,13 +132,16 @@ impl Materials {
         old: Option<&Materials>,
     ) -> Self {
         let maps = catalog.resolved_maps();
+        let set = catalog.set();
+        let old = old.filter(|old| old.set == set);
         let side = crate::gpu::material_resolution();
         if old.is_none() {
-            if let Some(arrays) = shared(device, &maps, side) {
+            if let Some(arrays) = shared(device, &maps, set, side) {
                 return Materials {
                     bind_group: bind(device, layout, &arrays, quality),
                     arrays,
                     maps,
+                    set,
                 };
             }
         }
@@ -152,13 +157,49 @@ impl Materials {
             })
             .collect();
         queue.submit([encoder.finish()]);
-        share(device, &maps, side, &arrays);
+        share(device, &maps, set, side, &arrays);
 
         Materials {
             bind_group: bind(device, layout, &arrays, quality),
             arrays,
             maps,
+            set,
         }
+    }
+
+    /// Uploads the maps that landed into the arrays as they are, which is all
+    /// there is to do when `catalog` has the layers they were built for.
+    /// `false` where it hasn't, or where another renderer reads them too.
+    pub(super) fn filled_in(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        catalog: &Catalog,
+    ) -> bool {
+        let maps = catalog.resolved_maps();
+        let side = crate::gpu::material_resolution();
+        let fits = self.set == catalog.set()
+            && self.maps.len() == maps.len()
+            && self.arrays.first().map(wgpu::Texture::width) == Some(side);
+        if !fits {
+            return false;
+        }
+        // Off the list first: nobody can start sharing them from here on.
+        unshare(&self.arrays);
+        let alone = Arc::strong_count(&self.arrays) == 1;
+        if alone {
+            for (&kind, texture) in MapKind::ALL.iter().zip(self.arrays.iter()) {
+                let mut blank = None;
+                for (layer, (now, was)) in maps.iter().zip(&self.maps).enumerate() {
+                    if now[kind.index()] != was[kind.index()] {
+                        upload(queue, texture, catalog, &maps, (layer, kind), &mut blank);
+                    }
+                }
+            }
+            self.maps = maps;
+        }
+        share(device, &self.maps, self.set, side, &self.arrays);
+        alone
     }
 
     /// Whether the arrays already hold exactly what `catalog` would upload,
@@ -169,6 +210,7 @@ impl Materials {
     /// quality level only re-views them.
     pub(super) fn holds(&self, catalog: &Catalog) -> bool {
         self.maps == catalog.resolved_maps()
+            && self.set == catalog.set()
             && self.arrays.first().map(wgpu::Texture::width)
                 == Some(crate::gpu::material_resolution())
     }
@@ -202,24 +244,30 @@ static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 struct Shared {
     device: DeviceKey,
     maps: Vec<Maps>,
+    set: Set,
     side: u32,
     arrays: Weak<[wgpu::Texture]>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn shared(device: &wgpu::Device, maps: &[Maps], side: u32) -> Option<Arc<[wgpu::Texture]>> {
+fn shared(
+    device: &wgpu::Device,
+    maps: &[Maps],
+    set: Set,
+    side: u32,
+) -> Option<Arc<[wgpu::Texture]>> {
     let device = DeviceKey::of(device)?;
     let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     shared.retain(|s| s.arrays.strong_count() > 0);
     shared
         .iter()
-        .find(|s| s.device == device && s.side == side && s.maps == maps)?
+        .find(|s| s.device == device && s.side == side && s.set == set && s.maps == maps)?
         .arrays
         .upgrade()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn share(device: &wgpu::Device, maps: &[Maps], side: u32, arrays: &Arc<[wgpu::Texture]>) {
+fn share(device: &wgpu::Device, maps: &[Maps], set: Set, side: u32, arrays: &Arc<[wgpu::Texture]>) {
     let Some(device) = DeviceKey::of(device) else {
         return;
     };
@@ -228,18 +276,29 @@ fn share(device: &wgpu::Device, maps: &[Maps], side: u32, arrays: &Arc<[wgpu::Te
     shared.push(Shared {
         device,
         maps: maps.to_vec(),
+        set,
         side,
         arrays: Arc::downgrade(arrays),
     });
 }
 
+/// Takes `arrays` off the list [`shared`] looks through.
+#[cfg(not(target_arch = "wasm32"))]
+fn unshare(arrays: &Arc<[wgpu::Texture]>) {
+    let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    shared.retain(|s| !std::ptr::addr_eq(s.arrays.as_ptr(), Arc::as_ptr(arrays)));
+}
+
 #[cfg(target_arch = "wasm32")]
-fn shared(_: &wgpu::Device, _: &[Maps], _: u32) -> Option<Arc<[wgpu::Texture]>> {
+fn unshare(_: &Arc<[wgpu::Texture]>) {}
+
+#[cfg(target_arch = "wasm32")]
+fn shared(_: &wgpu::Device, _: &[Maps], _: Set, _: u32) -> Option<Arc<[wgpu::Texture]>> {
     None
 }
 
 #[cfg(target_arch = "wasm32")]
-fn share(_: &wgpu::Device, _: &[Maps], _: u32, _: &Arc<[wgpu::Texture]>) {}
+fn share(_: &wgpu::Device, _: &[Maps], _: Set, _: u32, _: &Arc<[wgpu::Texture]>) {}
 
 /// Views every array from the level the cap allows and binds the lot behind one
 /// sampler.
@@ -341,35 +400,49 @@ fn array(
             }
             continue;
         }
-        match catalog.image(layer as usize, kind) {
-            Some(image) => {
-                let map = maps
-                    .get(layer as usize)
-                    .and_then(|maps| maps[kind.index()].as_ref());
-                let grade = match (kind, map) {
-                    (MapKind::Color, Some(AssetRef::Id(id))) => rbx_materials::grade_for(*id),
-                    _ => None,
-                };
-                let upload = Upload::Layer {
-                    side: resolution,
-                    graded: grade.is_some(),
-                };
-                let made =
-                    texture::take(image, upload).unwrap_or_else(|| chain(image, resolution, grade));
-                write(queue, &texture, layer, &made.levels(image));
-            }
-            None => {
-                let (image, chain) = blank.get_or_insert_with(|| {
-                    let blank = solid(neutral(kind), resolution);
-                    let chain = Chain::of(None, &blank);
-                    (blank, chain)
-                });
-                write(queue, &texture, layer, &chain.levels(image));
-            }
-        }
+        let at = (layer as usize, kind);
+        upload(queue, &texture, catalog, maps, at, &mut blank);
     }
 
     texture
+}
+
+/// Uploads one layer's map of one kind with its whole mip chain, or the
+/// neutral one where it has none, which is made in `blank` the first time.
+fn upload(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    catalog: &Catalog,
+    maps: &[Maps],
+    (layer, kind): (usize, MapKind),
+    blank: &mut Option<(Image, Chain)>,
+) {
+    let resolution = texture.width();
+    let to = u32::try_from(layer).unwrap_or(0);
+    let Some(image) = catalog.image(layer, kind) else {
+        let (image, chain) = blank.get_or_insert_with(|| {
+            let blank = solid(neutral(kind), resolution);
+            let chain = Chain::of(None, &blank);
+            (blank, chain)
+        });
+        write(queue, texture, to, &chain.levels(image));
+        return;
+    };
+    let map = maps.get(layer).and_then(|maps| maps[kind.index()].as_ref());
+    let image = &*match map {
+        Some(reference) => crate::look::again(reference, image),
+        None => Cow::Borrowed(image),
+    };
+    let grade = match (kind, map) {
+        (MapKind::Color, Some(reference)) => crate::look::grade(reference, catalog.set()),
+        _ => None,
+    };
+    let plan = Upload::Layer {
+        side: resolution,
+        grade,
+    };
+    let made = texture::take(image, plan).unwrap_or_else(|| chain(image, resolution, grade));
+    write(queue, texture, to, &made.levels(image));
 }
 
 fn layer_copy(texture: &wgpu::Texture, layer: u32, level: u32) -> wgpu::TexelCopyTextureInfo<'_> {
@@ -614,6 +687,56 @@ mod tests {
             for level in [0, 2] {
                 assert!(
                     read(&device, &queue, rebuilt, level) == read(&device, &queue, fresh, level),
+                    "map kind {kind}, mip {level}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn maps_that_land_are_filled_into_the_arrays_as_a_fresh_build_would() {
+        let Some((device, queue)) = crate::gpu::for_tests() else {
+            return;
+        };
+        let layout = layout(&device);
+        let quality = QualityLevel::default().profile();
+        let names = ["Plastic", "Pebble", "Granite"];
+        let whole = catalog(&names);
+        // Its layers are there, and only one map in three came.
+        let mut half = catalog(&names);
+        let kept: Vec<AssetRef> = half.asset_refs().into_iter().step_by(3).collect();
+        let mut some = HashMap::new();
+        for (layer, maps) in half.resolved_maps().into_iter().enumerate() {
+            for kind in MapKind::ALL {
+                let map = maps[kind.index()].clone();
+                let Some(map) = map.filter(|map| kept.contains(map)) else {
+                    continue;
+                };
+                let image = half.shared_image(layer, kind).expect("came");
+                some.insert(map, image.clone());
+            }
+        }
+        half.resolve(some);
+
+        let fresh = Materials::new(&device, &queue, &layout, &whole, &quality);
+        let mut filled = Materials::new(&device, &queue, &layout, &half, &quality);
+        assert!(!Arc::ptr_eq(&fresh.arrays, &filled.arrays));
+        let twin = Materials::new(&device, &queue, &layout, &half, &quality);
+        assert!(
+            !filled.filled_in(&device, &queue, &whole),
+            "another renderer draws with them"
+        );
+        drop(twin);
+        let arrays = filled.arrays.clone();
+        assert!(!filled.filled_in(&device, &queue, &whole));
+        drop(arrays);
+        assert!(filled.filled_in(&device, &queue, &whole));
+        assert!(filled.holds(&whole));
+        assert!(!filled.filled_in(&device, &queue, &catalog(&["Plastic"])));
+        for (kind, (filled, fresh)) in filled.arrays.iter().zip(fresh.arrays.iter()).enumerate() {
+            for level in [0, 2] {
+                assert!(
+                    read(&device, &queue, filled, level) == read(&device, &queue, fresh, level),
                     "map kind {kind}, mip {level}"
                 );
             }

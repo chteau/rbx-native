@@ -103,6 +103,7 @@ impl TerrainGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let grass = grass::Grass::new(device, target, frame_layout);
         let mut gpu = TerrainGpu {
             chunks: HashMap::new(),
             grid: VoxelGrid::new(),
@@ -112,15 +113,21 @@ impl TerrainGpu {
                 target,
                 (frame_layout, material_layout, &table_layout),
             ),
-            grass: grass::Grass::new(device, target, frame_layout),
             table_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("rbxview terrain materials"),
                 layout: &table_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: table.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: table.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: grass.look(),
+                    },
+                ],
             }),
+            grass,
             table,
             water_instance: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("rbxview terrain water"),
@@ -273,7 +280,8 @@ impl TerrainGpu {
     ) {
         let table: [MaterialRaw; MATERIALS] = std::array::from_fn(|slot| {
             let material = Material::ALL[slot];
-            MaterialRaw::new(terrain.tint(material), terrain.slot(catalog, material))
+            let faces = terrain.slots(catalog, material);
+            MaterialRaw::new(terrain.tint_for(material, faces[0]), faces)
         });
         queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
         self.grass.set_look(terrain);

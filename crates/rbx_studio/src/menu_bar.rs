@@ -65,6 +65,7 @@ actions!(
         MenuSave,
         MenuSaveToFile,
         MenuClosePlace,
+        MenuExportApp,
         MenuExportGltf,
         MenuExportFbx,
         MenuExportProject,

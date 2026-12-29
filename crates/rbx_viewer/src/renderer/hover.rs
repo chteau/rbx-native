@@ -160,6 +160,10 @@ impl Hover {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.vertices.is_none()
+    }
+
     /// Draws the outline, if any, reusing whichever camera bind group the rest
     /// of the scene pass just bound at group 0.
     pub(super) fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, frame: &'a wgpu::BindGroup) {

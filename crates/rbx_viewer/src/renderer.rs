@@ -459,7 +459,7 @@ impl Renderer {
                 queue,
                 &layout,
                 target,
-                highlight::Onto::Scene,
+                highlight::Onto::Shown,
                 highlight::Source {
                     highlights: scene.highlights(),
                     parts: scene.parts(),
@@ -533,6 +533,11 @@ impl Renderer {
         if let Some(times) = &mut self.times {
             times.finish(device, queue);
         }
+    }
+
+    /// See `Offscreen::gpu_time`.
+    pub(crate) fn gpu_time(&mut self) -> Option<std::time::Duration> {
+        self.times.as_mut()?.take_latest()
     }
 
     /// Draws every following frame as an isolated view, or as the place
@@ -871,10 +876,14 @@ impl Renderer {
                 if !keys.is_empty() {
                     self.terrain.remesh(device, terrain, keys);
                     self.shadows.terrain_changed();
+                    self.sky_grid.set_ground(Some(terrain));
                 }
                 self.terrain.write_instances(queue, terrain, catalog);
             }
-            None => self.terrain.replace(device, queue, None, catalog),
+            None => {
+                self.terrain.replace(device, queue, None, catalog);
+                self.sky_grid.set_ground(None);
+            }
         }
     }
 
@@ -1104,7 +1113,8 @@ impl Renderer {
         // Both re-sort and re-upload their instances; neither may run inside the
         // render pass that reads those buffers.
         self.translucent.prepare(queue, eye, &cull);
-        self.filemesh.prepare(queue, eye, Some(&cull));
+        self.filemesh.prepare(&mut self.owed, eye, Some(&cull));
+        self.owed.send(device, queue);
         if self.terrain.collect() {
             self.shadows.terrain_changed();
         }
@@ -1190,7 +1200,7 @@ impl Renderer {
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "translucent");
         }
-        self.overlay_pass(&mut encoder, targets);
+        self.overlay_pass(&mut encoder, targets, &cull);
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "overlay");
         }
@@ -1201,16 +1211,8 @@ impl Renderer {
             // Before particles: sorting the two passes against each other is out
             // of scope for v1 (see `renderer::beam`'s docs), so beams simply go
             // first, both depth-tested against the opaque pass above.
-            // What a `LightInfluence`-1 beam or particle is tinted by: a normal-less ribbon
-            // has no face to catch the sun, so the flat, average-orientation
-            // illumination, the ambient hemisphere plus half of each directional
-            // lamp, stands in for "the light in the scene", dimming a beam at
-            // night and leaving it near full brightness in daylight. Roblox
-            // publishes no beam-lighting formula, so this is a documented
-            // approximation rather than a match.
-            let l = self.lighting;
-            let env_light =
-                l.ambient + 0.5 * (l.sun_color + l.fill_color) * self.calibration.lamp_scale();
+            // What a `LightInfluence`-1 beam, trail or particle is tinted by.
+            let env_light = lighting::all_round(&self.lighting, &probe, &self.calibration);
             self.beams.draw(
                 queue,
                 device,
@@ -1223,14 +1225,17 @@ impl Renderer {
             // Right after beams, same reasoning: sorting the two ribbon passes
             // against each other is out of scope for v1, see `renderer::trail`'s
             // docs.
-            self.trails
-                .draw(queue, device, &mut encoder, targets, eye, view_projection);
+            self.trails.draw(
+                queue,
+                device,
+                &mut encoder,
+                targets,
+                eye,
+                view_projection,
+                env_light,
+            );
             // After opaque geometry, depth-tested against it and re-sorted every
             // frame, see `renderer::particles`.
-            // Studio lights a particle by the brighter ambient and about a
-            // quarter of what the sun gives a wall facing it.
-            let particle_light = 1.4 * l.ambient
-                + (l.sun_color + l.fill_color) * self.calibration.lamp_scale() / 3.0;
             self.particles.draw(
                 queue,
                 device,
@@ -1238,18 +1243,21 @@ impl Renderer {
                 targets,
                 eye,
                 view_projection,
-                particle_light,
+                env_light,
+                pipeline::intersection_depth(true, self.camera.orthographic_range(from)),
+                &cull,
             );
 
             // Last of the scene passes, so a canvas blends over the ribbons and
             // particles as well as over opaque geometry, unlike a `ScreenGui`, a
             // `BillboardGui`/`SurfaceGui` *is* scene content and is tone mapped
-            // with the rest of it.
+            // with the rest of it, but for the `AlwaysOnTop` ones (below).
             self.gui.draw_space(
                 device,
                 queue,
                 &mut encoder,
                 targets,
+                (&self.frame_layout, &self.frame.bind_group),
                 eye,
                 view_projection,
                 layout_height as u32,
@@ -1260,15 +1268,16 @@ impl Renderer {
             times.mark(&mut encoder, "effects");
         }
         // After every pass that draws scene content, so the silhouette is
-        // never cut into by a ribbon or a canvas drawn later, and before the
-        // resolve so it tone maps with the frame, see `renderer::highlight`.
-        self.highlights.draw(
+        // never cut into by a ribbon or a canvas drawn later. Painted after
+        // the resolve, see `highlight::Onto::Shown`.
+        let highlighted = self.highlights.draw_mask(
             device,
             &mut encoder,
             targets,
             &self.frame.bind_group,
             &self.meshes,
             size,
+            None,
         );
         // Place content over every scene pass: the resolve lays the
         // depth-tested adornments over the frame through Studio's tone curve
@@ -1313,6 +1322,9 @@ impl Renderer {
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "resolve");
         }
+        if highlighted {
+            self.highlights.composite_onto(device, &mut encoder, target);
+        }
         // Onto the finished frame, over the depth-tested adornments and
         // under the `AlwaysOnTop` ones, which is where Studio draws its
         // selection and hover outlines.
@@ -1326,6 +1338,9 @@ impl Renderer {
             &self.frame.bind_group,
             adorned,
         );
+        if drawn.effects {
+            self.gui.draw_space_on_top(device, &mut encoder, target);
+        }
         // Onto the finished frame, so a one-pixel guide keeps its colour
         // (see `renderer::lines`), and under the `ScreenGui` like the rest
         // of the 3D view.

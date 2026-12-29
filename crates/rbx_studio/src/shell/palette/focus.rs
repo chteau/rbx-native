@@ -20,6 +20,7 @@ pub(super) enum Entry {
     WatchExpression,
     ToolboxSearch,
     FindQuery,
+    AssetSearch,
 }
 
 /// The one control in `panel` that every state of it shows, or `None`
@@ -38,6 +39,7 @@ pub(super) fn entry(panel: Panel) -> Option<Entry> {
         Panel::Watch => Some(Entry::WatchExpression),
         Panel::Toolbox => Some(Entry::ToolboxSearch),
         Panel::FindInPlace => Some(Entry::FindQuery),
+        Panel::AssetManager => Some(Entry::AssetSearch),
         Panel::ScriptAnalysis
         | Panel::CallStack
         | Panel::TerrainEditor
@@ -56,7 +58,6 @@ pub(super) fn entry(panel: Panel) -> Option<Entry> {
         | Panel::RemoteInspector
         | Panel::LeakFinder
         | Panel::LoadTest
-        | Panel::AssetManager
         | Panel::Plugin(_) => None,
     }
 }
@@ -90,6 +91,7 @@ impl Shell {
             Some(Entry::WatchExpression) => self.focus_watch_input(window, cx),
             Some(Entry::ToolboxSearch) => self.focus_toolbox_search(window, cx),
             Some(Entry::FindQuery) => self.focus_find_query(window, cx),
+            Some(Entry::AssetSearch) => self.focus_asset_search(window, cx),
             None => {}
         }
     }

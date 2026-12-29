@@ -56,7 +56,7 @@ pub struct Tools {
     pressed: Option<Ref>,
 }
 
-const NUMBER_KEYS: [&str; 10] = [
+pub(crate) const NUMBER_KEYS: [&str; 10] = [
     "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero",
 ];
 

@@ -6,6 +6,7 @@
 //! write the voxels, [`VoxelGrid`] to hold and change them.
 
 mod cell;
+mod chunk_cells;
 pub mod edit;
 pub mod generate;
 mod grid;
@@ -19,6 +20,7 @@ mod raycast;
 pub mod smooth_grid;
 
 pub use cell::{quantize, Cell, FULL};
+pub use chunk_cells::Cells;
 pub use grid::{Before, ChunkKey, VoxelGrid, Voxels, CHUNK, VOXEL_STUDS};
 pub use material::Material;
 pub use material_colors::MaterialColors;

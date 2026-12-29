@@ -14,6 +14,10 @@
 //! would reveal it survive into a place file, so here a matching rule always
 //! wins over the instance's stored value.
 
+use std::cell::RefCell;
+use std::ops::Deref;
+use std::rc::Rc;
+
 use crate::hash::{FastMap, FastSet};
 use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
@@ -32,16 +36,54 @@ const GUI_ROOT: &str = "GuiBase";
 /// The DOM's properties as the style sheets leave them, with every GUI
 /// property the file left out at its class default.
 ///
-/// Only instances a rule matched or a file left short are held; everything
-/// else reads straight off the instance, so a Studio-saved place with no
-/// `StyleLink` in it costs one walk of the tree and nothing more.
+/// Only instances a rule matched are held. The defaults are filled in as an
+/// instance is read ([`Styled::properties_of`]): most of a game's interface
+/// is hidden most of the time, and what is hidden is never read.
 pub(super) struct Styled<'db> {
     database: &'db ReflectionDatabase,
     styled: FastMap<Ref, rbx_dom::Properties>,
 }
 
+/// An instance's properties, its own or with the class's defaults filled in.
+pub(super) enum Read<'a> {
+    Own(&'a rbx_dom::Properties),
+    Filled(Rc<Filled>),
+}
+
+impl Deref for Read<'_> {
+    type Target = rbx_dom::Properties;
+
+    fn deref(&self) -> &rbx_dom::Properties {
+        match self {
+            Read::Own(properties) => properties,
+            Read::Filled(filled) => &filled.properties,
+        }
+    }
+}
+
+/// Properties filled in, and what they were filled from.
+pub(super) struct Filled {
+    class: String,
+    from: rbx_dom::Properties,
+    properties: rbx_dom::Properties,
+}
+
+/// How many [`Filled`] a thread keeps before it starts over: more elements
+/// than an interface shows at once.
+const MOST_FILLED: usize = 8192;
+
+thread_local! {
+    /// What was filled in before, by the instance's own reference. One turning
+    /// needle has its whole interface planned again sixty times a second, and
+    /// nothing else in it changed. Each is held against the instance as it is
+    /// now, so one that did change, or another place's, is never taken for it.
+    static FILLED: RefCell<FastMap<Ref, Rc<Filled>>> = RefCell::default();
+}
+
 impl<'db> Styled<'db> {
     pub(super) fn new(dom: &WeakDom, database: &'db ReflectionDatabase) -> Self {
+        // A place just opened, more often than not: the last one's are let go.
+        FILLED.with_borrow_mut(FastMap::clear);
         let mut styled = Styled::empty(database);
         for &root in dom.root_refs() {
             styled.gather(dom, root);
@@ -64,10 +106,10 @@ impl<'db> Styled<'db> {
     /// is what decides which of two colliding links wins.
     ///
     /// `links` is whether the place holds anything of the styling family at
-    /// all. Where it holds none, and most places hold none, the path is not
-    /// walked: looking for a link on it reads every child of every ancestor,
-    /// and a name tag on a part in a `Workspace` of a hundred thousand
-    /// children paid for all of them each time its text changed.
+    /// all. Where it holds none, and most places hold none, nothing is
+    /// walked: looking for a link reads every child of every ancestor, and a
+    /// name tag on a part in a `Workspace` of a hundred thousand children paid
+    /// for all of them each time its text changed.
     pub(super) fn for_tree(
         dom: &WeakDom,
         database: &'db ReflectionDatabase,
@@ -75,9 +117,7 @@ impl<'db> Styled<'db> {
         links: bool,
     ) -> Self {
         if !links {
-            let mut styled = Styled::empty(database);
-            styled.gather(dom, root);
-            return styled;
+            return Styled::empty(database);
         }
         let mut path = FastSet::default();
         let mut up = dom.parent(root);
@@ -117,14 +157,33 @@ impl<'db> Styled<'db> {
         }
     }
 
-    /// `instance`'s properties with every rule that matched it applied.
-    pub(super) fn properties_of<'a>(
-        &'a self,
-        instance: &'a rbx_dom::Instance,
-    ) -> &'a rbx_dom::Properties {
-        self.styled
+    /// `instance`'s properties with every rule that matched it applied, and
+    /// the ones nobody gave a value at their class default.
+    pub(super) fn properties_of<'a>(&'a self, instance: &'a Instance) -> Read<'a> {
+        let own = self
+            .styled
             .get(&instance.referent())
-            .unwrap_or_else(|| instance.properties())
+            .unwrap_or_else(|| instance.properties());
+        if !self.database.is_subclass_of(instance.class(), GUI_ROOT) {
+            return Read::Own(own);
+        }
+        FILLED.with_borrow_mut(|kept| {
+            if let Some(filled) = kept.get(&instance.referent()) {
+                if filled.class == instance.class() && filled.from == *own {
+                    return Read::Filled(Rc::clone(filled));
+                }
+            }
+            if kept.len() >= MOST_FILLED {
+                kept.clear();
+            }
+            let filled = Rc::new(Filled {
+                class: instance.class().to_owned(),
+                from: own.clone(),
+                properties: self.fill_defaults(instance.class(), own),
+            });
+            kept.insert(instance.referent(), Rc::clone(&filled));
+            Read::Filled(filled)
+        })
     }
 
     /// Roblox reads a property a file leaves out as the class default, what
@@ -135,33 +194,17 @@ impl<'db> Styled<'db> {
     /// what the API dump lists is filled: a hidden property only a file holds
     /// (`ViewportFrame.CameraCFrame`) says how the file was written, and one
     /// left out means nothing was.
-    fn fill_defaults(&mut self, instance: &Instance) {
-        let class = instance.class();
-        if !self.database.is_subclass_of(class, GUI_ROOT) {
-            return;
-        }
-        let properties = instance.properties();
-        let mut missing = self
-            .database
-            .default_values(class)
-            .filter(|&(name, _)| {
-                !properties.contains_key(name)
-                    && !(name == "FontFace" && properties.contains_key("Font"))
-                    && self.database.resolve_property(class, name).is_some()
-            })
-            .peekable();
-        if missing.peek().is_none() {
-            return;
-        }
-        let filled = self
-            .styled
-            .entry(instance.referent())
-            .or_insert_with(|| properties.clone());
-        for (name, value) in missing {
-            if !filled.contains_key(name) {
+    fn fill_defaults(&self, class: &str, own: &rbx_dom::Properties) -> rbx_dom::Properties {
+        let mut filled = own.clone();
+        for (name, value) in self.database.default_values(class) {
+            if !own.contains_key(name)
+                && !(name == "FontFace" && own.contains_key("Font"))
+                && self.database.resolve_property(class, name).is_some()
+            {
                 filled.insert(name.into(), value.clone());
             }
         }
+        filled
     }
 
     /// Finds every `StyleLink` and applies its sheet to its parent's tree.
@@ -179,7 +222,6 @@ impl<'db> Styled<'db> {
             }
             return;
         }
-        self.fill_defaults(instance);
         for &child in instance.children() {
             self.gather(dom, child);
         }

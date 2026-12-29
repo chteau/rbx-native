@@ -167,7 +167,7 @@ pub(in crate::scene::gui) fn layout_of(
 ) -> Option<Layout> {
     children.iter().find_map(|&child| {
         let instance = dom.get(child)?;
-        let properties = styles.properties_of(instance);
+        let properties = &styles.properties_of(instance);
         let class = instance.class();
         if is(database, class, LIST_CLASS) {
             Some(Layout::List(list(properties)))
@@ -204,7 +204,7 @@ pub(in crate::scene::gui) fn flex_item(
         let instance = dom.get(child)?;
         is(database, instance.class(), FLEX_ITEM_CLASS).then_some(instance)
     })?;
-    let properties = styles.properties_of(item);
+    let properties = &styles.properties_of(item);
     // `FlexMode` as a grow:shrink pair, per `UIFlexItem.FlexMode`'s own docs.
     let (grow, shrink) = match enum_of(properties, "FlexMode", 0) {
         1 => (1.0, 0.0),

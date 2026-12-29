@@ -2,13 +2,16 @@
 //! the parts it reaches alone.
 //!
 //! The whole place is resolved and uploaded again (see `headless::assets`)
-//! only for what is shared by everything drawn: a sky, a material pack, a
-//! union, or a landing so wide that part by part would cost more.
+//! only for what is shared by everything drawn, a sky or a union, or for a
+//! landing so wide that part by part would cost more. A game on screen has
+//! no time for that second one: there, a wide landing is joined a few parts
+//! at a time.
 
 use crate::hash::FastSet;
 use rbx_assets::AssetRef;
 use rbx_dom::Ref;
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use super::Headless;
 use crate::capture::Offscreen;
@@ -34,6 +37,13 @@ impl Dressing {
 /// everything is the cheaper one: a place's own load, mostly.
 const MOST_PARTS: usize = 256;
 
+/// How many of the mesh parts a landing reaches are joined at once while a
+/// game is on screen; the rest follow on the next ticks.
+pub(super) const MOST_JOINED: usize = 128;
+
+/// How long each tick may spend on parts whose material landed, there.
+const REDRAWING: Duration = Duration::from_millis(3);
+
 /// The picture is swept of what characters that left wore once it holds
 /// this many meshes more than half again what the last whole swap-in left.
 const MESH_SLACK: usize = 128;
@@ -47,12 +57,25 @@ impl Headless {
             return false;
         }
         let scene = self.loaded.scene();
-        let reached = scene.reached(&landed, &self.dressing.models);
-        if reached.parts.len() > MOST_PARTS.max(scene.mesh_parts() / 2) {
+        let made_of = scene.made_of(&landed);
+        let most = if self.playing {
+            MOST_JOINED
+        } else {
+            usize::MAX
+        };
+        let reached = scene.reached(&landed, &self.dressing.models, most);
+        let wide = |parts: usize, all: usize| parts > MOST_PARTS.max(all / 2);
+        if !self.playing
+            && (wide(reached.parts.len(), scene.mesh_parts())
+                || made_of.is_some_and(|parts| wide(parts, scene.parts().len())))
+        {
+            return false;
+        }
+        if made_of.is_some() && !self.join_materials() {
             return false;
         }
 
-        if !reached.parts.is_empty() || scene.owes_join() {
+        if !reached.parts.is_empty() || self.loaded.scene().owes_join() {
             let (meshes, images) = self.loaded.fetch_joined(&mut self.resident, &reached);
             let joined = self.loaded.scene_mut().join(&reached, meshes, images);
             let resolved = self.loaded.scene().resolved_file_meshes();
@@ -89,6 +112,60 @@ impl Headless {
             });
         }
         self.sweep();
+        true
+    }
+
+    /// Draws the materials whose maps landed as themselves, on the parts
+    /// made of them: all of them now, or, while a game is on screen, as many
+    /// as there is time for. `false` where only a whole swap-in will do.
+    fn join_materials(&mut self) -> bool {
+        let (parts, framed) = self.loaded.join_materials(&mut self.resident);
+        let scene = self.loaded.scene();
+        let (terrain, catalog) = (scene.terrain(), scene.materials());
+        self.offscreen.with_renderer(|renderer, device, queue| {
+            renderer.hold_materials(device, queue, catalog);
+            if terrain.is_some() {
+                let still = std::collections::BTreeSet::new();
+                renderer.sync_terrain(device, queue, (terrain, catalog), &still);
+            }
+        });
+        self.uploaded_material_layers = catalog.layers();
+        self.gui_owed |= framed;
+        self.remade.extend(parts);
+        let until = self.playing.then(|| Instant::now() + REDRAWING);
+        self.draw_remade(until)
+    }
+
+    /// Writes the parts in `remade` again, until `until`. `false` where one
+    /// can't be drawn without a whole swap-in.
+    pub(super) fn draw_remade(&mut self, until: Option<Instant>) -> bool {
+        while let Some(part) = self.remade.pop_front() {
+            let scene = self.loaded.scene();
+            if let Some(sync) = scene.drawn_as(part) {
+                let resolved = scene.resolved_file_meshes();
+                let drawn = self.offscreen.with_renderer(|renderer, device, queue| {
+                    renderer.sync_part(device, queue, resolved, part, &sync)
+                });
+                if !drawn {
+                    return false;
+                }
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                break;
+            }
+        }
+        true
+    }
+
+    /// Goes on with the parts [`Headless::join_materials`] left. Whether
+    /// there were any.
+    pub(super) fn go_on_remaking(&mut self) -> bool {
+        if self.remade.is_empty() {
+            return false;
+        }
+        if !self.draw_remade(Some(Instant::now() + REDRAWING)) {
+            self.resolve_whole(&[]);
+        }
         true
     }
 

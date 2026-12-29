@@ -1,7 +1,7 @@
 //! The HDR frame and what turns it back into an image.
 //!
-//! Every scene pass draws into [`HDR_FORMAT`] with nothing clamped, which is
-//! what lets a neon face or a blown-out sky carry a value above 1 as far as the
+//! Every scene pass draws into [`HDR_FORMAT`], colours as they are written (see
+//! `frame.wgsl`) with nothing clamped, which is what lets a neon face or a blown-out sky carry a value above 1 as far as the
 //! bloom. This module owns that target (and the depth buffer beside it, which
 //! `DepthOfFieldEffect` reads back per pixel), builds the bloom from it, grades
 //! the result with the place's `ColorCorrectionEffect` and resolves the lot,
@@ -30,7 +30,7 @@ pub(super) use targets::{Targets, ADORNMENT_LAYER_FORMAT};
 /// above 1 the threshold compares against.
 pub(in crate::renderer) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-const SHADER: &str = include_str!("post.wgsl");
+const SHADER: &str = concat!(include_str!("frame.wgsl"), include_str!("post.wgsl"));
 
 /// The one line of [`SHADER`] that cannot be written for both shapes of the
 /// scene's depth buffer at once, and what it becomes above one sample.
@@ -76,6 +76,7 @@ pub(super) struct Post {
     sampler: wgpu::Sampler,
     threshold: wgpu::RenderPipeline,
     downsample: wgpu::RenderPipeline,
+    blur_seed: wgpu::RenderPipeline,
     upsample: wgpu::RenderPipeline,
     /// One per depth binding the scene's depth buffer can have: WGSL types a
     /// multisampled depth texture differently from a single-sampled one, and the
@@ -184,6 +185,14 @@ impl Post {
                 device,
                 &shader,
                 "fs_downsample",
+                &one_source,
+                HDR_FORMAT,
+                None,
+            ),
+            blur_seed: fullscreen(
+                device,
+                &shader,
+                "fs_blur_seed",
                 &one_source,
                 HDR_FORMAT,
                 None,

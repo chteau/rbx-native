@@ -16,6 +16,7 @@ use super::{
 };
 use super::{Border, Fill, SizeAxes};
 use crate::fonts::Face;
+use crate::hash::{FastMap, FastSet};
 
 /// One `UDim2`: a fraction of the parent box plus a pixel offset, per axis.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -191,6 +192,9 @@ pub(crate) struct Screen {
     /// See [`Node::auto_localize`].
     pub(in crate::scene::gui) auto_localize: bool,
     pub(in crate::scene::gui) display_order: i32,
+    /// In the `CoreGui`: over every screen of the game's, whatever their
+    /// `DisplayOrder`.
+    pub(in crate::scene::gui) core: bool,
     /// Whether the device's safe-area insets (a phone's notch and home
     /// indicator) apply: every `ScreenInsets` mode but `None` adds them.
     pub(in crate::scene::gui) device_safe: bool,
@@ -227,6 +231,21 @@ impl Screen {
         collect_fonts_of(&self.roots, &self.groups, into);
     }
 
+    /// Whether `other` is this very planning of the screen: every planning
+    /// makes trees of its own, and an edit in place copies them while another
+    /// holds them.
+    pub(crate) fn same_planning(&self, other: &Screen) -> bool {
+        self.referent == other.referent
+            && Arc::ptr_eq(&self.roots, &other.roots)
+            && Arc::ptr_eq(&self.groups, &other.groups)
+    }
+
+    /// Whether a `ViewportFrame` is planned on this screen, which draws a
+    /// world the plan does not describe.
+    pub(crate) fn has_viewport(&self) -> bool {
+        viewport::holds_viewport(&self.roots, &self.groups)
+    }
+
     /// The `ViewportFrame` `referent` names, if it is planned on this screen.
     pub(crate) fn viewport_mut(&mut self, referent: Ref) -> Option<&mut Viewport> {
         viewport::find_mut(
@@ -236,14 +255,33 @@ impl Screen {
         )
     }
 
+    /// What the `ViewportFrame`s on this screen show, taken out of it for the
+    /// plan that replaces it: a change to anything else on the screen, a timer
+    /// say, is no reason to read every model on it again. `stale` are the ones
+    /// something did change in.
+    pub(crate) fn take_viewports(&mut self, stale: &FastSet<Ref>) -> FastMap<Ref, Viewport> {
+        let mut taken = FastMap::default();
+        self.slots(&mut |referent, slot| {
+            if !stale.contains(&referent) {
+                taken.extend(slot.take().map(|kept| (referent, kept)));
+            }
+        });
+        taken
+    }
+
     /// Every `ViewportFrame` on the screen, see `viewport::each_viewport`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut Viewport)) {
+        self.slots(&mut |_, slot| slot.iter_mut().for_each(&mut *apply));
+    }
+
+    fn slots(&mut self, apply: &mut impl FnMut(Ref, &mut Option<Viewport>)) {
         // Looked for first: a tree with none is left shared.
-        if !self.roots.iter().any(viewport::holds_viewport) {
-            return;
-        }
-        for root in Arc::make_mut(&mut self.roots) {
-            viewport::each_viewport(root, apply);
+        if viewport::holds_viewport(&self.roots, &self.groups) {
+            viewport::each_viewport(
+                Arc::make_mut(&mut self.roots).as_mut_slice(),
+                Arc::make_mut(&mut self.groups).as_mut_slice(),
+                apply,
+            );
         }
     }
 }

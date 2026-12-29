@@ -1,6 +1,8 @@
 //! Where a client's streaming units are, for a look to measure only the
 //! ones near.
 
+use std::collections::BTreeSet;
+
 use rustc_hash::FxHashMap;
 
 use super::{Unit, CELL};
@@ -15,6 +17,8 @@ pub(crate) struct Grid {
     spans: Vec<Option<([i32; 3], [i32; 3])>>,
     /// Units spanning too many buckets to file: always measured.
     wide: Vec<usize>,
+    /// Units with no box, which are nowhere.
+    nowhere: BTreeSet<usize>,
 }
 
 /// Studs a bucket of the [`Grid`] is wide: four cubes.
@@ -62,6 +66,7 @@ impl Grid {
         }
         self.spans[at] = span;
         let Some((lo, hi)) = span else {
+            self.nowhere.insert(at);
             return;
         };
         if Grid::count(lo, hi) > MOST_BUCKETS {
@@ -82,6 +87,7 @@ impl Grid {
 
     /// Takes unit `at` out.
     pub(super) fn unfile(&mut self, at: usize) {
+        self.nowhere.remove(&at);
         if let Some((lo, hi)) = self.spans[at].take() {
             if Grid::count(lo, hi) > MOST_BUCKETS {
                 self.wide.retain(|&w| w != at);
@@ -131,5 +137,33 @@ impl Grid {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// The units `wants` takes that may be further than `radius` from every
+    /// one of `foci`, in no order and some of them twice: one left out is
+    /// surely within it. A client has the whole city around it, and measuring
+    /// all of that at every look only to keep it took 80 ms.
+    pub(crate) fn beyond(
+        &self,
+        foci: &[[f32; 3]],
+        radius: f32,
+        wants: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        let within = |key: &[i32; 3]| {
+            foci.iter().any(|focus| {
+                (0..3).all(|i| {
+                    let lo = key[i] as f32 * BUCKET;
+                    focus[i] - lo <= radius && lo + BUCKET - focus[i] <= radius
+                })
+            })
+        };
+        let near_the_edge = self.buckets.iter().filter(|(key, _)| !within(key));
+        near_the_edge
+            .flat_map(|(_, list)| list)
+            .chain(&self.wide)
+            .chain(&self.nowhere)
+            .copied()
+            .filter(|&at| wants(at))
+            .collect()
     }
 }

@@ -97,3 +97,7 @@ settingswindow3-play-client-describe = What Play starts. Automatic plays in the 
 settingswindow3-play-own-window = Keep Roblox in its own window
 settingswindow3-play-own-window-describe = For Real Roblox: the game opens next to the editor instead of inside the 3D view. The MCP’s mouse and keyboard tools can’t reach it there.
 settingswindow3-play-own-window-describe-mac = For Real Roblox: the game stays in a window instead of going full screen.
+settingswindow3-interface = Local Run interface
+settingswindow3-interface-roblox = Like Roblox’s (default)
+settingswindow3-interface-classic = Classic
+settingswindow3-interface-describe = The menu, hotbar, health bar and player list over a Local Run. RbxNative and Classic are the two an exported app can have, and give your scripts the rbxnative API. Applies to the next run.

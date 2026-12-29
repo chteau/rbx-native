@@ -78,6 +78,9 @@ const RETRY_DELAY: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct Resident {
     images: Table<Arc<Image>>,
+    /// The materials' maps something else has asked for too, a decal say:
+    /// those keep their texels, see [`Resident::let_go`].
+    shown: HashSet<AssetRef>,
     meshes: Table<Arc<rbx_mesh::SkinnedMesh>>,
     bytes: Table<Vec<u8>>,
     /// The unions' booleans, which are a function of the asset bytes alone
@@ -158,11 +161,45 @@ impl Resident {
         want: Want,
     ) -> (HashMap<AssetRef, Arc<Image>>, Vec<String>) {
         self.images.drop_stale_editables();
+        if want == Want::Image {
+            self.take_back(references);
+        }
         match &self.fetcher {
-            Some(fetcher) => (self.images.take(references, want, fetcher), Vec::new()),
+            Some(fetcher) => {
+                let found = self.images.take(references, want, fetcher);
+                if want == Want::MaterialMap {
+                    self.let_go(&found);
+                }
+                (found, Vec::new())
+            }
             None => self
                 .images
                 .fetch(references, |missing| shared(assets::load_images(missing))),
+        }
+    }
+
+    /// Keeps only that there is a picture for each of `found` that can be
+    /// painted again: this once is when it goes to the GPU.
+    fn let_go(&mut self, found: &HashMap<AssetRef, Arc<Image>>) {
+        for (reference, image) in found {
+            let kept = image.is_spent() || self.shown.contains(reference);
+            if !kept && crate::look::can_repaint(reference) {
+                let spent = Arc::new(image.spent());
+                self.images.entries.insert(reference.clone(), Ok(spent));
+            }
+        }
+    }
+
+    /// Asks again for those of `references` that were let go of.
+    fn take_back(&mut self, references: &[AssetRef]) {
+        for reference in references {
+            if !self.shown.contains(reference) && crate::look::can_repaint(reference) {
+                self.shown.insert(reference.clone());
+                let entries = &mut self.images.entries;
+                if matches!(entries.get(reference), Some(Ok(image)) if image.is_spent()) {
+                    entries.remove(reference);
+                }
+            }
         }
     }
 
@@ -224,7 +261,8 @@ impl Resident {
     /// pass that uploads an image itself needs in order to tell "never" from
     /// "not yet" (see `renderer::particles`, whose emitters are dropped
     /// outright by the first and must survive the second).
-    pub(crate) fn answered(&self, references: &[AssetRef]) -> Answered {
+    pub(crate) fn answered(&mut self, references: &[AssetRef]) -> Answered {
+        self.take_back(references);
         references
             .iter()
             .filter_map(|reference| {
@@ -268,6 +306,11 @@ impl Resident {
         self.meshes.requeue(now, fetcher);
         self.bytes.requeue(now, fetcher);
         settled
+    }
+
+    /// Whether the image `reference` is being fetched right now.
+    pub(crate) fn is_fetching(&self, reference: &AssetRef) -> bool {
+        self.images.in_flight.contains(reference)
     }
 
     /// Whether anything is still on its way. Drives the one-off swap-in the

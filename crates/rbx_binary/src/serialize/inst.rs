@@ -4,9 +4,10 @@ use crate::codec::encode_referents;
 
 use super::plan::ClassPlan;
 use super::writer::Writer;
+use super::{file_id, FileIds};
 
 /// Writes one class's INST chunk payload.
-pub(crate) fn write(class: &ClassPlan) -> Vec<u8> {
+pub(crate) fn write(class: &ClassPlan, ids: Option<&FileIds>) -> Vec<u8> {
     let mut writer = Writer::new();
 
     writer.i32(class.class_id);
@@ -14,7 +15,7 @@ pub(crate) fn write(class: &ClassPlan) -> Vec<u8> {
     writer.u8(class.is_service as u8);
     writer.length(class.referents.len());
 
-    let raw: Vec<i32> = class.referents.iter().map(|r| r.value() as i32).collect();
+    let raw: Vec<i32> = class.referents.iter().map(|&r| file_id(ids, r)).collect();
     writer.bytes(&encode_referents(&raw));
 
     if class.is_service {
@@ -41,7 +42,7 @@ mod tests {
             referents: vec![Ref::new(5), Ref::new(6)],
         };
 
-        let parsed = inst::parse(&write(&class)).unwrap();
+        let parsed = inst::parse(&write(&class, None)).unwrap();
 
         assert_eq!(parsed.class_id, 3);
         assert_eq!(parsed.class_name, "Part");
@@ -57,7 +58,7 @@ mod tests {
             referents: vec![Ref::new(1)],
         };
 
-        let parsed = inst::parse(&write(&class)).unwrap();
+        let parsed = inst::parse(&write(&class, None)).unwrap();
 
         assert_eq!(parsed.referents, vec![1]);
     }

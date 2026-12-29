@@ -55,20 +55,22 @@ const SUN_BASE: f32 = 0.45;
 /// leaves `Technology` at its default). `ShadowMap` and `Future` run the
 /// light through a filmic curve (`renderer/post.wgsl`'s `filmic`, fitted in
 /// the same pass to within 3 sRGB steps over all six ramps), with the sun at
-/// 0.387 a unit of Brightness and ambient at three quarters. `Voxel` and
+/// 0.385 a unit of Brightness and ambient at three quarters, colours squared. `Voxel` and
 /// `Compatibility` show no curve at all, a plain clamp, with the sun at
 /// 0.528 and ambient at face value.
-const FILMIC_SUN: f32 = 0.387;
-const FILMIC_AMBIENT: f32 = 0.757;
+const FILMIC_SUN: f32 = 0.385;
+const FILMIC_AMBIENT: f32 = 0.75;
+/// The sky picture under the same look.
+const FILMIC_SKY: f32 = 0.757;
 const VOXEL_SUN: f32 = 0.528;
 /// Night under Voxel (and Retro), measured on a room at midnight
 /// (`game_voxel_night`, `_bright`, `_dark`): the moon is 0.14 of what the
 /// filmic look gives it (a floor outside reads sRGB 3 at Brightness 0.607
 /// with no ambient, 20 with ambient at Brightness 3), and `Ambient` and
-/// `OutdoorAmbient` light at 0.4 of their face value (walls and floors
+/// `OutdoorAmbient` light at 0.3 of their face value (walls and floors
 /// alike, inside and out), back to full by day (`tone_ambient_voxel`).
 const VOXEL_MOON: f32 = 0.14;
-const VOXEL_NIGHT_AMBIENT: f32 = 0.4;
+const VOXEL_NIGHT_AMBIENT: f32 = 0.3;
 /// `Enum.Technology.ShadowMap`, the first value lit the filmic way, and
 /// `Future`, the only one whose local lights are drawn per pixel rather than
 /// kept in the voxel grid (`renderer/lights.wgsl`).
@@ -264,8 +266,8 @@ struct Defaults {
 impl Default for Defaults {
     fn default() -> Self {
         Defaults {
-            ambient: Vec3::splat(srgb_to_linear(DEFAULT_AMBIENT)),
-            indoor_ambient: Vec3::splat(srgb_to_linear(DEFAULT_AMBIENT)),
+            ambient: Vec3::splat(DEFAULT_AMBIENT * DEFAULT_AMBIENT),
+            indoor_ambient: Vec3::splat(DEFAULT_AMBIENT * DEFAULT_AMBIENT),
             brightness: DEFAULT_BRIGHTNESS,
             shift_top: Vec3::ZERO,
             shift_bottom: Vec3::ZERO,
@@ -294,8 +296,8 @@ impl Defaults {
         let studio = Defaults::default();
         let get = |key| database.stored_default(LIGHTING_CLASS, key);
         Defaults {
-            ambient: color(get("OutdoorAmbient")).unwrap_or(studio.ambient),
-            indoor_ambient: color(get("Ambient")).unwrap_or(studio.indoor_ambient),
+            ambient: squared(get("OutdoorAmbient")).unwrap_or(studio.ambient),
+            indoor_ambient: squared(get("Ambient")).unwrap_or(studio.indoor_ambient),
             brightness: number(get("Brightness")).unwrap_or(studio.brightness),
             shift_top: color(get("ColorShift_Top")).unwrap_or(studio.shift_top),
             shift_bottom: color(get("ColorShift_Bottom")).unwrap_or(studio.shift_bottom),
@@ -354,13 +356,13 @@ impl Lighting {
             // docs. A place that lifts Ambient above it lifts the outdoors too.
             ambient: ["OutdoorAmbient", "Ambient"]
                 .map(|key| {
-                    color(properties.get(key))
-                        .or_else(|| color(database.stored_default(LIGHTING_CLASS, key)))
+                    squared(properties.get(key))
+                        .or_else(|| squared(database.stored_default(LIGHTING_CLASS, key)))
                         .unwrap_or(fallback.ambient)
                 })
                 .into_iter()
                 .fold(Vec3::ZERO, Vec3::max),
-            indoor_ambient: color(properties.get("Ambient")).unwrap_or(fallback.indoor_ambient),
+            indoor_ambient: squared(properties.get("Ambient")).unwrap_or(fallback.indoor_ambient),
             brightness: number(properties.get("Brightness")).unwrap_or(fallback.brightness),
             shift_top: color(properties.get("ColorShift_Top")).unwrap_or(fallback.shift_top),
             shift_bottom: color(properties.get("ColorShift_Bottom"))
@@ -475,16 +477,19 @@ impl Lighting {
         // (`tone_sun_2_retro`, `tone_sun_2_voxel_retro`).
         let filmic = read.technology >= TECHNOLOGY_SHADOW_MAP && effects.tonemap != Tonemap::Retro;
         let sun_direction = sun_direction(read.clock, read.latitude);
+        if let Some(rays) = &mut effects.sun_rays {
+            rays.color = sun::rays_at(read.clock);
+        }
         // 1 in full daylight, 0 once the sun is a hair below the horizon.
         let day = ((sun_direction.y + TWILIGHT_BAND) / (2.0 * TWILIGHT_BAND)).clamp(0.0, 1.0);
-        let (sun_base, ambient_scale) = if filmic {
+        let (sun_base, ambient_scale, sky_scale) = if filmic {
             if effects.tonemap == Tonemap::Default {
                 effects.tonemap = Tonemap::Filmic;
             }
-            (FILMIC_SUN, FILMIC_AMBIENT)
+            (FILMIC_SUN, FILMIC_AMBIENT, FILMIC_SKY)
         } else {
             let ambient = VOXEL_NIGHT_AMBIENT + (1.0 - VOXEL_NIGHT_AMBIENT) * day;
-            (VOXEL_SUN, ambient)
+            (VOXEL_SUN, ambient, ambient)
         };
         let lamp = sun_base * read.brightness.max(0.0);
         let light = lamp * sun::light_at(read.clock, read.environment_diffuse);
@@ -525,7 +530,7 @@ impl Lighting {
             }),
             // The sky itself, its bounce and its reflection are ambient light
             // too: scaled with it, they land where the real sky does.
-            sky_tint: sky::tint(sun_direction.y, read.environment_diffuse) * ambient_scale,
+            sky_tint: sky::tint(read.clock, read.environment_diffuse) * sky_scale,
             star_fade: sky::star_fade(sun_direction.y),
             effects,
             clouds,
@@ -620,6 +625,16 @@ pub(super) fn color(value: Option<&Variant>) -> Option<Vec3> {
         )),
         _ => None,
     }
+}
+
+/// The same for a colour that lights a surface, which the client squares.
+pub(super) fn squared(value: Option<&Variant>) -> Option<Vec3> {
+    let color = color(value)?;
+    Some(Vec3::from(
+        color
+            .to_array()
+            .map(|c| crate::scene::linear_to_srgb(c).powi(2)),
+    ))
 }
 
 pub(super) fn boolean(value: Option<&Variant>) -> Option<bool> {

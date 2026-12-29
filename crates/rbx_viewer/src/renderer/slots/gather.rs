@@ -27,7 +27,12 @@ const FEW: usize = 4;
 impl Gather {
     /// `bytes` are to stand at `at` in `onto`, a `COPY_DST` buffer, once
     /// [`Gather::send`] has run. Offset and length are multiples of four.
-    pub(super) fn write(&mut self, onto: &wgpu::Buffer, at: wgpu::BufferAddress, bytes: &[u8]) {
+    pub(in crate::renderer) fn write(
+        &mut self,
+        onto: &wgpu::Buffer,
+        at: wgpu::BufferAddress,
+        bytes: &[u8],
+    ) {
         self.runs.push(Run {
             onto: onto.clone(),
             at,

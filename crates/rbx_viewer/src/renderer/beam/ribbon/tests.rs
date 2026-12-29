@@ -55,6 +55,7 @@ fn straight_beam(segments: u32, width0: f32, width1: f32) -> Beam {
         texture_speed: 0.0,
         light_emission: 0.0,
         light_influence: 1.0,
+        brightness: 1.0,
         face_camera: false,
         secondary_axis0: Vec3::Y,
         secondary_axis1: Vec3::Y,
@@ -93,10 +94,16 @@ fn width_interpolates_linearly_from_width0_to_width1() {
 fn colour_and_transparency_are_sampled_from_the_sequences_at_each_cross_sections_t() {
     let beam = straight_beam(1, 1.0, 1.0);
     let verts = vertices(&beam, Vec3::new(0.0, 20.0, 0.0), 0.0);
-    assert_eq!(verts[0].color, eval_color(&beam.color, 0.0));
+    assert_eq!(
+        verts[0].color,
+        crate::scene::written_color(&beam.color, 0.0)
+    );
     assert_eq!(verts[0].color, [1.0, 0.0, 0.0], "t=0 keypoint is pure red");
     let last = verts.len() - 2;
-    assert_eq!(verts[last].color, eval_color(&beam.color, 1.0));
+    assert_eq!(
+        verts[last].color,
+        crate::scene::written_color(&beam.color, 1.0)
+    );
     assert_eq!(
         verts[last].color,
         [0.0, 0.0, 1.0],
@@ -260,6 +267,7 @@ fn appended_strips_bridge_with_two_degenerate_vertices() {
         alpha: 1.0,
         light_emission: 0.0,
         light_influence: 1.0,
+        brightness: 1.0,
     }];
     let b = vec![VertexRaw {
         position: [1.0; 3],
@@ -268,6 +276,7 @@ fn appended_strips_bridge_with_two_degenerate_vertices() {
         alpha: 1.0,
         light_emission: 0.0,
         light_influence: 1.0,
+        brightness: 1.0,
     }];
     let mut out = a.clone();
     append(&mut out, &b);

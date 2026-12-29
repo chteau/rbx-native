@@ -46,6 +46,37 @@ impl Default for MaterialColors {
 }
 
 impl MaterialColors {
+    /// What the ground's maps of before the 2022 materials were drawn for: the
+    /// colours a place stored back then. Asphalt and LeafyGrass are measured
+    /// instead, as the real client draws both lighter than their
+    /// stored colours ([115, 123, 107] and [115, 132, 74]) account for,
+    /// whatever colour they are given.
+    pub const BEFORE_2022: MaterialColors = MaterialColors([
+        [0, 0, 0],
+        [0, 0, 0],
+        [106, 127, 63],
+        [63, 127, 107],
+        [127, 102, 63],
+        [138, 86, 62],
+        [143, 126, 95],
+        [139, 109, 79],
+        [102, 108, 111],
+        [101, 176, 234],
+        [195, 199, 218],
+        [137, 90, 71],
+        [58, 46, 36],
+        [30, 30, 37],
+        [102, 92, 59],
+        [232, 156, 74],
+        [106, 113, 103],
+        [132, 123, 90],
+        [129, 194, 224],
+        [91, 112, 60],
+        [198, 189, 181],
+        [206, 173, 148],
+        [148, 148, 140],
+    ]);
+
     /// `None` unless the blob is exactly 69 bytes.
     pub fn decode(bytes: &[u8]) -> Option<MaterialColors> {
         if bytes.len() != 69 {

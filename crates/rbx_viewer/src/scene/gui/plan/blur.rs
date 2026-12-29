@@ -60,8 +60,8 @@ pub(super) fn read(
         return None;
     }
     let instance = modifiers(dom, database, children, CLASS)
-        .find(|instance| flag(styles.properties_of(instance), "Enabled", true))?;
-    let properties = styles.properties_of(instance);
+        .find(|instance| flag(&styles.properties_of(instance), "Enabled", true))?;
+    let properties = &styles.properties_of(instance);
     Some(Blur {
         strength: (enum_of(properties, "Strength", 2) as usize).min(SIGMAS.len() - 1),
         color: color(properties, "Color", [1.0, 1.0, 1.0]),

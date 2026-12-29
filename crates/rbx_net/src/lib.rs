@@ -9,6 +9,11 @@
 //! waiting on a dead network; requests to this machine (the Play probe's
 //! channel, Argon, a local relay) always go through. Features check
 //! [`status`] to grey themselves out with [`Status::reason`].
+//!
+//! An exported game goes further and calls [`seal`]: nothing gets out from
+//! then on, not even to this machine, and nothing can undo it. The one door
+//! it can leave is its own multiplayer ([`allow_multiplayer`]), which never
+//! goes through [`gate`]: a sealed game's HTTP stays shut either way.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -43,6 +48,8 @@ pub enum Status {
     Detected,
     /// The user turned offline mode on.
     Forced,
+    /// The process gave the network up for good (see [`seal`]).
+    Sealed,
 }
 
 impl Status {
@@ -57,21 +64,54 @@ impl Status {
             Status::Online => "",
             Status::Detected => "Offline: Roblox can\u{2019}t be reached",
             Status::Forced => "Offline mode is on (Settings \u{203a} Account)",
+            Status::Sealed => "This app never uses the network",
         }
     }
 }
 
 static FORCED: AtomicBool = AtomicBool::new(false);
 static DETECTED: AtomicBool = AtomicBool::new(false);
+static SEALED: AtomicBool = AtomicBool::new(false);
+/// See [`allow_multiplayer`].
+static MULTIPLAYER: AtomicBool = AtomicBool::new(false);
 /// Milliseconds since the epoch of the last probe start, 0 for never.
 static LAST_PROBE: AtomicU64 = AtomicU64::new(0);
 /// 0 idle, 1 a probe is running.
 static PROBING: AtomicU8 = AtomicU8::new(0);
 static WATCHING: Mutex<bool> = Mutex::new(false);
 
-/// Where the app stands now. Cheap: two atomic loads.
+/// Cuts this process off the network until it exits: every request through
+/// [`gate`] is refused, local ones too, and the probe never runs. For the
+/// standalone player, which has no business talking to anyone. There is no
+/// way back on purpose, so no script or setting can open it again.
+pub fn seal() {
+    SEALED.store(true, Ordering::SeqCst);
+}
+
+/// Whether [`seal`] was called. The credential readers check it too: a
+/// process with no network has no use for a key or a session.
+pub fn sealed() -> bool {
+    SEALED.load(Ordering::SeqCst)
+}
+
+/// Lets a sealed process open the multiplayer socket (`rbx_multiplayer`),
+/// and nothing else: for a game exported with friends or a server. A solo
+/// game never calls this, so its socket stays shut whatever a script asks.
+pub fn allow_multiplayer() {
+    MULTIPLAYER.store(true, Ordering::SeqCst);
+}
+
+/// Whether the multiplayer socket may open: [`allow_multiplayer`] was
+/// called, or the process isn't sealed at all.
+pub fn multiplayer_allowed() -> bool {
+    !sealed() || MULTIPLAYER.load(Ordering::SeqCst)
+}
+
+/// Where the app stands now. Cheap: a few atomic loads.
 pub fn status() -> Status {
-    if FORCED.load(Ordering::Relaxed) || env_forced() {
+    if sealed() {
+        Status::Sealed
+    } else if FORCED.load(Ordering::Relaxed) || env_forced() {
         Status::Forced
     } else if DETECTED.load(Ordering::Relaxed) {
         Status::Detected
@@ -117,7 +157,7 @@ fn now_ms() -> u64 {
 /// Knocks on Roblox once and records the answer; blocking (up to the probe
 /// timeout), so never on a UI thread. Skipped while offline mode is on.
 pub fn probe() -> Status {
-    if FORCED.load(Ordering::Relaxed) || env_forced() {
+    if sealed() || FORCED.load(Ordering::Relaxed) || env_forced() {
         return status();
     }
     LAST_PROBE.store(now_ms(), Ordering::Relaxed);
@@ -134,6 +174,9 @@ pub fn probe() -> Status {
 /// A probe on a thread of its own, unless one is running or (unless
 /// `now`) one ran a moment ago.
 fn reprobe(now: bool) {
+    if sealed() {
+        return;
+    }
     let last = LAST_PROBE.load(Ordering::Relaxed);
     if !now && last != 0 && now_ms().saturating_sub(last) < MIN_REPROBE.as_millis() as u64 {
         return;
@@ -155,6 +198,9 @@ fn reprobe(now: bool) {
 /// Starts the app's watch over the network (once): a probe now, then on a
 /// timer, faster while offline.
 pub fn watch() {
+    if sealed() {
+        return;
+    }
     let Ok(mut started) = WATCHING.lock() else {
         return;
     };
@@ -194,7 +240,7 @@ fn is_local(host: &str) -> bool {
 /// Whether a connection to `host` is refused right now: the check for
 /// clients that don't go through ureq (the relay's WebSocket).
 pub fn blocks(host: &str) -> bool {
-    !is_local(host) && is_offline()
+    sealed() || (!is_local(host) && is_offline())
 }
 
 /// The error a request refused offline fails with.
@@ -236,7 +282,7 @@ pub fn gate(
     next: MiddlewareNext,
 ) -> Result<Response<Body>, ureq::Error> {
     let local = request.uri().host().is_some_and(is_local);
-    if !local && is_offline() {
+    if sealed() || (!local && is_offline()) {
         return Err(offline_error());
     }
     let result = next.handle(request);

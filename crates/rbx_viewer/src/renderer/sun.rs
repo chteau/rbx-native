@@ -68,8 +68,10 @@ pub(super) fn sun_screen_position(
 
 const SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
+    include_str!("sky.wgsl"),
     include_str!("sun.wgsl")
 );
 

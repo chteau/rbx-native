@@ -8,7 +8,8 @@
 -- (see DataStoreService), sorted maps and queues are the experience's
 -- real ones through Open Cloud; hash maps, which Open Cloud
 -- can't reach, stay in this server's memory, and so do queues under the
--- read-only guard (reading a queue hides its items: a write).
+-- read-only guard (reading a queue hides its items: a write). The rooms of
+-- one server program share all of theirs, in the host (`host.memory`).
 local host = ...
 
 local M = {}
@@ -79,8 +80,20 @@ local function sortKeyOf(value)
 	return nil
 end
 
--- Whether `object` goes to the experience's real memory store.
+-- A call to the store that isn't this server's own.
+local function remotely(object, op, ...)
+	if host.memory_shared() then
+		return host.memory(op, object.kind .. "\1" .. object.name, ...)
+	end
+	return host.ds_live(op, object.name, ...)
+end
+
+-- Whether `object` is kept elsewhere: by the experience's real memory store,
+-- or by the server program for all of its rooms.
 local function remote(object)
+	if host.memory_shared() then
+		return true
+	end
 	if not host.live() then
 		return false
 	end
@@ -90,7 +103,7 @@ end
 -- A live sorted map's items, as the local ones are kept.
 local function remoteItems(self)
 	local items = {}
-	for _, item in host.ds_live("map_list", self.name) do
+	for _, item in remotely(self, "map_list") do
 		items[item.key] = { key = item.key, value = item.value, expires = math.huge, sortKey = sortKeyOf(item.sortKey) }
 	end
 	return items
@@ -139,7 +152,7 @@ function MAP.SetAsync(self, key, value, seconds, sortKey)
 	local expires = expiration(seconds)
 	request()
 	if remote(self) then
-		return host.ds_live("map_set", self.name, key, text, seconds, sortKeyOf(sortKey))
+		return remotely(self, "map_set", key, text, seconds, sortKeyOf(sortKey))
 	end
 	local items = live(self.items)
 	local existed = items[key] ~= nil
@@ -149,8 +162,8 @@ end
 
 local function itemOf(self, key)
 	if remote(self) then
-		local found = host.ds_live("map_get", self.name, key)
-		return found and { key = key, value = found.value, sortKey = sortKeyOf(found.sortKey) }
+		local found = remotely(self, "map_get", key)
+		return found and { key = key, value = found.value, sortKey = sortKeyOf(found.sortKey), serial = found.serial }
 	end
 	return live(self.items)[key]
 end
@@ -180,8 +193,15 @@ function MAP.UpdateAsync(self, key, transform, seconds)
 	elseif sortKey == nil and item then
 		sortKey = item.sortKey
 	end
+	if host.memory_shared() then
+		-- Another room may have written it since: then all over again.
+		if not remotely(self, "map_swap", key, text, seconds, sortKeyOf(sortKey), item and item.serial or 0) then
+			return MAP.UpdateAsync(self, key, transform, seconds)
+		end
+		return host.decode(text)
+	end
 	if remote(self) then
-		host.ds_live("map_set", self.name, key, text, seconds, sortKeyOf(sortKey))
+		remotely(self, "map_set", key, text, seconds, sortKeyOf(sortKey))
 		return host.decode(text)
 	end
 	self.items[key] = { key = key, value = text, expires = expires, sortKey = sortKeyOf(sortKey) }
@@ -192,7 +212,7 @@ function MAP.RemoveAsync(self, key)
 	key = checkKey(key)
 	request()
 	if remote(self) then
-		host.ds_live("map_remove", self.name, key)
+		remotely(self, "map_remove", key)
 		return
 	end
 	self.items[key] = nil
@@ -235,7 +255,7 @@ function MAP.ListItemsAsync(self, count)
 	end
 	request()
 	local list = {}
-	for _, item in live(self.items) do
+	for _, item in if remote(self) then remoteItems(self) else live(self.items) do
 		table.insert(list, item)
 	end
 	table.sort(list, before)
@@ -251,7 +271,7 @@ function QUEUE.AddAsync(self, value, seconds, priority)
 	local expires = expiration(seconds)
 	request()
 	if remote(self) then
-		host.ds_live("queue_add", self.name, text, seconds, type(priority) == "number" and priority or 0)
+		remotely(self, "queue_add", text, seconds, type(priority) == "number" and priority or 0)
 		return
 	end
 	self.serial += 1
@@ -294,10 +314,10 @@ function QUEUE.ReadAsync(self, count, allOrNothing, waitTimeout)
 	local deadline = now() + (waitTimeout < 0 and 30 or waitTimeout)
 	request()
 	if remote(self) then
-		-- Open Cloud reads don't wait: ask again each second until the
-		-- timeout.
+		-- These reads don't wait: ask again until the timeout, Open Cloud
+		-- not more than each second.
 		while true do
-			local read = host.ds_live("queue_read", self.name, count, self.timeout)
+			local read = remotely(self, "queue_read", count, self.timeout, allOrNothing == true)
 			local enough = #read.values > 0 and (not allOrNothing or #read.values >= count)
 			if enough then
 				local values = {}
@@ -309,7 +329,7 @@ function QUEUE.ReadAsync(self, count, allOrNothing, waitTimeout)
 			if now() >= deadline then
 				return nil
 			end
-			task.wait(1)
+			task.wait(if host.memory_shared() then 0.1 else 1)
 		end
 	end
 	local list = visible(self)
@@ -336,7 +356,7 @@ end
 function QUEUE.RemoveAsync(self, id)
 	request()
 	if remote(self) then
-		host.ds_live("queue_remove", self.name, tostring(id))
+		remotely(self, "queue_remove", tostring(id))
 		return
 	end
 	local taken = self.reads[tostring(id)]
@@ -353,6 +373,9 @@ end
 
 function QUEUE.GetSizeAsync(self, excludeInvisible)
 	request()
+	if host.memory_shared() then
+		return remotely(self, "queue_size", excludeInvisible == true)
+	end
 	if remote(self) then
 		fail("GetSizeAsync isn't available for the experience's live queues: Open Cloud can't count them")
 	end

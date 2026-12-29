@@ -65,13 +65,14 @@ fn a_normal_frame_draws_every_one_of_them() {
     );
 }
 
-// Linearised for the HDR target, the backdrop has to come back out of the
-// `*Srgb` encode as the very grey the constant names.
+// As light on the frame, the backdrop has to come back out of the `*Srgb`
+// encode as the very grey the constant names.
 #[test]
 fn the_backdrop_encodes_back_to_its_own_grey() {
     let color = clear_color(true, wgpu::Color::BLACK);
     for channel in [color.r, color.g, color.b] {
-        let encoded = (linear_to_srgb(channel as f32) * 255.0).round() as u8;
+        let light = srgb_to_linear(channel as f32) * crate::renderer::lighting::FRAME_WHITE;
+        let encoded = (linear_to_srgb(light) * 255.0).round() as u8;
         assert_eq!(encoded, ISOLATION_BACKDROP[0]);
     }
     assert_eq!(clear_color(false, wgpu::Color::RED), wgpu::Color::RED);

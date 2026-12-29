@@ -1,115 +1,154 @@
 // The sky's own shading: the clouds and the haze over them.
 //
-// Split out of lighting.wgsl and concatenated only in front of skybox.wgsl (see
-// `renderer::pipeline`), which is the one pass that shades a panel at infinity:
-// a surface shader has no use for them, and the whole model was
-// outgrowing one file.
+// Split out of lighting.wgsl and concatenated only in front of the passes that
+// draw at infinity (skybox.wgsl, sun.wgsl and stars.wgsl): a surface shader
+// has no use for them, and the whole model was outgrowing one file.
 
-// `Clouds`: a flat deck at a fixed height above the eye, read through the view
-// direction the way an infinite ground plane is, `direction.xz / direction.y`
-// is where that ray crosses a plane one unit up, so scaling it by a height in
-// studs gives a 2D coordinate on the deck without ever touching a texture.
-// Chosen purely by eye: big enough that a full sky sweep shows several cloud
-// shapes, small enough that the coordinate stays a few noise cells wide near
-// the zenith, where `direction.y` is largest and the plane coordinate is at
-// its smallest.
-const CLOUD_LAYER_HEIGHT: f32 = 60.0;
-// Floor on `direction.y` before it becomes a divisor: without it the plane
-// coordinate diverges approaching the horizon, long before the horizon fade
-// below has a chance to hide the result.
-const CLOUD_MIN_ELEVATION: f32 = 0.06;
-// How many deck units one noise cell spans. Fitted so the deck's own height
-// above puts several cells across the visible sky rather than one enormous
-// blob or an undifferentiated speckle.
-const CLOUD_NOISE_SCALE: f32 = 0.01;
-// Half-width of the smoothstep band around the `noise > 1 - Cover` edge: a
-// hard compare would draw a jagged silhouette, since the field is only C0
-// continuous at the octave boundaries.
-const CLOUD_EDGE_SOFTNESS: f32 = 0.12;
-// `Clouds.Density`, approximated: Roblox's own docs describe it as "mainly
-// affecting transparency", heavy at 1 and "light, semi-translucent" toward 0,
-// so it drives most of the blend weight, with this floor keeping even the
-// thinnest cloud somewhat visible rather than vanishing outright.
-const CLOUD_MIN_OPACITY: f32 = 0.35;
-// The same property also reads as "heavy, dark clouds with a stormy
-// appearance" at 1, which this renderer takes literally: `Density = 1` darkens
-// the lit colour by this fraction on top of the opacity above.
-const CLOUD_DENSITY_DARKENING: f32 = 0.45;
-// The band of `direction.y` the deck fades out across, so the plane
-// projection's own blow-up near the horizon is hidden by design rather than by
-// the luck of the noise field landing low there.
-const CLOUD_HORIZON_FADE_LOW: f32 = 0.03;
-const CLOUD_HORIZON_FADE_HIGH: f32 = 0.22;
+// `Clouds`, fitted to 138 views of the real client: `Cover`, `Density`, the
+// colour, the clock and the lights one at a time, with black clouds for how
+// thick they are and white ones for how they are lit.
+//
+// How wide the dome they float on is, in heights of the deck: clouds are as
+// big near the horizon as overhead only on this one.
+const CLOUD_DOME: f32 = 15.0;
+// The deck's height in studs, by how far 4000 studs of walking move it.
+const CLOUD_HEIGHT: f32 = 19000.0;
+// Every spot of the deck has a `Cover` it closes from, spread around this one
+// by the noise below. That is why 0.42 leaves a few tufts and 0.9 no gap.
+const CLOUD_THRESHOLD: f32 = 0.564;
+// The noise: how many of its biggest cells one height of the deck spans, how
+// much weaker each octave is than the one before, and how far the sum strays.
+const CLOUD_CELLS: f32 = 1.7;
+const CLOUD_GAIN: f32 = 0.6;
+const CLOUD_SPREAD: f32 = 0.25;
+const CLOUD_OCTAVES: i32 = 7;
+// Past its threshold a cloud thickens with the cube of the way, one unit of
+// optical depth at this much more cover when `Density` is `CLOUD_DENSITY`,
+// and with this power of `Density`.
+const CLOUD_RISE: f32 = 0.175;
+const CLOUD_DENSITY: f32 = 0.35;
+const CLOUD_DENSITY_POWER: f32 = 1.29;
+// The sun's share of a cloud's light, in shares of the sun lamp: under a
+// closed deck, from the side of a thinner one, and through it toward the sun.
+const CLOUD_SUN_DEEP: f32 = 0.106;
+const CLOUD_SUN_SIDE: f32 = 0.235;
+const CLOUD_SUN_GLOW: f32 = 0.390;
+// How narrow that glow is (Henyey-Greenstein's g), and the depths the light
+// takes to build up and to be lost again.
+const CLOUD_FORWARD: f32 = 0.507;
+const CLOUD_SUN_RISE: f32 = 1.07;
+const CLOUD_SUN_FADE: f32 = 3.0;
+// How much stronger the glow is the lower the sun, as a power of its height.
+const CLOUD_SUN_LOW: f32 = 0.44;
+// How far the deck around has to be closed for that light to get lost in it,
+// which leaves a closed one an even grey.
+const CLOUD_SUN_AROUND: f32 = 1.3;
+// The sky's own light on a cloud, against what it gives a part.
+const CLOUD_SKY = vec3<f32>(0.98, 0.606, 0.585);
+// About what one pixel spans, as an angle: octaves finer than that are left
+// out, or the far clouds would sparkle.
+const CLOUD_PIXEL: f32 = 0.0015;
 
-// The classic one-liner hash (Card/'iq'): cheap, no textures, and good enough
-// for shapes this low-frequency. Its only job is to decorrelate the four
-// corners `value_noise` interpolates between.
-fn cloud_hash(cell: vec2<f32>) -> f32 {
-    return fract(sin(dot(cell, vec2<f32>(127.1, 311.7))) * 43758.5453123);
+// Whole numbers all the way, so that the cells on both sides of a corner agree
+// on it: a `sin` of coordinates this far from zero doesn't, and leaves seams.
+fn cloud_hash(cell: vec2<i32>) -> f32 {
+    var h = bitcast<vec2<u32>>(cell) * vec2<u32>(1664525u, 22695477u);
+    h.x += h.y * 1013904223u;
+    h.x = (h.x ^ (h.x >> 16u)) * 2654435769u;
+    h.x = (h.x ^ (h.x >> 15u)) * 3266489917u;
+    return f32((h.x ^ (h.x >> 16u)) >> 8u) / 16777215.0;
 }
 
 /// Bilinear value noise: one hashed value per integer cell corner, eased by a
 /// Hermite curve so the field has a continuous derivative and no visible grid.
 fn value_noise(point: vec2<f32>) -> f32 {
-    let cell = floor(point);
+    let cell = vec2<i32>(floor(point));
     let local = fract(point);
-
-    let bottom = mix(cloud_hash(cell), cloud_hash(cell + vec2<f32>(1.0, 0.0)), local.x);
-    let top = mix(
-        cloud_hash(cell + vec2<f32>(0.0, 1.0)),
-        cloud_hash(cell + vec2<f32>(1.0, 1.0)),
-        local.x,
-    );
     let eased = local * local * (3.0 - 2.0 * local);
+
+    let bottom = mix(cloud_hash(cell), cloud_hash(cell + vec2<i32>(1, 0)), eased.x);
+    let top = mix(
+        cloud_hash(cell + vec2<i32>(0, 1)),
+        cloud_hash(cell + vec2<i32>(1, 1)),
+        eased.x,
+    );
     return mix(bottom, top, eased.y);
 }
 
-/// Four octaves of the value noise above, normalized back to `[0, 1]`: one
-/// coarse pass for the cloud deck's own shape, three finer ones so its edges
-/// are not a smooth blob.
-fn cloud_field(point: vec2<f32>) -> f32 {
-    var total = 0.0;
-    var normalization = 0.0;
-    var amplitude = 1.0;
-    var frequency = 1.0;
-    for (var octave = 0; octave < 4; octave++) {
-        total += value_noise(point * frequency) * amplitude;
-        normalization += amplitude;
-        amplitude *= 0.5;
+/// The `Cover` the deck closes from at `point`, in heights of the deck, where
+/// one pixel spans `footprint` of them.
+fn cloud_threshold(point: vec2<f32>, footprint: f32) -> f32 {
+    var sum = 0.0;
+    var amplitude = CLOUD_SPREAD;
+    var frequency = CLOUD_CELLS;
+    for (var octave = 0; octave < CLOUD_OCTAVES; octave++) {
+        let seen = saturate(2.0 - 2.0 * frequency * footprint);
+        if seen <= 0.0 {
+            break;
+        }
+        // Moved apart, or every octave would have a corner at the same place.
+        let moved = point * frequency + vec2<f32>(37.2, 17.7) * f32(octave);
+        sum += (value_noise(moved) - 0.5) * amplitude * seen;
+        amplitude *= CLOUD_GAIN;
         frequency *= 2.0;
     }
-    return total / normalization;
+    return CLOUD_THRESHOLD - sum;
 }
 
-/// `Clouds`, blended over the sky wherever the noise field clears its own
-/// `Cover` threshold. `Cover = 0` (Roblox's own "sparse" end of the slider) is
-/// this renderer's stand-in for `Enabled = false` too, see
-/// `renderer::lighting`, which packs both to the same zero.
-fn clouds(sky: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
+/// The sky's light on something that faces every way at once.
+fn sky_all_round() -> vec3<f32> {
+    let sides = lighting.sky_irradiance[0].rgb + lighting.sky_irradiance[1].rgb
+        + lighting.sky_irradiance[2].rgb + lighting.sky_irradiance[3].rgb
+        + lighting.sky_irradiance[4].rgb + lighting.sky_irradiance[5].rgb;
+    return sides / 6.0 * CLOUD_SKY * lighting.tuning.z * lighting.sky_tint.rgb;
+}
+
+/// The optical depth of the clouds that way. A `Cover` or a `Density` of 0
+/// draws none, and so does no enabled `Clouds` (see `renderer::lighting`).
+fn cloud_depth(direction: vec3<f32>) -> f32 {
     let cover = lighting.clouds_extra.x;
-    if cover <= 0.0 || direction.y <= 0.0 {
+    if cover <= 0.0 || lighting.clouds_extra.y <= 0.0 || direction.y <= 0.0 {
+        return 0.0;
+    }
+    // Where the view ray leaves the dome, over the point the eye stands under.
+    let up = CLOUD_DOME * direction.y;
+    let away = sqrt(up * up + 2.0 * CLOUD_DOME + 1.0) - up;
+    let point = direction.xz * away + lighting.camera.xz / CLOUD_HEIGHT;
+    let past = cover - cloud_threshold(point, away * away * CLOUD_PIXEL);
+    let deep = max(past, 0.0) / CLOUD_RISE;
+    return deep * deep * deep * pow(lighting.clouds_extra.y / CLOUD_DENSITY, CLOUD_DENSITY_POWER);
+}
+
+// The light that leaves a cloud on the frame's 1. Theirs is square there all
+// the way down, unlike a part's colour.
+const CLOUD_WHITE: f32 = 0.66;
+
+/// `Clouds`, laid over the sky.
+fn clouds(sky: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
+    let depth = cloud_depth(direction);
+    if depth <= 0.0 {
         return sky;
     }
 
-    let elevation = max(direction.y, CLOUD_MIN_ELEVATION);
-    let plane = direction.xz * (CLOUD_LAYER_HEIGHT / elevation) * CLOUD_NOISE_SCALE;
-    let field = cloud_field(plane);
+    // Whichever is brighter of `OutdoorAmbient` and the sky's own light, and
+    // the sun, whose light goes on ahead more than it turns aside.
+    let ambient = max(lighting.ambient.rgb, sky_all_round());
+    let g = CLOUD_FORWARD;
+    let toward = dot(direction, normalize(lighting.sun_direction.xyz));
+    let ahead = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * toward, 1.5)
+        / pow(max(normalize(lighting.sun_direction.xyz).y, 0.05), CLOUD_SUN_LOW);
+    let around = max(lighting.clouds_extra.x - CLOUD_THRESHOLD, 0.0) / CLOUD_RISE;
+    let sun = (CLOUD_SUN_DEEP
+        + (CLOUD_SUN_SIDE + CLOUD_SUN_GLOW * ahead)
+            * exp(-depth / CLOUD_SUN_FADE - around * around * around / CLOUD_SUN_AROUND))
+        * (1.0 - exp(-depth / CLOUD_SUN_RISE));
+    let lit = lighting.clouds_color.rgb * (ambient + lighting.sun_color.rgb * sun);
 
-    let threshold = 1.0 - cover;
-    let shape = smoothstep(
-        threshold - CLOUD_EDGE_SOFTNESS,
-        threshold + CLOUD_EDGE_SOFTNESS,
-        field,
-    );
-    let horizon = smoothstep(CLOUD_HORIZON_FADE_LOW, CLOUD_HORIZON_FADE_HIGH, direction.y);
-    let opacity = shape * horizon * mix(CLOUD_MIN_OPACITY, 1.0, lighting.clouds_extra.y);
-
-    // Lit by whichever lamp is actually up, the same pair every surface reads:
-    // the sun by day, the fill lamp's moonlight once it has set.
-    let cloud_light = max(lighting.sun_color.rgb + lighting.fill_color.rgb, vec3<f32>(0.05));
-    let lit = lighting.clouds_color.rgb * cloud_light * (1.0 - lighting.clouds_extra.y * CLOUD_DENSITY_DARKENING);
-
-    return mix(sky, lit, opacity);
+    // Over the sky on the frame, like the sun: only there does the film
+    // give the thin edges the same grey as the rest of a cloud.
+    let through = exp(-depth);
+    let cloud = sqrt(max(lit, vec3<f32>(0.0)) / CLOUD_WHITE);
+    return from_frame(mix(cloud, to_frame(sky), through));
 }
 
 /// The same atmosphere, over the sky itself: a skybox panel is infinitely far

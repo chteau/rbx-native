@@ -131,6 +131,7 @@ mod accent;
 mod activity;
 mod align;
 mod anim_editor;
+mod app_export;
 mod argon_client;
 mod audio;
 mod auto_level;
@@ -155,7 +156,6 @@ mod folder_colors;
 mod freeze;
 mod game_settings;
 mod headshot;
-mod heap;
 mod history;
 mod home;
 mod input_actions;
@@ -270,7 +270,7 @@ fn attach_parent_console() {
 }
 
 fn main() {
-    heap::limit_arenas();
+    rbx_sim::heap::limit_arenas();
     #[cfg(windows)]
     attach_parent_console();
     // Before any thread starts: Play runs Sober, a user Flatpak, and an
@@ -302,12 +302,18 @@ fn main() {
             rbx_loren::cli::Overrides::default(),
         ));
     }
+    // `rbxstudio export <place>`: a place as an app of its own, no window.
+    if std::env::args().nth(1).as_deref() == Some("export") {
+        std::process::exit(app_export::main(std::env::args().skip(2)));
+    }
     // The update-planning helper the OS runs every minute: no window.
     if std::env::args().nth(1).as_deref() == Some(update_planning::helper::TICK_FLAG) {
         std::process::exit(update_planning::tick_main());
     }
     // Before any other thread, so every panic and stderr line is caught.
     crash_log::init();
+    // RbxNative's own character and motions, for a place that names them.
+    rbx_own::serve();
     // Before anything can ask whether a beta feature is on.
     beta::init();
     // Loaded once, up front: the CLI's `--quality` still wins when given (see
@@ -319,6 +325,9 @@ fn main() {
     // it there and to disk. Before the update check, which would otherwise
     // still go out at launch with it on.
     rbx_net::set_forced(settings.offline);
+    // Roblox's materials and sky as ever, and ours where they can't be had
+    // (offline with nothing cached, no Studio) instead of flat colours.
+    rbx_viewer::set_look(rbx_viewer::Look::RobloxOrOwn);
     // Answered before anything starts in the background: `--help` neither
     // downloads anything nor has a thread's words mixed into its own.
     let arguments: Vec<String> = std::env::args().skip(1).collect();

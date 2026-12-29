@@ -87,7 +87,7 @@ impl Post {
                 encoder,
                 "rbxview blur seed",
                 &seed.view,
-                &self.downsample,
+                &self.blur_seed,
                 &[&self.uniform_bind, &targets.scene_source],
                 true,
             );

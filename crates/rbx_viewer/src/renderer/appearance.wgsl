@@ -114,5 +114,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let glow = textureSample(appearance_emissive, appearance_sampler, in.uv).r * appearance.emissive.rgb;
 
-    return vec4<f32>(mapped_shade(mapped) + mapped.albedo * glow, alpha);
+    return framed(vec4<f32>(mapped_shade(mapped) + mapped.albedo * glow, alpha));
 }

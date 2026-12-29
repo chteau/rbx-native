@@ -59,6 +59,9 @@ pub fn install_stored() -> bool {
 
 /// The installed session.
 pub fn current() -> Option<SessionCookie> {
+    if rbx_net::sealed() {
+        return None;
+    }
     CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 

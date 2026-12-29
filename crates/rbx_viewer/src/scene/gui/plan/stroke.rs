@@ -75,9 +75,9 @@ pub(super) fn read(
     text: bool,
 ) -> Vec<Stroke> {
     let mut strokes: Vec<(i32, Stroke)> = modifiers(dom, database, children, CLASS)
-        .filter(|instance| flag(styles.properties_of(instance), "Enabled", true))
+        .filter(|instance| flag(&styles.properties_of(instance), "Enabled", true))
         .map(|instance| {
-            let properties = styles.properties_of(instance);
+            let properties = &styles.properties_of(instance);
             let mut stroke = stroke(properties, text);
             stroke.gradient = gradient::read(dom, database, styles, instance.children());
             (integer(properties, "ZIndex", 1), stroke)

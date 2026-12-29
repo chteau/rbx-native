@@ -42,6 +42,20 @@ pub(crate) struct Image {
 }
 
 impl Image {
+    /// One the size of `self` without its texels: a picture that is on the
+    /// GPU already and that [`crate::look::again`] can make once more.
+    pub(crate) fn spent(&self) -> Image {
+        Image {
+            width: self.width,
+            height: self.height,
+            pixels: Vec::new(),
+        }
+    }
+
+    pub(crate) fn is_spent(&self) -> bool {
+        self.pixels.is_empty() && self.width > 0
+    }
+
     /// Whether any pixel is less than fully opaque, which decides if the quads
     /// using it can be drawn in the opaque pass.
     pub(crate) fn has_alpha(&self) -> bool {
@@ -349,6 +363,14 @@ fn fetch_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, 
             pixels: pixels.rgba.clone(),
         });
     }
+    if let Some(own) = crate::look::picture(reference) {
+        return Ok(own);
+    }
+    fetch_file_image(resolver, reference)
+        .or_else(|failure| crate::look::instead_of(reference).ok_or(failure))
+}
+
+fn fetch_file_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, Failure> {
     let failed = |err: AssetError| Failure::resolving(reference, &err);
 
     let mut asset = resolver.resolve(reference).map_err(failed)?;

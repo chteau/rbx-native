@@ -75,7 +75,9 @@ impl Target {
             // through here, a `ViewportFrame`'s bake (`Offscreen::viewport_frame`).
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
+                | wgpu::TextureUsages::COPY_DST
+                // For a window on this device (`Offscreen::draw_frame`).
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             // The GUI overlay composites through the non-sRGB twin of this
             // format (see `renderer::gui::pipeline::encoded`), where the
             // device has views of another format at all.

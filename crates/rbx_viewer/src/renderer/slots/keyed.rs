@@ -4,12 +4,11 @@
 //! single-instance edit needs, [`Keyed::sync`], [`Keyed::remove`], and
 //! the [`Keyed::flush`] a frame runs before reading what they wrote.
 
-use std::collections::HashMap;
-
 use bytemuck::Pod;
 use rbx_dom::Ref;
 
 use super::{Roster, Side, Slots};
+use crate::hash::FastMap;
 
 /// One batch: its key, whatever else drawing it needs (a file mesh's
 /// geometry; nothing for a unit shape), and its instances.
@@ -27,7 +26,7 @@ pub(in crate::renderer) struct Keyed<K, G, T: Pod, S: Side, Id = Ref> {
     groups: Vec<Group<K, G, T, S, Id>>,
     /// Which group, and which slot in it, holds each instance's record, by
     /// whatever identifies one to this pass (see [`Roster`]'s own `Id`).
-    index: HashMap<Id, (usize, u32)>,
+    index: FastMap<Id, (usize, u32)>,
     label: &'static str,
 }
 
@@ -35,7 +34,7 @@ impl<K: PartialEq, G, T: Pod, S: Side, Id: Copy + Eq + std::hash::Hash> Keyed<K,
     pub(in crate::renderer) fn new(label: &'static str) -> Self {
         Keyed {
             groups: Vec::new(),
-            index: HashMap::new(),
+            index: FastMap::default(),
             label,
         }
     }

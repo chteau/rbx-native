@@ -4,11 +4,11 @@
 //! DataModel come up to date through `rbx_dom`'s snapshots (instances
 //! shared copy-on-write), never by reading the session's tree.
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use rbx_dom::{CFrameData, Change, Ref, WeakDom};
 use rbx_sim::remote::Down;
+pub(super) use rbx_sim::shown::{mirror_shown, snapshots, whole_moves};
 use rbx_sim::{MouseBehavior, Peer, Session};
 
 use super::worker::{PeerStatus, Side, Slot, Status};
@@ -282,79 +282,6 @@ pub(super) struct View {
     pub(super) perf: Option<PerfSample>,
     pub(super) authority: Option<Option<rbx_sim::AuthorityStats>>,
     pub(super) leaks: Option<Vec<rbx_lua::leaks::Sample>>,
-}
-
-/// What a copy of `dom` needs after `changes`, as `WeakDom::snapshot` has
-/// it, with whatever left the game's tree (parented to nil, or under
-/// something that is) taken out of the copy rather than hung at its root.
-pub(super) fn snapshots(dom: &WeakDom, changes: &[Change]) -> Vec<rbx_dom::Snapshot> {
-    dom.snapshot(changes)
-        .into_iter()
-        .map(|snapshot| {
-            let at = snapshot.referent();
-            let hidden = !dom.root_refs().contains(&at) && !dom.in_tree(at);
-            if hidden {
-                rbx_dom::Snapshot::absent(at)
-            } else {
-                snapshot
-            }
-        })
-        .collect()
-}
-
-/// `changes` with everything under what left the game's tree (parented to
-/// nil, or under something that is) named as removed, and everything under
-/// what came back into it named as added. The log names only the top of
-/// such a subtree, while the shown copy drops the whole of it (see
-/// [`snapshots`]) and the picture takes out each instance it is told of: a
-/// script keeping a folder of parts aside left them drawn, and got the
-/// folder back empty.
-pub(super) fn whole_moves(dom: &WeakDom, changes: Vec<Change>) -> Vec<Change> {
-    let mut seen = HashSet::new();
-    let mut out = changes;
-    for at in 0..out.len() {
-        let Change::Parent { referent, old, .. } = out[at] else {
-            continue;
-        };
-        let gone = super::hidden(dom, referent);
-        // Moved within the tree: the copy has what it carries. (A parent
-        // destroyed since says nothing of where it was, so it counts as out.)
-        if !gone && old.is_some_and(|old| dom.in_tree(old)) {
-            continue;
-        }
-        let mut stack = vec![referent];
-        while let Some(at) = stack.pop() {
-            if !seen.insert(at) {
-                continue;
-            }
-            for &child in dom.get(at).map(|i| i.children()).unwrap_or_default() {
-                out.push(if gone {
-                    Change::Removed(child)
-                } else {
-                    Change::Added(child)
-                });
-                stack.push(child);
-            }
-        }
-    }
-    out
-}
-
-/// `snapshots` as the copy `dom` takes them: what a script made at the
-/// root level (an `InputObject`, a service it asked for) or parented to
-/// nil stays out, as the old in-thread mirror kept it, unless the copy
-/// already has it there. `CoreGui` comes in all the same: prompt cards and
-/// chat bubbles are in it, and left out they were never drawn.
-pub(in crate::shell) fn mirror_shown(dom: &mut WeakDom, snapshots: &mut [rbx_dom::Snapshot]) {
-    for snapshot in snapshots.iter_mut() {
-        let at = snapshot.referent();
-        let rooted =
-            dom.get(at).is_some() && dom.parent(at).is_none() && dom.root_refs().contains(&at);
-        if snapshot.at_root() && !rooted && snapshot.class() != Some("CoreGui") {
-            *snapshot = rbx_dom::Snapshot::absent(at);
-        }
-    }
-    dom.mirror(snapshots.to_vec());
 }
 
 /// `Emit` (`Some`) and `Clear` (`None`) calls the simulation made.

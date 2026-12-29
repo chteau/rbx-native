@@ -179,6 +179,30 @@ fn upload(plan: &Plan, gltf: Vec<u8>) -> Result<(u64, Vec3), String> {
         .map_err(|err| t!("freeze-uploaded-but", model = model, error = err))
 }
 
+/// Blocking: uploads `mesh` as it is, for `owner`; the id of the mesh Roblox
+/// made of it.
+pub(super) fn upload_mesh(
+    client: &Client,
+    owner: rbx_cloud::Owner,
+    name: &str,
+    mesh: &rbx_mesh::Mesh,
+) -> Result<u64, String> {
+    let document = rbx_viewer::export::gltf(&freeze::as_export(name, mesh));
+    let file = ModelFile {
+        name: "mesh.gltf",
+        content_type: "model/gltf+json",
+        content: FileContent::Bytes(document.as_bytes()),
+    };
+    let model = client
+        .create_model_asset(name, "Uploaded from RbxNative.", owner, &file)
+        .map_err(|err| describe(&err))?;
+    let fetch = |id: u64| fetch_asset(client, id);
+    let size = Vec3::from(mesh.bounds.size());
+    resolve(&fetch(model)?, fetch, size)
+        .map(|(id, _)| id)
+        .map_err(|err| t!("freeze-uploaded-but", model = model, error = err))
+}
+
 /// The signed-in client, and the user it signs as.
 pub(super) fn authorize() -> Result<(Client, u64), String> {
     let client = Client::signed_in();

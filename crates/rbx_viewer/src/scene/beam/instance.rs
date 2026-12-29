@@ -59,6 +59,8 @@ pub(crate) struct Beam {
     pub(crate) texture_mode: TextureMode,
     pub(crate) texture_speed: f32,
     pub(crate) light_emission: f32,
+    /// `Beam.Brightness`: how much light it gives where the scene's has no say.
+    pub(crate) brightness: f32,
     /// `Beam.LightInfluence`: 0 draws the beam at full brightness (its own
     /// colour, unlit), 1 lets the scene's light tint it, see `beam.wgsl`.
     pub(crate) light_influence: f32,
@@ -145,6 +147,7 @@ fn build(
         texture_mode: texture_mode_or(properties, "TextureMode", TextureMode::Stretch),
         texture_speed: float_or(properties, "TextureSpeed", DEFAULT_TEXTURE_SPEED),
         light_emission: float_or(properties, "LightEmission", 0.0).clamp(0.0, 1.0),
+        brightness: float_or(properties, "Brightness", 1.0).max(0.0),
         light_influence: float_or(properties, "LightInfluence", DEFAULT_LIGHT_INFLUENCE)
             .clamp(0.0, 1.0),
         face_camera: bool_or(properties, "FaceCamera", false),

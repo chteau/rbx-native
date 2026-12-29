@@ -124,6 +124,20 @@ impl Client {
         self.create_asset("Animation", display_name, description, creator, &file)
     }
 
+    /// Uploads `file` as a new asset of `asset_type` (`Audio`, `Decal`,
+    /// `Model`, `Animation`: the ones the usage guide's table lists) owned by
+    /// `creator` and waits for Roblox to process it. Returns its id.
+    pub fn create_file_asset(
+        &self,
+        asset_type: &str,
+        display_name: &str,
+        description: &str,
+        creator: Owner,
+        file: &ModelFile,
+    ) -> Result<u64, CloudError> {
+        self.create_asset(asset_type, display_name, description, creator, file)
+    }
+
     /// Unknown bytes go up as PNG and Roblox's own check names the problem.
     pub(crate) fn image_kind(bytes: &[u8]) -> (&'static str, &'static str) {
         match bytes {
@@ -173,6 +187,8 @@ impl Client {
     }
 
     /// Polls an Assets API operation until Roblox finishes it; its result.
+    /// Being told to slow down only makes it wait: the upload itself was taken,
+    /// and a caller who sees [`CloudError::RateLimited`] may send it again.
     pub(crate) fn wait_operation(&self, operation: Value) -> Result<Value, CloudError> {
         let started = Instant::now();
         let mut delay = Duration::from_millis(500);
@@ -190,7 +206,15 @@ impl Client {
             std::thread::sleep(delay);
             delay = (delay * 2).min(Duration::from_secs(5));
             let url = self.apis_url(&operation_path(&current)?);
-            current = answer(&url, self.get_raw(&url, Auth::Session, true)?)?;
+            let polled = self
+                .get_raw(&url, Auth::Session, true)
+                .and_then(|response| answer(&url, response));
+            match polled {
+                Err(CloudError::RateLimited { retry_after }) => {
+                    std::thread::sleep(Duration::from_secs(retry_after.unwrap_or(1).min(30)));
+                }
+                polled => current = polled?,
+            }
         }
     }
 }

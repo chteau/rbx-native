@@ -9,6 +9,7 @@ use crate::asset_ref::AssetRef;
 use crate::cache::AssetCache;
 use crate::error::{AssetError, FetchError};
 use crate::native::{Fetched, NativeContent};
+use crate::sealed;
 use crate::sniff::{sniff, AssetKind};
 
 /// Resolved asset bytes, together with their sniffed format.
@@ -70,6 +71,11 @@ impl AssetResolver {
     }
 
     pub fn resolve(&self, r: &AssetRef) -> Result<Asset, AssetError> {
+        if let Some(store) = sealed::store() {
+            let bytes = store.get(r).ok_or_else(|| absent(r))?;
+            let kind = sniff(&bytes);
+            return Ok(Asset { bytes, kind });
+        }
         let bytes = match r {
             AssetRef::Empty => return Err(AssetError::Empty),
             AssetRef::Thumb(spec) => self.resolve_thumb(spec)?,
@@ -148,6 +154,17 @@ impl AssetResolver {
     }
 }
 
+/// What a sealed process says of an asset it didn't bring: an answer for
+/// good, so nothing asks again.
+fn absent(reference: &AssetRef) -> AssetError {
+    match reference {
+        AssetRef::Empty => AssetError::Empty,
+        AssetRef::Id(id) => FetchError::NotFound(*id).into(),
+        AssetRef::Thumb(_) => FetchError::NotFound(0).into(),
+        AssetRef::Native(path) => AssetError::NativeFileNotFound(path.clone()),
+    }
+}
+
 /// Public catalogue assets standing in for `rbxasset://` files the Studio
 /// content packages on the CDN do not hold (or may stop holding): a place
 /// that names one still shows what Studio shows. Tried only after the
@@ -202,6 +219,13 @@ pub fn substitute_for(path: &str) -> Option<u64> {
         .iter()
         .find(|(native, _)| native.eq_ignore_ascii_case(path))
         .map(|(_, id)| *id)
+}
+
+/// Whether asset `id` is known to be Roblox's own copy of a content file: a
+/// stand-in from [`SUBSTITUTES`] or one of the classic uploads. `false` only
+/// means it isn't on those lists.
+pub fn is_roblox_upload(id: u64) -> bool {
+    SUBSTITUTES.iter().any(|(_, theirs)| *theirs == id) || crate::legacy::is_shipped_upload(id)
 }
 
 /// An in-memory [`AssetFetcher`] for tests: no network, just a lookup table.

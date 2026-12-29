@@ -39,7 +39,7 @@ static LAST_DIRECTORY: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new
 /// Where a save dialog opens: the folder last saved to, else the place's
 /// own, unless that is one this app keeps for itself (an untitled place's
 /// temp folder, a cloud place's cached copy), which gets Documents.
-fn start_directory(place: &Path, last: Option<PathBuf>) -> PathBuf {
+pub(super) fn start_directory(place: &Path, last: Option<PathBuf>) -> PathBuf {
     if let Some(last) = last {
         return last;
     }

@@ -24,6 +24,7 @@ fn a_sun_rays_effect_is_read_property_by_property() {
         Some(SunRays {
             intensity: 0.01,
             spread: 0.1,
+            color: Vec3::ONE,
         })
     );
 }
@@ -40,6 +41,7 @@ fn a_sun_rays_effect_that_never_serialized_its_properties_renders_no_rays() {
         Some(SunRays {
             intensity: 0.0,
             spread: 0.0,
+            color: Vec3::ONE,
         })
     );
 }
@@ -75,6 +77,27 @@ fn a_disabled_sun_rays_effect_lets_the_next_enabled_one_win() {
         Some(SunRays {
             intensity: 0.5,
             spread: 0.0,
+            color: Vec3::ONE,
         })
     );
+}
+
+#[test]
+fn the_rays_are_pale_blue_by_day_and_orange_at_either_end_of_it() {
+    use crate::lighting::sun::rays_at;
+
+    let day = rays_at(12.0);
+    assert!(day.x < day.y && day.y < day.z, "{day}");
+    for clock in [8.0, 14.5, 16.0] {
+        assert_eq!(rays_at(clock), day, "{clock}");
+    }
+    let evening = rays_at(17.0);
+    assert!(evening.x > 1.0 && evening.y < 0.5 && evening.z == 0.0);
+    assert_eq!(rays_at(7.0), evening);
+    let between = rays_at(16.75);
+    assert!(between.x < evening.x && between.x > day.x);
+    assert!(between.z > evening.z && between.z < day.z);
+    for night in [0.0, 6.0, 18.0, 23.0] {
+        assert_eq!(rays_at(night), Vec3::ZERO, "{night}");
+    }
 }

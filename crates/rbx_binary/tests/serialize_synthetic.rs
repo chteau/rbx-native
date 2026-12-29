@@ -330,3 +330,67 @@ fn every_supported_variant_kind_round_trips() {
     // used by Ref/Content::Object.
     assert_eq!(checked, 37);
 }
+
+/// A place that had things removed is numbered without the gaps, and what
+/// points at an instance still points at the same one.
+#[test]
+fn a_dom_with_removed_instances_is_written_without_gaps() {
+    let mut dom = WeakDom::new();
+    let gone = dom.new_instance("Part", "Gone", None);
+    let root = dom.new_instance("Folder", "Root", None);
+    let part = dom.new_instance("Part", "Target", Some(root));
+    let to_part = dom.new_instance("ObjectValue", "ToPart", Some(root));
+    let to_gone = dom.new_instance("ObjectValue", "ToGone", Some(root));
+    for (value, target) in [(to_part, part), (to_gone, gone)] {
+        dom.get_mut(value)
+            .unwrap()
+            .properties_mut()
+            .insert("Value".into(), Variant::Ref(target));
+    }
+    dom.remove(gone);
+
+    let bytes = serialize(&dom).unwrap();
+    assert_eq!(bytes[20..24], 4i32.to_le_bytes());
+    let read = deserialize(&bytes).unwrap();
+    let root = read.root_refs()[0];
+    assert_eq!(read.get(root).unwrap().name(), "Root");
+    let children = read.get(root).unwrap().children().to_vec();
+    assert!(children.iter().chain([&root]).all(|r| r.value() < 4));
+    let value = |name: &str| {
+        let holder = children
+            .iter()
+            .find(|&&c| read.get(c).unwrap().name() == name)
+            .unwrap();
+        read.get(*holder)
+            .unwrap()
+            .properties()
+            .get("Value")
+            .cloned()
+    };
+    let Some(Variant::Ref(target)) = value("ToPart") else {
+        panic!("ToPart lost its target");
+    };
+    assert_eq!(read.get(target).unwrap().name(), "Target");
+    assert!(!matches!(value("ToGone"), Some(Variant::Ref(r)) if read.get(r).is_some()));
+}
+
+/// Where nothing is left of what a property pointed at, the property goes too:
+/// it used to be the only one of its class, and the save must not fail on it.
+#[test]
+fn a_reference_only_to_something_removed_is_left_out() {
+    let mut dom = WeakDom::new();
+    let camera = dom.new_instance("Camera", "Camera", None);
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    dom.get_mut(workspace)
+        .unwrap()
+        .properties_mut()
+        .insert("CurrentCamera".into(), Variant::Ref(camera));
+    dom.remove(camera);
+
+    let read = deserialize(&serialize(&dom).unwrap()).unwrap();
+    let workspace = read.get(read.root_refs()[0]).unwrap();
+    assert!(!matches!(
+        workspace.properties().get("CurrentCamera"),
+        Some(Variant::Ref(_))
+    ));
+}

@@ -93,9 +93,10 @@ const PLACE_EXPECTED: [(&str, Check, Severity); 12] = [
     ),
 ];
 
-const PREPUBLISH_CHECKS: [Check; 8] = [
+const PREPUBLISH_CHECKS: [Check; 9] = [
     Check::BrokenAsset,
     Check::AssetsNotChecked,
+    Check::LocalAsset,
     Check::DeprecatedApi,
     Check::UnanchoredParts,
     Check::DataStoreWithoutPcall,
@@ -545,4 +546,30 @@ fn disagreeing_content_twins_are_one_finding_naming_the_value_kept() {
         "{}",
         twins[0].message
     );
+}
+
+#[test]
+fn an_asset_kept_beside_the_place_is_told_once_scripts_included() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let sound = dom.new_instance("Sound", "Step", Some(workspace));
+    let uri = Variant::Content(Content::Uri("rbxasset://local/step.ogg".into()));
+    dom.set_property(sound, "SoundId", uri).unwrap();
+    let script = dom.new_instance("Script", "Player", Some(workspace));
+    let source = "workspace.Step.SoundId = \"rbxasset://local/step.ogg\"";
+    dom.set_property(script, "Source", Variant::String(source.into()))
+        .unwrap();
+    let inputs = Inputs {
+        presence: None,
+        fetch: &mut |_| None,
+    };
+    let findings = prepublish::check(&dom, inputs);
+    let local: Vec<&Finding> = (findings.iter())
+        .filter(|f| f.check == Check::LocalAsset)
+        .collect();
+    let [only] = local[..] else {
+        panic!("{local:?}")
+    };
+    assert_eq!(only.path, "Workspace.Step");
+    assert!(only.message.contains("(and 1 other use)"));
 }

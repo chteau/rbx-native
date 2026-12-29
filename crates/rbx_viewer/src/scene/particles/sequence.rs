@@ -58,13 +58,19 @@ fn eval_keypoints(
 /// `ColorSequence`, then linearized once at the end, see [`srgb_to_linear`],
 /// rather than linearizing each keypoint first, which would shift the gradient.
 pub(crate) fn eval_color(seq: &ColorSequence, t: f32) -> [f32; 3] {
+    written_color(seq, t).map(srgb_to_linear)
+}
+
+/// [`eval_color`] as the place has it written, for what draws straight onto
+/// the frame (see `renderer/unlit.wgsl`).
+pub(crate) fn written_color(seq: &ColorSequence, t: f32) -> [f32; 3] {
     let t = t.clamp(0.0, 1.0);
     let keypoints = &seq.keypoints;
     let Some(first) = keypoints.first() else {
         return [0.0; 3];
     };
     let raw = |c: rbx_dom::Color3Data| [c.r, c.g, c.b];
-    let raw = if keypoints.len() == 1 || t <= first.time {
+    if keypoints.len() == 1 || t <= first.time {
         raw(first.color)
     } else {
         keypoints
@@ -84,12 +90,7 @@ pub(crate) fn eval_color(seq: &ColorSequence, t: f32) -> [f32; 3] {
                 ])
             })
             .unwrap_or_else(|| raw(keypoints.last().expect("checked non-empty above").color))
-    };
-    [
-        srgb_to_linear(raw[0]),
-        srgb_to_linear(raw[1]),
-        srgb_to_linear(raw[2]),
-    ]
+    }
 }
 
 #[cfg(test)]

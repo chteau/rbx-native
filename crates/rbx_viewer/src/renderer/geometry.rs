@@ -17,14 +17,10 @@ pub(super) struct Mesh {
 }
 
 impl Mesh {
-    /// Binds this mesh at slot 0 and draws `instances` copies of it; the caller
-    /// owns slot 1 (the instance buffer) and the pipeline.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32) {
-        self.draw_range(pass, 0..instances);
-    }
-
-    /// Draws only part of the bound instance buffer. The translucent pass sorts
-    /// every shape into one buffer and needs to draw slices of it in order.
+    /// Binds this mesh at slot 0 and draws part of the bound instance buffer;
+    /// the caller owns slot 1 (that buffer) and the pipeline. The translucent
+    /// pass sorts every shape into one buffer and needs to draw slices of it in
+    /// order.
     pub(super) fn draw_range(
         &self,
         pass: &mut wgpu::RenderPass<'_>,

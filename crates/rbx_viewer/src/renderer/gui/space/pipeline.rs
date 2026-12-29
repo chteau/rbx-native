@@ -1,12 +1,24 @@
 //! The GPU-facing half of the in-world GUI pass: the vertex layout, the camera
-//! uniform and the two pipelines a canvas quad draws through, one depth
-//! tested, one for `AlwaysOnTop`.
+//! uniform and the two pipelines a canvas quad draws through: one onto the
+//! scene, depth tested, one for `AlwaysOnTop`, over the finished picture.
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::renderer::lean::Look;
 use crate::renderer::pipeline::{Target, DEPTH_FORMAT};
 
-const SHADER: &str = include_str!("../../gui_space.wgsl");
+const SHADER: &str = concat!(
+    include_str!("../../lights.wgsl"),
+    include_str!("../../frame.wgsl"),
+    include_str!("../../lighting.wgsl"),
+    include_str!("../../atmosphere.wgsl"),
+    include_str!("../../unlit.wgsl"),
+    include_str!("../../gui_space.wgsl")
+);
+const ON_TOP_SHADER: &str = concat!(
+    include_str!("../../unlit.wgsl"),
+    include_str!("../../gui_space_top.wgsl")
+);
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -20,17 +32,18 @@ pub(super) struct CameraRaw {
 pub(super) struct VertexRaw {
     pub(super) position: [f32; 3],
     pub(super) uv: [f32; 2],
-    /// What the sampled canvas colour is multiplied by, `Brightness` under
-    /// `LightInfluence`, see `scene::gui::space::brightness`. Per vertex
-    /// rather than in a uniform because every canvas of a pass shares one
-    /// vertex buffer and one bind group slot.
-    pub(super) brightness: f32,
+    /// `Brightness` and `LightInfluence`. Per vertex rather than in a uniform
+    /// because every canvas of a pass shares one vertex buffer and one bind
+    /// group slot.
+    pub(super) light: [f32; 2],
+    pub(super) normal: [f32; 3],
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
     0 => Float32x3,
     1 => Float32x2,
-    2 => Float32,
+    2 => Float32x2,
+    3 => Float32x3,
 ];
 
 /// The same depth bias decals carry, and for the same reason: a `SurfaceGui`
@@ -59,43 +72,64 @@ pub(super) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// `(depth tested, always on top)`. The pair differs only in its depth
-/// compare: `AlwaysOnTop` is exactly "never occluded by 3D content".
-pub(super) fn create_pipelines(
+/// The canvases that stand in the scene, hidden by what is in front of them.
+pub(super) fn depth_tested(
     device: &wgpu::Device,
     target: Target,
+    frame_layout: &wgpu::BindGroupLayout,
+    image_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let depth = wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        // Read-only, like every other blended pass: two canvases that
+        // overlap must both blend rather than whichever drew first winning.
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::Greater),
+        stencil: wgpu::StencilState::default(),
+        bias: DEPTH_BIAS,
+    };
+    create_pipeline(
+        device,
+        target,
+        (frame_layout, image_layout),
+        SHADER,
+        Some(depth),
+    )
+}
+
+/// The `AlwaysOnTop` ones, never hidden by 3D content, over a finished picture
+/// of the non-sRGB `format`.
+pub(super) fn always_on_top(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
     camera_layout: &wgpu::BindGroupLayout,
     image_layout: &wgpu::BindGroupLayout,
-) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
-    (
-        create_pipeline(
-            device,
-            target,
-            camera_layout,
-            image_layout,
-            wgpu::CompareFunction::Greater,
-        ),
-        create_pipeline(
-            device,
-            target,
-            camera_layout,
-            image_layout,
-            wgpu::CompareFunction::Always,
-        ),
+) -> wgpu::RenderPipeline {
+    let target = Target {
+        format,
+        samples: 1,
+        look: Look::FULL,
+    };
+    create_pipeline(
+        device,
+        target,
+        (camera_layout, image_layout),
+        ON_TOP_SHADER,
+        None,
     )
 }
 
 fn create_pipeline(
     device: &wgpu::Device,
     target: Target,
-    camera_layout: &wgpu::BindGroupLayout,
-    image_layout: &wgpu::BindGroupLayout,
-    depth_compare: wgpu::CompareFunction,
+    (first_layout, image_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
+    source: &str,
+    depth_stencil: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
-    let shader = crate::gpu::shader(device, "rbxview gui space", SHADER);
+    let shader = crate::gpu::shader(device, "rbxview gui space", source);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rbxview gui space"),
-        bind_group_layouts: &[Some(camera_layout), Some(image_layout)],
+        bind_group_layouts: &[Some(first_layout), Some(image_layout)],
         immediate_size: 0,
     });
     let buffers = [Some(wgpu::VertexBufferLayout {
@@ -120,15 +154,7 @@ fn create_pipeline(
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            // Read-only, like every other blended pass: two canvases that
-            // overlap must both blend rather than whichever drew first winning.
-            depth_write_enabled: Some(false),
-            depth_compare: Some(depth_compare),
-            stencil: wgpu::StencilState::default(),
-            bias: DEPTH_BIAS,
-        }),
+        depth_stencil,
         multisample: target.multisample(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
@@ -136,7 +162,8 @@ fn create_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target.format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                // The canvas holds each colour already times how solid it is.
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

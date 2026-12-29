@@ -173,6 +173,12 @@ pub struct CoreGui {
     /// The game took the default loading screen down
     /// (`ReplicatedFirst:RemoveDefaultLoadingScreen()`): it shows its own.
     pub loading_screen_removed: bool,
+    /// Our own interface is over the game (see [`crate::own`]) and draws the
+    /// menu, hotbar, health and player list itself. Not sent to a
+    /// collaborator's view, whose menu stays the editor's.
+    pub own: bool,
+    /// What the player asked of the host through it, handed over once.
+    pub asked: Vec<crate::own::HostRequest>,
 }
 
 /// One tool in the hotbar.
@@ -208,6 +214,13 @@ pub struct Gui {
     /// Text measured by earlier layouts.
     texts: Texts,
     settled: settled::Settled,
+    /// The `CoreGui`, over the game's screens: laid out as they are, and
+    /// first to be pressed.
+    core_laid: Vec<Laid>,
+    core_texts: Texts,
+    core_settled: settled::Settled,
+    /// Our own menu is up: no key is the game's.
+    pub(crate) modal: bool,
     /// Times the GUI was laid out, for tests.
     pub(crate) layouts: u64,
     mouse: [f32; 2],
@@ -249,6 +262,10 @@ impl Default for Gui {
             laid: Vec::new(),
             texts: Texts::default(),
             settled: settled::Settled::default(),
+            core_laid: Vec::new(),
+            core_texts: Texts::default(),
+            core_settled: settled::Settled::default(),
+            modal: false,
             layouts: 0,
             mouse: [0.0; 2],
             hover: Vec::new(),
@@ -380,11 +397,6 @@ impl Gui {
         }
     }
 
-    /// Lays out `root` (the local `PlayerGui`) and writes each object's
-    /// `AbsolutePosition`, `AbsoluteSize` and `AbsoluteRotation` where they
-    /// changed (counted from below the top bar inset, as Roblox's are
-    /// whether or not a screen ignores it: GuiRuntime `button_pos`), with
-    /// what else the layout settles (`TextBounds`, `AbsoluteContentSize`…).
     /// The ScreenGuis Roblox's own client puts in a `PlayerGui` (Studio's
     /// playtest: `Freecam`, `Chat`, `BubbleChat`, each enabled and under
     /// the top bar), once per `PlayerGui`: empty here, what they hold is
@@ -407,12 +419,24 @@ impl Gui {
         }
     }
 
+    /// Lays out `root` (the local `PlayerGui`) and writes each object's
+    /// `AbsolutePosition`, `AbsoluteSize` and `AbsoluteRotation` where they
+    /// changed (counted from below the top bar inset, as Roblox's are
+    /// whether or not a screen ignores it: GuiRuntime `button_pos`), with
+    /// what else the layout settles (`TextBounds`, `AbsoluteContentSize`…).
     ///
     /// Nothing is laid out again while nothing in `root` changed.
     pub(crate) fn relayout(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
         let given = (root, self.viewport, self.safe_insets, text::generation());
         if !self.settled.holds(dom, given) {
-            self.lay_out(dom, db, root);
+            self.laid = lay_out(
+                dom,
+                db,
+                root,
+                self.viewport,
+                self.safe_insets,
+                &mut self.texts,
+            );
             let follows = self.laid.iter().any(|l| {
                 l.screen
                     && dom
@@ -425,55 +449,44 @@ impl Gui {
         // A box a script focused while it was hidden loses it all the same.
         if self
             .focus
-            .is_some_and(|f| !self.laid.iter().any(|l| l.referent == f && l.shown))
+            .is_some_and(|f| !self.all_laid().any(|l| l.referent == f && l.shown))
         {
             self.focus = None;
         }
+    }
+
+    /// [`Gui::relayout`] for the `CoreGui`.
+    pub(crate) fn relayout_core(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
+        let given = (root, self.viewport, self.safe_insets, text::generation());
+        if !self.core_settled.holds(dom, given) {
+            self.core_laid = lay_out(
+                dom,
+                db,
+                root,
+                self.viewport,
+                self.safe_insets,
+                &mut self.core_texts,
+            );
+            self.core_settled.laid(dom, given, false);
+        }
+    }
+
+    fn all_laid(&self) -> impl Iterator<Item = &Laid> {
+        self.core_laid.iter().chain(&self.laid)
+    }
+
+    /// What is at `position`, topmost first.
+    fn hits(&self, position: [f32; 2]) -> Vec<Ref> {
+        let mut hits = layout::hits(&self.core_laid, position);
+        hits.extend(layout::hits(&self.laid, position));
+        hits
     }
 
     /// Takes note of `changes`, drained from the DOM's log (numbered from
     /// `first`): a layout still stands while none touch it.
     pub(crate) fn note(&mut self, dom: &WeakDom, first: u64, changes: &[rbx_dom::Change]) {
         self.settled.note(dom, first, changes);
-    }
-
-    fn lay_out(&mut self, dom: &mut WeakDom, db: &ReflectionDatabase, root: Ref) {
-        let (laid, writes) = layout::layout(
-            dom,
-            db,
-            root,
-            self.viewport,
-            self.safe_insets,
-            &mut self.texts,
-        );
-        self.laid = laid;
-        let changed = |dom: &WeakDom, r: Ref, name: &str, value: &Variant| {
-            dom.get(r)
-                .is_some_and(|i| i.properties().get(name) != Some(value))
-        };
-        for (r, name, value) in writes {
-            if changed(dom, r, name, &value) {
-                let _ = dom.set_property(r, name, value);
-            }
-        }
-        for laid in &self.laid {
-            let v2 = |x: f32, y: f32| Variant::Vector2(Vector2Data { x, y });
-            let mut values = vec![
-                (
-                    "AbsolutePosition",
-                    v2(laid.rect[0], laid.rect[1] - TOPBAR_INSET),
-                ),
-                ("AbsoluteSize", v2(laid.rect[2], laid.rect[3])),
-            ];
-            if !laid.screen {
-                values.push(("AbsoluteRotation", Variant::Float32(laid.rotation)));
-            }
-            for (name, value) in values {
-                if changed(dom, laid.referent, name, &value) {
-                    let _ = dom.set_property(laid.referent, name, value);
-                }
-            }
-        }
+        self.core_settled.note(dom, first, changes);
     }
 
     fn at(&self) -> Vec<Arg> {
@@ -486,13 +499,13 @@ impl Gui {
     /// The GuiObject a finger at `position` (viewport pixels) is on, for
     /// its gestures: the topmost one there.
     pub(crate) fn touch_target(&self, position: [f32; 2]) -> Option<Ref> {
-        layout::hits(&self.laid, position).first().copied()
+        self.hits(position).first().copied()
     }
 
     /// The object a press lands on: the topmost one that takes input (a
     /// GuiButton, a TextBox, or `Active`).
     fn target(&self, dom: &WeakDom, db: &ReflectionDatabase) -> Option<Ref> {
-        layout::hits(&self.laid, self.mouse).into_iter().find(|&r| {
+        self.hits(self.mouse).into_iter().find(|&r| {
             is(db, dom, r, "GuiButton")
                 || is(db, dom, r, "TextBox")
                 || layout::flag(dom, db, r, "Active")
@@ -561,7 +574,7 @@ impl Gui {
             }
             Input::Move { position, .. } => {
                 self.mouse = *position;
-                let hits = layout::hits(&self.laid, self.mouse);
+                let hits = self.hits(self.mouse);
                 for &gone in self.hover.iter().filter(|r| !hits.contains(r)) {
                     out.before.push(signal(gone, "MouseLeave", self.at()));
                 }
@@ -627,7 +640,7 @@ impl Gui {
                 }
             }
             Input::Wheel { notches } => {
-                if let Some(&top) = layout::hits(&self.laid, self.mouse).first() {
+                if let Some(&top) = self.hits(self.mouse).first() {
                     let name = if *notches > 0.0 {
                         "MouseWheelForward"
                     } else {
@@ -663,7 +676,7 @@ impl Gui {
                 }
                 let Some(box_) = self.focus else {
                     // Roblox's menu takes Escape: the game sees it processed.
-                    out.processed |= code == "Escape";
+                    out.processed |= code == "Escape" || (self.modal && *down);
                     // Enter clicks what UI navigation selected (see
                     // `input.luau`'s `navigate`).
                     if *down && matches!(code.as_str(), "Return" | "KeypadEnter") {
@@ -716,6 +729,47 @@ impl Gui {
         }
         out
     }
+}
+
+/// Lays out the screens under `root` and writes what that settles where it
+/// changed.
+fn lay_out(
+    dom: &mut WeakDom,
+    db: &ReflectionDatabase,
+    root: Ref,
+    viewport: [f32; 2],
+    safe_insets: [f32; 4],
+    texts: &mut Texts,
+) -> Vec<Laid> {
+    let (laid, writes) = layout::layout(dom, db, root, viewport, safe_insets, texts);
+    let changed = |dom: &WeakDom, r: Ref, name: &str, value: &Variant| {
+        dom.get(r)
+            .is_some_and(|i| i.properties().get(name) != Some(value))
+    };
+    for (r, name, value) in writes {
+        if changed(dom, r, name, &value) {
+            let _ = dom.set_property(r, name, value);
+        }
+    }
+    for laid in &laid {
+        let v2 = |x: f32, y: f32| Variant::Vector2(Vector2Data { x, y });
+        let mut values = vec![
+            (
+                "AbsolutePosition",
+                v2(laid.rect[0], laid.rect[1] - TOPBAR_INSET),
+            ),
+            ("AbsoluteSize", v2(laid.rect[2], laid.rect[3])),
+        ];
+        if !laid.screen {
+            values.push(("AbsoluteRotation", Variant::Float32(laid.rotation)));
+        }
+        for (name, value) in values {
+            if changed(dom, laid.referent, name, &value) {
+                let _ = dom.set_property(laid.referent, name, value);
+            }
+        }
+    }
+    laid
 }
 
 pub(crate) fn is_method(class: &str, key: &str) -> bool {

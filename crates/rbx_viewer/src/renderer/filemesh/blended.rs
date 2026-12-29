@@ -20,8 +20,8 @@ pub(super) struct Blended {
     pub(super) instances: wgpu::Buffer,
     pub(super) capacity: usize,
     /// Each instance's referent, world-space centre, GPU record and bounding
-    /// sphere, in the order [`FileMeshes::prepare`] last sorted them, the
-    /// referent is what an edit finds an item by, since that order changes.
+    /// sphere, in no order that matters: the referent is what an edit finds
+    /// an item by, and [`FileMeshes::prepare`] sorts what it uploads.
     pub(super) items: Vec<(Ref, Vec3, InstanceRaw, Sphere)>,
     /// How many of them [`FileMeshes::prepare`] uploaded to be drawn this
     /// frame, the ones the cull let through.

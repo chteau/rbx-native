@@ -465,7 +465,7 @@ fn a_part_moved_in_a_frame_keeps_its_join() {
     dom.set_property(part, "CFrame", cframe(1.0, 2.0, 3.0))
         .unwrap();
     assert_eq!(
-        scene.repose_viewport(&dom, &database, frame, part),
+        scene.repose_viewport(&dom, &database, frame, &[(frame, part)]),
         Some(false)
     );
 

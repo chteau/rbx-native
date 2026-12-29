@@ -25,6 +25,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
     mesh::share(parts, vertices, triangles);
 }
 pub(crate) mod part;
+mod pieces;
 mod pool;
 mod posed;
 #[cfg(test)]
@@ -49,7 +50,7 @@ use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub(crate) use apart::is_no_collision;
-pub use character::{Drive, DriveMode, Floor, SwimDrive};
+pub use character::{Drive, DriveMode, Floor, SwimDrive, FLOOR_REACH};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
 use part::{Joint, PartData};
@@ -1145,6 +1146,9 @@ pub struct World {
     /// whichever is let go back (Studio).
     welded: HashMap<Ref, Pose>,
     posed: posed::Posed,
+    /// Parts given an offset in their body since the last step, see
+    /// [`World::apply_offsets`].
+    shifted: Vec<Ref>,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
@@ -1230,6 +1234,7 @@ impl World {
             reheld: HashSet::default(),
             welded: HashMap::default(),
             posed: posed::Posed::default(),
+            shifted: Vec::new(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
@@ -1417,12 +1422,32 @@ impl World {
         }
     }
 
+    /// The anchored parts scripts moved since the last step, where they are
+    /// now: colliders follow their bodies in the step, and a character
+    /// looks for its floor before that (HumanoidPlatform `_passenger`: off
+    /// the lift the very frame its edge passes).
+    fn ready_moved(&mut self) {
+        for &handle in self.moved_anchored.keys() {
+            let Some(collider) = self.colliders.get_mut(handle) else {
+                continue;
+            };
+            let body = collider.parent().and_then(|body| self.bodies.get(body));
+            let (Some(body), Some(offset)) = (body, collider.position_wrt_parent()) else {
+                continue;
+            };
+            collider.set_position(*body.position() * offset);
+            let aabb = collider.compute_aabb();
+            self.broad.set_aabb(&self.params, handle, aabb);
+        }
+    }
+
     /// Before anything asks this world what is under a character that looks
     /// up to `sight` below its root: the terrain there, wherever scripts or
     /// replication put it since the last step.
     pub(crate) fn ready_terrain(&mut self, sight: Real) {
         self.terrain.sight = sight;
         self.reach_terrain(false);
+        self.ready_moved();
     }
 
     /// Lifts every free body with a part's centre inside terrain onto its
@@ -2143,9 +2168,10 @@ impl World {
                 ))
                 .active_collision_types(collision_types(remote, client))
                 .build();
-            let handle = self
-                .colliders
-                .insert_with_parent(collider, body, &mut self.bodies);
+            let handle = pieces::standing(|| {
+                self.colliders
+                    .insert_with_parent(collider, body, &mut self.bodies)
+            });
             self.by_collider.insert(handle, part.referent);
             self.parts.insert(
                 part.referent,
@@ -2418,8 +2444,28 @@ impl World {
         };
         placed.offset = offset;
         self.posed.forget(part);
-        if let Some(collider) = self.colliders.get_mut(placed.collider) {
-            collider.set_position_wrt_parent(offset);
+        self.shifted.push(part);
+    }
+
+    /// Hands the engine the offsets given since the last step, now that every
+    /// body is where it stays until it. A script drives a model of anchored
+    /// parts by writing each of them, each moved in its body on its own.
+    fn apply_offsets(&mut self) {
+        for part in std::mem::take(&mut self.shifted) {
+            let Some(placed) = self.parts.get(&part) else {
+                continue;
+            };
+            let Some(body) = self.bodies.get(self.assemblies[placed.assembly].body) else {
+                continue;
+            };
+            let Some(collider) = self.colliders.get_mut(placed.collider) else {
+                continue;
+            };
+            match body.is_fixed() {
+                true => collider.shift_in_parent(placed.offset, body.position()),
+                // Its mass moves with it.
+                false => collider.set_position_wrt_parent(placed.offset),
+            }
         }
     }
 
@@ -2475,6 +2521,24 @@ impl World {
             index
         });
         index.get(&part).cloned().unwrap_or_default()
+    }
+
+    /// The joints that hold their parts together by `attachment`: a
+    /// `RigidConstraint` or a kinematic `AnimationConstraint`.
+    pub(crate) fn rigid_on(&self, dom: &WeakDom, attachment: Ref) -> Vec<Ref> {
+        let by_it = |joint: &Ref| {
+            dom.get(*joint).is_some_and(|joint| {
+                ["Attachment0", "Attachment1"].iter().any(|name| {
+                    matches!(joint.properties().get(name), Some(Variant::Ref(a)) if *a == attachment)
+                })
+            })
+        };
+        let mut on = dom
+            .parent(attachment)
+            .map(|part| self.joints_of(part))
+            .unwrap_or_default();
+        on.retain(by_it);
+        on
     }
 
     /// A script's velocity write.
@@ -2952,6 +3016,7 @@ impl World {
         self.moved_loose.clear();
         self.posed.clear();
         self.shared.borrow_mut().generation += 1;
+        self.apply_offsets();
         self.sync_terrain();
         self.reach_terrain(false);
         self.wake_touched();
@@ -3276,17 +3341,16 @@ impl World {
     }
 }
 
-/// Whether two CFrames are the same place, to a part in ten thousand of
-/// the larger coordinate (rounding between the DOM's floats and physics').
+/// Whether two CFrames are the same place, to the rounding between the
+/// DOM's floats and physics': a thousandth of a stud, a few float steps far
+/// from the origin. Any more and a lift a script moves a little each frame
+/// stands still there, then jumps.
 pub(crate) fn same_place(a: &CFrameData, b: &CFrameData) -> bool {
-    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
+    let near = |a: f32, b: f32| (a - b).abs() <= (1e-6 * a.abs()).max(1e-3);
     near(a.position.x, b.position.x)
         && near(a.position.y, b.position.y)
         && near(a.position.z, b.position.z)
-        && a.rotation
-            .iter()
-            .zip(&b.rotation)
-            .all(|(a, b)| near(*a, *b))
+        && (a.rotation.iter().zip(&b.rotation)).all(|(a, b)| (a - b).abs() <= 1e-4)
 }
 
 /// The names each part class stores its assembly's velocities under,

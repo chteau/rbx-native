@@ -40,6 +40,8 @@ lto = "thin"
 # GPUI Kit's own recommendation: the toolkit and its text/layout stack are far
 # too slow unoptimised, even for a debug build of the editor.
 [profile.dev.package]
+# Paints pictures pixel by pixel: seconds a material unoptimised.
+rbx_look = { opt-level = 3 }
 gpui-pre = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
@@ -129,6 +131,10 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # but for the marked atlas additions that let the 3D viewport's frame reuse
 # its texture and upload without an extra copy (see `vendor/README.md`).
 gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+# Anchored models a script drives, turning wheels and all: `vendor/rapier3d-f64`
+# is rapier3d-f64 0.36.1 unchanged but for the marked `Collider::shift_in_parent`
+# (see `vendor/README.md`).
+rapier3d-f64 = { path = "vendor/rapier3d-f64" }
 # OpenGL on NVIDIA: `vendor/wgpu-hal` is wgpu-hal 30.0.1 unchanged but for
 # the marked EGL context version request (see `vendor/README.md`).
 wgpu-hal = { path = "vendor/wgpu-hal" }

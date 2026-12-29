@@ -898,7 +898,7 @@ mod tests {
             let all = nearest_of_all(&mut terrain, from, dir);
             assert_eq!(near, all, "{from:?} {dir:?}");
             hits += usize::from(near.is_some());
-            if i as u32 % 100 == 0 {
+            if (i as u32).is_multiple_of(100) {
                 terrain.shapes.clear();
             }
         }

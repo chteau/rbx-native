@@ -75,6 +75,12 @@ pub(crate) enum MenuId {
     BytecodeOverflow,
     ToolboxOverflow,
     AssetManagerOverflow,
+    /// The Asset Manager's folders, when it is too narrow for its tree.
+    AssetFolder,
+    AssetSort,
+    AssetImport,
+    /// A right-click on an asset.
+    AssetContext,
     LayersOverflow,
     LorenOverflow,
     AvatarPreset,
@@ -167,6 +173,10 @@ impl MenuId {
             MenuId::BytecodeOverflow => "menu-bytecode",
             MenuId::ToolboxOverflow => "menu-toolbox",
             MenuId::AssetManagerOverflow => "menu-asset-manager",
+            MenuId::AssetFolder => "menu-asset-folder",
+            MenuId::AssetSort => "menu-asset-sort",
+            MenuId::AssetImport => "menu-asset-import",
+            MenuId::AssetContext => "menu-asset-context",
             MenuId::LayersOverflow => "menu-layers",
             MenuId::LorenOverflow => "menu-loren",
             MenuId::AvatarPreset => "menu-avatar-preset",

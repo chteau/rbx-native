@@ -130,6 +130,21 @@ fn opening_a_hidden_tab_brings_it_forward() {
     );
 }
 
+/// Opening the Asset Manager makes a low bottom dock tall enough for its
+/// tiles, and leaves the height alone once it is there.
+#[test]
+fn the_asset_manager_opens_with_room_for_its_tiles() {
+    let mut layout = Layout::default();
+    let low = layout.size(Edge::Bottom);
+    layout.open(Panel::Viewport);
+    assert_eq!(layout.size(Edge::Bottom), low);
+    layout.open(Panel::AssetManager);
+    assert!(layout.size(Edge::Bottom) > 1.5 * low);
+    layout.resize(Edge::Bottom, low);
+    layout.open(Panel::AssetManager);
+    assert_eq!(layout.size(Edge::Bottom), low);
+}
+
 /// Closing a torn-out dock's window asks for it back, and it comes back
 /// docked where it started, showing, not left floating with no window.
 #[test]

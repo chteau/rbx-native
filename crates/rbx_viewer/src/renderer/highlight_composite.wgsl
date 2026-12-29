@@ -49,6 +49,8 @@ const RADIUS: i32 = 1;
 // edge is the nearest thing there and 0.20 of the way to it where a part or
 // an opaque depth-tested adornment stands in front.
 override ON_FRAME: bool = false;
+// Set for a place's own highlights, see `Onto::Shown`.
+override SHOWN: bool = false;
 const VISIBLE: u32 = 0x80u;
 const HIDDEN_ALPHA: f32 = 0.2;
 
@@ -63,7 +65,10 @@ fn encoded(linear: vec3<f32>) -> vec3<f32> {
 }
 
 fn painted(paint: vec4<f32>) -> vec4<f32> {
-    return select(paint, vec4<f32>(encoded(paint.rgb), paint.a), ON_FRAME);
+    if SHOWN {
+        return paint;
+    }
+    return vec4<f32>(select(to_frame(paint.rgb), encoded(paint.rgb), ON_FRAME), paint.a);
 }
 
 struct VertexOutput {

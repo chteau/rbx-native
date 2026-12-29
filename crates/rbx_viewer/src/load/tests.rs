@@ -188,7 +188,8 @@ fn a_streaming_build_returns_before_the_warning_exists() {
     );
     assert_eq!(loaded.scene().parts().len(), 1, "the part is drawable now");
 
-    let settled = resident.settle(std::time::Duration::from_secs(10));
+    // A second's work, but many times that with every test running at once.
+    let settled = resident.settle(std::time::Duration::from_secs(60));
     assert!(
         settled
             .warnings

@@ -4,18 +4,36 @@
 //! few dozen at most, so they stand in one block in name order, found by a
 //! small tag of the name: a read scans a few cache lines of tags and
 //! compares one string, and a copy is one block.
+//!
+//! A place's instances mostly hold what the rest of their class do: those
+//! read from a file ([`read_columns`]) keep only what is their own
+//! ([`shape::Shape`]).
+
+mod shape;
 
 use std::fmt;
 
 use crate::prop_name::PropName;
 use crate::variant::Variant;
 
+use shape::{identical, Shape, Shared};
+
 /// An instance's properties by name, in name order.
+#[derive(Clone)]
+pub struct Properties(Held);
+
+#[derive(Clone)]
+enum Held {
+    Plain(Plain),
+    Shared(Shared),
+}
+
+/// Every name and value in the instance's own memory.
 #[derive(Clone, Default)]
-pub struct Properties {
+struct Plain {
     /// `tag` of each entry's name, in the entries' order.
     tags: Vec<u32>,
-    entries: Vec<(PropName, Variant)>,
+    entries: Vec<Pair>,
 }
 
 /// Tells most names apart from their length and both ends alone: names that
@@ -100,14 +118,46 @@ impl PropKey {
 }
 
 type Pair = (PropName, Variant);
-/// What [`Properties::iter`] walks.
-pub type Iter<'a> =
-    std::iter::Map<std::slice::Iter<'a, Pair>, fn(&'a Pair) -> (&'a PropName, &'a Variant)>;
 /// What [`Properties::iter_mut`] walks.
 pub type IterMut<'a> = std::iter::Map<
     std::slice::IterMut<'a, Pair>,
     fn(&'a mut Pair) -> (&'a PropName, &'a mut Variant),
 >;
+
+/// What [`Properties::iter`] walks.
+#[derive(Clone)]
+pub struct Iter<'a> {
+    of: &'a Properties,
+    at: std::ops::Range<usize>,
+}
+
+impl<'a> Iter<'a> {
+    #[inline]
+    fn pair(&self, at: usize) -> (&'a PropName, &'a Variant) {
+        self.of.at(at)
+    }
+}
+
+impl<'a> Iterator for Iter<'a> {
+    type Item = (&'a PropName, &'a Variant);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.at.next().map(|at| self.pair(at))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.at.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for Iter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.at.next_back().map(|at| self.pair(at))
+    }
+}
+
+impl ExactSizeIterator for Iter<'_> {}
 
 /// The first `wanted` in `tags`, eight looked at together: an instance's
 /// few dozen are a handful of comparisons.
@@ -125,11 +175,43 @@ fn position(tags: &[u32], wanted: u32) -> Option<usize> {
     Some(before + rest.iter().position(|&tag| tag == wanted)?)
 }
 
+impl Plain {
+    #[inline(always)]
+    fn tagged(&self, wanted: u32, is: impl Fn(&PropName) -> bool) -> Option<usize> {
+        let mut from = 0;
+        loop {
+            let at = from + position(&self.tags[from..], wanted)?;
+            if is(&self.entries[at].0) {
+                return Some(at);
+            }
+            from = at + 1;
+        }
+    }
+
+    fn of(entries: Vec<Pair>) -> Plain {
+        Plain {
+            tags: entries.iter().map(|(name, _)| tag(name)).collect(),
+            entries,
+        }
+    }
+}
+
 impl Properties {
     pub const fn new() -> Self {
-        Properties {
+        Properties(Held::Plain(Plain {
             tags: Vec::new(),
             entries: Vec::new(),
+        }))
+    }
+
+    #[inline]
+    fn at(&self, at: usize) -> (&PropName, &Variant) {
+        match &self.0 {
+            Held::Plain(plain) => {
+                let (name, value) = &plain.entries[at];
+                (name, value)
+            }
+            Held::Shared(shared) => (&shared.shape.names[at], shared.value(at)),
         }
     }
 
@@ -147,37 +229,33 @@ impl Properties {
         // Every name is kept once, so the same name is the same pointer.
         let kept = key.as_str().as_ptr();
         let at = self.tagged(key.tag, |held| held.as_str().as_ptr() == kept)?;
-        let (name, value) = &self.entries[at];
-        Some((name, value))
+        Some(self.at(at))
     }
 
-    #[inline]
+    #[inline(always)]
     fn tagged(&self, wanted: u32, is: impl Fn(&PropName) -> bool) -> Option<usize> {
-        let mut from = 0;
-        loop {
-            let at = from + position(&self.tags[from..], wanted)?;
-            if is(&self.entries[at].0) {
-                return Some(at);
-            }
-            from = at + 1;
+        match &self.0 {
+            Held::Plain(plain) => plain.tagged(wanted, is),
+            Held::Shared(shared) => shared.tagged(wanted, is),
         }
     }
 
     #[inline]
     pub fn get(&self, name: &str) -> Option<&Variant> {
-        self.find(name).map(|at| &self.entries[at].1)
+        self.find(name).map(|at| self.at(at).1)
     }
 
     #[inline]
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Variant> {
-        self.find(name).map(|at| &mut self.entries[at].1)
+        let at = self.find(name)?;
+        Some(match &mut self.0 {
+            Held::Plain(plain) => &mut plain.entries[at].1,
+            Held::Shared(shared) => shared.value_mut(at),
+        })
     }
 
     pub fn get_key_value(&self, name: &str) -> Option<(&PropName, &Variant)> {
-        self.find(name).map(|at| {
-            let (name, value) = &self.entries[at];
-            (name, value)
-        })
+        self.find(name).map(|at| self.at(at))
     }
 
     #[inline]
@@ -185,84 +263,205 @@ impl Properties {
         self.find(name).is_some()
     }
 
+    /// The entries in memory of their own, for what a shape can't hold.
+    fn plain(&mut self) -> &mut Plain {
+        if let Held::Shared(shared) = &self.0 {
+            self.0 = Held::Plain(Plain::of(shared.pairs().collect()));
+        }
+        match &mut self.0 {
+            Held::Plain(plain) => plain,
+            Held::Shared(_) => unreachable!("made plain above"),
+        }
+    }
+
     /// Room for `more` properties to come, exactly.
     pub fn reserve(&mut self, more: usize) {
-        self.tags.reserve_exact(more);
-        self.entries.reserve_exact(more);
+        if let Held::Plain(plain) = &mut self.0 {
+            plain.tags.reserve_exact(more);
+            plain.entries.reserve_exact(more);
+        }
     }
 
     /// The value it replaces, if there was one.
     pub fn insert(&mut self, name: PropName, value: Variant) -> Option<Variant> {
         // A file and a copy both write them in order: one past the last isn't
         // here yet, and need not be looked for.
-        let last = self.entries.last().is_none_or(|(last, _)| *last < name);
-        let at = match last {
-            true => self.entries.len(),
-            false => match self.find(&name) {
-                Some(at) => return Some(std::mem::replace(&mut self.entries[at].1, value)),
-                None => self.entries.partition_point(|(held, _)| *held < name),
+        let last = (self.len().checked_sub(1)).is_none_or(|last| *self.at(last).0 < name);
+        if !last {
+            if let Some(at) = self.find(&name) {
+                return Some(self.replace(at, value));
+            }
+        }
+        let value = match &mut self.0 {
+            Held::Shared(shared) => match shared.add(name, value) {
+                Ok(()) => return None,
+                Err(value) => value,
             },
+            Held::Plain(_) => value,
         };
-        self.tags.insert(at, tag(&name));
-        self.entries.insert(at, (name, value));
+        let plain = self.plain();
+        let at = match last {
+            true => plain.entries.len(),
+            false => plain.entries.partition_point(|(held, _)| *held < name),
+        };
+        plain.tags.insert(at, tag(&name));
+        plain.entries.insert(at, (name, value));
         None
+    }
+
+    fn replace(&mut self, at: usize, value: Variant) -> Variant {
+        match &mut self.0 {
+            Held::Plain(plain) => std::mem::replace(&mut plain.entries[at].1, value),
+            Held::Shared(shared) => shared.replace(at, value),
+        }
     }
 
     /// [`Properties::insert`] by a name not looked up yet, which a property
     /// already there never needs.
     pub fn set(&mut self, name: &str, value: Variant) -> Option<Variant> {
-        match self.get_mut(name) {
-            Some(held) => Some(std::mem::replace(held, value)),
+        match self.find(name) {
+            Some(at) => Some(self.replace(at, value)),
             None => self.insert(name.into(), value),
         }
     }
 
     pub fn remove(&mut self, name: &str) -> Option<Variant> {
         let at = self.find(name)?;
-        self.tags.remove(at);
-        Some(self.entries.remove(at).1)
+        if let Held::Shared(shared) = &mut self.0 {
+            if let Some(gone) = shared.take(at) {
+                return Some(gone);
+            }
+        }
+        let plain = self.plain();
+        plain.tags.remove(at);
+        Some(plain.entries.remove(at).1)
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&PropName, &mut Variant) -> bool) {
-        self.entries.retain_mut(|(name, value)| keep(name, value));
-        self.tags.clear();
-        self.tags
-            .extend(self.entries.iter().map(|(name, _)| tag(name)));
+        let plain = self.plain();
+        plain.entries.retain_mut(|(name, value)| keep(name, value));
+        plain.tags.clear();
+        plain
+            .tags
+            .extend(plain.entries.iter().map(|(name, _)| tag(name)));
     }
 
     pub fn clear(&mut self) {
-        self.tags.clear();
-        self.entries.clear();
+        *self = Properties::new();
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        match &self.0 {
+            Held::Plain(plain) => plain.entries.len(),
+            Held::Shared(shared) => shared.shape.names.len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     pub fn iter(&self) -> Iter<'_> {
-        self.entries.iter().map(|(name, value)| (name, value))
+        Iter {
+            of: self,
+            at: 0..self.len(),
+        }
     }
 
     pub fn iter_mut(&mut self) -> IterMut<'_> {
-        self.entries.iter_mut().map(|(name, value)| (&*name, value))
+        self.plain()
+            .entries
+            .iter_mut()
+            .map(|(name, value)| (&*name, value))
     }
 
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &PropName> + ExactSizeIterator + Clone {
-        self.entries.iter().map(|(name, _)| name)
+        self.iter().map(|(name, _)| name)
     }
 
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &Variant> + ExactSizeIterator + Clone {
-        self.entries.iter().map(|(_, value)| value)
+        self.iter().map(|(_, value)| value)
+    }
+}
+
+/// The properties of `count` instances of one class, whose usual values are
+/// kept once between them. `column` gives the values of each of `names` in
+/// turn, one for every instance; a name it can't do that for comes back, as
+/// do those there is no room for.
+pub fn read_columns(
+    count: usize,
+    mut names: Vec<PropName>,
+    mut column: impl FnMut(PropName) -> Option<Vec<Variant>>,
+) -> (Vec<Properties>, Vec<PropName>) {
+    names.sort_unstable();
+    names.dedup();
+    let mut left = names.split_off(names.len().min(shape::MOST));
+    let mut usual = Vec::with_capacity(names.len());
+    // By place in the class: the values that aren't the usual one.
+    let mut own: Vec<Vec<(u8, Variant)>> = vec![Vec::new(); count];
+    for name in names {
+        let Some(values) = column(name).filter(|values| values.len() == count) else {
+            left.push(name);
+            continue;
+        };
+        let Some(most) = usual_of(&values).cloned() else {
+            left.push(name);
+            continue;
+        };
+        for (own, value) in own.iter_mut().zip(values) {
+            if !identical(&most, &value) {
+                own.push((usual.len() as u8, value));
+            }
+        }
+        usual.push((name, most));
+    }
+    let Some(shape) = Shape::new(usual) else {
+        return (vec![Properties::new(); count], left);
+    };
+    let made = (own.into_iter())
+        .map(|own| {
+            let mut shared = Shared::new(shape.clone());
+            shared.values.reserve_exact(own.len());
+            for (at, value) in own {
+                shared.push(at.into(), value);
+            }
+            Properties(Held::Shared(shared))
+        })
+        .collect();
+    (made, left)
+}
+
+/// The value more than half of `values` are, or any one when there is none
+/// (Boyer and Moore's majority vote).
+fn usual_of(values: &[Variant]) -> Option<&Variant> {
+    let mut most = values.first()?;
+    let mut votes = 0usize;
+    for value in values {
+        if identical(most, value) {
+            votes += 1;
+        } else if votes == 0 {
+            (most, votes) = (value, 1);
+        } else {
+            votes -= 1;
+        }
+    }
+    Some(most)
+}
+
+impl Default for Properties {
+    fn default() -> Self {
+        Properties::new()
     }
 }
 
 impl PartialEq for Properties {
     fn eq(&self, other: &Self) -> bool {
-        self.tags == other.tags && self.entries == other.entries
+        if let (Held::Shared(a), Held::Shared(b)) = (&self.0, &other.0) {
+            if let Some(same) = a.same_shape(b) {
+                return same;
+            }
+        }
+        self.len() == other.len() && self.iter().eq(other.iter())
     }
 }
 
@@ -299,7 +498,10 @@ impl IntoIterator for Properties {
     type IntoIter = std::vec::IntoIter<Pair>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.entries.into_iter()
+        match self.0 {
+            Held::Plain(plain) => plain.entries.into_iter(),
+            Held::Shared(shared) => shared.pairs().collect::<Vec<_>>().into_iter(),
+        }
     }
 }
 
@@ -332,6 +534,101 @@ impl std::ops::Index<&str> for Properties {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ten instances of a class: `Same` alike in all, `Most` in all but the
+    /// third, `Each` in none.
+    fn read() -> Vec<Properties> {
+        let names = ["Same", "Each", "Most", "Gone"].map(PropName::from);
+        let (made, left) = read_columns(10, names.to_vec(), |name| {
+            let value = |n: i32| match name.as_str() {
+                "Same" => Some(Variant::Float32(0.)),
+                "Each" => Some(Variant::Int32(n)),
+                "Most" => Some(Variant::Bool(n == 3)),
+                _ => None,
+            };
+            (0..10).map(value).collect()
+        });
+        assert_eq!(left, [PropName::from("Gone")]);
+        made
+    }
+
+    #[test]
+    fn a_class_read_together_reads_as_it_would_alone() {
+        for (n, props) in read().into_iter().enumerate() {
+            let alone = Properties::from([
+                ("Most".into(), Variant::Bool(n == 3)),
+                ("Same".into(), Variant::Float32(0.)),
+                ("Each".into(), Variant::Int32(n as i32)),
+            ]);
+            assert_eq!(props, alone);
+            assert_eq!(alone, props);
+            assert_eq!(format!("{props:?}"), format!("{alone:?}"));
+            assert!(props.iter().rev().eq(alone.iter().rev()));
+            assert_eq!(props.get("Each"), Some(&Variant::Int32(n as i32)));
+            assert_eq!(props.get("Gone"), None);
+            assert!(props.into_iter().eq(alone));
+        }
+    }
+
+    /// The same edits to properties read together and to a map, in an order
+    /// that takes the shared ones past what shapes are kept for.
+    #[test]
+    fn a_class_read_together_is_edited_one_by_one() {
+        let mut all = read();
+        let before = all.clone();
+        let mut theirs: std::collections::BTreeMap<String, Variant> = (all[3].iter())
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect();
+        let ours = &mut all[3];
+        let mut dice = 7u32;
+        for step in 0..4000 {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let name = format!("P{}", dice >> 8 & 63);
+            let value = Variant::Int32((dice >> 16 & 1) as i32);
+            match dice >> 24 & 3 {
+                0 => assert_eq!(ours.remove(&name), theirs.remove(&name)),
+                1 => assert_eq!(ours.get_mut(&name), theirs.get_mut(&name)),
+                2 => assert_eq!(ours.set(&name, value.clone()), theirs.insert(name, value)),
+                _ => assert_eq!(
+                    ours.insert(name.as_str().into(), value.clone()),
+                    theirs.insert(name, value)
+                ),
+            }
+            assert_eq!(ours.len(), theirs.len(), "step {step}");
+            let walked = ours.iter().map(|(name, value)| (name.as_str(), value));
+            assert!(walked.eq(theirs.iter().map(|(name, value)| (name.as_str(), value))));
+        }
+        for (n, (now, before)) in all.iter().zip(&before).enumerate() {
+            assert!(n == 3 || now == before);
+        }
+    }
+
+    #[test]
+    fn minus_zero_is_kept() {
+        let mut props = read().swap_remove(0);
+        for zero in [-0.0f32, 0.0] {
+            props.set("Same", Variant::Float32(zero));
+            let Some(Variant::Float32(kept)) = props.get("Same") else {
+                panic!("gone")
+            };
+            assert_eq!(kept.to_bits(), zero.to_bits());
+        }
+        let turned = |x: f32| Variant::Vector3(crate::Vector3Data { x, y: 0., z: 1. });
+        assert!(!identical(&turned(0.), &turned(-0.)));
+        assert!(identical(&turned(-0.), &turned(-0.)));
+    }
+
+    #[test]
+    fn a_class_with_more_names_than_a_shape_has_is_read_all_the_same() {
+        let names: Vec<PropName> = (0..200).map(|n| format!("P{n:03}").into()).collect();
+        let (made, left) = read_columns(2, names.clone(), |_| Some(vec![Variant::Bool(true); 2]));
+        assert_eq!(made[0].len() + left.len(), 200);
+        let mut last = made[1].clone();
+        for name in left {
+            last.insert(name, Variant::Bool(true));
+        }
+        assert!(last.keys().eq(&names));
+    }
 
     /// Every name the API dump could file under one tag, and orders to
     /// write them in.

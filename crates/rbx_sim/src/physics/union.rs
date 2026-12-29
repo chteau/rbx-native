@@ -24,6 +24,7 @@ use std::sync::{Arc, LazyLock};
 use rapier3d::prelude::*;
 
 use super::mesh::{cached, cached_among, Cache};
+use super::pieces::{fitted, Pieces};
 
 /// One convex piece's vertices.
 pub(crate) type Hull = Vec<[f32; 3]>;
@@ -104,6 +105,8 @@ impl Saved {
 pub struct Hulls {
     id: u64,
     pieces: Vec<Hull>,
+    /// Which of them are more than a flat sheet.
+    solid: Vec<bool>,
 }
 
 /// How many fitted shapes are kept: more than a big map has, as one let go
@@ -117,26 +120,16 @@ static SHAPES: Cache<(u64, [u32; 3]), Option<SharedShape>> = LazyLock::new(Defau
 
 impl Hulls {
     /// The pieces stretched by `scale`, `None` where none is solid.
-    pub(super) fn shape(&self, scale: [Real; 3]) -> Option<SharedShape> {
+    pub(super) fn shape(self: &Arc<Self>, scale: [Real; 3]) -> Option<SharedShape> {
         // A copy's saved size is off in the last digit; that is no other shape.
         let near = scale.map(|s| (s as f32).to_bits().saturating_add(32) >> 6);
         cached_among(SHAPES_KEPT, &SHAPES, (self.id, near), || {
-            let solid: Vec<_> = (self.pieces.iter())
-                .filter_map(|piece| {
-                    let points: Vec<Vector> = (piece.iter())
-                        .map(|p| {
-                            Vector::new(
-                                Real::from(p[0]) * scale[0],
-                                Real::from(p[1]) * scale[1],
-                                Real::from(p[2]) * scale[2],
-                            )
-                        })
-                        .collect();
-                    SharedShape::convex_hull(&points).map(|s| (Pose::IDENTITY, s))
-                })
-                .collect();
-            (!solid.is_empty()).then(|| SharedShape::compound(solid))
+            Pieces::new(self.clone(), scale).map(SharedShape::new)
         })
+    }
+
+    pub(super) fn solid(&self) -> impl Iterator<Item = &Hull> {
+        (self.pieces.iter().zip(&self.solid)).filter_map(|(piece, solid)| solid.then_some(piece))
     }
 }
 
@@ -151,7 +144,10 @@ fn hulls(bytes: &[u8]) -> Option<Arc<Hulls>> {
     let id = hasher.finish();
     cached(&HULLS, id, || {
         let pieces = pieces(bytes)?;
-        Some(Arc::new(Hulls { id, pieces }))
+        let solid = (pieces.iter())
+            .map(|piece| fitted(piece, [1.0; 3]).is_some())
+            .collect();
+        Some(Arc::new(Hulls { id, pieces, solid }))
     })
 }
 
@@ -252,6 +248,41 @@ mod tests {
         let made = a.shape([1.0; 3]).unwrap();
         assert!(Arc::ptr_eq(&made.0, &b.shape([1.0; 3]).unwrap().0));
         assert!(!Arc::ptr_eq(&made.0, &b.shape([2.0; 3]).unwrap().0));
+    }
+
+    /// Far away it is only its box; near, what the engine's own shape is.
+    #[test]
+    fn a_union_is_made_once_something_asks_what_it_looks_like() {
+        let bytes = blob(7, 41, &[tetra(3.0), tetra(11.0)]);
+        let scale = [2.0, 0.5, 1.5];
+        let union = hulls(&bytes).unwrap();
+        let lazy = Arc::new(Pieces::new(union.clone(), scale).unwrap());
+        let shape = SharedShape(lazy.clone());
+        let hulls = (union.solid())
+            .map(|hull| {
+                (
+                    Pose::IDENTITY,
+                    SharedShape::new(fitted(hull, scale).unwrap()),
+                )
+            })
+            .collect();
+        let whole = SharedShape::compound(hulls);
+        let at = Pose::from_parts(Vector::new(3.0, 1.0, 2.0), Rotation::from_rotation_y(0.7));
+        assert_eq!(shape.compute_aabb(&at), whole.compute_aabb(&at));
+        assert_eq!(shape.ccd_thickness(), whole.ccd_thickness());
+        let spheres = [&shape, &whole].map(|shape| shape.compute_local_bounding_sphere());
+        assert_eq!(spheres[0], spheres[1]);
+        assert!(!lazy.is_made());
+        let ray = Ray::new(Vector::new(6.4, 5.0, 0.3), Vector::new(0.0, -1.0, 0.0));
+        let hit = shape.cast_local_ray(&ray, 100.0, true);
+        assert_eq!(hit, whole.cast_local_ray(&ray, 100.0, true));
+        assert!(lazy.is_made());
+        let near = |shape: &SharedShape| {
+            let ball = SharedShape::ball(0.4);
+            let there = Pose::from_translation(Vector::new(6.4, 0.6, 0.3));
+            rapier3d::parry::query::contact(&Pose::IDENTITY, &**shape, &there, &*ball, 5.0).unwrap()
+        };
+        assert_eq!(near(&shape), near(&whole));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::gizmo::Gizmo;
 use crate::gpu;
 use crate::pick::Selected;
 use crate::quality::QualityProfile;
-use crate::renderer::{Fill, Renderer, Segment, World};
+use crate::renderer::{gpu_times, Fill, Renderer, Segment, World};
 use crate::scene::{Bounds, Scene};
 use crate::view::View;
 use readback::{Pending, Stream, Target};
@@ -106,56 +106,73 @@ impl Offscreen {
                     continue;
                 }
             };
-            let first = gpu::Rung::start(cap);
-            let mut rung = Some(first);
-            while let Some(trying) = rung {
-                trying.apply();
-                let ooms = gpu::ooms();
-                let invalid = gpu::invalid();
-                let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-                let started = std::time::Instant::now();
-                let offscreen = Self::on_device(
-                    device.clone(),
-                    queue.clone(),
-                    world,
-                    &trying.profile(),
-                    view,
-                );
-                let caught = pollster::block_on(scope.pop());
-                // An out-of-memory error that slipped past the scope
-                // invalidated something just the same.
-                let simulated = trying.over_budget(world.scene.materials().layers());
-                let out_of_memory = caught.is_some() || gpu::ooms() != ooms || simulated;
-                let built = gpu::built(out_of_memory, gpu::invalid() != invalid);
-                // A shader or pipeline this backend cannot build (the GL
-                // backend has no depth `textureLoad`, say) leaves every frame
-                // invalid: the next backend is tried instead.
-                if built == gpu::Built::Broken {
-                    eprintln!("rbxview: {backends:?} cannot build the renderer");
-                    unavailable.reason = "its shaders do not build there".to_owned();
-                    break;
+            match Self::fitted((device, queue), world, cap, view) {
+                Ok(built) => return Ok(built),
+                Err(why) => {
+                    eprintln!("rbxview: {backends:?}: {why}");
+                    unavailable.reason = why;
                 }
-                if built == gpu::Built::Fits {
-                    gpu::report::log(&device, "the build");
-                    // The time is mostly compiling pipelines: what a slow
-                    // shader compiler shows up in (see the static-dxc note
-                    // in Cargo.toml).
-                    eprintln!(
-                        "rbxview: built the scene at {trying} in {} ms, Neon glow {}",
-                        started.elapsed().as_millis(),
-                        trying.profile().neon_glow
-                    );
-                    return Ok((offscreen, trying, trying.ceiling(first, cap)));
-                }
-                let err = caught.map_or_else(|| "Out of Memory".to_owned(), |err| err.to_string());
-                eprintln!("rbxview: building the scene at {trying} ran out of GPU memory: {err}");
-                unavailable.reason = format!("the GPU ran out of memory: {err}");
-                drop(offscreen);
-                gpu::release(&device, &queue);
-                rung = trying.step_down();
             }
         }
         Err(unavailable)
+    }
+
+    /// [`Offscreen::new`] on one device: the cheapest rung that fits it, or
+    /// why none does.
+    pub(crate) fn fitted(
+        (device, queue): (wgpu::Device, wgpu::Queue),
+        world: World<'_>,
+        cap: u8,
+        view: &View,
+    ) -> Result<(Self, gpu::Rung, u8), String> {
+        let first = gpu::Rung::start(cap);
+        let mut rung = Some(first);
+        let mut why = String::new();
+        while let Some(trying) = rung {
+            trying.apply();
+            let ooms = gpu::ooms();
+            let invalid = gpu::invalid();
+            let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let started = std::time::Instant::now();
+            let offscreen = Self::on_device(
+                device.clone(),
+                queue.clone(),
+                world,
+                &trying.profile(),
+                view,
+            );
+            let caught = pollster::block_on(scope.pop());
+            // An out-of-memory error that slipped past the scope invalidated
+            // something just the same.
+            let simulated = trying.over_budget(world.scene.materials().layers());
+            let out_of_memory = caught.is_some() || gpu::ooms() != ooms || simulated;
+            let built = gpu::built(out_of_memory, gpu::invalid() != invalid);
+            // A shader or pipeline this backend cannot build (the GL backend
+            // has no depth `textureLoad`, say) leaves every frame invalid:
+            // the next backend is tried instead.
+            if built == gpu::Built::Broken {
+                return Err("its shaders do not build there".to_owned());
+            }
+            if built == gpu::Built::Fits {
+                gpu::report::log(&device, "the build");
+                // The time is mostly compiling pipelines: what a slow shader
+                // compiler shows up in (see the static-dxc note in
+                // Cargo.toml).
+                eprintln!(
+                    "rbxview: built the scene at {trying} in {} ms, Neon glow {}",
+                    started.elapsed().as_millis(),
+                    trying.profile().neon_glow
+                );
+                return Ok((offscreen, trying, trying.ceiling(first, cap)));
+            }
+            let err = caught.map_or_else(|| "Out of Memory".to_owned(), |err| err.to_string());
+            eprintln!("rbxview: building the scene at {trying} ran out of GPU memory: {err}");
+            why = format!("the GPU ran out of memory: {err}");
+            drop(offscreen);
+            gpu::release(&device, &queue);
+            rung = trying.step_down();
+        }
+        Err(why)
     }
 
     /// Same as [`Offscreen::new`], but on a device/queue the caller already
@@ -406,18 +423,8 @@ impl Offscreen {
         self.renderer.set_elapsed(elapsed);
     }
 
-    /// Queues the next frame and returns it if the GPU finishes it by
-    /// `wait_until`, the frame the previous call queued otherwise, so the GPU
-    /// draws while the CPU is already busy with the frame after it.
-    ///
-    /// `None` when there is neither: the first call and every size change
-    /// with nothing to wait until, or with a frame that outlasted it.
-    pub(crate) fn queue_frame(
-        &mut self,
-        size: (u32, u32),
-        from: Viewpoint,
-        wait_until: Option<Instant>,
-    ) -> Result<Option<Rendered>, String> {
+    /// Draws the next frame into the target, made anew when `size` changed.
+    fn draw_target(&mut self, size: (u32, u32), from: Viewpoint) -> Result<(), String> {
         if size.0 == 0 || size.1 == 0 {
             return Err(format!("cannot render a {}x{} frame", size.0, size.1));
         }
@@ -434,11 +441,10 @@ impl Offscreen {
             ));
         }
         // Just assigned above when it was missing or stale.
-        let Some(target) = &mut self.target else {
+        let Some(target) = &self.target else {
             return Err("the offscreen target went missing".to_string());
         };
 
-        let queued = Instant::now();
         let inner = Upscale::scaled(size, self.renderer.render_scale());
         if inner == size {
             self.renderer
@@ -456,6 +462,49 @@ impl Offscreen {
                     upscale.onto(device, queue, shown)
                 });
         }
+        Ok(())
+    }
+
+    /// Draws the next frame and leaves it on the GPU, for a window on the
+    /// same device to show: nothing is read back.
+    pub(crate) fn draw_frame(
+        &mut self,
+        size: (u32, u32),
+        from: Viewpoint,
+    ) -> Result<&wgpu::Texture, String> {
+        self.draw_target(size, from)?;
+        self.renderer
+            .mark(&self.device, &self.queue, gpu_times::WHOLE);
+        self.renderer.finish_marks(&self.device, &self.queue);
+        self.target
+            .as_ref()
+            .map(Target::texture)
+            .ok_or_else(|| "the offscreen target went missing".to_string())
+    }
+
+    /// How long the GPU took over the last [`Offscreen::draw_frame`] it has
+    /// answered for, once each. `None` for good where it can't say.
+    pub(crate) fn gpu_time(&mut self) -> Option<std::time::Duration> {
+        self.renderer.gpu_time()
+    }
+
+    /// Queues the next frame and returns it if the GPU finishes it by
+    /// `wait_until`, the frame the previous call queued otherwise, so the GPU
+    /// draws while the CPU is already busy with the frame after it.
+    ///
+    /// `None` when there is neither: the first call and every size change
+    /// with nothing to wait until, or with a frame that outlasted it.
+    pub(crate) fn queue_frame(
+        &mut self,
+        size: (u32, u32),
+        from: Viewpoint,
+        wait_until: Option<Instant>,
+    ) -> Result<Option<Rendered>, String> {
+        let queued = Instant::now();
+        self.draw_target(size, from)?;
+        let Some(target) = &mut self.target else {
+            return Err("the offscreen target went missing".to_string());
+        };
         let pending = target.copy(&self.device, &self.queue);
         self.renderer.mark(&self.device, &self.queue, "readback");
         self.renderer.finish_marks(&self.device, &self.queue);

@@ -237,6 +237,7 @@ impl Trails {
     /// uploads them and draws one run per texture group over `targets`'s
     /// existing colour and depth attachments, same pass shape as
     /// `renderer::beam::Beams::draw`, run right after it.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         queue: &wgpu::Queue,
@@ -245,6 +246,7 @@ impl Trails {
         targets: &Targets,
         eye: Vec3,
         view_projection: Mat4,
+        env_light: Vec3,
     ) {
         let dt = super::effect_clock::tick(&mut self.last_tick);
         self.elapsed += dt;
@@ -254,6 +256,7 @@ impl Trails {
             0,
             bytemuck::bytes_of(&CameraRaw {
                 view_projection: view_projection.to_cols_array_2d(),
+                env_light: env_light.extend(0.0).to_array(),
             }),
         );
 

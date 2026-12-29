@@ -41,7 +41,7 @@ pub(super) fn read(
     children: &[Ref],
 ) -> Option<Corner> {
     let instance = modifiers(dom, database, children, CLASS).next()?;
-    let properties = styles.properties_of(instance);
+    let properties = &styles.properties_of(instance);
     let individual = [
         "TopLeftRadius",
         "TopRightRadius",

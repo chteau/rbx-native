@@ -139,6 +139,24 @@ impl CollisionGroups {
         &self.names
     }
 
+    /// The pairs that don't collide.
+    pub fn apart(&self) -> &[(String, String)] {
+        &self.apart
+    }
+
+    /// Groups as another peer has them ([`Self::names`], [`Self::apart`]);
+    /// `None` for what no server could have registered.
+    pub fn from_parts(names: Vec<String>, apart: Vec<(String, String)>) -> Option<Self> {
+        let known = |name: &String| names.contains(name);
+        let sound = names.first().is_some_and(|n| n == DEFAULT_GROUP)
+            && names.len() <= MAX_GROUPS
+            && apart.iter().all(|(a, b)| known(a) && known(b));
+        let mut apart: Vec<_> = apart.iter().map(|(a, b)| Self::pair(a, b)).collect();
+        apart.sort_unstable();
+        apart.dedup();
+        sound.then_some(CollisionGroups { names, apart })
+    }
+
     fn register(&mut self, name: &str) -> std::result::Result<(), String> {
         if name.is_empty() {
             return Err("Collision group requires a valid name.".to_owned());
@@ -1177,7 +1195,10 @@ impl Hooks for ServerHooks {
     /// Roblox's core and Studio services are out of a game script's reach
     /// (`GetService` gives nil); the Command Bar and the engine keep them.
     fn hidden_service(&self, lua: &Lua, name: &str) -> bool {
-        matches!(name, "CoreGui" | "StudioService") && running(lua, true) == Running::Game
+        matches!(
+            name,
+            "CoreGui" | "RobloxReplicatedStorage" | "StudioService"
+        ) && running(lua, true) == Running::Game
     }
 
     /// A game starts with its services in it, `game.RunService` as much as
@@ -1208,7 +1229,14 @@ impl Hooks for ServerHooks {
             }
             "PlaceId" => Ok(Some(Value::Integer(self.services.place().0))),
             "GameId" => Ok(Some(Value::Integer(self.services.place().1))),
-            "PrivateServerId" | "VIPServerId" => Ok(Some(Value::String(lua.create_string("")?))),
+            "JobId" => {
+                let job = self.services.job().0;
+                Ok(Some(Value::String(lua.create_string(job)?)))
+            }
+            "PrivateServerId" | "VIPServerId" => {
+                let job = self.services.job().1;
+                Ok(Some(Value::String(lua.create_string(job)?)))
+            }
             "PrivateServerOwnerId" | "VIPServerOwnerId" => Ok(Some(Value::Integer(0))),
             _ => events::game_member(lua, key),
         }
@@ -1294,7 +1322,7 @@ mod tests {
             let (a, b, on) = (
                 names[dice / 64 % 5],
                 names[dice / 1024 % 5],
-                dice / 16384 % 2 == 0,
+                (dice / 16384).is_multiple_of(2),
             );
             groups.set_collidable(a, b, on).unwrap();
             for pair in [(a, b), (b, a)] {

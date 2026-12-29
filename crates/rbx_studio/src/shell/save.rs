@@ -74,6 +74,8 @@ impl Shell {
                 | self.close_animation_publish()
                 | self.close_animation_id_prompt()
                 | self.close_save_template()
+                | self.close_replace_asset()
+                | self.close_upload_local()
                 | self.close_toolbar_editor(cx))
         {
             cx.notify();
@@ -208,6 +210,7 @@ impl Shell {
         }
         let previous = std::mem::replace(&mut self.path, path.to_path_buf());
         self.folder_colors.copy_place(&previous, path);
+        self.take_local_assets(&previous);
         let _ = self.folder_colors.save();
         self.title = path
             .file_name()

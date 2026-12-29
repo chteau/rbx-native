@@ -252,6 +252,9 @@ function M.dispatch(input, sunk)
 	end
 	local changed = kind ~= lastType
 	lastType = kind
+	if changed then
+		M.showButtons()
+	end
 	if sunk then
 		return true, changed
 	end
@@ -291,7 +294,13 @@ function M.gamepad(pad, connected)
 	if not connected then
 		navigation[kind] = nil
 	end
+	M.showButtons()
 	return true
+end
+
+-- Whether any gamepad is connected.
+function M.anyGamepad()
+	return next(gamepads) ~= nil
 end
 
 function M.takeVirtual()
@@ -401,13 +410,27 @@ local SLOTS = {
 	UDim2.new(1, -245, 1, -170),
 }
 
-local function buttonFrame()
+local function buttonScreen()
 	local player = game:GetService("Players").LocalPlayer
 	local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+	return playerGui and playerGui:FindFirstChild("ContextActionGui"), playerGui
+end
+
+-- Takes the buttons away while a gamepad is played with, as the thumbstick
+-- goes too; a touch, or the gamepad going, brings them back.
+function M.showButtons()
+	local screen = if M.touch then buttonScreen() else nil
+	local shown = gamepads[lastType] == nil
+	if screen and screen.Enabled ~= shown then
+		screen.Enabled = shown
+	end
+end
+
+local function buttonFrame()
+	local screen, playerGui = buttonScreen()
 	if not playerGui then
 		return nil
 	end
-	local screen = playerGui:FindFirstChild("ContextActionGui")
 	if not screen then
 		screen = Instance.new("ScreenGui")
 		screen.Name = "ContextActionGui"
@@ -417,6 +440,7 @@ local function buttonFrame()
 		frame.BackgroundTransparency = 1
 		frame.Size = UDim2.fromScale(1, 1)
 		frame.Parent = screen
+		screen.Enabled = gamepads[lastType] == nil
 		screen.Parent = playerGui
 	end
 	return screen:FindFirstChild("ContextButtonFrame")

@@ -12,6 +12,7 @@ mod audio_api;
 pub mod audio_graph;
 mod authority;
 pub use authority::{authored_attributes, AuthorityStats, Dropped, Mispredicted, Misprediction};
+mod body_colors;
 pub mod bots;
 
 /// What a script asked of a `ParticleEmitter` beyond its properties.
@@ -30,6 +31,7 @@ pub mod emotes;
 mod engine;
 mod explosion;
 pub mod gui;
+pub mod heap;
 pub mod humanoid;
 mod images;
 pub mod input;
@@ -42,8 +44,10 @@ pub mod link;
 pub mod live;
 pub mod load;
 pub mod loadtest;
+pub mod mix;
 mod modules;
 pub mod offline_pack;
+pub mod own;
 pub mod ownership;
 pub mod physics;
 pub mod players;
@@ -53,6 +57,7 @@ pub mod remote_log;
 pub mod replay;
 mod scripts;
 pub mod session;
+pub mod shown;
 mod sim;
 mod snap;
 mod sound;
@@ -70,5 +75,8 @@ pub use input::{Input, MouseBehavior, Phase, Sensor};
 pub use players::{joints_upgraded, Avatars};
 pub use rbx_lua::{LineKind, Output};
 pub use session::snapshot::{Restored, Snapshot};
+pub use session::{
+    keep_for_clients, Guest, GuestDropped, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION,
+};
 pub use session::{Peer, Session, Teleport, JOIN_AFTER};
 pub use sim::{asset_source, Pacing, Role, Simulation, FRAME_HZ};

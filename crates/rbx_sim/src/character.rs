@@ -40,11 +40,22 @@ pub const CHARACTER_SOUND_FILES: [&str; 8] = [
 const YELLOW: u32 = 24;
 const BLUE: u32 = 23;
 const GREEN: u32 = 119;
+/// Torso, skin and legs in a game sealed off from Roblox (an exported one):
+/// the noob's own colours are Roblox's, not something to hand out.
+const PLAIN: [u32; 3] = [107, 18, 199];
 
 /// The default face, a built-in texture of every Roblox install.
 const FACE: &str = "rbxasset://textures/face.png";
 /// `NormalId.Front`.
 const FRONT: u32 = 5;
+
+/// Gives a block `head` the round shape of a classic one: a `SpecialMesh`
+/// named `Mesh`, as Studio's R6 rigs carry at a `scale` of 1.25.
+pub fn round_head(dom: &mut WeakDom, head: Ref, scale: f32) {
+    let mesh = dom.new_instance("SpecialMesh", "Mesh", Some(head));
+    let _ = dom.set_property(mesh, "MeshType", Variant::Enum(0));
+    let _ = dom.set_property(mesh, "Scale", v3([scale; 3]));
+}
 
 /// Gives `head` the default face: a `Decal` named `face` on its front, as
 /// every default character carries. A dynamic head (one with a
@@ -110,15 +121,19 @@ fn v3(v: [f32; 3]) -> Variant {
 /// Builds the noob, feet at the origin, facing -Z, as a root of `dom` (or
 /// under `parent`). R6, so the R6 default animations drive it.
 pub fn noob(dom: &mut WeakDom, name: &str, parent: Option<Ref>) -> Ref {
+    let [torso, skin, legs] = match rbx_assets::sealed::is_sealed() {
+        true => PLAIN,
+        false => [BLUE, YELLOW, GREEN],
+    };
     let model = dom.new_instance("Model", name, parent);
     let parts: [(&str, [f32; 3], [f32; 3], u32); 7] = [
-        ("HumanoidRootPart", [2., 2., 1.], [0., 3., 0.], BLUE),
-        ("Torso", [2., 2., 1.], [0., 3., 0.], BLUE),
-        ("Head", [2., 1., 1.], [0., 4.5, 0.], YELLOW),
-        ("Left Arm", [1., 2., 1.], [-1.5, 3., 0.], YELLOW),
-        ("Right Arm", [1., 2., 1.], [1.5, 3., 0.], YELLOW),
-        ("Left Leg", [1., 2., 1.], [-0.5, 1., 0.], GREEN),
-        ("Right Leg", [1., 2., 1.], [0.5, 1., 0.], GREEN),
+        ("HumanoidRootPart", [2., 2., 1.], [0., 3., 0.], torso),
+        ("Torso", [2., 2., 1.], [0., 3., 0.], torso),
+        ("Head", [2., 1., 1.], [0., 4.5, 0.], skin),
+        ("Left Arm", [1., 2., 1.], [-1.5, 3., 0.], skin),
+        ("Right Arm", [1., 2., 1.], [1.5, 3., 0.], skin),
+        ("Left Leg", [1., 2., 1.], [-0.5, 1., 0.], legs),
+        ("Right Leg", [1., 2., 1.], [0.5, 1., 0.], legs),
     ];
     let mut refs = std::collections::HashMap::new();
     for (part_name, size, at, color) in parts {
@@ -139,7 +154,10 @@ pub fn noob(dom: &mut WeakDom, name: &str, parent: Option<Ref>) -> Ref {
             "HumanoidRootPart" => {
                 let _ = dom.set_property(part, "Transparency", Variant::Float32(1.0));
             }
-            "Head" => add_face(dom, part),
+            "Head" => {
+                round_head(dom, part, 1.25);
+                add_face(dom, part);
+            }
             _ => {}
         }
         refs.insert(part_name, part);

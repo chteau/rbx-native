@@ -10,7 +10,7 @@ use bytemuck::{Pod, Zeroable};
 
 use super::super::pipeline::{Target, DEPTH_FORMAT};
 
-const SHADER: &str = include_str!("../beam.wgsl");
+const SHADER: &str = concat!(include_str!("../unlit.wgsl"), include_str!("../beam.wgsl"));
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -32,15 +32,17 @@ pub(super) struct VertexRaw {
     pub(super) alpha: f32,
     pub(super) light_emission: f32,
     pub(super) light_influence: f32,
+    pub(super) brightness: f32,
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Float32x3,
     1 => Float32x2,
     2 => Float32x3,
     3 => Float32,
     4 => Float32,
     5 => Float32,
+    6 => Float32,
 ];
 
 /// Same premultiplied `(One, OneMinusSrcAlpha)` state particles use, see
@@ -143,10 +145,11 @@ mod tests {
     fn the_shader_reads_the_light_emission_field_the_layout_supplies() {
         assert!(SHADER.contains("@location(4) light_emission: f32"));
         assert!(SHADER.contains("@location(5) light_influence: f32"));
-        assert_eq!(VERTEX_ATTRIBUTES.len(), 6);
-        assert_eq!(VERTEX_ATTRIBUTES[5].shader_location, 5);
+        assert!(SHADER.contains("@location(6) brightness: f32"));
+        assert_eq!(VERTEX_ATTRIBUTES.len(), 7);
+        assert_eq!(VERTEX_ATTRIBUTES[6].shader_location, 6);
         assert_eq!(
-            VERTEX_ATTRIBUTES[5].offset + VERTEX_ATTRIBUTES[5].format.size(),
+            VERTEX_ATTRIBUTES[6].offset + VERTEX_ATTRIBUTES[6].format.size(),
             std::mem::size_of::<VertexRaw>() as wgpu::BufferAddress
         );
     }

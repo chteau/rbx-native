@@ -135,18 +135,15 @@ impl Viewer<'_> {
                 .map_err(|err| format!("failed to open a window: {err}"))?,
         );
 
-        let instance = gpu::instance();
-        // The Arc makes the surface outlive the borrow, which is what `'static` asks for.
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|err| format!("failed to create a render surface: {err}"))?;
-        let adapter = gpu::adapter(&instance, Some(&surface))?;
-        let (device, queue) = gpu::device(&adapter)?;
-
         let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .ok_or_else(|| "the GPU adapter cannot present to this window".to_string())?;
+        let gpu::WindowGpu {
+            adapter,
+            surface,
+            mut config,
+            device,
+            queue,
+            ..
+        } = gpu::WindowGpu::open(&window, (size.width, size.height))?;
         // Shading happens on linear values, so an sRGB target is preferred: the hardware
         // re-encodes on write instead of the image coming out washed out.
         // The GUI overlay attaches the non-sRGB twin of that format so it can

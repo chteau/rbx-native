@@ -24,6 +24,7 @@ use crate::humanoid::{inverse, mul, reference, set};
 
 mod faces;
 mod layout;
+mod native;
 mod pose;
 mod registered;
 
@@ -298,16 +299,24 @@ pub(crate) fn fetched(
             return Ok(CallReply::value(Arg::Instance(copy)));
         }
     }
-    let id = match args.first() {
-        Some(Arg::String(text)) => content_id(text),
-        Some(Arg::Number(n)) => Some(*n as u64),
+    let file = match args.first() {
+        Some(Arg::String(text)) => native::path(text),
+        _ => None,
+    };
+    let id = match (args.first(), &file) {
+        (_, Some(path)) => Some(native::key(path)),
+        (Some(Arg::String(text)), _) => content_id(text),
+        (Some(Arg::Number(n)), _) => Some(*n as u64),
         _ => None,
     }
     .ok_or("no asset")?;
     let (frame, fetcher) = (shared.players.frame, shared.animations.fetcher.clone());
     let key = format!("animation:{id}");
     let found = shared.fetches.poll("fetch", frame, key, move || {
-        crate::load::parse_place(&fetch(id, fetcher)?)
+        crate::load::parse_place(&match file {
+            Some(path) => native::bytes(&path)?,
+            None => fetch(id, fetcher)?,
+        })
     })?;
     let Some(model) = found else {
         return Ok(CallReply::value(Arg::Nil));
@@ -387,14 +396,18 @@ impl Animations {
                 self.clips.insert(*key, Ok(clip.clone()));
                 Some(*key)
             }
-            None => content_id(&text),
+            None => content_id(&text).or_else(|| Some(native::key(&native::path(&text)?))),
         };
         if let Some(id) = asset {
             if !self.clips.contains_key(&id) && !self.loading.contains_key(&id) {
                 let (send, receive) = mpsc::channel();
                 let fetcher = self.fetcher.clone();
+                let file = native::path(&text);
                 std::thread::spawn(move || {
-                    let _ = send.send(load_clip(id, fetcher));
+                    let _ = send.send(match file {
+                        Some(path) => native::clip(&path),
+                        None => load_clip(id, fetcher),
+                    });
                 });
                 self.loading.insert(id, receive);
             }
@@ -762,10 +775,13 @@ impl Animations {
             .collect();
         for (id, clip) in done {
             self.loading.remove(&id);
-            if clip.is_err() {
-                self.failures.push(format!(
-                    "Failed to load animation with sanitized ID rbxassetid://{id}: Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id={id}"
-                ));
+            if let Err(err) = &clip {
+                self.failures.push(match native::is_key(id) {
+                    true => format!("Failed to load animation with sanitized ID {err}"),
+                    false => format!(
+                        "Failed to load animation with sanitized ID rbxassetid://{id}: Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id={id}"
+                    ),
+                });
             }
             self.clips.insert(id, clip.map(Arc::<Prepared>::from));
         }

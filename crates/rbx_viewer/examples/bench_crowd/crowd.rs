@@ -81,7 +81,7 @@ pub fn character(dom: &mut WeakDom, workspace: Ref, n: u32, args: &crate::Args) 
 
     let skin = [180 + (n % 60) as u8, 140, 110];
     let head;
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         head = made.meshed(dom, model, root, skin);
     } else {
         head = made.blocky(dom, model, root, skin);
@@ -117,11 +117,11 @@ pub fn character(dom: &mut WeakDom, workspace: Ref, n: u32, args: &crate::Args) 
             made.limb(part, [1.5, 0.2, z], 0.3);
         }
     }
-    if n % 40 == 0 {
+    if n.is_multiple_of(40) {
         let lamp = dom.new_instance("PointLight", "Lamp", Some(root));
         set(dom, lamp, "Range", Variant::Float32(10.0));
     }
-    if n % 5 == 0 {
+    if n.is_multiple_of(5) {
         made.tag = Some(name_tag(dom, head, n, true));
     } else if args.hidden_tags {
         name_tag(dom, head, n, false);

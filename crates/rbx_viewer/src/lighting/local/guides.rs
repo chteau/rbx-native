@@ -32,9 +32,10 @@ use glam::{Mat4, Vec2, Vec3};
 use rbx_dom::{Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+use super::super::color;
 use super::{
-    boolean, color, face, frame_of, half_angle, property, range, size_of, ATTACHMENT_CLASS,
-    LIGHT_CLASS, SPOT_CLASS, SURFACE_CLASS,
+    boolean, face, frame_of, half_angle, property, range, size_of, ATTACHMENT_CLASS, LIGHT_CLASS,
+    SPOT_CLASS, SURFACE_CLASS,
 };
 use crate::renderer::Segment;
 use crate::scene::{is_drawable, WORKSPACE_CLASS};

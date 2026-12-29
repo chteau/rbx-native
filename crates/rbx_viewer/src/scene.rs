@@ -44,7 +44,7 @@ pub(crate) use effects::EffectKind;
 // everything else reaches one through `Beam::curve`.
 #[cfg(test)]
 pub(crate) use beam::Curve;
-pub(crate) use bounds::{of_box, of_part, Bounds};
+pub(crate) use bounds::{of_box, of_part, of_transform, Bounds};
 use canvases::Canvases;
 pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
@@ -93,7 +93,7 @@ pub(crate) use particles::flat::read as read_gui_emitter;
 pub(crate) use particles::flat::{FlatFrame, GuiEmitter};
 pub(crate) use particles::flat::{FlatParticle, FlatSim};
 pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
-pub(crate) use particles::sequence::{eval_color, eval_number};
+pub(crate) use particles::sequence::{eval_color, eval_number, written_color};
 pub use particles::set_particle_layers;
 #[cfg(test)]
 pub(crate) use particles::Manner;
@@ -118,20 +118,13 @@ const PART_ANCESTOR: &str = "BasePart";
 // Terrain is a BasePart whose `size` covers the whole voxel region, so drawing it as a
 // box would swallow the rest of the scene and wreck the camera framing.
 pub(crate) const EXCLUDED_CLASS: &str = "Terrain";
-/// How solid a `ForceField` part is drawn, whatever its `Transparency`.
+/// What a `ForceField` part's own opacity is halved by, see [`alpha`].
 const FORCE_FIELD_ALPHA: f32 = 0.5;
 
-/// Whether a surface reads the opaque scene behind it: `Glass` bends it,
-/// and anything else see-through but a `ForceField` blends over it the way
-/// the real client does, in the square root of radiance, which no
-/// fixed-function blend can (see `material.wgsl`'s `see_through` and
-/// `NEON_SEE_THROUGH_CAP`).
+/// Whether a surface reads the opaque scene behind it, which only
+/// see-through `Glass` does, to bend it.
 pub(crate) fn reads_behind(material: &Slot, alpha: f32) -> bool {
-    match material.kind {
-        Kind::Glass => true,
-        Kind::ForceField => false,
-        _ => alpha < 1.0,
-    }
+    material.kind == Kind::Glass && alpha < 1.0
 }
 
 /// One BasePart reduced to a unit mesh instance.
@@ -678,20 +671,22 @@ impl Scene {
         viewports_of(&mut self.gui, &mut self.gui_spaces, apply);
     }
 
-    /// `referent`, which a game only moved inside the `ViewportFrame`
-    /// `frame`, drawn where it is now, see `Viewport::repose`.
+    /// `moved`, which a game only moved inside the `ViewportFrame` `frame`,
+    /// drawn where they are now, see `Viewport::repose`. All of a frame's at
+    /// once: finding the frame is a walk of every interface, and a loading
+    /// screen turning a model of hundreds of parts walked it for each.
     pub(crate) fn repose_viewport(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         frame: Ref,
-        referent: Ref,
+        moved: &[(Ref, Ref)],
     ) -> Option<bool> {
         let materials = &mut self.materials;
         let viewport = (self.gui.iter_mut())
             .find_map(|screen| screen.viewport_mut(frame))
             .or_else(|| (self.gui_spaces.iter_mut()).find_map(|gui| gui.viewport_mut(frame)))?;
-        viewport.repose(dom, database, materials, frame, referent)
+        viewport.repose(dom, database, materials, moved)
     }
 
     /// The mesh and texture assets the `ViewportFrame`s want, see
@@ -1224,12 +1219,12 @@ pub(crate) fn opacity(properties: &rbx_dom::Properties) -> f32 {
 }
 
 /// The [`opacity`] a part is drawn with, except on a ForceField: Roblox draws one as a shell however solid the part claims
-/// to be, so it is capped at half-opaque, which also routes it through the
+/// to be, so it is halved, which `material.wgsl` undoes and which also routes it through the
 /// renderer's blended pass, a file mesh's as much as a box's.
 pub(super) fn alpha(properties: &rbx_dom::Properties, kind: Kind) -> f32 {
     let alpha = opacity(properties);
     match kind {
-        Kind::ForceField => alpha.min(FORCE_FIELD_ALPHA),
+        Kind::ForceField => alpha * FORCE_FIELD_ALPHA,
         _ => alpha,
     }
 }

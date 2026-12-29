@@ -21,25 +21,23 @@ use super::buffer;
 use crate::quality::QualityProfile;
 use crate::scene::terrain::Terrain;
 use scatter::{density_at, BladeRaw, Tile};
-pub(super) use scatter::{patches, Patch};
+pub(super) use scatter::{patches, Patches};
 
-/// The blade: three tapering segments, a strip of two-vertex rows and a tip.
-const BLADE: [[f32; 2]; 7] = [
+/// The blade: two tapering segments, a strip of two-vertex rows and a tip.
+const BLADE: [[f32; 2]; 5] = [
     [-1.0, 0.0],
     [1.0, 0.0],
-    [-1.0, 0.4],
-    [1.0, 0.4],
-    [-1.0, 0.75],
-    [1.0, 0.75],
+    [-1.0, 0.45],
+    [1.0, 0.45],
     [0.0, 1.0],
 ];
-const BLADE_INDICES: [u16; 15] = [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6];
+const BLADE_INDICES: [u16; 9] = [0, 1, 2, 1, 3, 2, 2, 3, 4];
 
-/// The longest blade at `GrassLength` 1, in studs: Roblox's default of 0.7
-/// gives knee-high blades of a couple of studs.
-const LONGEST_BLADE: f32 = 3.0;
+/// The longest blade at `GrassLength` 1, in studs: at Roblox's default of 0.7
+/// the grass hides the foot of a post up to some 3.3 studs.
+const LONGEST_BLADE: f32 = 5.2;
 /// A tile's blades never stand taller than this over their roots.
-const HEADROOM: f32 = LONGEST_BLADE * 1.25;
+const HEADROOM: f32 = LONGEST_BLADE;
 /// Whole flutter cycles per shimmer period in still air (see
 /// `pipeline::shimmer_phase`).
 const STILL_FLUTTER: f32 = 5.0;
@@ -47,17 +45,11 @@ const STILL_FLUTTER: f32 = 5.0;
 /// whole reach's worth at once (16 chunks, 45 ms) is a visible hitch.
 const SCATTERS_PER_FRAME: usize = 1;
 
-/// What the Grass tint is scaled by at a blade's root and tip: dark in the
-/// shade of the carpet, a little greener than the tint at the top.
-const ROOT_SHADE: [f32; 3] = [0.3, 0.42, 0.25];
-const TIP_SHADE: [f32; 3] = [0.8, 1.08, 0.58];
-
-/// `GrassLook` in `grass.wgsl`.
+/// `GrassLook` in `grass_cover.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct LookRaw {
-    root: [f32; 4],
-    tip: [f32; 4],
+    tint: [f32; 4],
     wind: [f32; 4],
     params: [f32; 4],
 }
@@ -75,7 +67,7 @@ pub(in crate::renderer) struct Grass {
     blade: wgpu::Buffer,
     blade_indices: wgpu::Buffer,
     /// Each chunk's grassy triangles, for every chunk that has any.
-    patches: HashMap<ChunkKey, Vec<Patch>>,
+    patches: HashMap<ChunkKey, Patches>,
     /// The chunks near enough the eye to have blades right now.
     blades: HashMap<ChunkKey, Blades>,
     raw: LookRaw,
@@ -189,6 +181,11 @@ impl Grass {
         self.blades.clear();
     }
 
+    /// The look, for the ground the grass shades.
+    pub(super) fn look(&self) -> wgpu::BindingResource<'_> {
+        self.look.as_entire_binding()
+    }
+
     /// Where the last frame was seen from.
     pub(super) fn eye(&self) -> Vec3 {
         self.eye
@@ -196,7 +193,7 @@ impl Grass {
 
     /// Takes `key`'s freshly meshed grassy triangles; its blades, if it had
     /// any, are scattered again the next frame.
-    pub(super) fn set_patches(&mut self, key: ChunkKey, patches: Vec<Patch>) {
+    pub(super) fn set_patches(&mut self, key: ChunkKey, patches: Patches) {
         self.blades.remove(&key);
         if patches.is_empty() {
             self.patches.remove(&key);
@@ -210,14 +207,10 @@ impl Grass {
     pub(super) fn set_look(&mut self, terrain: &Terrain) {
         let grass = terrain.grass;
         self.enabled = grass.enabled;
-        // The tint alone reads yellow: on the ground it multiplies the grass
-        // pack's own green, which the blades have no texture to supply.
-        let tint = terrain.tint(Material::Grass);
-        let shade = |scale: [f32; 3]| [0, 1, 2].map(|i| tint[i] * scale[i]);
-        let [r, g, b] = shade(ROOT_SHADE);
-        self.raw.root = [r, g, b, grass.length * LONGEST_BLADE];
-        let [r, g, b] = shade(TIP_SHADE);
-        self.raw.tip = [r, g, b, self.raw.tip[3]];
+        // The blades are the ground's own colour, with no texture to it: white,
+        // grey and red ground grows white, grey and red grass.
+        let [r, g, b] = terrain.tint(Material::Grass);
+        self.raw.tint = [r, g, b, grass.length * LONGEST_BLADE];
         // Roblox sways grass gently in still air; `GlobalWind` (studs per
         // second) picks the direction and strengthens the lean and the beat.
         let horizontal = glam::Vec2::new(grass.wind.x, grass.wind.z);
@@ -237,11 +230,11 @@ impl Grass {
     /// Takes effect from the next frame; nothing is re-scattered.
     pub(in crate::renderer) fn set_quality(&mut self, quality: &QualityProfile) {
         self.raw.params[0] = quality.grass_distance;
-        self.raw.tip[3] = quality.grass_density;
+        self.raw.params[3] = quality.grass_density;
     }
 
     fn reach(&self) -> f32 {
-        if self.enabled && self.raw.tip[3] > 0.0 {
+        if self.enabled && self.raw.params[3] > 0.0 {
             self.raw.params[0]
         } else {
             0.0
@@ -268,6 +261,9 @@ impl Grass {
         let reach = self.reach();
         if reach <= 0.0 {
             self.blades.clear();
+            // The ground reads it too, and nothing shades it now.
+            let bare = LookRaw::default();
+            queue.write_buffer(&self.look, 0, bytemuck::bytes_of(&bare));
             return;
         }
         // Kept a little past the reach and out of view, so a camera hovering
@@ -300,7 +296,7 @@ impl Grass {
             return 0.0;
         }
         let nearest = self.eye.clamp(tile.min, max).distance(self.eye);
-        density_at(nearest, self.reach(), self.raw.tip[3])
+        density_at(nearest, self.reach(), self.raw.params[3])
     }
 
     /// The blades of every visible tile, as many of each as the distance
@@ -368,7 +364,7 @@ fn due(
     (due.into_iter().map(|(_, key)| key).collect(), more)
 }
 
-fn upload(device: &wgpu::Device, key: ChunkKey, patches: &[Patch]) -> Blades {
+fn upload(device: &wgpu::Device, key: ChunkKey, patches: &Patches) -> Blades {
     let (blades, tiles) = scatter::scatter(patches, chunk_origin(key));
     Blades {
         instances: (!blades.is_empty()).then(|| {

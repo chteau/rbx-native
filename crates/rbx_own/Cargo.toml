@@ -1,0 +1,25 @@
+[package]
+name = "rbx_own"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "RbxNative's own characters, motions, skies, materials and fonts, free to ship with a game"
+
+[dependencies]
+rbx_animation = { path = "../rbx_animation" }
+rbx_assets = { path = "../rbx_assets" }
+rbx_binary = { path = "../rbx_binary" }
+rbx_dom = { path = "../rbx_dom" }
+rbx_look = { path = "../rbx_look" }
+rbx_materials = { path = "../rbx_materials" }
+rbx_sim = { path = "../rbx_sim" }
+# Turning and placing limbs; the version rbx_viewer has.
+glam = "0.33"
+png = "0.18"
+serde_json = "1"
+
+[dev-dependencies]
+rbx_mesh = { path = "../rbx_mesh" }
+# examples/show_character draws the character with the real renderer.
+rbx_viewer = { path = "../rbx_viewer" }
