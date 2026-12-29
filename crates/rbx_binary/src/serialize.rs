@@ -15,7 +15,7 @@ mod writer;
 use std::collections::{BTreeSet, HashMap};
 
 use rbx_dom::twin::{twin_shaped, twin_uri};
-use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
+use rbx_dom::{Content, Ref, Variant, WeakDom};
 use thiserror::Error;
 
 use plan::Plan;
@@ -100,13 +100,13 @@ pub fn serialize_with_defaults(
     dom: &WeakDom,
     default: impl Fn(&str, &str) -> Option<Variant>,
 ) -> Result<Vec<u8>, SerializeError> {
-    let dense = densified(dom);
-    let dom = dense.as_ref().unwrap_or(dom);
     let plan = plan::build(dom);
+    let ids = file_ids(dom, &plan);
+    let ids = ids.as_ref();
     // Built in a pass of its own, before any PROP chunk is written: the table is
     // deduplicated across the *whole file*, so every group's content must be seen
     // before the first index referencing it can be assigned.
-    let table = build_shared_string_table(dom, &plan, &default);
+    let table = build_shared_string_table(dom, &plan, ids, &default);
 
     let mut out = Vec::with_capacity(4096);
     out.extend_from_slice(&file_header(&plan));
@@ -117,11 +117,11 @@ pub fn serialize_with_defaults(
     // PROP chunk, and a target whose INST chunk has not been read yet stays an
     // unresolved `InstanceHandle` for good.
     for class in &plan.classes {
-        out.extend(chunk::write_chunk(b"INST", &inst::write(class)));
+        out.extend(chunk::write_chunk(b"INST", &inst::write(class, ids)));
     }
     for class in &plan.classes {
         for name in property_names(dom, class) {
-            let values = collect_values(dom, class, &name, &default);
+            let values = collect_values(dom, class, &name, ids, &default);
             let (type_id, payload) = prop::encode(&class.class_name, &name, &values, &table)?;
             out.extend(chunk::write_chunk(
                 b"PROP",
@@ -130,22 +130,28 @@ pub fn serialize_with_defaults(
         }
     }
 
-    out.extend(chunk::write_chunk(b"PRNT", &prnt::write(&plan)));
+    out.extend(chunk::write_chunk(b"PRNT", &prnt::write(&plan, ids)));
     out.extend(chunk::write_end());
 
     Ok(out)
 }
 
-/// `dom` with its referents renumbered `0..count` in file order, or `None`
-/// when they already are. Studio refuses a file whose referent is not below
-/// the header's instance count ("Invalid id 415/404"), and a DOM that has
-/// had instances removed holds exactly such gaps. A reference to an instance
-/// that is not in the tree is dropped, as it would be written as null anyway.
-/// An `Instance` attribute has no null to write: one naming a destroyed
-/// instance takes this path even when the numbering has no gap, so its entry
-/// goes instead of an id the file does not hold.
-fn densified(dom: &WeakDom) -> Option<WeakDom> {
-    let order = plan::build(dom).order;
+/// What the file calls each instance, by its referent in the DOM: `0..count`
+/// in file order. `None` when they are numbered like that already. Studio
+/// refuses a file whose referent is not below the header's instance count
+/// ("Invalid id 415/404"), and a DOM that has had instances removed holds
+/// exactly such gaps. A reference to an instance that is not in the tree is
+/// dropped, as it would be written as null anyway. An `Instance` attribute has
+/// no null to write: one naming a destroyed instance needs this even when the
+/// numbering has no gap, so its entry goes instead of an id the file does not
+/// hold.
+///
+/// Applied as each column is written: a renumbered copy of the DOM would take
+/// as much memory again as the place.
+pub(crate) type FileIds = HashMap<Ref, Ref>;
+
+fn file_ids(dom: &WeakDom, plan: &Plan) -> Option<FileIds> {
+    let order = &plan.order;
     let attribute_refs_exist = |referent: Ref| {
         let blob = dom
             .get(referent)
@@ -157,54 +163,52 @@ fn densified(dom: &WeakDom) -> Option<WeakDom> {
     }) {
         return None;
     }
-    let map: HashMap<Ref, Ref> = order
-        .iter()
-        .enumerate()
-        .map(|(index, &referent)| (referent, Ref::new(index as u32)))
-        .collect();
-    let remap = |value: &Variant| -> Option<Variant> {
-        match value {
-            Variant::Ref(r) => map.get(r).map(|&r| Variant::Ref(r)),
-            Variant::Content(Content::Object(r)) => {
-                map.get(r).map(|&r| Variant::Content(Content::Object(r)))
+    Some(
+        order
+            .iter()
+            .enumerate()
+            .map(|(index, &referent)| (referent, Ref::new(index as u32)))
+            .collect(),
+    )
+}
+
+/// The number written for `referent`, one of the plan's own.
+pub(crate) fn file_id(ids: Option<&FileIds>, referent: Ref) -> i32 {
+    ids.and_then(|ids| ids.get(&referent))
+        .unwrap_or(&referent)
+        .value() as i32
+}
+
+/// `values` as the file names the instances they point at.
+fn renumber(ids: &FileIds, name: &str, values: &mut [Option<Variant>]) {
+    for value in values {
+        let renamed = match value {
+            Some(Variant::Ref(r)) => ids.get(r).map(|&r| Variant::Ref(r)),
+            Some(Variant::Content(Content::Object(r))) => {
+                ids.get(r).map(|&r| Variant::Content(Content::Object(r)))
             }
-            other => Some(other.clone()),
-        }
-    };
-    let mut out = WeakDom::new();
-    for &old in &order {
-        let source = dom.get(old)?;
-        let mut copy = Instance::new(map[&old], source.class(), source.name());
-        for (key, value) in source.properties() {
-            let value = if key == "AttributesSerialize" {
-                rbx_dom::attributes::remap_refs(value, |r| map.get(&r).copied())
-                    .unwrap_or_else(|| value.clone())
-            } else {
-                match remap(value) {
-                    Some(value) => value,
+            Some(blob) if name == "AttributesSerialize" => {
+                match rbx_dom::attributes::remap_refs(blob, |r| ids.get(&r).copied()) {
+                    Some(blob) => Some(blob),
                     None => continue,
                 }
-            };
-            copy.properties_mut().insert(*key, value);
-        }
-        out.insert(copy);
+            }
+            _ => continue,
+        };
+        *value = renamed;
     }
-    for &old in &order {
-        let parent = dom.parent(old).and_then(|parent| map.get(&parent).copied());
-        out.set_parent(map[&old], parent);
-    }
-    Some(out)
 }
 
 fn build_shared_string_table(
     dom: &WeakDom,
     plan: &Plan,
+    ids: Option<&FileIds>,
     default: &impl Fn(&str, &str) -> Option<Variant>,
 ) -> SharedStringTable {
     let mut table = SharedStringTable::new();
     for class in &plan.classes {
         for name in property_names(dom, class) {
-            let values = collect_values(dom, class, &name, default);
+            let values = collect_values(dom, class, &name, ids, default);
             sstr::collect_group(&mut table, &values);
         }
     }
@@ -339,6 +343,7 @@ fn collect_values(
     dom: &WeakDom,
     class: &plan::ClassPlan,
     name: &str,
+    ids: Option<&FileIds>,
     default: &impl Fn(&str, &str) -> Option<Variant>,
 ) -> Vec<Option<Variant>> {
     let mut values: Vec<Option<Variant>> = class
@@ -360,6 +365,9 @@ fn collect_values(
     agree_with_twins(dom, class, name, &mut values);
     unify_content_ids(&class.class_name, name, &mut values);
     prop::null_dangling_objects(dom, &mut values);
+    if let Some(ids) = ids {
+        renumber(ids, name, &mut values);
+    }
     if values.iter().any(Option::is_none) {
         fill_missing(&mut values, default(&class.class_name, name));
     }

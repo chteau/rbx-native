@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Saving a big place takes a lot less memory.** After you'd deleted anything, a save made a second copy of the whole place first, just to number it again. It numbers things as it writes now: a 46 MB place peaked at 2.9 GB instead of 4.5 (@chteau)
 - **Local Run: a crowd of ragdolls no longer brings a big place to a crawl.** Each time a character got up or a script moved an `Attachment` a joint hangs on, the physics of the whole place were built again, every wall and union included: a long freeze in a city, over and over. Only that character is now (@chteau)
 - **`shared` always gives the latest value.** A script that read `shared.Something` got the value it had when that script loaded, for good, however often another script changed it since. `_G` was fine. Both read what's there now (@chteau)
 - **Local Run: a script you destroy really stops.** Destroy a script, or anything it's in, and it kept going here: its connections still fired and its loops still ran, also the ones a module started for it, so after a few respawns the old characters' LocalScripts were all still at work. They stop now, like in Studio, whether the script is destroyed, parented to nil or cleared with the rest. What a module set up for itself stays, and a script that destroys itself still gets to finish what it was doing. Put one back in the game and it starts over (@chteau)
