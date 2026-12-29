@@ -231,6 +231,21 @@ impl Screen {
         collect_fonts_of(&self.roots, &self.groups, into);
     }
 
+    /// Whether `other` is this very planning of the screen: every planning
+    /// makes trees of its own, and an edit in place copies them while another
+    /// holds them.
+    pub(crate) fn same_planning(&self, other: &Screen) -> bool {
+        self.referent == other.referent
+            && Arc::ptr_eq(&self.roots, &other.roots)
+            && Arc::ptr_eq(&self.groups, &other.groups)
+    }
+
+    /// Whether a `ViewportFrame` is planned on this screen, which draws a
+    /// world the plan does not describe.
+    pub(crate) fn has_viewport(&self) -> bool {
+        viewport::holds_viewport(&self.roots, &self.groups)
+    }
+
     /// The `ViewportFrame` `referent` names, if it is planned on this screen.
     pub(crate) fn viewport_mut(&mut self, referent: Ref) -> Option<&mut Viewport> {
         viewport::find_mut(
