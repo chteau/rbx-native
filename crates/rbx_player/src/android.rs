@@ -2,6 +2,10 @@
 //! [`android_main`] on a thread of its own, and the game is one of the
 //! app's assets.
 
+mod native;
+
+pub(crate) use native::native;
+
 use std::ffi::CString;
 use std::io::Read;
 use std::sync::OnceLock;
@@ -47,10 +51,10 @@ fn play(app: AndroidApp) -> Result<(), String> {
     crate::desktop::play_on(events, bundle, None)
 }
 
-/// Runs `with` on the system's `ClipboardManager`. `None` when Java had
-/// something against it, or there is nothing.
-fn clipboard<T>(
-    with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
+/// Runs `with` on the app's activity. `None` when Java had something against
+/// it, or there is nothing.
+fn activity<T>(
+    with: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<Option<T>>,
 ) -> Option<T> {
     let app = APP.get()?;
     // SAFETY: both pointers are the running app's own, and outlive it.
@@ -60,22 +64,30 @@ fn clipboard<T>(
             JObject::from_raw(app.activity_as_ptr().cast()),
         )
     };
-    let mut env = vm.attach_current_thread().ok()?;
-    let done = env.with_local_frame(16, |env| {
-        let name = env.new_string("clipboard")?;
-        let service = env.call_method(
-            &activity,
-            "getSystemService",
-            "(Ljava/lang/String;)Ljava/lang/Object;",
-            &[JValue::Object(&name)],
-        )?;
-        with(env, &activity, &service.l()?)
-    });
+    // For good: the game's thread asks at every step.
+    let mut env = vm.attach_current_thread_permanently().ok()?;
+    let done = env.with_local_frame(16, |env| with(env, &activity));
     if done.is_err() {
         // Left standing, it would fail whatever is called next.
         let _ = env.exception_clear();
     }
     done.ok().flatten()
+}
+
+/// Runs `with` on the system's `ClipboardManager`.
+fn clipboard<T>(
+    with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
+) -> Option<T> {
+    activity(|env, activity| {
+        let name = env.new_string("clipboard")?;
+        let service = env.call_method(
+            activity,
+            "getSystemService",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            &[JValue::Object(&name)],
+        )?;
+        with(env, activity, &service.l()?)
+    })
 }
 
 pub(crate) fn copy(text: &str) {

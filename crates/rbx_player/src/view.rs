@@ -182,8 +182,8 @@ impl View {
             HostRequest::Fullscreen(on) => self.fullscreen = Some(on),
             HostRequest::Copy(text) => self.copied = Some(text),
             HostRequest::Paste => self.pasting = true,
-            // The game's thread did it already.
-            HostRequest::Together(_) => {}
+            // The game's thread did these already.
+            HostRequest::Together(_) | HostRequest::Selling(_) => {}
             HostRequest::Settings(settings) => {
                 if let Ok(mut mix) = self.mix.lock() {
                     mix.volume = settings.master_volume;

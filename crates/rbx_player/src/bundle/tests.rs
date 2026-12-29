@@ -6,6 +6,12 @@ fn meta() -> Meta {
         title: "Tower".into(),
         icon: vec![1, 2, 3],
         together: crate::together::tests::sample(),
+        shop: crate::shop::Shop {
+            products: crate::shop::products::Products::read("[[product]]\nproduct = 1\n").unwrap(),
+            test: true,
+        },
+        ads: crate::ads::Ads::test(),
+        kids: true,
     }
 }
 

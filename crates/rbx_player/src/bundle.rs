@@ -25,6 +25,8 @@ use sha2::{Digest, Sha256};
 
 use rbx_sim::own::Style;
 
+use crate::ads::Ads;
+use crate::shop::Shop;
 use crate::together::Together;
 
 const START: &[u8; 8] = b"RBXNGAME";
@@ -35,7 +37,8 @@ const TRAILER: usize = 8 + 32 + 4 + 8;
 
 /// Bounds on what a bundle may ask a player to hold.
 pub const MAX_BUNDLE: u64 = 2 << 30;
-const MAX_META: usize = 64 << 10;
+/// Room for a shop of a thousand products.
+const MAX_META: usize = 512 << 10;
 const MAX_ICON: usize = 4 << 20;
 const MAX_ASSETS: usize = 200_000;
 const MAX_KEY: usize = 1024;
@@ -71,6 +74,11 @@ pub struct Meta {
     pub style: Style,
     /// Alone, with friends, or on a server.
     pub together: Together,
+    /// What it sells through the phone's store.
+    pub shop: Shop,
+    pub ads: Ads,
+    /// Made for children: it never shows an ad.
+    pub kids: bool,
 }
 
 /// A bundle that passed every check, still in the bytes it came in.
@@ -91,6 +99,9 @@ pub fn write(
         "title": clean_title(&meta.title),
         "style": meta.style.name(),
         "together": meta.together.to_json(),
+        "shop": meta.shop.to_json(),
+        "ads": meta.ads.to_json(),
+        "kids": meta.kids,
     })
     .to_string();
     if json.len() > MAX_META {
@@ -301,6 +312,9 @@ impl Bundle {
                 .unwrap_or_default(),
             icon,
             together: Together::from_json(&meta["together"]),
+            shop: Shop::from_json(&meta["shop"]),
+            ads: Ads::from_json(&meta["ads"]),
+            kids: meta["kids"].as_bool().unwrap_or(false),
         };
         Ok(Bundle {
             meta,

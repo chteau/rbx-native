@@ -3,6 +3,7 @@
 //! windows or drawing.
 
 mod net;
+mod selling;
 mod world;
 
 use std::path::Path;
@@ -21,6 +22,8 @@ use rbx_sim::{shown, Burst, Input, MouseBehavior, Session, Shelf, FRAME_HZ};
 use crate::store::Shut;
 use crate::together::{Mode, Together};
 use net::Net;
+use selling::Selling;
+pub use selling::Setup as SellingSetup;
 use world::{Home, Stay, World};
 
 /// The player of a game for one: the name everyone gets, and an id no
@@ -50,6 +53,8 @@ pub struct Start {
     pub settings: UserSettings,
     /// How the game is played with others: the bundle's own word.
     pub together: Together,
+    /// What it sells, and its ads.
+    pub selling: SellingSetup,
     /// What to do first in a game that is: open it to friends, or go to one
     /// ([`Ask::Join`]). Without, it starts where a player finds it, alone or
     /// on the way to the first of its servers.
@@ -200,11 +205,12 @@ fn plays_r15(dom: &WeakDom) -> bool {
 }
 
 /// What a game runs on: the world its player is in, what makes a new one,
-/// and what goes on between it and others.
+/// what goes on between it and others, and its shop.
 struct Running {
     world: World,
     home: Home,
     net: Option<Net>,
+    selling: Selling,
 }
 
 fn open(place: Vec<u8>, start: Start) -> Result<Running, String> {
@@ -216,7 +222,10 @@ fn open(place: Vec<u8>, start: Start) -> Result<Running, String> {
         },
         ..start.own
     };
+    let folder = start.saves.as_deref().and_then(Path::parent);
+    let selling = Selling::new(&start.selling, &own.title, folder, together.mode);
     let services = Services {
+        shop: Some(selling.front()),
         device: start.device,
         data_file: start.saves.clone(),
         // One store for the server and the client, not one each.
@@ -238,9 +247,9 @@ fn open(place: Vec<u8>, start: Start) -> Result<Running, String> {
             world: home.play(dom)?,
             home,
             net: None,
+            selling,
         });
     }
-    let folder = start.saves.as_deref().and_then(Path::parent);
     let mut net = Net::new(together, folder, Shelf::of(&dom), &mut home);
     let world = home.open(dom, place, net.mode())?;
     if let Some(first) = start.first.or_else(|| net.first()) {
@@ -250,6 +259,7 @@ fn open(place: Vec<u8>, start: Start) -> Result<Running, String> {
         world,
         home,
         net: Some(net),
+        selling,
     })
 }
 
@@ -259,6 +269,7 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
         mut world,
         mut home,
         mut net,
+        mut selling,
     } = running;
     let step = Duration::from_secs_f64(1. / FRAME_HZ);
     let mut due = Instant::now();
@@ -287,6 +298,9 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
                 Ok(Job::Pause(now)) => {
                     paused = now;
                     due = Instant::now();
+                    if !now {
+                        selling.back();
+                    }
                 }
                 Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     end(world, net);
@@ -318,6 +332,7 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
                 return Some(why);
             }
             joined = true;
+            selling.joined();
             home.stay.apply(|action| world.act(action));
             if let Some(sim) = world.sim_mut() {
                 sim.watch_view_changes();
@@ -327,13 +342,11 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
                 net.tell_again();
             }
         }
-        if let World::Here(session) = &mut world {
-            // Nothing can be bought here, and a script waits for the answer.
-            for prompt in session.take_prompts() {
-                session.purchase_finished(&prompt, false);
-            }
-        }
         frame.output = world.take_output();
+        // In a lobby there is nobody to give anything yet.
+        let lobby = matches!(home.place, Some(world::Place::Lobby(_)));
+        let there = joined && !(lobby && matches!(world, World::Here(_)));
+        selling.step(&mut world, home.user_id, there, &mut frame.output);
         if joined {
             if let Some(net) = &mut net {
                 frame.together = net.tell(&mut world);
@@ -353,6 +366,10 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
                         if let Some(net) = &mut net {
                             net.asked(ask, &mut home);
                         }
+                        continue;
+                    }
+                    HostRequest::Selling(ask) => {
+                        selling.asked(ask);
                         continue;
                     }
                     // The next world starts from them too.
