@@ -1,7 +1,10 @@
 //! Command-line interface for Roblox's APIs, signed in as the session
 //! `rbxstudio` stored (Sign in with Roblox): whoami, list experiences,
-//! download a place, save a place file as a new (unpublished) version, or
-//! fetch an asset by id.
+//! download a place, save a place file as a new (unpublished) version, fetch
+//! an asset by id, or upload audio.
+
+#[path = "main/upload_audio.rs"]
+mod upload_audio;
 
 use std::process::ExitCode;
 
@@ -17,6 +20,7 @@ enum Command {
     Download { place_id: u64, out: String },
     Save { place_id: u64, file: String },
     Asset { asset_id: u64, out: String },
+    UploadAudio(upload_audio::Options),
 }
 
 fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command, String> {
@@ -37,6 +41,7 @@ fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command,
             asset_id: next_u64_arg(&mut args, "assetId")?,
             out: args.next().ok_or("missing <out> argument")?,
         }),
+        "upload-audio" => upload_audio::parse(args).map(Command::UploadAudio),
         other => Err(format!("unknown command '{other}'\n{usage}")),
     }
 }
@@ -44,7 +49,8 @@ fn parse(mut args: impl Iterator<Item = String>, usage: &str) -> Result<Command,
 fn main() -> ExitCode {
     let mut args = std::env::args();
     let program = args.next().unwrap_or_else(|| "rbxcloud".to_string());
-    let usage = format!("usage: {program} <whoami|list|download|save|asset> [args...]");
+    let usage =
+        format!("usage: {program} <whoami|list|download|save|asset|upload-audio> [args...]");
 
     let command = match parse(args, &usage) {
         Ok(Command::Help) => {
@@ -57,6 +63,30 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    // Neither a file Roblox would refuse nor a sign-in for this run alone
+    // needs the user's credential store.
+    if let Command::UploadAudio(options) = &command {
+        let result = upload_audio::check(options).and_then(|()| {
+            if !options.sign_in {
+                return Ok(None);
+            }
+            let client = upload_audio::sign_in()?;
+            let done = upload_audio::run(&client, options);
+            if let Err(err) = client.end_session() {
+                eprintln!("could not sign out: {err}");
+            }
+            done.map(Some)
+        });
+        match result {
+            Ok(None) => {}
+            Ok(Some(())) => return ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
 
     rbx_cloud::session::install_stored();
     if std::env::var_os("RBX_API_KEY").is_none() {
@@ -71,6 +101,7 @@ fn main() -> ExitCode {
         Command::Download { place_id, out } => run_download(&client, place_id, &out),
         Command::Save { place_id, file } => run_save(&client, place_id, &file),
         Command::Asset { asset_id, out } => run_asset(&client, asset_id, &out),
+        Command::UploadAudio(options) => upload_audio::run(&client, &options),
     };
 
     match result {
