@@ -358,6 +358,14 @@ fn a_pass_comes_with_the_store_and_goes_with_a_refund() {
     assert_eq!(game.closed, [("GamePass".to_owned(), true)]);
     assert!(save.0.borrow().passes.contains("pass:22"));
 
+    // Asked again, the store isn't opened for what they have.
+    counter.back();
+    counter.step(2., Some(&mut game));
+    assert!(counter.asked(prompt(Item::GamePass(22))));
+    counter.step(3., Some(&mut game));
+    assert_eq!(game.closed[1..], [("GamePass".to_owned(), false)]);
+    assert_eq!(counter.state()["notice"]["text"], "You have this already");
+
     std::fs::remove_file(dir.path().join("store.json")).unwrap();
     let mut after = super::tests::counter(dir.path(), &fuse);
     after.step(0., Some(&mut game));

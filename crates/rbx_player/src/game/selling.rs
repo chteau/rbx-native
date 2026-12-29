@@ -45,6 +45,8 @@ pub(super) struct Selling {
     side: Side,
     since: Instant,
     steps: u32,
+    /// How often something was asked for that isn't sold here.
+    missing: u32,
     /// What the game's server said and the counter hasn't heard yet.
     answers: Vec<Answer>,
 }
@@ -85,6 +87,7 @@ impl Selling {
             side,
             since: Instant::now(),
             steps: 0,
+            missing: 0,
             answers: Vec::new(),
         }
     }
@@ -102,6 +105,7 @@ impl Selling {
         self.answers.clear();
         // The next look tells our interface in it, too.
         self.steps = 0;
+        self.missing = 0;
         if let Some(counter) = &mut self.counter {
             counter.joined();
         }
@@ -147,6 +151,7 @@ impl Selling {
                 }
             };
             if !sold {
+                self.missing += 1;
                 let id = match prompt.subscription.as_str() {
                     "" => prompt.id.to_string(),
                     id => id.to_owned(),
@@ -190,11 +195,12 @@ impl Selling {
     }
 
     fn state(&self, now: f64) -> Value {
-        if self.counter.is_none() && self.board.is_none() {
+        if self.counter.is_none() && self.board.is_none() && self.missing == 0 {
             return Value::Null;
         }
         json!({
             "shop": self.counter.as_ref().map(Counter::state),
+            "missing": self.missing,
             "ads": self.board.as_ref().map(|board| board.state(now)),
         })
     }

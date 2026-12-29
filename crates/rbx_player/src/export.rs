@@ -383,7 +383,8 @@ fn android(request: &Request, app: &apk::App) -> Result<Vec<u8>, String> {
 
 /// Google's frameworks for an iPhone app with ads: names and contents.
 fn frameworks(request: &Request) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
-    if request.stores.flavor(request.target) != Flavor::Ads {
+    let ads = request.stores.flavor(request.target) == Flavor::Ads;
+    if request.target != Target::Ios || !ads {
         return Ok(Vec::new());
     }
     let folder = stores::folder(request.player).join(apple::FRAMEWORKS);

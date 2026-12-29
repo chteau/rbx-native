@@ -93,6 +93,7 @@ fn play(folder: &Path, answer: &str) -> Vec<String> {
             selling.asked(Ask::Answer(answer.into()));
         }
     }
+    assert_eq!(selling.state(0.)["missing"], 1);
     world.shutdown();
     lines
 }

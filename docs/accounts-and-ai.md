@@ -378,7 +378,7 @@ That only counts for that exact text. It knows the usual shapes, not all of them
 | Linux | speech-dispatcher with eSpeak NG, if it's installed | |
 | Windows | The voices in Settings › Time & language › Speech | not tested yet |
 | macOS | The system's voices | not tested yet |
-| Android | The phone's text-to-speech | not tested yet |
+| Android | The phone's text-to-speech | tried on an emulated phone |
 | iOS | The phone's voices | not tested yet |
 
 If the system has no voice for the language, our English ones read it, which sounds wrong. A game that depends on speech should show the words too.

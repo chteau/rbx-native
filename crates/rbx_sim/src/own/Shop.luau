@@ -144,6 +144,7 @@ end
 -- The engine's side --------------------------------------------------------------
 
 local heard = 0
+local missing = 0
 
 -- Takes in `state.selling`.
 function Shop.update(selling)
@@ -167,6 +168,11 @@ function Shop.update(selling)
 			window = open(dialog)
 		end
 	end
+	local asked = selling and selling.missing or 0
+	if asked > missing then
+		Notices.show({ Title = "Shop", Text = "Not available here", Duration = 7 })
+	end
+	missing = asked
 	if now and now.notice and now.notice.id > heard then
 		heard = now.notice.id
 		Notices.show({ Title = "Shop", Text = now.notice.text, Icon = nil, Duration = 7 })

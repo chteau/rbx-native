@@ -161,6 +161,12 @@ impl Counter {
             return true;
         }
         let item = product.item.clone();
+        let has = |kept: &Vec<(Item, Purchase)>| kept.iter().any(|(kept, _)| *kept == item);
+        if self.kept.as_ref().is_some_and(has) {
+            self.say("You have this already");
+            self.closed.push((prompt, false));
+            return true;
+        }
         self.store.buy(product);
         self.open = Some((prompt, item));
         true

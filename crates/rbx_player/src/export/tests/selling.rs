@@ -77,6 +77,9 @@ fn an_android_app_that_sells_needs_its_template() {
     setup.stores = shop(false);
     let why = setup.export(&library, Target::Android).unwrap_err();
     assert!(why.to_string().contains("templates/shop"), "{why}");
+    setup.stores.ads = Ads::test();
+    let why = setup.export(&library, Target::Android).unwrap_err();
+    assert!(why.to_string().contains("templates/ads"), "{why}");
     assert!(app.is_file());
 
     // The key made for an app isn't one Google Play takes.
