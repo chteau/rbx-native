@@ -94,6 +94,34 @@ fn the_sky_thins_toward_the_foot_of_a_wall_the_higher_it_is() {
     }
 }
 
+/// The share of the sky the real client leaves between two walls of 160
+/// studs, at the foot and 6 studs from one of them.
+#[test]
+fn the_sky_hardly_gets_into_a_narrow_alley() {
+    let origin = origin_for(Vec3::new(0.0, 30.0, 0.0));
+    for (height, gap, client) in [
+        (128.0, 16.0, 0.133),
+        (128.0, 24.0, 0.42),
+        (128.0, 32.0, 0.68),
+        (64.0, 16.0, 0.457),
+        (32.0, 16.0, 0.89),
+    ] {
+        let wall = |x: f32| {
+            block(
+                Vec3::new(x, height * 0.5, 0.0),
+                Vec3::new(8.0, height, 160.0),
+            )
+        };
+        let walls = [wall(-4.0), wall(gap + 4.0)];
+        let texels = texels(&Occupancy::build(origin, &walls), SUN);
+        let sky = f32::from(at(&texels, origin, Vec3::new(6.0, 2.0, 2.0)).0) / 255.0;
+        assert!(
+            (sky - client).abs() < 0.08,
+            "{sky} against {client}, {gap} studs between {height}"
+        );
+    }
+}
+
 #[test]
 fn a_thin_post_hardly_shades_the_air_beside_it() {
     let origin = origin_for(Vec3::ZERO);

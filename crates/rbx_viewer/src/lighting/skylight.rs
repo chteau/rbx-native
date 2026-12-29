@@ -21,7 +21,8 @@
 //!   and the ceiling go dark, while a band along the walls, and the walls
 //!   themselves, still take some `OutdoorAmbient` through them;
 //! - out in the open the sky also thins toward a wall, a few percent beside a
-//!   low one and close to half at the foot of a tower (see [`beside_walls`]);
+//!   low one and close to half at the foot of a tower (see [`beside_walls`]),
+//!   and is mostly gone between two close to each other (see [`in_alleys`]);
 //! - its sun value is a walk toward the lamp, bilinear between the voxels the
 //!   ray crosses, which softens the shadow over a voxel or so the way the
 //!   engine's coarse one is soft;
@@ -86,6 +87,21 @@ const THROUGH_PART: f32 = 0.8;
 /// How many layers from the grid's bottom that starts: 64 studs over the eye,
 /// where a taller wall stops making a difference in the real client.
 const SHADING_LAYERS: usize = 32;
+
+/// The same three for light that spreads a lot more and hardly gets through a
+/// part. One wall doesn't show in it, for there is open air beside it, but
+/// between two it goes with the height over the square of the width: 16 studs
+/// between two walls of 128 are close to black at the foot, 48 are as light as
+/// beside one of them. Fitted to 36 walls and alleys filmed on the real
+/// client, 8 to 48 studs wide, 8 to 256 high and 8 to 160 long.
+const ALLEY_SIDE_SHARE: f32 = 0.1626;
+const ALLEY_CORNER_SHARE: f32 = 0.0855;
+const ALLEY_THROUGH_PART: f32 = 0.105;
+/// How much more of it there is than it takes to light a place fully, how it
+/// falls off from there, and what the darkest alley keeps.
+const ALLEY_GAIN: f32 = 2.7;
+const ALLEY_FALL: f32 = 0.7;
+const ALLEY_LEAST: f32 = 0.067;
 
 /// One part's box, as far as blocking light goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -485,11 +501,39 @@ fn open_sideways(occupancy: &Occupancy, vertical: &[f32]) -> Vec<f32> {
 /// parts dim their own, so the air beside a wall gets darker with every layer
 /// of wall over it.
 fn beside_walls(occupancy: &Occupancy) -> Vec<f32> {
+    let shares = [SIDE_SHARE, CORNER_SHARE, THROUGH_PART];
+    coming_down(occupancy, SHADING_LAYERS, shares)
+}
+
+/// The most of the open sky each voxel can have between walls close to each
+/// other, 1 anywhere else.
+fn in_alleys(occupancy: &Occupancy) -> Vec<f32> {
+    let shares = [ALLEY_SIDE_SHARE, ALLEY_CORNER_SHARE, ALLEY_THROUGH_PART];
+    let light = coming_down(occupancy, DIMS[1], shares);
+    let mut light = spread(&spread(&light, 0), 2);
+    for value in &mut light {
+        let lit = *value * ALLEY_GAIN;
+        *value = match lit < 1.0 {
+            true => ALLEY_LEAST + (1.0 - ALLEY_LEAST) * lit.powf(ALLEY_FALL),
+            false => 1.0,
+        };
+    }
+    light
+}
+
+/// The sky as it comes down through the lowest `layers`, each voxel taking
+/// `side` from the four columns beside the one over it and `corner` from the
+/// four at its corners, and a part's own keeping `through` of that.
+fn coming_down(
+    occupancy: &Occupancy,
+    layers: usize,
+    [side, corner, through]: [f32; 3],
+) -> Vec<f32> {
     let mut open = vec![1.0f32; occupancy.masks.len()];
-    let own = 1.0 - 4.0 * (SIDE_SHARE + CORNER_SHARE);
+    let own = 1.0 - 4.0 * (side + corner);
     let mut above = vec![1.0f32; DIMS[0] * DIMS[2]];
     let mut layer = above.clone();
-    for y in (0..SHADING_LAYERS.min(DIMS[1])).rev() {
+    for y in (0..layers.min(DIMS[1])).rev() {
         for z in 0..DIMS[2] {
             // Past the grid's side the nearest column stands in.
             let rows = [z.saturating_sub(1), z, (z + 1).min(DIMS[2] - 1)]
@@ -498,10 +542,10 @@ fn beside_walls(occupancy: &Occupancy) -> Vec<f32> {
                 let (west, east) = (x.saturating_sub(1), (x + 1).min(DIMS[0] - 1));
                 let sides = rows[1][west] + rows[1][east] + rows[0][x] + rows[2][x];
                 let corners = rows[0][west] + rows[0][east] + rows[2][west] + rows[2][east];
-                let mixed = own * rows[1][x] + SIDE_SHARE * sides + CORNER_SHARE * corners;
+                let mixed = own * rows[1][x] + side * sides + corner * corners;
                 let at = index(x, y, z);
                 let filled = f32::from(occupancy.filled[at]) / 255.0;
-                open[at] = mixed * (1.0 - (1.0 - THROUGH_PART) * filled);
+                open[at] = mixed * (1.0 - (1.0 - through) * filled);
                 layer[z * DIMS[0] + x] = open[at];
             }
         }
@@ -548,8 +592,13 @@ fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32
 /// red the sky, green the lamp `toward` points at.
 pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
     let mut sky = open_sideways(occupancy, &propagate(occupancy, Vec3::Y));
-    for (value, open) in sky.iter_mut().zip(beside_walls(occupancy)) {
-        *value *= open;
+    let alleys = in_alleys(occupancy);
+    let alleys = open_beside(occupancy, &alleys, &alleys);
+    for (value, (open, alley)) in sky
+        .iter_mut()
+        .zip(beside_walls(occupancy).iter().zip(&alleys))
+    {
+        *value = value.min(*alley) * open;
     }
     let toward = if toward.y > 0.0 { toward } else { Vec3::Y };
     let sun = propagate(occupancy, toward);

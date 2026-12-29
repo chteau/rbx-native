@@ -14,15 +14,26 @@ use glam::Vec3;
 const NIGHT_BRIGHTNESS: f32 = 0.029;
 const NIGHT_TINT: Vec3 = Vec3::new(1.0, 0.72, 0.7);
 
-/// The square root of what the sky is multiplied by through dawn and dusk, by
-/// `ClockTime`. `None` is the night's own, see [`tint`].
-const TWILIGHT: [(f32, Option<Vec3>); 6] = [
-    (5.67, None),
-    (6.0, Some(Vec3::new(0.27, 0.19, 0.15))),
-    (6.5, Some(Vec3::ONE)),
-    (17.5, Some(Vec3::ONE)),
-    (18.0, Some(Vec3::new(0.41, 0.25, 0.13))),
-    (18.33, None),
+/// The square root of what the sky is multiplied by with no environment
+/// light, by `ClockTime`: a blue glow that outlasts the sun by hours and
+/// comes back well before it. Filmed on the real client at these hours but
+/// for 3:00 and 21:00: at 2:30 and 22:00 it's black, and nothing says since
+/// when.
+const GLOW: [(f32, Vec3); 14] = [
+    (3.0, Vec3::ZERO),
+    (4.6, Vec3::new(0.09, 0.11, 0.132)),
+    (4.8, Vec3::new(0.11, 0.12, 0.149)),
+    (5.0, Vec3::new(0.138, 0.131, 0.165)),
+    (5.2, Vec3::new(0.199, 0.157, 0.138)),
+    (5.5, Vec3::new(0.258, 0.2, 0.102)),
+    (6.0, Vec3::new(0.27, 0.19, 0.15)),
+    (6.5, Vec3::ONE),
+    (17.5, Vec3::ONE),
+    (18.0, Vec3::new(0.41, 0.25, 0.13)),
+    (18.25, Vec3::new(0.177, 0.109, 0.096)),
+    (18.75, Vec3::new(0.049, 0.048, 0.096)),
+    (20.0, Vec3::new(0.049, 0.048, 0.096)),
+    (21.0, Vec3::ZERO),
 ];
 
 /// Stars are out entirely below this elevation and gone by the time the sun is
@@ -34,24 +45,29 @@ const STARS_GONE_ELEVATION: f32 = 0.0;
 /// What the skybox, the sky's irradiance and the haze are all multiplied by at
 /// this hour: white in daylight, nearly black at night.
 ///
-/// What is left of the night is the environment's own light: black at an
+/// The night adds the environment's own light to [`GLOW`]: nothing at an
 /// `EnvironmentDiffuseScale` of 0 whatever the lamps and ambients say, and
 /// growing as its square (at midnight Studio 0.751's sky reads 2, 5 and 11 of
 /// 255 at 0.5, 0.75 and 1). The day's sky doesn't follow it.
 pub(super) fn tint(clock: f32, environment_diffuse: f32) -> Vec3 {
-    let scale = environment_diffuse.clamp(0.0, 1.0);
-    let night = (NIGHT_TINT * NIGHT_BRIGHTNESS).powf(0.5) * scale;
-
     let hour = clock.rem_euclid(24.0);
-    let after = TWILIGHT.partition_point(|(at, _)| *at <= hour);
-    let (Some(before), Some(&(to, late))) = (after.checked_sub(1), TWILIGHT.get(after)) else {
-        return night * night;
+    let scale = environment_diffuse.clamp(0.0, 1.0);
+    let night = if hour < 12.0 {
+        1.0 - ((hour - 5.2) / 0.8).clamp(0.0, 1.0)
+    } else {
+        ((hour - 18.0) / 0.25).clamp(0.0, 1.0)
     };
-    let (from, early) = TWILIGHT[before];
-    let root = early
-        .unwrap_or(night)
-        .lerp(late.unwrap_or(night), (hour - from) / (to - from));
-    root * root
+    let glow = glow(hour);
+    glow * glow + NIGHT_TINT * (NIGHT_BRIGHTNESS * scale * scale * night)
+}
+
+fn glow(hour: f32) -> Vec3 {
+    let after = GLOW.partition_point(|(at, _)| *at <= hour);
+    let (Some(before), Some(&(to, late))) = (after.checked_sub(1), GLOW.get(after)) else {
+        return Vec3::ZERO;
+    };
+    let (from, early) = GLOW[before];
+    early.lerp(late, (hour - from) / (to - from))
 }
 
 /// How much of the star field shows, 0 by day to 1 at night.
@@ -82,8 +98,8 @@ mod tests {
 
         let night = tint(0.0, 1.0);
         assert!(night.abs_diff_eq(NIGHT_TINT * NIGHT_BRIGHTNESS, 1e-6));
-        assert_eq!(night, tint(18.4, 1.0));
-        assert_eq!(night, tint(5.0, 1.0));
+        assert_eq!(night, tint(22.0, 1.0));
+        assert_eq!(night, tint(2.5, 1.0));
         assert_eq!(night, tint(24.0, 1.0));
     }
 
@@ -92,6 +108,27 @@ mod tests {
         assert_eq!(tint(0.0, 0.0), Vec3::ZERO);
         assert!(tint(0.0, 0.5).abs_diff_eq(tint(0.0, 1.0) * 0.25, 1e-6));
         assert_eq!(tint(12.0, 0.0), Vec3::ONE);
+    }
+
+    // A blue one with no environment light at all, and with all of it the two
+    // add up: the real client's at 20:00 and 4:45, over its own at 14:00.
+    #[test]
+    fn the_glow_outlasts_the_sun() {
+        for (clock, scale, client) in [
+            (20.0, 0.0, [0.049, 0.048, 0.096]),
+            (19.2, 0.0, [0.049, 0.048, 0.096]),
+            (4.75, 0.0, [0.097, 0.117, 0.145]),
+            (20.0, 1.0, [0.188, 0.148, 0.184]),
+            (4.75, 1.0, [0.2, 0.184, 0.211]),
+        ] {
+            let ours = tint(clock, scale).powf(0.5);
+            assert!(
+                ours.abs_diff_eq(Vec3::from(client), 0.02),
+                "{clock} {scale}: {ours}"
+            );
+        }
+        assert_eq!(tint(22.0, 0.0), Vec3::ZERO);
+        assert_eq!(tint(2.5, 0.0), Vec3::ZERO);
     }
 
     // The real client's sky at these hours, over the same sky at 17:00.
@@ -117,8 +154,9 @@ mod tests {
         for step in 0..=20u8 {
             let clock = f32::from(step).mul_add(0.1, 17.0);
             let brightness = tint(clock, 1.0).z;
-            // Blue is at its lowest just as the orange is at its deepest.
-            assert!(brightness <= previous + 5e-3, "{clock}");
+            // Blue is at its lowest just as the orange is at its deepest, and
+            // gets the night's own from there.
+            assert!(brightness <= previous + 0.01, "{clock}");
             previous = brightness;
         }
     }
