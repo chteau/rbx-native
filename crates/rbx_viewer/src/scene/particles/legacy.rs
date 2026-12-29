@@ -54,7 +54,7 @@ const SMOKE_SIZE_RANGE: (f32, f32) = (0.1, 100.0);
 
 /// How wide a flame starts out, in studs: this much per unit of `Fire.Size`,
 /// on top of this.
-const FIRE_STUDS: (f32, f32) = (0.36, 0.25);
+const FIRE_STUDS: (f32, f32) = (0.72, 0.5);
 /// How wide the inner flame, which the docs describe as the "smaller,
 /// secondary" emitter, is next to the outer one.
 const FIRE_INNER_SCALE: f32 = 0.55;
@@ -64,11 +64,11 @@ const FIRE_GAIN: (f32, f32) = (1.1, 1.6);
 
 /// How wide a puff of smoke is before `Smoke.Size` starts to show, and how
 /// much of `Size` it has from there on: 1 looks a lot like 5.
-const SMOKE_STUDS: (f32, f32) = (5.2, 1.04);
+const SMOKE_STUDS: (f32, f32) = (10.4, 2.08);
 
 /// How wide a sparkle is drawn. Nothing in `Sparkles` sizes its particles at
 /// all.
-const SPARKLE_STUDS: f32 = 0.75;
+const SPARKLE_STUDS: f32 = 1.5;
 
 /// Whether a class is one of the three this module reads. An exact match
 /// rather than a subclass test: all three are documented as `Instance`

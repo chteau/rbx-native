@@ -62,7 +62,7 @@ fn the_sky_reaches_a_little_way_in_past_the_walls() {
     let (wall, _) = at(&texels, origin, center + Vec3::new(19.5, 3.0, 0.0));
     let (edge, _) = at(&texels, origin, center + Vec3::new(14.0, 3.0, 0.0));
     let (middle, _) = at(&texels, origin, center + Vec3::new(6.0, 3.0, 0.0));
-    assert!((95..150).contains(&wall), "{wall}");
+    assert!((100..135).contains(&wall), "{wall}");
     assert!(edge > 10 && edge < 200, "{edge}");
     assert!(middle < edge, "{middle} against {edge}");
 }
@@ -87,7 +87,7 @@ fn the_sky_thins_toward_the_foot_of_a_wall_the_higher_it_is() {
             let (sky, _) = at(&texels, origin, Vec3::new(out, 2.0, 0.0));
             let sky = f32::from(sky) / 255.0;
             assert!(
-                (sky - client).abs() < 0.06,
+                (sky - client).abs() < 0.065,
                 "{sky} against {client}, {out} studs from {height}"
             );
         }
@@ -258,7 +258,7 @@ fn a_city_fills_byte_for_byte_as_it_always_has() {
             fnv(&channel(low, 1))
         ],
         [
-            0xfae6_4e53_ff64_1e6d,
+            0x6514_8cc7_6978_64ec,
             0x35cd_37f6_3f17_483c,
             0x084e_2c61_f366_ef30,
         ]

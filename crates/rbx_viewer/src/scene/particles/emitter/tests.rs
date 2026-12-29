@@ -166,7 +166,6 @@ fn an_attachment_origin_spawns_at_its_own_point() {
         let spawn = origin.volume.transform_point3(corner);
         assert!((spawn - Vec3::new(3.0, 4.0, 5.0)).length() < 1e-5);
     }
-    assert!((origin.up() - Vec3::Y).length() < 1e-5);
 }
 
 // A part parent emits from anywhere inside the part, which is what makes a

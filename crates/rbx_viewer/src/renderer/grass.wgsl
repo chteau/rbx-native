@@ -40,8 +40,8 @@ const GRASS_GLINT_POWER: f32 = 60.0;
 // much under a sun straight above, and more by this power of the sun's height
 // the lower it gets. At 9 degrees the client's blades are lit twice as bright
 // as a white wall facing the sun.
-const GRASS_SUN: f32 = 0.41;
-const GRASS_SUN_POWER: f32 = 0.8;
+const GRASS_SUN: f32 = 0.46;
+const GRASS_SUN_POWER: f32 = 0.65;
 // The lowest sun that was filmed, as its height: under it nothing is added.
 const GRASS_LOWEST_SUN: f32 = 0.15;
 // How much of that hangs on the way the blade faces.
@@ -52,6 +52,9 @@ const GRASS_SKY: f32 = 0.15;
 // The white a blade shows from straight above, in squared colour. None is
 // left along the ground.
 const GRASS_SHEEN: f32 = 0.035;
+// What the light in between the blades takes from the grass, in squared
+// colour: the real client's are that much greener than their own tint.
+const GRASS_GREEN: vec3<f32> = vec3<f32>(0.95, 1.05, 1.08);
 
 @vertex
 fn vs_main(vertex: BladeVertex, blade: BladeInstance) -> GrassOut {
@@ -110,7 +113,7 @@ fn fs_main(in: GrassOut) -> @location(0) vec4<f32> {
     surface.gloss = 0.0;
     let to_eye = normalize(lighting.camera.xyz - in.world_position);
     let above = GRASS_SHEEN * to_eye.y * to_eye.y;
-    surface.albedo = from_frame(sqrt(squared(surface.albedo) + vec3<f32>(above))) / FRAME_WHITE;
+    surface.albedo = from_frame(sqrt(squared(surface.albedo) * GRASS_GREEN + vec3<f32>(above))) / FRAME_WHITE;
     let mirror = saturate(dot(face, normalize(lamp + to_eye))) * step(0.0, dot(face, to_eye));
     // A low sun lights the blades without one.
     let glint = pow(mirror, GRASS_GLINT_POWER) * smoothstep(0.2, 0.6, lamp.y);

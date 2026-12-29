@@ -103,6 +103,9 @@ const ALLEY_FALL: f32 = 0.663;
 const ALLEY_LEAST: f32 = 0.052;
 /// How much of [`beside_walls`]'s own shade goes on top, as a power of it.
 const WALL_FALL: f32 = 0.289;
+/// What a part's own voxel keeps at least, for the ground beside one that
+/// only takes a bit of it.
+const WALL_LEAST: f32 = 0.3;
 
 /// One part's box, as far as blocking light goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -595,13 +598,16 @@ pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
     let mut sky = open_sideways(occupancy, &propagate(occupancy, Vec3::Y));
     let alleys = in_alleys(occupancy);
     let alleys = open_beside(occupancy, &alleys, &alleys);
-    for (value, (open, alley)) in sky
-        .iter_mut()
-        .zip(beside_walls(occupancy).iter().zip(&alleys))
-    {
-        *value = value.min(*alley);
-        if *open < 1.0 {
-            *value *= open.powf(WALL_FALL);
+    let walls = beside_walls(occupancy);
+    for (i, value) in sky.iter_mut().enumerate() {
+        *value = value.min(alleys[i]);
+        if walls[i] < 1.0 {
+            // A part's own voxel keeps more of that shade, the air beside it
+            // only what the alleys' leaves out.
+            *value *= match occupancy.masks[i] {
+                0 => walls[i].powf(WALL_FALL),
+                _ => walls[i].max(WALL_LEAST),
+            };
         }
     }
     let toward = if toward.y > 0.0 { toward } else { Vec3::Y };
