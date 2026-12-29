@@ -4,7 +4,8 @@
 
 use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_sim::{
-    conformance, Dropped, Guest, GuestId, GuestSetup, Limits, Parcel, Peer, Session, Shelf,
+    conformance, keep_for_clients, Guest, GuestDropped, GuestId, GuestSetup, Limits, Parcel, Peer,
+    Session, Shelf,
 };
 
 fn service(dom: &WeakDom, class: &str) -> Ref {
@@ -253,7 +254,7 @@ fn a_kick_reaches_the_transport_with_its_message() {
     let id = room.guests[0].0;
     room.run(60);
     let dropped = room.session.take_dropped();
-    let [(who, Dropped::Kicked(message))] = dropped.as_slice() else {
+    let [(who, GuestDropped::Kicked(message))] = dropped.as_slice() else {
         panic!("{dropped:?}");
     };
     assert_eq!(*who, id);
@@ -269,11 +270,14 @@ fn a_guest_that_sends_nonsense_goes_and_the_others_stay() {
     let (ana, ben) = (room.guests[0].0, room.guests[1].0);
     room.session.hear(ana, &[0, 200, 1, 2]);
     room.run(2);
-    assert_eq!(room.session.take_dropped(), [(ana, Dropped::BadMessage)]);
+    assert_eq!(
+        room.session.take_dropped(),
+        [(ana, GuestDropped::BadMessage)]
+    );
     for _ in 0..100_000 {
         room.session.hear(ben, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
-    assert_eq!(room.session.take_dropped(), [(ben, Dropped::TooMuch)]);
+    assert_eq!(room.session.take_dropped(), [(ben, GuestDropped::TooMuch)]);
     room.guests.clear();
     room.run(10);
     room.join("Cam", 103);
@@ -306,4 +310,43 @@ fn another_game_is_told_apart() {
     let (_, welcome) = room.session.admit("Ana", 101, None).unwrap();
     let other = Shelf::of(&place("", "print('two')"));
     assert!(Guest::enter(&welcome, other, GuestSetup::default()).is_err());
+}
+
+/// A players' copy, which has none of the server's things, plays with a
+/// server that has them all: what is made, changed and destroyed there
+/// follows, over a link that loses a third of its datagrams.
+#[test]
+fn what_the_server_changes_follows_to_a_copy_without_its_scripts() {
+    let server = "local part = Instance.new('Part') part.Name = 'Door' part.Anchored = true \
+        part:SetAttribute('Locked', true) part.Parent = workspace \
+        local old = Instance.new('Folder') old.Name = 'Old' old.Parent = workspace \
+        task.wait(2) part.Name = 'Gate' part.Transparency = 0.5 \
+        part:SetAttribute('Locked', false) part.CFrame = CFrame.new(3, 4, 5) old:Destroy()";
+    let whole = place(server, "print('mine')");
+    let mut copy = whole.clone();
+    keep_for_clients(&mut copy);
+    let mut room = Room::on(whole, 3);
+    room.place = copy;
+    room.join("Ana", 101);
+    room.run(240);
+    assert!(room.guest_lines(0).contains(&"mine".to_owned()));
+
+    let dom = room.guests[0].1.sim().dom();
+    let workspace = service(&dom, "Workspace");
+    let named = |name: &str| {
+        let mut children = dom.get(workspace).unwrap().children().iter();
+        children.find_map(|r| dom.get(*r).filter(|i| i.name() == name))
+    };
+    assert!(named("Old").is_none() && named("Door").is_none());
+    let gate = named("Gate").unwrap();
+    let has = |name: &str| gate.properties().get(name).cloned();
+    assert_eq!(has("Transparency"), Some(Variant::Float32(0.5)));
+    assert_eq!(
+        gate.attributes().get("Locked").cloned(),
+        Some(Variant::Bool(false))
+    );
+    let Some(Variant::CFrame(at)) = has("CFrame") else {
+        panic!("no CFrame");
+    };
+    assert_eq!((at.position.x, at.position.z), (3.0, 5.0));
 }

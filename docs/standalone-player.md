@@ -53,12 +53,15 @@ These still need a real free replacement: material textures (terrain too), chara
 
 Scripts, physics, the character, the camera, your own GUI, sounds you packed, keyboard and mouse. F11 is full screen. DataStores are saved on the player's computer.
 
+## Playing with others
+
+A game is for one player unless you say otherwise. `--play friends` lets a player open their game to friends, `--play server` is for servers you run yourself. Both are in [multiplayer.md](multiplayer.md)
+
 ## What doesn't yet
 
-- Multiplayer. It's one player, on their own.
 - Gamepads. The game understands them, but the window doesn't read them yet.
 - Roblox's own screens: chat, player list, health bar, backpack and the Escape menu. Close the window to leave.
-- Purchases (always answered "not bought") and teleports.
+- Purchases (always answered "not bought"), and teleports outside of `rbxserver`.
 - An icon on the file itself. `--icon` sets the window's icon, which macOS doesn't show.
 - Android and iOS. The part that runs and draws the game doesn't know about windows, so a phone app can use it, but nobody wrote that app yet.
 
