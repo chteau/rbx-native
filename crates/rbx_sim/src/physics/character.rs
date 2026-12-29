@@ -209,6 +209,12 @@ pub struct Floor {
     pub terrain_material: Option<u32>,
 }
 
+/// How much of a slope's rise between two looks at it the hip spring
+/// allows for, between the speeds HumanoidSlope records up 30 and 60
+/// degrees (7.84 and 13.01 stud/s: 7.55 and 13.3 here, 6.96 and 12.28
+/// without).
+const SLOPE_LEAD: Real = 0.8;
+
 /// Velocity gained per substep at most, from the floor's friction and the
 /// character's density: 3.0435 stud/s on plastic (0.3), 0.9125 on ice
 /// (0.02) (HumanoidWalk, HumanoidWalkScale `ice`), a line through both, for
@@ -543,7 +549,16 @@ impl World {
                             let down = Vector::new(n.x, 0.0, n.z).normalize_or_zero();
                             target = down * SLIDE_SPEED + carried;
                         }
-                        let below = floor.surface + drive.stand - root_now.translation.y;
+                        // Looked for once a frame, a slope goes on rising
+                        // under it in between.
+                        let on = match steep {
+                            true => 0.0,
+                            false => {
+                                let rise = -(n.x * v.x + n.z * v.z) / n.y;
+                                SLOPE_LEAD * rise * h * Real::from(substep)
+                            }
+                        };
+                        let below = floor.surface + on + drive.stand - root_now.translation.y;
                         // Going down, it keeps up with the slope (not
                         // measured: no golden walks down one).
                         let sinking = target.y.min(0.0);

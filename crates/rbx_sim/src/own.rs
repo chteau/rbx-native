@@ -174,7 +174,7 @@ pub enum Together {
 #[derive(Default)]
 pub(crate) struct Running {
     /// The state it last heard.
-    told: Value,
+    pub(crate) told: Value,
     /// Whether it draws the names over heads, and the ones it last heard.
     pub(crate) names: bool,
     pub(crate) told_names: Vec<CoreName>,

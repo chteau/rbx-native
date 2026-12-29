@@ -510,7 +510,7 @@ Every row that was off at the start of M10 was worked on, and seven cheap tests 
 | HumanoidJump | high_apex / high_vy1 | 15.278 / 74.27 | unchanged | 15.479 / 75.09 |
 | HumanoidSlope | s60_rise / s60m_v45 | 8.58 / creeps up | unchanged | 12.78 / slides back |
 
-New rows still off: HumanoidPlatform passenger_dy (-3.17 against -2.27, a character on an anchored lift moved by CFrame every frame) and ContactSink heavytop_1/2 (a dense block on a light one: the light one sinks 0.015 then 0.098 against 0.031 and 0.082).
+New rows still off: ContactSink heavytop_1/2 (a dense block on a light one: the light one sinks 0.015 then 0.098 against 0.031 and 0.082).
 
 Already covered and not added again: MoveTo's 8 second give-up (HumanoidMoveTo), AutoRotate off (HumanoidTurn `fixed_yaw`), and network ownership (Ownership). What ownership does to server readings of a client-owned part was not recorded.
 
