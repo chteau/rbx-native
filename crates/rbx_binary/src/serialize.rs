@@ -122,6 +122,12 @@ pub fn serialize_with_defaults(
     for class in &plan.classes {
         for name in property_names(dom, class) {
             let values = collect_values(dom, class, &name, ids, &default);
+            // Every instance this one pointed at is gone (a place whose only
+            // `CurrentCamera` was removed): nothing is left to say, not even
+            // which type it was.
+            if values.iter().all(Option::is_none) {
+                continue;
+            }
             let (type_id, payload) = prop::encode(&class.class_name, &name, &values, &table)?;
             out.extend(chunk::write_chunk(
                 b"PROP",

@@ -373,3 +373,24 @@ fn a_dom_with_removed_instances_is_written_without_gaps() {
     assert_eq!(read.get(target).unwrap().name(), "Target");
     assert!(!matches!(value("ToGone"), Some(Variant::Ref(r)) if read.get(r).is_some()));
 }
+
+/// Where nothing is left of what a property pointed at, the property goes too:
+/// it used to be the only one of its class, and the save must not fail on it.
+#[test]
+fn a_reference_only_to_something_removed_is_left_out() {
+    let mut dom = WeakDom::new();
+    let camera = dom.new_instance("Camera", "Camera", None);
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    dom.get_mut(workspace)
+        .unwrap()
+        .properties_mut()
+        .insert("CurrentCamera".into(), Variant::Ref(camera));
+    dom.remove(camera);
+
+    let read = deserialize(&serialize(&dom).unwrap()).unwrap();
+    let workspace = read.get(read.root_refs()[0]).unwrap();
+    assert!(!matches!(
+        workspace.properties().get("CurrentCamera"),
+        Some(Variant::Ref(_))
+    ));
+}
