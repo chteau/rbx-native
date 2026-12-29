@@ -14,14 +14,14 @@ fn frame(share: f32) -> Duration {
     budget().mul_f32(share)
 }
 
-/// Feeds frames of a fixed cost until `span` of them has been recorded, and
-/// reports every level the manager moved to along the way.
+/// Feeds frames of a fixed cost until they have been on a 60 Hz screen for
+/// `span`, and reports every level the manager moved to along the way.
 fn feed(manager: &mut FrameRateManager, span: Duration, share: f32) -> Vec<u8> {
     let mut trail = Vec::new();
     let mut spent = Duration::ZERO;
     while spent < span {
         manager.record(frame(share));
-        spent += frame(share);
+        spent += frame(share).max(budget());
         if let Some(level) = manager.changed() {
             trail.push(level);
         }
@@ -38,7 +38,7 @@ fn drive(manager: &mut FrameRateManager, span: Duration, cost: impl Fn(u8) -> f3
     while spent < span {
         let took = frame(cost(manager.level()));
         manager.record(took);
-        spent += took;
+        spent += took.max(budget());
         if let Some(level) = manager.changed() {
             trail.push(level);
         }
@@ -229,6 +229,24 @@ fn a_step_down_holds_a_climb_back_for_five_seconds() {
 
     let released = feed(&mut manager, Duration::from_millis(1_500), 0.1);
     assert!(!released.is_empty(), "the hysteresis never expired");
+}
+
+// Loading had it at the bottom, then the scene was light: what it takes to be
+// back is time on the screen, not the few milliseconds each frame worked.
+#[test]
+fn a_light_scene_is_back_up_in_seconds_however_little_its_frames_cost() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 12);
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        if level > 2 {
+            9.0
+        } else {
+            0.8
+        }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
+
+    feed(&mut manager, Duration::from_secs(15), 0.1);
+    assert!(manager.level() >= 6, "{}", manager.level());
 }
 
 // A single frame reported as taking longer than the whole window is a stall, not

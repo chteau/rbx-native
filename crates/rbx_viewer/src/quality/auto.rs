@@ -14,9 +14,8 @@
 //! rather than off a clock: a host only records frames it actually drew, so an
 //! idle view neither ages the dwell timers nor lets a level drift while nothing
 //! is being rendered. It also makes every rule here testable without sleeping.
-//! The side effect is that a view running well under budget ages its timers
-//! slower than the wall clock (the budget it does not spend is not counted),
-//! which slows climbing down rather than falling.
+//! A frame that took less than its budget counts for the whole of it: that is
+//! how long it was on the screen of a host drawing at the target.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -142,6 +141,8 @@ pub struct FrameRateManager {
     /// The frame times the average is taken over, oldest first.
     window: VecDeque<Duration>,
     windowed: Duration,
+    /// How long those frames had the screen, see [`FrameRateManager::turn`].
+    spanned: Duration,
     /// How many frames in a row have been far over budget, up to this one.
     slow: usize,
     /// Frames left to ignore before the next decision: the warm-up, then the
@@ -187,6 +188,7 @@ impl FrameRateManager {
             level: level.clamp(QualityLevel::MIN, QualityLevel::MAX),
             window: VecDeque::new(),
             windowed: Duration::ZERO,
+            spanned: Duration::ZERO,
             slow: 0,
             skip: WARMUP,
             over: Duration::ZERO,
@@ -208,8 +210,9 @@ impl FrameRateManager {
             true => self.slow.saturating_add(1),
             false => 0,
         };
-        self.hold = self.hold.saturating_sub(frame);
-        self.floor_left = self.floor_left.saturating_sub(frame);
+        let turn = self.turn(frame);
+        self.hold = self.hold.saturating_sub(turn);
+        self.floor_left = self.floor_left.saturating_sub(turn);
         if self.floor_left.is_zero() {
             self.floor = QualityLevel::MIN;
         }
@@ -222,7 +225,7 @@ impl FrameRateManager {
             self.over += frame;
             self.under = Duration::ZERO;
         } else if self.room_for(average, 1) {
-            self.under += frame;
+            self.under += turn;
             self.over = Duration::ZERO;
             self.descent = None;
         } else {
@@ -319,14 +322,25 @@ impl FrameRateManager {
         self.pending.take()
     }
 
+    /// How long a frame that cost `frame` was on the screen: one drawn sooner
+    /// still had its whole turn there. Counting its work alone, a machine
+    /// doing well took half a minute to get back a level lost in its first
+    /// seconds.
+    fn turn(&self, frame: Duration) -> Duration {
+        frame.max(self.budget)
+    }
+
     fn push(&mut self, frame: Duration) {
         self.window.push_back(frame);
         self.windowed += frame;
+        self.spanned += self.turn(frame);
         // One sample is always kept: an average of nothing has no meaning, and a
         // single frame longer than the whole window is exactly the stall the
         // level has to answer.
-        while self.windowed > WINDOW && self.window.len() > 1 {
-            self.windowed -= self.window.pop_front().unwrap_or_default();
+        while self.spanned > WINDOW && self.window.len() > 1 {
+            let oldest = self.window.pop_front().unwrap_or_default();
+            self.windowed -= oldest;
+            self.spanned -= self.turn(oldest);
         }
     }
 
@@ -349,6 +363,7 @@ impl FrameRateManager {
 
         self.window.clear();
         self.windowed = Duration::ZERO;
+        self.spanned = Duration::ZERO;
         self.over = Duration::ZERO;
         self.under = Duration::ZERO;
         self.skip = SETTLE;
