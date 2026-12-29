@@ -72,7 +72,7 @@ fn words(line: &Line, speed: f32) -> Option<Words> {
     Some(Words {
         text: text.join(" "),
         language,
-        female: id % 2 == 0,
+        female: id.is_multiple_of(2),
         speed,
     })
 }

@@ -186,6 +186,11 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
     for (reference, why) in engine_needs() {
         users.entry(reference).or_default().name(why);
     }
+    // All of them: a script may put a file's name together as it runs.
+    for name in claims.beside.keys() {
+        let file = users.entry(beside::reference(name)).or_default();
+        file.name("the files kept beside the place");
+    }
 
     let mut packed = Vec::new();
     let mut entries = Vec::new();

@@ -168,8 +168,10 @@ fn three(text: &str, least: [usize; 3]) -> Option<&str> {
 fn find(text: &str) -> Vec<(usize, &'static str, &str)> {
     let mut found: Vec<(usize, &'static str, &str)> = Vec::new();
     let mut add = |at: usize, kind, key| {
-        let taken = |(from, _, key): &(usize, _, &str)| (*from..from + key.len()).contains(&at);
-        if !found.iter().any(taken) {
+        // Also one with another inside: `Bearer` and the token after it.
+        let shares =
+            |(from, _, there): &(usize, _, &str)| *from < at + key.len() && at < from + there.len();
+        if !found.iter().any(shares) {
             found.push((at, kind, key));
         }
     };
