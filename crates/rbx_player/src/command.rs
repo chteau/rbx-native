@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::export::{self, Play, Request, Target};
 use crate::policy::Claims;
-use crate::together::Mode;
+use crate::together::{Login, Mode};
 use rbx_sim::own::Style;
 
 /// What `export` takes, for a usage text.
@@ -32,6 +32,11 @@ pub const OPTIONS: &str = "      --target <linux|windows|macos|android|ios>
                                        players' copies look for that one
       --relay <https://address>        a relay of yours, for players who can't
                                        be reached straight away
+      --login <google,apple,discord>   the logins players of a server's game are
+                                       offered; none if you don't say. For iOS,
+                                       Apple's always comes with the others
+      --not-a-key <mark>               something that looked like a key and isn't:
+                                       the mark is what the export said in [ ]
       --mine <id>=<file>               the file of asset <id>. Give it only for
                                        what you made or may give away: it goes
                                        in the game on your word
@@ -88,6 +93,8 @@ struct Options {
     universe: Option<u64>,
     /// Only what `--mine` names: nothing is looked up.
     offline: bool,
+    logins: Vec<Login>,
+    not_keys: Vec<String>,
 }
 
 impl Options {
@@ -115,6 +122,14 @@ impl Options {
                     options.seats = Some(seats.map_err(|_| "--seats takes a number")?);
                 }
                 "--server" => options.servers.push(value()?),
+                "--login" => {
+                    for name in value()?.split(',') {
+                        let login = Login::parse(name.trim());
+                        let login = login.ok_or(format!("no such login: {name}"))?;
+                        options.logins.push(login);
+                    }
+                }
+                "--not-a-key" => options.not_keys.push(value()?),
                 "--relay" => options.relays.push(value()?),
                 "--server-program" => options.server_program = Some(value()?.into()),
                 "--server-key" => options.server_key = Some(value()?.into()),
@@ -190,6 +205,10 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         std::fs::write(path, format!("{:#}\n", checked.to_json()))
             .map_err(|err| format!("{}: {err}", path.display()))?;
     }
+    let leaks = export::leaks(&place, &options.not_keys).map_err(|err| err.to_string())?;
+    if options.check && !leaks.is_empty() {
+        return Err(format!("\n{}", export::ExportError::Keys(leaks)));
+    }
     let gaps = checked.gaps().count();
     if options.strict && gaps > 0 {
         return Err(format!(
@@ -224,8 +243,12 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         relays: &options.relays,
         program: options.server_program.as_deref(),
         key: &server_key,
+        logins: &options.logins,
     };
     let target = options.target.unwrap_or_else(Target::here);
+    if play.logins_on(target).len() > options.logins.len() {
+        println!("On iOS, \"Sign in with Apple\" is offered too: Apple asks for it beside others.");
+    }
     let player = options.player.or(host.player);
     let (app, _) = export::export(&Request {
         place: &place,
@@ -245,6 +268,7 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         replace: options.replace,
         claims: &claims,
         play: Some(&play),
+        not_keys: &options.not_keys,
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
@@ -254,6 +278,11 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
     if options.play == Mode::Server {
         println!("The server's files are in a folder beside it. Run rbxserver there.");
         println!("Its key is {}. Keep that file.", server_key.display());
+    }
+    if !options.logins.is_empty() {
+        println!(
+            "The logins work once they are in the server's server.toml: docs/accounts-and-ai.md"
+        );
     }
     if target == Target::Ios {
         println!("It isn't signed. A phone takes it once you sign it with your Apple account.");
@@ -279,6 +308,12 @@ mod tests {
     }
 
     #[test]
+    fn logins_come_in_one_go_or_one_by_one() {
+        let options = parse(&["p.rbxl", "--login", "google, apple", "--login", "Discord"]);
+        assert_eq!(options.unwrap().logins, Login::ALL);
+    }
+
+    #[test]
     fn mistakes_are_named() {
         assert!(parse(&[]).is_err());
         assert!(parse(&["p.rbxl", "--out"]).is_err());
@@ -287,5 +322,6 @@ mod tests {
         assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
         assert!(parse(&["p.rbxl", "--play", "chess"]).is_err());
         assert!(parse(&["p.rbxl", "--seats", "many"]).is_err());
+        assert!(parse(&["p.rbxl", "--login", "google,friendster"]).is_err());
     }
 }

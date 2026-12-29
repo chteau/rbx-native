@@ -7,9 +7,9 @@ use rbx_assets::AssetRef;
 use rbx_multiplayer::{Identity, Ticket};
 use sha2::{Digest, Sha256};
 
-use super::{save, save_program, ExportError, SIDECAR};
+use super::{save, save_program, ExportError, Target, SIDECAR};
 use crate::bundle::{self, Bundle, BundleError, Meta};
-use crate::together::{Mode, Server, Together, MOST_SEATS};
+use crate::together::{Login, Mode, Server, Together, MOST_SEATS};
 
 /// The server's own key, in its folder. Its players' copies know it by the
 /// other half: a server without it isn't the one they look for.
@@ -31,6 +31,9 @@ pub struct Play<'a> {
     pub program: Option<&'a Path>,
     /// Where the server's key is kept between exports, made if needed.
     pub key: &'a Path,
+    /// For [`Mode::Server`], the logins players are offered. The server's
+    /// own settings have to have them too.
+    pub logins: &'a [Login],
 }
 
 /// The game files of one export.
@@ -65,13 +68,33 @@ pub(super) fn bundles(
 }
 
 impl Play<'_> {
-    pub(super) fn together(&self, id: &str, place: &[u8]) -> Result<Together, ExportError> {
+    /// The logins of a copy for `target`. Where Apple decides what is let
+    /// in, theirs has to be beside any other (App Review Guidelines, 4.8).
+    pub fn logins_on(&self, target: Target) -> Vec<Login> {
+        if self.mode != Mode::Server || self.logins.is_empty() {
+            return Vec::new();
+        }
+        let offered = |login: &Login| {
+            self.logins.contains(login) || (target == Target::Ios && *login == Login::Apple)
+        };
+        Login::ALL.into_iter().filter(offered).collect()
+    }
+
+    pub(super) fn together(
+        &self,
+        id: &str,
+        place: &[u8],
+        target: Target,
+    ) -> Result<Together, ExportError> {
         if self.mode == Mode::Solo {
             return Ok(Together::default());
         }
         let wrong = |why: String| Err(ExportError::Play(why));
         if !(1..=MOST_SEATS).contains(&self.seats) {
             return wrong(format!("it takes 1 to {MOST_SEATS} players"));
+        }
+        if self.mode != Mode::Server && !self.logins.is_empty() {
+            return wrong("players only log in to games on your server".to_owned());
         }
         if let Some(url) = self.relays.iter().find(|url| !url.starts_with("https://")) {
             return wrong(format!("{url} isn't a relay's https:// address"));
@@ -90,6 +113,7 @@ impl Play<'_> {
             build: Sha256::digest(place).into(),
             servers,
             relays: self.relays.to_vec(),
+            logins: self.logins_on(target),
         })
     }
 

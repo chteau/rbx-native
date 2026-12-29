@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use rbx_cloud::Client;
 use rbx_player::bundle::clean_title;
-use rbx_player::export::{self, ExportError, Play, Request, Target};
+use rbx_player::export::{self, ExportError, Leak, Play, Request, Target};
 use rbx_player::policy::Claims;
 use rbx_player::report::Report;
-use rbx_player::together::Mode;
+use rbx_player::together::{Login, Mode};
 use rbx_sim::own::Style;
 
 use super::{gather, players, Failed, Signed, Step};
@@ -22,6 +22,8 @@ pub(crate) struct Job {
     pub(crate) universe: u64,
     /// What earlier runs downloaded, so it isn't downloaded again.
     pub(crate) claims: Claims,
+    /// The marks of what looks like a key and isn't one.
+    pub(crate) not_keys: Vec<String>,
     /// The app to make; `None` only looks at the assets.
     pub(crate) app: Option<App>,
 }
@@ -43,6 +45,8 @@ pub(crate) struct Players {
     pub(crate) seats: u16,
     /// The servers in the players' menu, for [`Mode::Server`].
     pub(crate) servers: Vec<String>,
+    /// The logins they offer their players.
+    pub(crate) logins: Vec<Login>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,11 +64,15 @@ pub(crate) struct Found {
     pub(crate) failed: Vec<Failed>,
     /// Whether Roblox could be asked who made what.
     pub(crate) asked: bool,
+    /// Keys left in the place: no app is made while there are any.
+    pub(crate) leaks: Vec<Leak>,
 }
 
 pub(crate) enum Problem {
     /// An earlier export is where this one goes.
     Exists(PathBuf),
+    /// There are keys in the place: [`Found::leaks`].
+    Keys,
     Other(String),
 }
 
@@ -87,6 +95,7 @@ pub(crate) fn run(job: Job, mut said: impl FnMut(Doing)) -> Outcome {
         beside,
         universe,
         mut claims,
+        not_keys,
         app,
     } = job;
     claims.beside(&beside);
@@ -100,8 +109,11 @@ pub(crate) fn run(job: Job, mut said: impl FnMut(Doing)) -> Outcome {
             }
         }
     };
+    // A place that can't be read was already refused above.
+    let leaks = export::leaks(&place, &not_keys).unwrap_or_default();
     let made = match app {
-        Some(app) => make(&place, &claims, &app, &mut said).map(Some),
+        Some(_) if !leaks.is_empty() => Err(Problem::Keys),
+        Some(app) => make(&place, &claims, &not_keys, &app, &mut said).map(Some),
         None => Ok(None),
     };
     let report = export::check(&place, &claims).unwrap_or_default();
@@ -111,6 +123,7 @@ pub(crate) fn run(job: Job, mut said: impl FnMut(Doing)) -> Outcome {
             report,
             failed,
             asked,
+            leaks,
         }),
         app: made,
     }
@@ -138,6 +151,7 @@ fn look(
 fn make(
     place: &[u8],
     claims: &Claims,
+    not_keys: &[String],
     app: &App,
     said: &mut impl FnMut(Doing),
 ) -> Result<PathBuf, Problem> {
@@ -165,6 +179,10 @@ fn make(
         relays: &[],
         program: server.as_deref(),
         key: &server_key,
+        logins: match app.play.mode {
+            Mode::Server => &app.play.logins,
+            Mode::Solo | Mode::Friends => &[],
+        },
     };
     said(Doing::Writing);
     let made = export::export(&Request {
@@ -180,10 +198,12 @@ fn make(
         replace: app.replace,
         claims,
         play: Some(&play),
+        not_keys,
     });
     match made {
         Ok((path, _)) => Ok(path),
         Err(ExportError::Exists(path)) => Err(Problem::Exists(path)),
+        Err(ExportError::Keys(_)) => Err(Problem::Keys),
         Err(err) => Err(Problem::Other(err.to_string())),
     }
 }

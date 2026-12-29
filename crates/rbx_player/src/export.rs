@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 
 pub mod apk;
 mod apple;
+mod keys;
 mod play;
 mod zip;
 
+pub use keys::Leak;
 pub use play::{server_bundle, Play, SERVER_KEY};
 
 use crate::bundle::{self, BundleError, Meta};
@@ -108,6 +110,13 @@ pub enum ExportError {
     Exists(PathBuf),
     #[error("the game can't be played together: {0}")]
     Play(String),
+    #[error(
+        "there are keys in the place, and whoever has the game can read them:\n  {}\nTake them \
+         out: on a server of yours they belong in its server.toml. For one that is no key, say \
+         --not-a-key and what is in its [ ]",
+        said(.0)
+    )]
+    Keys(Vec<Leak>),
     #[error(transparent)]
     Bundle(#[from] BundleError),
     #[error("could not write {}: {source}", .path.display())]
@@ -148,6 +157,13 @@ pub struct Request<'a> {
     pub claims: &'a Claims,
     /// `None` for a game for one player.
     pub play: Option<&'a Play<'a>>,
+    /// The marks of what looks like a key and isn't one: [`Leak::mark`].
+    pub not_keys: &'a [String],
+}
+
+fn said(leaks: &[Leak]) -> String {
+    let lines: Vec<String> = leaks.iter().map(Leak::to_string).collect();
+    lines.join("\n  ")
 }
 
 /// Sorts the place's assets without writing anything: what an export would
@@ -161,6 +177,13 @@ fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> 
     Ok(policy::sort(&dom, claims))
 }
 
+/// The keys and passwords somebody left in the place, but for the ones
+/// `not_keys` has the marks of. With any, [`export`] refuses.
+pub fn leaks(place: &[u8], not_keys: &[String]) -> Result<Vec<Leak>, ExportError> {
+    let dom = rbx_sim::load::parse_place(place).map_err(ExportError::Place)?;
+    Ok(keys::scan(&dom, not_keys))
+}
+
 /// Writes the app and says where it is; a game played on servers gets its
 /// server's folder beside it (`<name> server`). What was left out of it is in
 /// the report. Nothing already in the folder is overwritten, except an
@@ -168,6 +191,10 @@ fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> 
 /// settings always stay.
 pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let sorted = sorted(request.place, request.claims)?;
+    let leaks = leaks(request.place, request.not_keys)?;
+    if !leaks.is_empty() {
+        return Err(ExportError::Keys(leaks));
+    }
     if !request.icon.is_empty() {
         read_icon(request.icon).map_err(ExportError::Icon)?;
     }
@@ -180,7 +207,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         None => app_id(&title),
     };
     let together = match request.play {
-        Some(play) => play.together(&id, request.place)?,
+        Some(play) => play.together(&id, request.place, request.target)?,
         None => Default::default(),
     };
     let network = together.mode != Mode::Solo;

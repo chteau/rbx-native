@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rbx_player::export::Target;
-use rbx_player::together::Mode;
+use rbx_player::together::{Login, Mode};
 use rbx_sim::own::Style;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,8 @@ pub(crate) struct Kept {
     pub(crate) play: String,
     pub(crate) target: String,
     pub(crate) style: String,
+    pub(crate) logins: Vec<String>,
+    pub(crate) not_keys: Vec<String>,
 }
 
 impl Kept {
@@ -36,6 +38,11 @@ impl Kept {
 
     pub(crate) fn play(&self) -> Mode {
         Mode::parse(&self.play).unwrap_or_default()
+    }
+
+    pub(crate) fn logins(&self) -> Vec<Login> {
+        let names = self.logins.iter();
+        names.filter_map(|name| Login::parse(name)).collect()
     }
 
     pub(crate) fn with(mut self, target: Target, style: Style, play: Mode) -> Kept {
@@ -92,6 +99,7 @@ mod tests {
         let app = |title: &str, target, style| {
             let kept = Kept {
                 title: title.into(),
+                logins: vec!["Google".into(), "Friendster".into()],
                 ..Kept::default()
             };
             kept.with(target, style, Mode::Friends)
@@ -106,6 +114,7 @@ mod tests {
         assert_eq!(read.target(), Target::Android);
         assert_eq!(read.style(), Style::Classic);
         assert_eq!(read.play(), Mode::Friends);
+        assert_eq!(read.logins(), [Login::Google]);
         assert_eq!(all.remove("two.rbxl"), Some(two));
     }
 
