@@ -111,7 +111,7 @@ fn every_value() -> Vec<Variant> {
         Variant::Content(Content::Uri("rbxassetid://1".into())),
         Variant::Unknown {
             type_id: 99,
-            raw: vec![1, 2, 3],
+            raw: vec![1, 2, 3].into(),
         },
     ]
 }

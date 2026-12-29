@@ -27,7 +27,7 @@ pub(crate) fn shared_string(text: &str, ctx: &Ctx<'_>) -> Variant {
         // `Unknown` instead, keeping the raw key visible rather than dropping it.
         None => Variant::Unknown {
             type_id: UNKNOWN_TAG_TYPE_ID,
-            raw: text.as_bytes().to_vec(),
+            raw: text.as_bytes().to_vec().into(),
         },
     }
 }
@@ -81,7 +81,7 @@ mod tests {
     fn shared_string_resolves_against_the_table() {
         let referents = HashMap::new();
         let mut shared = HashMap::new();
-        shared.insert("md5key".to_owned(), b"tagged".to_vec());
+        shared.insert("md5key".to_owned(), b"tagged".to_vec().into());
         let ctx = Ctx {
             referents: &referents,
             shared: &shared,
@@ -90,7 +90,7 @@ mod tests {
             shared_string("md5key", &ctx),
             Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: b"tagged".to_vec()
+                raw: b"tagged".to_vec().into()
             }
         );
     }

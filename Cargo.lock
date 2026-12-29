@@ -7353,6 +7353,7 @@ dependencies = [
  "rbx_assets",
  "rbx_binary",
  "rbx_cloud",
+ "rbx_csg",
  "rbx_dom",
  "rbx_lua",
  "rbx_materials",

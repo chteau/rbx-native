@@ -120,6 +120,16 @@ fn shared_bytes<'a>(instance: &'a Instance, name: &str) -> Option<&'a [u8]> {
     }
 }
 
+/// What a saved operation's collision data says a property it left unset is:
+/// Studio never saves `CollisionFidelity`, and Roblox reads it from there.
+pub fn saved_property(instance: &Instance, name: &str) -> Option<Variant> {
+    if name != "CollisionFidelity" || instance.properties().contains_key(name) {
+        return None;
+    }
+    let fidelity = csgphs::fidelity(shared_bytes(instance, "PhysicalConfigData")?)?;
+    Some(Variant::Enum(fidelity.value()))
+}
+
 fn solid_mesh(instance: &Instance) -> Option<solidmesh::Decoded> {
     solidmesh::decode(shared_bytes(instance, "SolidMeshHolder")?)
 }
@@ -297,7 +307,7 @@ fn triangle_count(solid: &Solid) -> i32 {
 fn shared(raw: Vec<u8>) -> Variant {
     Variant::Unknown {
         type_id: SHARED_STRING,
-        raw,
+        raw: raw.into(),
     }
 }
 

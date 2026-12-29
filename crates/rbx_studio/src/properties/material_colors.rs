@@ -46,7 +46,7 @@ pub(super) fn default_blob() -> Variant {
 fn blob(colors: &MaterialColors) -> Variant {
     Variant::Unknown {
         type_id: STRING_TYPE_ID,
-        raw: colors.encode(),
+        raw: colors.encode().into(),
     }
 }
 

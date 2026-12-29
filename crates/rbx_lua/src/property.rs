@@ -53,10 +53,11 @@ pub(crate) fn get(lua: &Lua, ctx: &Ctx, referent: Ref, name: &str) -> Result<Opt
         // An unset asset id (`Instance.new("Decal").Texture`) has no
         // recorded default of its own: Roblox reads its `Content` twin's
         // default, or "".
-        let stored = ctx
-            .database()
-            .stored_or_default(instance, name)
-            .map(|(_, value)| value.clone())
+        let stored = crate::csg::saved_property(instance, name)
+            .or_else(|| {
+                let stored = ctx.database().stored_or_default(instance, name);
+                stored.map(|(_, value)| value.clone())
+            })
             .or_else(|| ctx.database().content_id_default(instance.class(), name))
             .or_else(|| engine_default(ctx, instance.class(), &descriptor.name));
         (descriptor.value_type.clone(), stored)

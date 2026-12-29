@@ -203,7 +203,10 @@ impl LiveTree {
                 let _ = self.dom.set_property(
                     referent,
                     "AttributesSerialize",
-                    Variant::Unknown { type_id: 0x01, raw },
+                    Variant::Unknown {
+                        type_id: 0x01,
+                        raw: raw.into(),
+                    },
                 );
             }
         }

@@ -114,7 +114,7 @@ fn a_box_head_saved_by_studio_reads_as_box() {
     // The binary reader keeps this BinaryString as raw bytes.
     let marker = Variant::Unknown {
         type_id: 28,
-        raw: b"CSGPHS\0\0\0\0BLOCK".to_vec(),
+        raw: b"CSGPHS\0\0\0\0BLOCK".to_vec().into(),
     };
     dom.set_property(head, "PhysicalConfigData", marker)
         .unwrap();

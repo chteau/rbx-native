@@ -202,7 +202,10 @@ fn write_curve(dom: &mut WeakDom, parent: Ref, name: &str, curve: &FloatCurve) {
         dom,
         c,
         "ValuesAndTimes",
-        Variant::Unknown { type_id: 0x01, raw },
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
     );
 }
 
@@ -229,7 +232,7 @@ fn write_markers(dom: &mut WeakDom, parent: Ref, name: &str, items: &[(f32, &str
         "ValuesAndTimes",
         Variant::Unknown {
             type_id: 0x01,
-            raw: values::write_markers(&raw),
+            raw: values::write_markers(&raw).into(),
         },
     );
 }

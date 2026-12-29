@@ -469,7 +469,7 @@ fn write_with_enums(
         ATTRIBUTES_PROPERTY,
         Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw,
+            raw: raw.into(),
         },
     )
     .map(|_| ())

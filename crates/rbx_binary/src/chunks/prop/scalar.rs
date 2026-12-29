@@ -33,7 +33,7 @@ fn string_value(bytes: &[u8], type_id: u8) -> Variant {
         Ok(text) => Variant::String(text.to_owned()),
         Err(_) => Variant::Unknown {
             type_id,
-            raw: bytes.to_vec(),
+            raw: bytes.to_vec().into(),
         },
     }
 }
@@ -208,7 +208,7 @@ pub(super) fn physical_properties(
 pub(super) fn shared_strings(
     reader: &mut Reader<'_>,
     count: usize,
-    shared: &[Vec<u8>],
+    shared: &[rbx_dom::Blob],
 ) -> Result<PropValues, BinaryError> {
     Ok(wrap(
         reader
@@ -254,7 +254,7 @@ mod tests {
             values[0],
             Some(Variant::Unknown {
                 type_id: STRING_TYPE_ID,
-                raw: vec![0xFF, 0xFE]
+                raw: vec![0xFF, 0xFE].into()
             })
         );
     }
@@ -268,14 +268,14 @@ mod tests {
 
     #[test]
     fn shared_string_resolves_against_the_table() {
-        let table = vec![b"tagged".to_vec()];
+        let table = vec![b"tagged".to_vec().into()];
         let values = shared_strings(&mut Reader::new(&[0, 0, 0, 0]), 1, &table).unwrap();
 
         assert_eq!(
             values[0],
             Some(Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: b"tagged".to_vec(),
+                raw: b"tagged".to_vec().into(),
             })
         );
     }
