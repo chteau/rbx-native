@@ -470,7 +470,7 @@ fn neutral_for(sample: &Variant) -> Option<Variant> {
         Variant::Unknown { type_id, .. } if matches!(*type_id, 0x01 | 0x1C) => {
             Some(Variant::Unknown {
                 type_id: *type_id,
-                raw: Vec::new(),
+                raw: Default::default(),
             })
         }
         Variant::Vector3(_) => Some(Variant::Vector3(Vector3Data {
@@ -686,7 +686,7 @@ mod tests {
         // the same column goes out as an empty SharedString beside it.
         let geometry = Variant::Unknown {
             type_id: SHARED_STRING_TYPE_ID,
-            raw: vec![0xC5, 0x00, 0xFF, 0x10],
+            raw: vec![0xC5, 0x00, 0xFF, 0x10].into(),
         };
         let mut dom = WeakDom::new();
         let new = dom.new_instance("UnionOperation", "New", None);
@@ -704,7 +704,7 @@ mod tests {
             holder(old),
             Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: Vec::new()
+                raw: Default::default()
             }
         );
     }
@@ -767,8 +767,15 @@ mod tests {
         let mut dom = WeakDom::new();
         let part = dom.new_instance("Part", "Odd", None);
         let raw = b"mystery".to_vec();
-        dom.set_property(part, "Future", Variant::Unknown { type_id: 0xFF, raw })
-            .unwrap();
+        dom.set_property(
+            part,
+            "Future",
+            Variant::Unknown {
+                type_id: 0xFF,
+                raw: raw.into(),
+            },
+        )
+        .unwrap();
         dom.set_property(part, "Anchored", Variant::Bool(true))
             .unwrap();
 

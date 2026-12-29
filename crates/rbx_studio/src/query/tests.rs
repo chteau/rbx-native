@@ -52,7 +52,7 @@ fn place() -> WeakDom {
         "AttributesSerialize",
         Variant::Unknown {
             type_id: 0,
-            raw: blob,
+            raw: blob.into(),
         },
     );
     let script = dom.new_instance("Script", "Runner", Some(map));

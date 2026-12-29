@@ -46,7 +46,7 @@ pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
 
 pub(crate) struct Ctx<'a> {
     pub(crate) referents: &'a HashMap<String, Ref>,
-    pub(crate) shared: &'a HashMap<String, Vec<u8>>,
+    pub(crate) shared: &'a HashMap<String, rbx_dom::Blob>,
 }
 
 /// Decodes one `Properties` child element into a `Variant`.
@@ -105,7 +105,7 @@ pub(crate) fn decode(node: &Node, ctx: &Ctx<'_>) -> Option<Variant> {
         // inner text so nothing about the property is silently lost.
         _ => Variant::Unknown {
             type_id: UNKNOWN_TAG_TYPE_ID,
-            raw: node.text.as_bytes().to_vec(),
+            raw: node.text.as_bytes().to_vec().into(),
         },
     })
 }

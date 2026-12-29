@@ -13,8 +13,15 @@ fn put(dom: &mut WeakDom, of: Ref, map: &[(&str, Variant)]) {
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
         .collect();
     let raw = attributes::encode(&map, |_| None).unwrap();
-    dom.set_property(of, ATTRIBUTES, Variant::Unknown { type_id: 0x01, raw })
-        .unwrap();
+    dom.set_property(
+        of,
+        ATTRIBUTES,
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
+    )
+    .unwrap();
 }
 
 fn node(dom: &mut WeakDom, def: Ref, name: &str, id: &str, kind: NodeKind) -> Ref {

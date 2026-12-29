@@ -17,7 +17,10 @@ const SOLID_MESH: &[u8] =
     include_bytes!("../../../../../../../assets/tests/csg/BallMinusCylinder.solidmesh");
 
 fn shared(raw: Vec<u8>) -> Variant {
-    Variant::Unknown { type_id: 0x1c, raw }
+    Variant::Unknown {
+        type_id: 0x1c,
+        raw: raw.into(),
+    }
 }
 
 fn notched() -> Vec<Leaf> {

@@ -44,9 +44,13 @@ fn notched() -> Vec<Leaf> {
 fn inline_union(tree: Vec<u8>, type_id: u8) -> (WeakDom, Ref) {
     let referent = Ref::new(1);
     let mut instance = operation(referent, "UnionOperation", None);
-    instance
-        .properties_mut()
-        .insert("ChildData2".into(), Variant::Unknown { type_id, raw: tree });
+    instance.properties_mut().insert(
+        "ChildData2".into(),
+        Variant::Unknown {
+            type_id,
+            raw: tree.into(),
+        },
+    );
     (dom_with(instance), referent)
 }
 
@@ -67,7 +71,13 @@ fn nested_operation(
     properties.insert("size".into(), vector(size));
     properties.insert("InitialSize".into(), vector(initial));
     if let Some(raw) = child_data {
-        properties.insert("ChildData".into(), Variant::Unknown { type_id: 0x01, raw });
+        properties.insert(
+            "ChildData".into(),
+            Variant::Unknown {
+                type_id: 0x01,
+                raw: raw.into(),
+            },
+        );
     }
     if let Some(id) = asset_id {
         properties.insert("AssetId".into(), Variant::String(id.into()));
@@ -239,7 +249,7 @@ fn a_union_with_no_geometry_anywhere_is_empty() {
         "MeshData2".into(),
         Variant::Unknown {
             type_id: SHARED_STRING,
-            raw: vec![1, 2, 3],
+            raw: vec![1, 2, 3].into(),
         },
     );
     assert!(!is_empty(&dom_with(baked), &database, Ref::new(1)));

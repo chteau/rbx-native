@@ -34,7 +34,7 @@ fn mesh_data(tag: &[u8]) -> Variant {
     raw.extend_from_slice(tag);
     Variant::Unknown {
         type_id: MESH_DATA_TYPE_ID,
-        raw,
+        raw: raw.into(),
     }
 }
 
@@ -146,7 +146,7 @@ fn a_shared_string_property_mixed_with_plain_empty_strings_round_trips() {
         // SharedString again rather than a String.
         Some(&Variant::Unknown {
             type_id: MESH_DATA_TYPE_ID,
-            raw: Vec::new()
+            raw: Default::default()
         })
     );
 }
@@ -163,7 +163,7 @@ fn an_all_empty_shared_string_group_keeps_its_wire_type() {
         "ModelMeshData",
         Variant::Unknown {
             type_id: MESH_DATA_TYPE_ID,
-            raw: Vec::new(),
+            raw: Default::default(),
         },
     )
     .unwrap();
@@ -175,7 +175,7 @@ fn an_all_empty_shared_string_group_keeps_its_wire_type() {
         after.get(model).unwrap().properties().get("ModelMeshData"),
         Some(&Variant::Unknown {
             type_id: MESH_DATA_TYPE_ID,
-            raw: Vec::new()
+            raw: Default::default()
         })
     );
 }
@@ -189,7 +189,7 @@ fn a_shared_string_some_instances_lack_is_filled_empty() {
     let tagged = dom.new_instance("Part", "Tagged", None);
     let tags = Variant::Unknown {
         type_id: MESH_DATA_TYPE_ID,
-        raw: b"Lava".to_vec(),
+        raw: b"Lava".to_vec().into(),
     };
     dom.set_property(tagged, "Tags", tags.clone()).unwrap();
     let added = dom.new_instance("Part", "Added", None);
@@ -201,7 +201,7 @@ fn a_shared_string_some_instances_lack_is_filled_empty() {
         get(added),
         Some(Variant::Unknown {
             type_id: MESH_DATA_TYPE_ID,
-            raw: Vec::new()
+            raw: Default::default()
         })
     );
 }

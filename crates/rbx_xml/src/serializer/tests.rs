@@ -296,7 +296,7 @@ fn shared_strings_round_trip_through_one_deduplicated_table() {
     let mut dom = WeakDom::new();
     let mesh = Variant::Unknown {
         type_id: 0x1C,
-        raw: vec![0xFF, 1, 2],
+        raw: vec![0xFF, 1, 2].into(),
     };
     let a = dom.new_instance("Model", "A", None);
     let b = dom.new_instance("Model", "B", None);
@@ -317,7 +317,7 @@ fn shared_strings_round_trip_through_one_deduplicated_table() {
 fn non_utf8_unknown_blob_round_trips_through_binary_string() {
     let mut dom = WeakDom::new();
     dom.insert(Instance::new(Ref::new(1), "Terrain", "Terrain"));
-    let raw = vec![0xFF, 0xFE, 0x00, 0x80];
+    let raw = rbx_dom::Blob::from(vec![0xFF, 0xFE, 0x00, 0x80]);
     dom.set_property(
         Ref::new(1),
         "SmoothGrid",

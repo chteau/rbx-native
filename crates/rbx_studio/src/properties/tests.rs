@@ -232,7 +232,7 @@ fn long_and_binary_values_show_their_size_only() {
             "Mystery",
             Variant::Unknown {
                 type_id: 0x7f,
-                raw: vec![0; 12],
+                raw: vec![0; 12].into(),
             }
         ),
         "<12 bytes>"

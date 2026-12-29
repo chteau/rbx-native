@@ -142,11 +142,11 @@ mod tests {
             Some(Variant::String(String::new())),
             Some(Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: b"mesh-bytes".to_vec(),
+                raw: b"mesh-bytes".to_vec().into(),
             }),
             Some(Variant::Unknown {
                 type_id: SHARED_STRING_TYPE_ID,
-                raw: b"mesh-bytes".to_vec(),
+                raw: b"mesh-bytes".to_vec().into(),
             }),
         ];
         collect_group(&mut table, &values);

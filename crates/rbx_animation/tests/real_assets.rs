@@ -62,7 +62,7 @@ fn every_values_and_times_writes_back_byte_for_byte() {
             stack.extend(instance.children());
             let bytes = match instance.properties().get("ValuesAndTimes") {
                 Some(Variant::String(s)) => s.as_bytes().to_vec(),
-                Some(Variant::Unknown { raw, .. }) => raw.clone(),
+                Some(Variant::Unknown { raw, .. }) => raw.to_vec(),
                 _ => continue,
             };
             let back = match instance.class() {

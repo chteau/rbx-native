@@ -55,7 +55,7 @@ fn child(dom: &WeakDom, of: Ref, name: &str) -> Ref {
 
 fn raw(dom: &WeakDom, of: Ref, property: &str) -> Vec<u8> {
     match dom.get(of).unwrap().properties().get(property) {
-        Some(Variant::Unknown { raw, .. }) => raw.clone(),
+        Some(Variant::Unknown { raw, .. }) => raw.to_vec(),
         Some(Variant::String(s)) => s.as_bytes().to_vec(),
         other => panic!("{property}: {other:?}"),
     }

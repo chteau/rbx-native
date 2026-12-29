@@ -201,11 +201,11 @@ mod tests {
         let values = vec![
             Some(Variant::Unknown {
                 type_id: 0x1D,
-                raw: vec![1, 2, 3, 4],
+                raw: vec![1, 2, 3, 4].into(),
             }),
             Some(Variant::Unknown {
                 type_id: 0x1D,
-                raw: vec![5, 6, 7, 8],
+                raw: vec![5, 6, 7, 8].into(),
             }),
         ];
         let payload = unknown_blob("Test", "Prop", 0x1D, &values).unwrap();
@@ -217,11 +217,11 @@ mod tests {
         let values = vec![
             Some(Variant::Unknown {
                 type_id: 0x1D,
-                raw: vec![1, 2],
+                raw: vec![1, 2].into(),
             }),
             Some(Variant::Unknown {
                 type_id: 0x1D,
-                raw: vec![3, 4, 5],
+                raw: vec![3, 4, 5].into(),
             }),
         ];
         let err = unknown_blob("Test", "Prop", 0x1D, &values).unwrap_err();
