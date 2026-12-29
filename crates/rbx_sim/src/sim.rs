@@ -2542,9 +2542,14 @@ impl Simulation {
     /// writes and queries know the server's groups.
     pub fn sync_collision_groups(&mut self, server: &Simulation) {
         let theirs = server.vm.collision_groups();
+        self.set_collision_groups(&theirs.borrow());
+    }
+
+    /// The server's collision groups, here too.
+    pub(crate) fn set_collision_groups(&mut self, groups: &rbx_lua::server::CollisionGroups) {
         let mine = self.vm.collision_groups();
-        if *mine.borrow() != *theirs.borrow() {
-            *mine.borrow_mut() = theirs.borrow().clone();
+        if *mine.borrow() != *groups {
+            *mine.borrow_mut() = groups.clone();
             self.dirty = true;
         }
     }

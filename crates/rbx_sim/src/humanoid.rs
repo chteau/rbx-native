@@ -14,6 +14,8 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::physics::{Drive, DriveMode, SwimDrive, World};
 
+pub(crate) mod wire;
+
 /// Floor sensor reach past the standing height: the frames Landed comes on
 /// after 3, 5 and 8 stud drops (HumanoidSensor `d3`, `d5`, `d8`, five
 /// passes) bound it to 0.99 to 1.2 studs.

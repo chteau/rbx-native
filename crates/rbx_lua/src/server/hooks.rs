@@ -139,6 +139,24 @@ impl CollisionGroups {
         &self.names
     }
 
+    /// The pairs that don't collide.
+    pub fn apart(&self) -> &[(String, String)] {
+        &self.apart
+    }
+
+    /// Groups as another peer has them ([`Self::names`], [`Self::apart`]);
+    /// `None` for what no server could have registered.
+    pub fn from_parts(names: Vec<String>, apart: Vec<(String, String)>) -> Option<Self> {
+        let known = |name: &String| names.contains(name);
+        let sound = names.first().is_some_and(|n| n == DEFAULT_GROUP)
+            && names.len() <= MAX_GROUPS
+            && apart.iter().all(|(a, b)| known(a) && known(b));
+        let mut apart: Vec<_> = apart.iter().map(|(a, b)| Self::pair(a, b)).collect();
+        apart.sort_unstable();
+        apart.dedup();
+        sound.then_some(CollisionGroups { names, apart })
+    }
+
     fn register(&mut self, name: &str) -> std::result::Result<(), String> {
         if name.is_empty() {
             return Err("Collision group requires a valid name.".to_owned());

@@ -50,6 +50,7 @@ pub const VERSION: u8 = 5;
 
 mod codec;
 pub use codec::{decode_down, decode_up, encode_down, encode_up};
+pub(crate) use codec::{read_variant, variant as write_variant};
 
 /// Who sent or gets a message, as the transport names its ends.
 pub type PeerId = u64;

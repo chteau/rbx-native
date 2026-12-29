@@ -206,7 +206,7 @@ fn read_udim(r: &mut In) -> R<UDim> {
     })
 }
 
-fn variant(w: &mut Out, value: &Variant) {
+pub(crate) fn variant(w: &mut Out, value: &Variant) {
     match value {
         Variant::String(s) => {
             w.u(0);
@@ -396,7 +396,7 @@ fn byte(r: &mut In) -> R<u8> {
     Ok(r.take(1)?[0])
 }
 
-fn read_variant(r: &mut In) -> R<Variant> {
+pub(crate) fn read_variant(r: &mut In) -> R<Variant> {
     Ok(match r.u()? {
         0 => Variant::String(r.s()?),
         1 => Variant::Bool(r.b()?),

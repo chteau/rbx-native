@@ -508,6 +508,8 @@ pub(crate) struct Runtime {
     remotes: super::remote::Shared,
     /// The round trip to the server, seconds (`Player:GetNetworkPing()`).
     pub(crate) ping: Cell<f64>,
+    /// The same per player, for those on machines of their own.
+    pub(crate) pings: RefCell<HashMap<Ref, f64>>,
     /// The player's own settings (`UserSettings()`).
     pub(crate) user: RefCell<UserSettings>,
 }
@@ -556,6 +558,7 @@ impl Runtime {
             requests: RefCell::default(),
             remotes,
             ping: Cell::new(0.0),
+            pings: RefCell::default(),
             user: RefCell::default(),
         })
     }
@@ -1907,7 +1910,11 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
         "network_ping",
         lua.create_function({
             let r = runtime.clone();
-            move |_, ()| Ok(r.ping.get())
+            move |_, player: AnyUserData| {
+                let player = player.borrow::<LuaInstance>()?.referent();
+                let own = r.pings.borrow().get(&player).copied();
+                Ok(own.unwrap_or_else(|| r.ping.get()))
+            }
         })?,
     )?;
     host.set(

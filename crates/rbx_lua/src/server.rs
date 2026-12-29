@@ -951,6 +951,16 @@ impl ServerVm {
         self.services.ping.set(seconds);
     }
 
+    /// The round trip to one player, over the VM's own
+    /// ([`Self::set_network_ping`]); `None` once they left.
+    pub fn set_player_ping(&self, player: Ref, seconds: Option<f64>) {
+        let mut pings = self.services.pings.borrow_mut();
+        match seconds {
+            Some(seconds) => pings.insert(player, seconds),
+            None => pings.remove(&player),
+        };
+    }
+
     /// What `Player:GetNetworkPing()` returns, in seconds.
     pub fn network_ping(&self) -> f64 {
         self.services.ping.get()
