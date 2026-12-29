@@ -31,9 +31,9 @@ fn ground_at<V: Voxels + ?Sized>(grid: &V, at: [f32; 3]) -> Option<[i32; 3]> {
         voxel
     };
     let own = fill(home);
-    for axis in 0..3 {
+    for (axis, off) in off.into_iter().enumerate() {
         for step in [-1, 1] {
-            let out = off[axis] * step as f32;
+            let out = off * step as f32;
             if own > 0.0 {
                 // Past its own surface, toward an empty voxel.
                 if out > own && fill(beside(axis, step)) == 0.0 {
