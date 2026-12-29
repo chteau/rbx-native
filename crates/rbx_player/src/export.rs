@@ -4,11 +4,14 @@
 //! On Linux and Windows the bundle is appended to the player, one file to
 //! hand out. A Mach-O's signature covers the whole file, so on macOS the
 //! bundle goes in the app's `Resources` and the player stays as it was
-//! signed. An Android app is a zip around the player and the bundle ([`apk`]).
+//! signed. A phone's app is a zip around the player and the bundle: [`apk`] on
+//! Android, `apple::ipa` on iOS.
 
 use std::path::{Path, PathBuf};
 
 pub mod apk;
+mod apple;
+mod zip;
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
@@ -18,6 +21,8 @@ use crate::report::Report;
 /// The bundle's file name when it isn't inside the player.
 pub const SIDECAR: &str = "game.rbxgame";
 const LICENCE: &str = include_str!("../../../LICENSE");
+/// What the libraries' notices are called, beside a player and in an export.
+pub const LIBRARIES: &str = "THIRD-PARTY-LICENSES.html";
 /// An icon past this is a mistake, and slows every start.
 const MAX_ICON_SIDE: u32 = 1024;
 
@@ -27,6 +32,7 @@ pub enum Target {
     Windows,
     MacOs,
     Android,
+    Ios,
 }
 
 impl Target {
@@ -47,6 +53,7 @@ impl Target {
             "windows" => Target::Windows,
             "macos" => Target::MacOs,
             "android" => Target::Android,
+            "ios" => Target::Ios,
             _ => return None,
         })
     }
@@ -57,6 +64,7 @@ impl Target {
             Target::Windows => "Windows",
             Target::MacOs => "macOS",
             Target::Android => "Android",
+            Target::Ios => "iOS",
         }
     }
 
@@ -67,8 +75,8 @@ impl Target {
             // A Linux program; an Android library is one too, but not to run.
             Target::Linux => return program.starts_with(b"\x7fELF"),
             Target::Windows => &[b"MZ"],
-            // 64-bit, and a universal binary of several.
-            Target::MacOs => &[&[0xcf, 0xfa, 0xed, 0xfe], &[0xca, 0xfe, 0xba, 0xbe]],
+            Target::MacOs => return apple::for_macos(program),
+            Target::Ios => return apple::for_ios(program),
         };
         magics.iter().any(|magic| program.starts_with(magic))
     }
@@ -82,8 +90,8 @@ pub enum ExportError {
     Player(PathBuf, Target),
     #[error("{} already has a game in it; export with a plain player", .0.display())]
     Taken(PathBuf),
-    #[error("the Android app can't be made: {0}")]
-    Android(String),
+    #[error("the app can't be made: {0}")]
+    App(String),
     #[error("the icon can't be used: {0}")]
     Icon(String),
     #[error("{0} can't be an app's id: use words of letters and digits with dots between, like com.you.game")]
@@ -164,6 +172,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         Target::Linux => request.out.join(&name).join(&name),
         Target::Windows => request.out.join(&name).join(format!("{name}.exe")),
         Target::MacOs => request.out.join(format!("{name}.app")),
+        Target::Ios => request.out.join(&name).join(format!("{name}.ipa")),
     };
     let folder = match request.target {
         Target::MacOs => app.as_path(),
@@ -174,9 +183,16 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     }
     let mut texts = vec![("RbxNative-LICENSE.txt", LICENCE)];
     texts.extend(replace::FONT_LICENCES);
+    let libraries = libraries(request.player);
+    texts.extend(libraries.as_deref().map(|text| (LIBRARIES, text)));
+    let names = apple::Names {
+        title: &title,
+        file: &name,
+        id: &id,
+    };
     let licences = match request.target {
         Target::Android => {
-            let key = apk::Key::open(request.key).map_err(ExportError::Android)?;
+            let key = apk::Key::open(request.key).map_err(ExportError::App)?;
             let packed = apk::App {
                 id: &id,
                 title: &title,
@@ -185,19 +201,22 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
                 game: &game,
                 licences: &texts,
             };
-            let packed = apk::write(&packed, &key).map_err(ExportError::Android)?;
+            let packed = apk::write(&packed, &key).map_err(ExportError::App)?;
             save(&app, &packed)?;
             folder.join("licenses")
         }
         Target::MacOs => {
             let contents = app.join("Contents");
-            save(
-                &contents.join("Info.plist"),
-                plist(&title, &name, &id).as_bytes(),
-            )?;
+            let list = apple::mac_plist(&names);
+            save(&contents.join("Info.plist"), list.as_bytes())?;
             save_program(&contents.join("MacOS").join(&name), &players[0])?;
             save(&contents.join("Resources").join(SIDECAR), &game)?;
             contents.join("Resources/licenses")
+        }
+        Target::Ios => {
+            let packed = apple::ipa(&names, &players[0], &game, request.icon, &texts);
+            save(&app, &packed.map_err(ExportError::App)?)?;
+            folder.join("licenses")
         }
         target => {
             let player = &mut players[0];
@@ -212,7 +231,20 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     for (file, text) in texts {
         save(&licences.join(file), text.as_bytes())?;
     }
+    if request.target == Target::MacOs {
+        apple::seal(&app);
+    }
     Ok((app, sorted.report))
+}
+
+/// The notices of the libraries compiled into a player, which come with the
+/// player as a file beside it. One built from source has none.
+fn libraries(player: &Path) -> Option<String> {
+    let folder = match player.is_dir() {
+        true => player,
+        false => player.parent()?,
+    };
+    std::fs::read_to_string(folder.join(LIBRARIES)).ok()
 }
 
 /// The player, checked to be one for the target and to have no game in it
@@ -351,33 +383,6 @@ fn app_id(title: &str) -> String {
         false => "g",
     };
     format!("game.rbxnative.{start}{word}{sum}")
-}
-
-fn plist(title: &str, name: &str, id: &str) -> String {
-    let escape = |text: &str| {
-        text.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleName</key><string>{title}</string>
-	<key>CFBundleDisplayName</key><string>{title}</string>
-	<key>CFBundleExecutable</key><string>{name}</string>
-	<key>CFBundleIdentifier</key><string>{id}</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
-	<key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-"#,
-        title = escape(title),
-        name = escape(name),
-    )
 }
 
 /// An icon's RGBA pixels, width and height.

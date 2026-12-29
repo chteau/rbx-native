@@ -409,7 +409,7 @@ pub fn games_folder() -> Option<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
     let base = if cfg!(windows) {
         PathBuf::from(set("APPDATA")?)
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(target_vendor = "apple") {
         PathBuf::from(set("HOME")?).join("Library/Application Support")
     } else {
         match set("XDG_DATA_HOME") {

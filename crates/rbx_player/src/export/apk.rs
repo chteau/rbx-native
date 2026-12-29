@@ -4,7 +4,6 @@
 
 mod manifest;
 mod signing;
-mod zip;
 
 pub use signing::Key;
 
@@ -47,7 +46,7 @@ pub fn abi(program: &[u8]) -> Option<&'static str> {
 pub fn write(app: &App, key: &Key) -> Result<Vec<u8>, String> {
     let icon = !app.icon.is_empty();
     let manifest = manifest::manifest(app.id, app.title, LIBRARY, icon);
-    let mut zip = zip::Zip::default();
+    let mut zip = super::zip::Zip::default();
     zip.add("AndroidManifest.xml", &manifest, 4)?;
     if icon {
         zip.add("resources.arsc", &manifest::resources(app.id, ICON), 4)?;

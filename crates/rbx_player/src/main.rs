@@ -16,7 +16,7 @@ Plays an exported game, or exports a place as one.
   rbxplayer export <place> --out <folder> [options]
       Makes an app of a .rbxl or .rbxlx file.
 
-      --target <linux|windows|macos|android>
+      --target <linux|windows|macos|android|ios>
                                        what it runs on (default: this system)
       --player <file>                  a player built for that system
                                        (default: this program). For Android the
@@ -210,6 +210,9 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
     println!("\nWrote {}", app.display());
     if target == Target::Android {
         println!("Signed with {}. Keep that file.", key.display());
+    }
+    if target == Target::Ios {
+        println!("It isn't signed. A phone takes it once you sign it with your Apple account.");
     }
     Ok(())
 }

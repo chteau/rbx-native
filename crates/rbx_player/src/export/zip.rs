@@ -25,11 +25,20 @@ pub(super) struct Parts {
 pub(super) const DIRECTORY_AT: usize = 16;
 
 fn place(at: usize) -> Result<u32, String> {
-    u32::try_from(at).map_err(|_| "the game is too big for an Android app (4 GB)".to_owned())
+    u32::try_from(at).map_err(|_| "the game is too big for a phone app (4 GB)".to_owned())
 }
 
 impl Zip {
     pub(super) fn add(&mut self, name: &str, bytes: &[u8], align: usize) -> Result<(), String> {
+        self.put(name, bytes, align, 0o644)
+    }
+
+    /// [`Zip::add`] for a file that may be run once unpacked.
+    pub(super) fn add_program(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.put(name, bytes, 4, 0o755)
+    }
+
+    fn put(&mut self, name: &str, bytes: &[u8], align: usize, mode: u32) -> Result<(), String> {
         let start = place(self.bytes.len())?;
         let size = place(bytes.len())?;
         let named = u16::try_from(name.len()).map_err(|_| "a file's name is too long")?;
@@ -55,10 +64,13 @@ impl Zip {
         self.bytes.resize(self.bytes.len() + padding, 0);
         self.bytes.extend(bytes);
 
-        self.directory.extend(b"PK\x01\x02\x0a\x00");
+        // Made on a Unix, whose file modes these are.
+        self.directory.extend(b"PK\x01\x02\x0a\x03");
         self.directory.extend(&common);
-        // No extra field, comment, disk or attributes.
-        self.directory.extend([0; 12]);
+        // No extra field, comment, disk or attributes of its content.
+        self.directory.extend([0; 8]);
+        self.directory
+            .extend(((0o100_000 | mode) << 16).to_le_bytes());
         self.directory.extend(start.to_le_bytes());
         self.directory.extend(name.as_bytes());
         self.files += 1;

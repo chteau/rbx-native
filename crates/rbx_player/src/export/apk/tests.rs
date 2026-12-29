@@ -28,7 +28,7 @@ fn files(apk: &[u8]) -> Vec<(String, usize, Vec<u8>)> {
     let end = apk.len() - 22;
     assert_eq!(&apk[end..end + 4], b"PK\x05\x06");
     let count = u16::from_le_bytes([apk[end + 10], apk[end + 11]]);
-    let mut at = number(apk, end + zip::DIRECTORY_AT);
+    let mut at = number(apk, end + crate::export::zip::DIRECTORY_AT);
     (0..count)
         .map(|_| {
             assert_eq!(&apk[at..at + 4], b"PK\x01\x02");
@@ -80,14 +80,14 @@ fn the_signature_covers_every_byte() {
     let (key, _) = Key::new().unwrap();
     let apk = write(&app(&[library(0xb7)]), &key).unwrap();
     let end = apk.len() - 22;
-    let directory = number(&apk, end + zip::DIRECTORY_AT);
+    let directory = number(&apk, end + crate::export::zip::DIRECTORY_AT);
     assert_eq!(&apk[directory - 16..directory], b"APK Sig Block 42");
     let size = number(&apk, directory - 24);
     let block = directory - size - 8;
     assert_eq!(number(&apk, block), size);
     let digest = |apk: &[u8]| {
         let mut last = apk[end..].to_vec();
-        last[zip::DIRECTORY_AT..zip::DIRECTORY_AT + 4]
+        last[crate::export::zip::DIRECTORY_AT..crate::export::zip::DIRECTORY_AT + 4]
             .copy_from_slice(&(block as u32).to_le_bytes());
         signing::fingerprint(&[&apk[..block], &apk[directory..end], &last])
     };

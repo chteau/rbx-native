@@ -171,6 +171,53 @@ fn an_android_app_carries_the_same_bundle() {
     assert!(setup.export(program, Target::Android).is_err());
 }
 
+/// The start of an Apple program for `platform`.
+fn apple_program(platform: u32) -> Vec<u8> {
+    let mut program = vec![0xcf, 0xfa, 0xed, 0xfe];
+    program.resize(32, 0);
+    program[16] = 2;
+    // Some other command first, then the one that says what it is for.
+    for field in [0x19, 16, 0, 0, 0x32, 24, platform, 0, 0, 0] {
+        program.extend(u32::to_le_bytes(field));
+    }
+    program
+}
+
+#[test]
+fn an_ios_app_is_the_player_and_the_bundle_in_one_zip() {
+    let setup = Setup::new();
+    let (app, _) = setup.export(&apple_program(2), Target::Ios).unwrap();
+    assert_eq!(app.file_name().unwrap(), "My_ Game.ipa");
+    let ipa = std::fs::read(&app).unwrap();
+    let has = |what: &str| ipa.windows(what.len()).any(|part| part == what.as_bytes());
+    for file in [
+        "Info.plist",
+        "My_ Game",
+        SIDECAR,
+        "licenses/OFL-Manrope.txt",
+    ] {
+        assert!(has(&format!("Payload/My_ Game.app/{file}")), "{file}");
+    }
+    assert!(has("<string>game.rbxnative.mygame</string>"));
+}
+
+#[test]
+fn a_phones_player_and_a_macs_are_told_apart() {
+    let (phone, mac) = (apple_program(2), apple_program(1));
+    assert!(Setup::new().export(&mac, Target::Ios).is_err());
+    assert!(Setup::new().export(&phone, Target::MacOs).is_err());
+    assert!(Setup::new().export(&mac, Target::MacOs).is_ok());
+}
+
+#[test]
+fn the_libraries_notices_come_along() {
+    let setup = Setup::new();
+    std::fs::write(setup.dir.path().join(LIBRARIES), "their notices").unwrap();
+    let (app, _) = setup.export(b"\x7fELF program", Target::Linux).unwrap();
+    let copied = app.with_file_name("licenses").join(LIBRARIES);
+    assert_eq!(std::fs::read_to_string(copied).unwrap(), "their notices");
+}
+
 #[test]
 fn every_title_gets_an_id_the_systems_take() {
     assert_eq!(app_id("My: Game"), "game.rbxnative.mygame");

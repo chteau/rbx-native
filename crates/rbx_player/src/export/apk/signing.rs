@@ -10,7 +10,7 @@ use ring::digest::{digest, Context, SHA256};
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
 
-use super::zip::{Parts, DIRECTORY_AT};
+use crate::export::zip::{Parts, DIRECTORY_AT};
 
 /// ECDSA with SHA-256 over a digest of 1 MB pieces.
 const ALGORITHM: u32 = 0x0201;
