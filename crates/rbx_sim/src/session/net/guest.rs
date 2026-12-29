@@ -19,6 +19,7 @@ use super::{Limits, Parcel, MOST_NEWS};
 use crate::humanoid::State;
 use crate::link::{Network, Way};
 use crate::own::{HostRequest, Own};
+use crate::replay::Action;
 use crate::session::view::View;
 use crate::session::{network_items, Client, Down, Snap, Teleport, Up};
 use crate::sim::Simulation;
@@ -365,6 +366,12 @@ impl Guest {
     /// What there is to send, in order.
     pub fn take_parcels(&mut self) -> Vec<Parcel> {
         std::mem::take(&mut self.out)
+    }
+
+    /// The player here does `action`, as [`crate::Session::act`] takes them
+    /// for a local one. What only a server does is left.
+    pub fn act(&mut self, action: Action) {
+        crate::session::do_to(&mut self.client.sim, action);
     }
 
     pub fn sim(&self) -> &Simulation {

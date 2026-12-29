@@ -22,7 +22,7 @@ default = ["desktop"]
 # The window, the sound output and the event loop of Linux, Windows and
 # macOS. A phone host builds the library with `view` alone and drives `View`
 # itself.
-desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal"]
+desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal", "dep:arboard"]
 
 # Drawing the game. `rbxserver` builds without: a server has no screen.
 view = ["dep:rbx_viewer", "dep:wgpu"]
@@ -65,7 +65,15 @@ pulseaudio = { version = "0.3", optional = true }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = { version = "0.15", optional = true }
 
+# desktop/clipboard.rs: invites are copied and pasted, and winit has no
+# clipboard. Only its text half.
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+arboard = { version = "3", default-features = false, optional = true }
+
 [target.'cfg(target_os = "android")'.dependencies]
+# desktop/clipboard.rs: Android's clipboard is a Java class. The version
+# already in Cargo.lock.
+jni = "0.21"
 # Android's own activity, no Java of ours in the app.
 winit = { version = "0.30", features = ["android-native-activity"] }
 libc = "0.2"

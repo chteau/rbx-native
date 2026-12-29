@@ -53,6 +53,13 @@ impl Seat {
         }
     }
 
+    /// One step of the game by itself, once the connection is over and until
+    /// there is something else to play: its menu still works.
+    pub fn idle(&mut self) {
+        self.guest.step();
+        self.guest.take_parcels();
+    }
+
     fn end(&mut self, reason: Reason) -> Result<(), Reason> {
         self.peer.close(match &reason {
             // Its own script's `Kick`: to the host, a player who left.

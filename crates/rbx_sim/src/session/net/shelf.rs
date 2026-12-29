@@ -49,7 +49,7 @@ pub fn keep_for_clients(place: &mut WeakDom) {
 
 /// Built from the place the game was exported with, before it runs. The
 /// host's and a guest's are the same when their games are.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shelf {
     texts: Vec<Arc<str>>,
     at: FxHashMap<Arc<str>, u32>,

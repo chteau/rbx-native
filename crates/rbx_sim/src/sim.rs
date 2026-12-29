@@ -779,6 +779,14 @@ impl Simulation {
             .unwrap_or_default()
     }
 
+    /// Where the game stands with others, for our interface: what
+    /// `own/Multiplayer.luau` reads.
+    pub fn set_together(&mut self, together: serde_json::Value) {
+        if let Some(own) = &mut self.own {
+            own.together = together;
+        }
+    }
+
     /// Our interface's part of a frame: what it asked for is done, then it
     /// hears what is new.
     fn own_frame(&mut self) {
@@ -809,6 +817,9 @@ impl Simulation {
         }
         let core = self.core_parts(false);
         let mut state = crate::own::state(&core, &self.vm.user_settings());
+        if !own.together.is_null() {
+            state["together"] = own.together.clone();
+        }
         let news = own.tell(&state);
         let notices: Vec<_> = core
             .notifications

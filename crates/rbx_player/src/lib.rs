@@ -23,6 +23,7 @@ pub mod game;
 #[cfg(feature = "view")]
 mod kept;
 pub mod policy;
+mod profile;
 pub mod report;
 pub mod store;
 pub mod together;

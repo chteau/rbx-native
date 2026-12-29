@@ -381,6 +381,23 @@ fn copy_subtree(from: &WeakDom, root: Ref, into: &mut WeakDom, parent: Option<Re
     Some(made)
 }
 
+/// An action that is one simulation's own affair.
+fn do_to(sim: &mut Simulation, action: Action) {
+    match action {
+        Action::Input(input) => sim.input(input),
+        Action::Viewport(size) => sim.set_viewport(size),
+        Action::SafeInsets(insets) => sim.set_safe_insets(insets),
+        Action::MenuOpen(open) => sim.set_menu_open(open),
+        Action::Chat(text) => sim.chat_say(&text),
+        Action::Reset => sim.reset_character(),
+        Action::Command(source) => sim.run_command(&source),
+        Action::UserSettings(settings) => sim.set_user_settings(settings),
+        Action::EmotesMenu(open) => sim.set_emotes_open(open),
+        Action::PlayEmote(slot) => sim.play_emote(slot),
+        _ => {}
+    }
+}
+
 /// The teleports `sim`'s scripts asked for since the last call.
 fn teleports_of(sim: &Simulation) -> Vec<Teleport> {
     (sim.take_teleports().into_iter())
@@ -660,19 +677,7 @@ impl Session {
                 let Some(sim) = self.sim_mut(peer) else {
                     return;
                 };
-                match action {
-                    Action::Input(input) => sim.input(input),
-                    Action::Viewport(size) => sim.set_viewport(size),
-                    Action::SafeInsets(insets) => sim.set_safe_insets(insets),
-                    Action::MenuOpen(open) => sim.set_menu_open(open),
-                    Action::Chat(text) => sim.chat_say(&text),
-                    Action::Reset => sim.reset_character(),
-                    Action::Command(source) => sim.run_command(&source),
-                    Action::UserSettings(settings) => sim.set_user_settings(settings),
-                    Action::EmotesMenu(open) => sim.set_emotes_open(open),
-                    Action::PlayEmote(slot) => sim.play_emote(slot),
-                    _ => {}
-                }
+                do_to(sim, action);
             }
         }
     }
