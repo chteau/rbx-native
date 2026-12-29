@@ -70,7 +70,8 @@ const LEAP_DOWN_BUDGET: f32 = 2.0;
 const LEAP_DOWN_FRAMES: usize = 8;
 /// A run is shorter where every frame in it is that slow: [`WINDOW`] never
 /// holds eight frames of a machine at 5 fps, which walked down the levels one
-/// at a time, half a minute and more, where one at 15 leapt.
+/// at a time, half a minute and more, where one at 15 leapt. Counted across
+/// the steps in between: at a frame a second or worse the window holds one.
 const LEAP_DOWN_ALL: usize = 3;
 /// At five times the budget no four levels will do.
 const FAR_BUDGET: f32 = 5.0;
@@ -141,6 +142,8 @@ pub struct FrameRateManager {
     /// The frame times the average is taken over, oldest first.
     window: VecDeque<Duration>,
     windowed: Duration,
+    /// How many frames in a row have been far over budget, up to this one.
+    slow: usize,
     /// Frames left to ignore before the next decision: the warm-up, then the
     /// settling after every step.
     skip: Skip,
@@ -184,6 +187,7 @@ impl FrameRateManager {
             level: level.clamp(QualityLevel::MIN, QualityLevel::MAX),
             window: VecDeque::new(),
             windowed: Duration::ZERO,
+            slow: 0,
             skip: WARMUP,
             over: Duration::ZERO,
             under: Duration::ZERO,
@@ -200,6 +204,10 @@ impl FrameRateManager {
     /// the level can change, and nothing the host spent waiting for a clock.
     pub fn record(&mut self, frame: Duration) {
         self.push(frame);
+        self.slow = match frame > self.budget.mul_f32(LEAP_DOWN_BUDGET) {
+            true => self.slow.saturating_add(1),
+            false => 0,
+        };
         self.hold = self.hold.saturating_sub(frame);
         self.floor_left = self.floor_left.saturating_sub(frame);
         if self.floor_left.is_zero() {
@@ -266,7 +274,7 @@ impl FrameRateManager {
     fn fall(&self, average: Duration) -> i16 {
         let slow = self.budget.mul_f32(LEAP_DOWN_BUDGET);
         let run = self.window.len() >= LEAP_DOWN_FRAMES
-            || (self.window.len() >= LEAP_DOWN_ALL && self.window.iter().all(|f| *f > slow));
+            || self.slow >= LEAP_DOWN_ALL.max(self.window.len());
         if !run || average <= slow {
             1
         } else if average > self.budget.mul_f32(HOPELESS_BUDGET) {

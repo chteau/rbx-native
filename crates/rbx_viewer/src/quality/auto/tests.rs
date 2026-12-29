@@ -136,6 +136,17 @@ fn a_slideshow_is_over_within_four_seconds() {
     assert_eq!(trail, [2, 1]);
 }
 
+// At two seconds a frame there is never a second one in the window: it went
+// down one level every four frames, for minutes.
+#[test]
+fn a_picture_every_two_seconds_is_enough_to_leap() {
+    let mut manager = FrameRateManager::new(60.0);
+    for _ in 0..4 {
+        manager.record(Duration::from_secs(2));
+    }
+    assert_eq!(manager.level(), LOW_END + 1);
+}
+
 // The CPU keeps two thirds of the frame at any level: the third the GPU gives
 // back is still ten frames a second becoming fifteen.
 #[test]
