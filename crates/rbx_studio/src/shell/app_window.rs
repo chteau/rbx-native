@@ -9,6 +9,7 @@ use futures::StreamExt;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::Root;
 use gpui_kit::*;
+use rbx_player::body::{self, Body};
 use rbx_player::export::Target;
 use rbx_player::together::{Login, Mode, MOST_SEATS};
 use rbx_sim::own::Style;
@@ -44,6 +45,7 @@ struct AppWindow {
     out: Option<PathBuf>,
     target: Target,
     style: Style,
+    body: Body,
     play: Mode,
     seats: Entity<InputState>,
     servers: Entity<InputState>,
@@ -131,6 +133,7 @@ impl AppWindow {
                 state
             })
         };
+        let body = Body::parse(&kept.body).unwrap_or_else(|| body::of(&shell.read(cx).dom));
         let mut view = AppWindow {
             title: input(t!("appexport-title-placeholder"), name),
             id: input("com.you.game", kept.id.clone()),
@@ -138,6 +141,7 @@ impl AppWindow {
             out: kept.out.clone(),
             target: kept.target(),
             style: kept.style(),
+            body,
             play: kept.play(),
             seats: input("8", kept.seats.clone()),
             servers: input("Europe=play.example.com:7777", kept.servers.clone()),
@@ -203,6 +207,7 @@ impl AppWindow {
                 .collect(),
             not_keys: self.not_keys.clone(),
             stores: self.stores.clone(),
+            body: self.body.name().to_owned(),
             ..Kept::default()
         };
         kept.with(self.target, self.style, self.play)
@@ -213,6 +218,7 @@ impl AppWindow {
             id: Some(id).filter(|id| !id.is_empty()),
             icon: self.icon.clone(),
             style: self.style,
+            body: self.body,
             play,
             out,
             replace,

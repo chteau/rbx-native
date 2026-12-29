@@ -63,6 +63,7 @@ impl Setup {
         std::fs::write(&player, program).unwrap();
         export(&Request {
             style: Default::default(),
+            body: None,
             replace: self.replace,
             place: &self.place,
             player: &player,

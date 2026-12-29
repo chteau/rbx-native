@@ -9,7 +9,7 @@ mod images;
 mod motion;
 mod sounds;
 
-pub use character::character;
+pub use character::{character, Blocks, Body};
 pub use motion::clip;
 
 use rbx_assets::AssetRef;

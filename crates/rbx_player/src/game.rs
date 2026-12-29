@@ -19,6 +19,7 @@ use rbx_sim::own::{HostRequest, Own, Together as Ask};
 use rbx_sim::replay::Action;
 use rbx_sim::{shown, Burst, Input, MouseBehavior, Session, Shelf, FRAME_HZ};
 
+use crate::body::{self, Body};
 use crate::stats::Steps;
 use crate::store::Shut;
 use crate::together::{Mode, Together};
@@ -184,25 +185,19 @@ pub fn read_place(place: &[u8]) -> Result<WeakDom, String> {
 /// A session of `place` as an app plays it, with what this process was
 /// closed off with for assets, everybody in our own character. Nobody is in it, and it isn't started.
 pub fn session(place: WeakDom, services: Services) -> Result<Session, String> {
-    let character = rbx_own::character(plays_r15(&place));
+    let body = body::of(&place);
     let mut session = Session::new(place)?;
-    session.set_character(character);
+    session.set_character(rbx_own::character(body));
+    session.set_avatars(Arc::new(rbx_own::Blocks(match body {
+        Body::R6 => Body::R15,
+        r15 => r15,
+    })));
     session.set_wall_clock(true);
     session.set_fetcher(Arc::new(Shut));
     session.set_services(services);
     session.outside_studio();
     session.warm_storages();
     Ok(session)
-}
-
-/// Whether the place wants R15 characters: any but one set to R6 does,
-/// player's choice being everyone's R15 one here.
-fn plays_r15(dom: &WeakDom) -> bool {
-    const R6: u32 = 0;
-    let mut roots = dom.root_refs().iter().filter_map(|r| dom.get(*r));
-    let settings = roots.find(|i| i.class() == "StarterPlayer");
-    let kind = settings.and_then(|i| i.properties().get("GameSettingsAvatar"));
-    !matches!(kind, Some(Variant::Enum(R6)))
 }
 
 /// What a game runs on: the world its player is in, what makes a new one,

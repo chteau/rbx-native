@@ -25,6 +25,7 @@ pub use keys::Leak;
 pub use play::{server_bundle, Play, SERVER_KEY};
 pub use stores::{Format, Stores, Version, TEST_ADS};
 
+use crate::body::{self, Body};
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
 use crate::report::Report;
@@ -167,6 +168,8 @@ pub struct Request<'a> {
     pub key: &'a Path,
     /// The style the game's interface opens in.
     pub style: Style,
+    /// The body its players have; `None` for the one the place is set to.
+    pub body: Option<Body>,
     /// Whether an earlier export of the same name makes way for this one.
     pub replace: bool,
     /// The assets the user handed over as theirs.
@@ -245,7 +248,12 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         ads: stores.ads.clone(),
         kids: stores.kids,
     };
-    let bundles = play::bundles(&meta, request.place, &sorted.packed)?;
+    let dressed = (request.body)
+        .map(|body| body::put(request.place, body))
+        .transpose()
+        .map_err(ExportError::Place)?;
+    let place = dressed.as_deref().unwrap_or(request.place);
+    let bundles = play::bundles(&meta, place, &sorted.packed)?;
     let game = bundles.game;
     let app = match request.target {
         Target::Android => {

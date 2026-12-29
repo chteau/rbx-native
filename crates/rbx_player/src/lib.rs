@@ -18,6 +18,7 @@
 pub mod ads;
 #[cfg(all(target_os = "android", feature = "desktop"))]
 mod android;
+pub mod body;
 pub mod bundle;
 pub mod command;
 pub mod der;

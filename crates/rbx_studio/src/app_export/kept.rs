@@ -25,6 +25,8 @@ pub(crate) struct Kept {
     pub(crate) play: String,
     pub(crate) target: String,
     pub(crate) style: String,
+    /// Empty for the one the place is set to.
+    pub(crate) body: String,
     pub(crate) logins: Vec<String>,
     pub(crate) not_keys: Vec<String>,
     pub(crate) stores: Chosen,

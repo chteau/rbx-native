@@ -44,8 +44,14 @@ A game that runs only sees the files packed with it. It never opens a Roblox or 
 
 Plain blocks, a round head and a smile, so you can make it yours. It has the standard part, joint and attachment names and sizes, so scripts, tools, clothes, hats and animations made for R15 or R6 work on it. Color it with each part's `Color` or with `BodyColors`, dress it with a `Shirt` and `Pants`, and swap the smile with the `face` decal in its head.
 
+- It comes in three bodies, and you pick one in the export window or with `--body`:
+  - `r15`: fifteen parts, and you can see where they bend.
+  - `r15classic`: R15 that looks like R6. Same parts, joints and animations as R15, but the body is the plain six blocks.
+  - `r6`: six parts and the R6 animations.
+- If you don't pick, it follows the avatar type of your place. You can also set it in the place, with a string attribute `RbxNativeBody` on `StarterPlayer`: `R15`, `R15Classic` or `R6`.
+- `Players:CreateHumanoidModelFromDescription` gives you one of ours too, in the colors of the description. Clothes and accessories stay with Roblox.
 - A place with its own `StarterCharacter` or its own `Animate` script keeps them.
-- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The R15 limbs are at `rbxasset://rbxnative/character/UpperArm.mesh` and so on, one file for left and right. On Roblox itself those paths lead nowhere.
+- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The R15 limbs are at `rbxasset://rbxnative/character/UpperArm.mesh` and so on, one file for left and right, and the ones that show their joints in `character/jointed/`. On Roblox itself those paths lead nowhere.
 - Steps, jumping, landing, falling, swimming, splashing, getting up and dying have sounds of our own, made in code. They're `steps.wav`, `jump.wav`, `land.wav`, `fall.wav`, `swim.wav`, `splash.wav`, `get_up.wav` and `out.wav` in `rbxasset://rbxnative/sounds/`. A place with its own `RbxCharacterSounds` keeps it.
 
 ## Our sky and materials

@@ -19,10 +19,10 @@ fn named(dom: &WeakDom) -> HashMap<String, Ref> {
 
 #[test]
 fn both_rigs_have_the_parts_and_joints_scripts_count_on() {
-    for r15 in [true, false] {
-        let dom = character(r15);
+    for body in Body::ALL {
+        let dom = character(body);
         let made = named(&dom);
-        let (parts, joints): (Vec<_>, Vec<_>) = match r15 {
+        let (parts, joints): (Vec<_>, Vec<_>) = match body != Body::R6 {
             true => (
                 rig::R15.iter().map(|p| p.name).collect(),
                 rig::R15_JOINTS.iter().map(|j| j.name).collect(),
@@ -41,7 +41,7 @@ fn both_rigs_have_the_parts_and_joints_scripts_count_on() {
             "face",
         ];
         for name in parts.into_iter().chain(joints).chain(rest) {
-            assert!(made.contains_key(name), "R15 {r15}: no {name}");
+            assert!(made.contains_key(name), "{body:?}: no {name}");
         }
     }
 }
@@ -50,8 +50,8 @@ fn both_rigs_have_the_parts_and_joints_scripts_count_on() {
 /// of a game moves nothing.
 #[test]
 fn joints_agree_with_the_standing_parts() {
-    for r15 in [true, false] {
-        let dom = character(r15);
+    for body in Body::ALL {
+        let dom = character(body);
         let get = |at: Ref, key: &str| dom.get(at).unwrap().properties()[key].clone();
         let frame = |at: Ref, key: &str| match get(at, key) {
             Variant::CFrame(data) => rbx_animation::Frame::from_data(&data),
@@ -74,8 +74,8 @@ fn joints_agree_with_the_standing_parts() {
 
 #[test]
 fn every_file_the_character_names_is_there() {
-    for r15 in [true, false] {
-        let dom = character(r15);
+    for body in Body::ALL {
+        let dom = character(body);
         for at in named(&dom).into_values() {
             for value in dom.get(at).unwrap().properties().values() {
                 let Variant::Content(Content::Uri(uri)) = value else {

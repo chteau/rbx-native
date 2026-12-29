@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::body::Body;
 use crate::export::{self, Format, Play, Request, Stores, Target};
 use crate::policy::Claims;
 use crate::together::{Login, Mode};
@@ -60,6 +61,9 @@ pub const OPTIONS: &str = "      --target <linux|windows|macos|android|ios>
       --style <rbxnative|classic>      the menu, hotbar and health of the game:
                                        ours, or one closer to Roblox's
                                        (default: rbxnative)
+      --body <r15|r15classic|r6>       the players' body: R15, R15 that looks
+                                       like R6, or R6 (default: what the place
+                                       is set to)
       --universe <id>                  the experience the place belongs to, when
                                        the export can ask Roblox whose the
                                        assets are
@@ -103,6 +107,7 @@ struct Options {
     check: bool,
     strict: bool,
     style: Style,
+    body: Option<Body>,
     replace: bool,
     universe: Option<u64>,
     /// Only what `--mine` names: nothing is looked up.
@@ -172,6 +177,10 @@ impl Options {
                 "--style" => {
                     let name = value()?;
                     options.style = Style::parse(&name).ok_or(format!("no such style: {name}"))?;
+                }
+                "--body" => {
+                    let name = value()?;
+                    options.body = Some(Body::parse(&name).ok_or(format!("no such body: {name}"))?);
                 }
                 "--format" => {
                     let name = value()?;
@@ -313,6 +322,7 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         title: &title,
         icon: icon.as_deref().unwrap_or_default(),
         style: options.style,
+        body: options.body,
         replace: options.replace,
         claims: &claims,
         play: Some(&play),

@@ -5,6 +5,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rbx_player::body::Body;
 use rbx_player::export::Target;
 use rbx_player::policy::{Reason, Verdict};
 use rbx_player::report::Entry;
@@ -280,6 +281,46 @@ impl AppWindow {
             t!("appexport-card-style"),
             t!("appexport-card-style-hint"),
             h_flex().items_stretch().gap(px(8.)).children(styles),
+        )
+    }
+
+    fn body_card(&self, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy();
+        let bodies = [
+            (Body::R15, "R15", t!("appexport-body-r15")),
+            (
+                Body::Classic,
+                t!("appexport-body-classic-name"),
+                t!("appexport-body-classic"),
+            ),
+            (Body::R6, "R6", t!("appexport-body-r6")),
+        ]
+        .map(|(body, name, about)| {
+            choice(body.name(), self.body == body, busy)
+                .flex_1()
+                .min_w_0()
+                .p(px(12.))
+                .child(
+                    v_flex()
+                        .gap(px(3.))
+                        .child(
+                            ui::text(12.5, 17.)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(name),
+                        )
+                        .child(ui::text(11.5, 16.).text_color(tokens::text2()).child(about)),
+                )
+                .when(!busy, |el| {
+                    el.on_click(cx.listener(move |this, _, _, cx| {
+                        this.body = body;
+                        cx.notify();
+                    }))
+                })
+        });
+        card(
+            t!("appexport-card-body"),
+            t!("appexport-card-body-hint"),
+            h_flex().items_stretch().gap(px(8.)).children(bodies),
         )
     }
 
@@ -585,6 +626,7 @@ impl Render for AppWindow {
                             .child(self.players_card(cx))
                             .child(self.stores_card(cx))
                             .child(self.style_card(cx))
+                            .child(self.body_card(cx))
                             .child(self.assets_card(cx)),
                     ),
             )

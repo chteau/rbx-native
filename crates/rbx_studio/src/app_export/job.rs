@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use rbx_cloud::Client;
+use rbx_player::body::Body;
 use rbx_player::bundle::clean_title;
 use rbx_player::export::{self, ExportError, Leak, Play, Request, Target};
 use rbx_player::policy::Claims;
@@ -35,6 +36,7 @@ pub(crate) struct App {
     pub(crate) id: Option<String>,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) style: Style,
+    pub(crate) body: Body,
     pub(crate) play: Players,
     pub(crate) out: PathBuf,
     pub(crate) replace: bool,
@@ -208,6 +210,7 @@ fn make(
         id: app.id.as_deref(),
         key: &key,
         style: app.style,
+        body: Some(app.body),
         replace: app.replace,
         claims,
         play: Some(&play),

@@ -6,9 +6,11 @@
 use rbx_dom::{CFrameData, Color3Data, Content, Ref, Variant, Vector3Data, WeakDom};
 use rbx_sim::character::animate;
 
+mod avatars;
 pub(crate) mod rig;
 mod shape;
 
+pub use avatars::Blocks;
 pub(crate) use shape::file;
 pub(crate) use shape::head as head_mesh;
 
@@ -22,29 +24,75 @@ const STRAIGHT: [f32; 9] = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
 /// A quarter turn forward: which way a hand's grip points.
 const GRIP: [f32; 9] = [1., 0., 0., 0., 0., 1., 0., -1., 0.];
 
+/// The bodies our character comes in, as Roblox has them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Body {
+    /// Fifteen parts, their joints to be seen.
+    #[default]
+    R15,
+    /// R15 that looks like R6: the same parts, joints and motions, in the
+    /// plain body of six blocks.
+    Classic,
+    R6,
+}
+
+impl Body {
+    pub const ALL: [Body; 3] = [Body::R15, Body::Classic, Body::R6];
+
+    /// What a place, a command and the export window call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Body::R15 => "R15",
+            Body::Classic => "R15Classic",
+            Body::R6 => "R6",
+        }
+    }
+
+    /// Case-blind, for people write `r15classic` in a terminal.
+    pub fn parse(name: &str) -> Option<Body> {
+        let mut all = Body::ALL.into_iter();
+        all.find(|body| body.name().eq_ignore_ascii_case(name))
+    }
+}
+
 /// What makes a rig R6 or R15 besides its parts.
+#[derive(Clone, Copy)]
 struct Kind {
     r15: bool,
+    /// Whether its limbs show where they bend.
+    jointed: bool,
     parts: &'static [Part],
     hip_height: f32,
 }
 
 const R15: Kind = Kind {
     r15: true,
+    jointed: true,
     parts: &rig::R15,
     hip_height: 2.,
 };
+const CLASSIC: Kind = Kind {
+    jointed: false,
+    ..R15
+};
 const R6: Kind = Kind {
     r15: false,
+    jointed: false,
     parts: &rig::R6,
     hip_height: 0.,
 };
 
 /// A character, its feet on the origin and facing -Z, alone in a tree: what
 /// a player spawns as, `Animate` and `Health` included.
-pub fn character(r15: bool) -> WeakDom {
+pub fn character(of: Body) -> WeakDom {
+    let kind = match of {
+        Body::R15 => R15,
+        Body::Classic => CLASSIC,
+        Body::R6 => R6,
+    };
+    let r15 = kind.r15;
     let mut dom = WeakDom::new();
-    let model = body(&mut dom, if r15 { &R15 } else { &R6 });
+    let model = body(&mut dom, &kind);
     animate::add_playing(&mut dom, model, r15, |state, variant, _| {
         motion_file(state, variant, r15)
     });
@@ -96,6 +144,7 @@ fn body(dom: &mut WeakDom, kind: &Kind) -> Ref {
         let root = part.name == "HumanoidRootPart";
         // R15's limbs are meshes, which clothes are cut for.
         let mesh = kind.r15 && !root && part.name != "Head";
+        let mesh = mesh.then(|| shape::uri(part.name, kind.jointed));
         let node = limb(dom, model, part, colour(part.name), mesh);
         let solid = !kind.r15 || root || part.name == "Head" || part.name.contains("Torso");
         set(dom, node, "CanCollide", Variant::Bool(solid));
@@ -135,16 +184,21 @@ fn body(dom: &mut WeakDom, kind: &Kind) -> Ref {
     model
 }
 
-fn limb(dom: &mut WeakDom, parent: Ref, part: &Part, [r, g, b]: [u8; 3], mesh: bool) -> Ref {
-    let class = if mesh { "MeshPart" } else { "Part" };
+fn limb(
+    dom: &mut WeakDom,
+    parent: Ref,
+    part: &Part,
+    [r, g, b]: [u8; 3],
+    mesh: Option<String>,
+) -> Ref {
+    let class = if mesh.is_some() { "MeshPart" } else { "Part" };
     let node = dom.new_instance(class, part.name, Some(parent));
     set(dom, node, "size", Variant::Vector3(v3(part.size)));
     set(dom, node, "CFrame", frame(part.at, STRAIGHT));
     set(dom, node, "Color3uint8", Variant::Color3uint8 { r, g, b });
     set(dom, node, "Anchored", Variant::Bool(false));
-    if mesh {
-        let shape = Variant::Content(Content::Uri(shape::uri(part.name)));
-        set(dom, node, "MeshId", shape);
+    if let Some(mesh) = mesh {
+        set(dom, node, "MeshId", Variant::Content(Content::Uri(mesh)));
         set(dom, node, "InitialSize", Variant::Vector3(v3(part.size)));
         set(dom, node, "CollisionFidelity", Variant::Enum(BOX));
     }

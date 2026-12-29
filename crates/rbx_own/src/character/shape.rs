@@ -14,11 +14,15 @@ use super::rig::{self, Part};
 
 const FOLDER: &str = "character/";
 
+/// Where the limbs that show their joints are, in [`FOLDER`].
+const JOINTED: &str = "jointed/";
+
 /// The mesh of an R15 `part`, the same on the left and on the right.
-pub(super) fn uri(part: &str) -> String {
+pub(super) fn uri(part: &str, jointed: bool) -> String {
     format!(
-        "rbxasset://{}{FOLDER}{}.mesh",
+        "rbxasset://{}{FOLDER}{}{}.mesh",
         crate::OWN_PREFIX,
+        if jointed { JOINTED } else { "" },
         kind(part)
     )
 }
@@ -32,8 +36,17 @@ fn kind(part: &str) -> &str {
 /// `rbxasset://` paths are.
 pub(crate) fn file(path: &str) -> Option<Vec<u8>> {
     let name = path.strip_prefix(FOLDER)?.strip_suffix(".mesh")?;
+    let (name, jointed) = match name.strip_prefix(JOINTED) {
+        Some(name) => (name, true),
+        None => (name, false),
+    };
     let known = |part: &&Part| kind(part.name).eq_ignore_ascii_case(name);
-    limb(rig::R15.iter().find(known)?)
+    let part = rig::R15.iter().find(known)?;
+    if jointed {
+        jointed_limb(part)
+    } else {
+        limb(part)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -122,6 +135,121 @@ fn limb(part: &Part) -> Option<Vec<u8>> {
     end(high, 1.);
     end(low, -1.);
     Some(written(&extruded(&outline, wide)))
+}
+
+/// How deep the line around a joint is cut.
+const GROOVE: f32 = 0.05;
+
+/// A section that shows where it bends: a block that slants in all around
+/// where it meets another, and the round of [`limb`], as much thinner, to
+/// turn on.
+fn jointed_limb(part: &Part) -> Option<Vec<u8>> {
+    let ends = ends(kind(part.name))?;
+    let [wide, tall, deep] = part.size.map(|size| size * 0.5);
+    let mut faces = Vec::new();
+    // Rings of the block from the bottom up: how high, how far in.
+    let mut rings = Vec::new();
+    for (end, up) in ends.iter().zip([-1f32, 1.]) {
+        match end {
+            End::Flat => rings.push((tall * up, 0.)),
+            End::Round(joint, _) => {
+                let at = joint - part.at[1];
+                rings.extend([(at, GROOVE), (at - GROOVE * up, 0.)]);
+            }
+        }
+    }
+    rings.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let corners = |(high, inside): (f32, f32)| {
+        let (x, z) = (wide - inside, deep - inside);
+        [(-x, -z), (x, -z), (x, z), (-x, z)].map(|(x, z)| Vec3::new(x, high, z))
+    };
+    for pair in rings.windows(2) {
+        let (low, high) = (corners(pair[0]), corners(pair[1]));
+        for i in 0..4 {
+            let next = (i + 1) % 4;
+            let out = low[i] + low[next];
+            flat(
+                &mut faces,
+                [low[i], low[next], high[next], high[i]],
+                out.with_y(0.),
+            );
+        }
+    }
+    for (end, up) in ends.iter().zip([-1f32, 1.]) {
+        match *end {
+            End::Flat => flat(&mut faces, corners((tall * up, 0.)), Vec3::Y * up),
+            End::Round(joint, last) => {
+                let to = last.map(|last| (last - joint) * up);
+                let across = [wide - GROOVE, deep - GROOVE];
+                pin(&mut faces, joint - part.at[1], up, to, across);
+            }
+        }
+    }
+    Some(written(&faces))
+}
+
+/// A flat side with four corners, facing `out`.
+fn flat(faces: &mut Vec<[Corner; 3]>, corners: [Vec3; 4], out: Vec3) {
+    let across = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+    let normal = across.normalize() * across.dot(out).signum();
+    let mut all = corners.map(|at| Corner {
+        at,
+        normal,
+        uv: Vec2::splat(0.5),
+    });
+    if across.dot(out) < 0. {
+        all.reverse();
+    }
+    let [a, b, c, d] = all;
+    faces.extend([[a, b, c], [a, c, d]]);
+}
+
+/// Half a drum on its side, sticking out `up` or down from the joint at
+/// `middle`, no further than `to`. Open where the block closes it.
+fn pin(
+    faces: &mut Vec<[Corner; 3]>,
+    middle: f32,
+    up: f32,
+    to: Option<f32>,
+    [wide, deep]: [f32; 2],
+) {
+    let cut = to.map_or(FRAC_PI_2, |to| (to / deep).clamp(-1., 1.).asin());
+    let step = |i: usize| cut * i as f32 / ROUND as f32;
+    let turns = (0..=ROUND).map(step);
+    let turns: Vec<f32> = turns
+        .chain((0..=ROUND).rev().map(|i| PI - step(i)))
+        .collect();
+    let at = |x: f32, turn: f32| Vec3::new(x, middle + deep * turn.sin() * up, -deep * turn.cos());
+    let corner = |at: Vec3, normal: Vec3| Corner {
+        at,
+        normal,
+        uv: Vec2::splat(0.5),
+    };
+    let mut face = |a: Corner, b: Corner, c: Corner| {
+        let across = (b.at - a.at).cross(c.at - a.at);
+        if across.length() < 1e-6 {
+            return;
+        }
+        let out = across.dot(a.normal + b.normal + c.normal) > 0.;
+        faces.push(if out { [a, b, c] } else { [a, c, b] });
+    };
+    for pair in turns.windows(2) {
+        // Between the two rounds of one that is cut off it is flat.
+        let level = pair[0] < FRAC_PI_2 && pair[1] > FRAC_PI_2;
+        let facing = |turn: f32| match level {
+            true => Vec3::Y * up,
+            false => Vec3::new(0., turn.sin() * up, -turn.cos()),
+        };
+        let point = |x: f32, turn: f32| corner(at(x, turn), facing(turn));
+        let [a, b] = [point(-wide, pair[0]), point(-wide, pair[1])];
+        let [d, c] = [point(wide, pair[0]), point(wide, pair[1])];
+        face(a, b, c);
+        face(a, c, d);
+        for side in [-1f32, 1.] {
+            let point = |turn: f32| corner(at(wide * side, turn), Vec3::X * side);
+            face(point(turns[0]), point(pair[0]), point(pair[1]));
+        }
+    }
 }
 
 /// The solid whose outline from the side that is, `wide` to either side.
@@ -268,19 +396,21 @@ mod tests {
     #[test]
     fn limbs_are_as_wide_as_their_part_and_never_shorter() {
         for part in &rig::R15 {
-            let Some(bytes) = limb(part) else {
-                assert!(["HumanoidRootPart", "Head"].contains(&part.name));
-                continue;
-            };
-            let (low, high) = bounds(&bytes);
-            let half = Vec3::from(part.size) * 0.5;
-            assert!((high.x - half.x).abs() < 1e-3 && (low.x + half.x).abs() < 1e-3);
-            assert!((high.z - half.z).abs() < 1e-3 && (low.z + half.z).abs() < 1e-3);
-            assert!(
-                high.y > half.y - 1e-3 && low.y < 1e-3 - half.y,
-                "{}",
-                part.name
-            );
+            for made in [limb(part), jointed_limb(part)] {
+                let Some(bytes) = made else {
+                    assert!(["HumanoidRootPart", "Head"].contains(&part.name));
+                    continue;
+                };
+                let (low, high) = bounds(&bytes);
+                let half = Vec3::from(part.size) * 0.5;
+                assert!((high.x - half.x).abs() < 1e-3 && (low.x + half.x).abs() < 1e-3);
+                assert!((high.z - half.z).abs() < 1e-3 && (low.z + half.z).abs() < 1e-3);
+                assert!(
+                    high.y > half.y - 1e-3 && low.y < 1e-3 - half.y,
+                    "{}",
+                    part.name
+                );
+            }
         }
     }
 }

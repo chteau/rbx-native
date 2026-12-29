@@ -2,7 +2,7 @@
 //! nothing but the files an exported game has:
 //!
 //! ```sh
-//! cargo run -p rbx_own --example show_character -- DIR [--r6] [--seconds S]
+//! cargo run -p rbx_own --example show_character -- DIR [--r6|--classic] [--seconds S]
 //!     [STATE[-VARIANT]...]
 //! ```
 //!
@@ -47,7 +47,8 @@ fn args() -> Result<Args, String> {
     args.out = given.next().ok_or("where to?")?.into();
     while let Some(arg) = given.next() {
         match arg.as_str() {
-            "--r6" => args.r15 = false,
+            "--r6" => (args.r15, args.body) = (false, Body::R6),
+            "--classic" => args.body = Body::Classic,
             "--side" => args.side = true,
             "--seconds" => {
                 let text = given.next().unwrap_or_default();
@@ -162,7 +163,7 @@ impl Place {
     }
 
     fn stand(&mut self, args: &Args, x: f32, turn: f32, moving: Option<(&Clip, f32)>) {
-        let from = rbx_own::character(args.r15);
+        let from = rbx_own::character(args.body);
         let model = graft(&mut self.dom, &from, from.root_refs()[0], self.workspace);
         if let Some((clip, time)) = moving {
             let key = clip.keyframes.iter().min_by(|a, b| {

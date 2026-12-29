@@ -13,13 +13,36 @@ local Names = import("Names")
 Theme.style = host.setup.style
 Api.rebuild()
 
+-- The thumbstick and the jump button do nothing behind the menu. By their
+-- frame: `Enabled` is the PlayerModule's, and a game may have hidden them.
+local touch: GuiObject?
+local function showTouch(show)
+	if show then
+		if touch then
+			touch.Visible = true
+		end
+		touch = nil
+		return
+	end
+	local player = game:GetService("Players").LocalPlayer
+	local gui = player and player:FindFirstChildOfClass("PlayerGui")
+	local screen = gui and gui:FindFirstChild("TouchGui")
+	local controls = screen and screen:FindFirstChild("TouchControlFrame")
+	if controls and controls:IsA("GuiObject") and controls.Visible then
+		touch = controls
+		controls.Visible = false
+	end
+end
+
 Menu.Opened:Connect(function()
 	Hud.dim(Theme.style ~= "Classic")
 	Talk.dim(true)
+	showTouch(false)
 end)
 Menu.Closed:Connect(function()
 	Hud.dim(false)
 	Talk.dim(false)
+	showTouch(true)
 end)
 
 host.onState(Api.update)
