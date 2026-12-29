@@ -52,6 +52,8 @@ Plain blocks, a round head and a smile, so you can make it yours. It has the sta
 
 They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
 
+Beams, trails and particles that use one of Roblox's built-in pictures (`rbxasset://textures/particles/...`) get one of ours with the same job: a glow, a flame, smoke, sparks, a star. A name we don't know becomes a soft glow.
+
 A place can use them on purpose, in the editor too:
 
 - `rbxasset://rbxnative/materials/brick/color`, and `normal`, `roughness` or `metalness` for the other maps. Any material name in lower case works. Only metals have `metalness`.
@@ -62,6 +64,14 @@ In the editor and in Local Run you still see Roblox's sky and materials. Ours on
 ## Playing with others
 
 A game is for one player unless you say otherwise. `--play friends` lets a player open their game to friends, `--play server` is for servers you run yourself. Both are in [multiplayer.md](multiplayer.md).
+
+## How fast it runs
+
+Start a game with `RBXPLAYER_STATS=1` and it prints how many pictures it really shows a second, the longest wait between two, what a picture costs and the graphics level it's at:
+
+```sh
+RBXPLAYER_STATS=1 "./My Game"
+```
 
 ## What doesn't work yet
 
