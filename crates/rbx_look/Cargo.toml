@@ -1,0 +1,11 @@
+[package]
+name = "rbx_look"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "RbxNative's own sky and materials, made by its own code and free to ship with a game"
+
+[dependencies]
+# The sky's panels are JPEG; the version rbx_assets decodes with.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

@@ -20,7 +20,7 @@ pub(crate) use part::{
 };
 pub(crate) use planned::Planned;
 pub(crate) use sky::stars::Star;
-pub(crate) use sky::Body;
+pub(crate) use sky::{Body, SkyFace};
 
 use crate::hash::{FastMap, FastSet};
 use crate::scene::{self, Placement, ShapeKind};

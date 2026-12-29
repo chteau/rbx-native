@@ -90,7 +90,7 @@ pub fn is_roblox(reference: &AssetRef) -> bool {
 }
 
 fn is_own(path: &str) -> bool {
-    path.starts_with(OWN_PREFIX) && replace::own_file(path).is_some()
+    replace::own_licence(path).is_some()
 }
 
 /// Whether a bundle may hold `reference` at all: a plain asset id that
@@ -102,7 +102,9 @@ pub fn may_be_packed(reference: &AssetRef) -> bool {
 
 pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
     match reference {
-        AssetRef::Native(path) if is_own(path) => Verdict::Ours(replace::OWN_LICENCE),
+        AssetRef::Native(path) if is_own(path) => {
+            Verdict::Ours(replace::own_licence(path).unwrap_or_default())
+        }
         AssetRef::Thumb(_) => Verdict::Blocked(Reason::RobloxWeb),
         _ if is_roblox(reference) => Verdict::Blocked(Reason::Roblox),
         AssetRef::Id(id) if claims.files.contains_key(id) => Verdict::Yours,

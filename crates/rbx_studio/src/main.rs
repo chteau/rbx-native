@@ -319,6 +319,9 @@ fn main() {
     // it there and to disk. Before the update check, which would otherwise
     // still go out at launch with it on.
     rbx_net::set_forced(settings.offline);
+    // Roblox's materials and sky as ever, and ours where they can't be had
+    // (offline with nothing cached, no Studio) instead of flat colours.
+    rbx_viewer::set_look(rbx_viewer::Look::RobloxOrOwn);
     // Answered before anything starts in the background: `--help` neither
     // downloads anything nor has a thread's words mixed into its own.
     let arguments: Vec<String> = std::env::args().skip(1).collect();

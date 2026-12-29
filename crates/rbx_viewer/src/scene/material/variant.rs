@@ -93,6 +93,7 @@ pub(super) fn variant(
             .and_then(asset_uri)
             .and_then(|uri| AssetRef::parse(uri).ok())
             .filter(|reference| *reference != AssetRef::Empty)
+            .map(crate::look::dressed)
     });
     // A file that leaves `AlphaMode` out holds the default, Opaque, which
     // is also every value this table does not name.

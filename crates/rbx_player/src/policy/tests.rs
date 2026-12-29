@@ -149,5 +149,5 @@ fn a_sky_panel_left_out_has_a_stand_in() {
     let sorted = sort(&dom, &claims);
     assert_eq!(sorted.sky, [(9001, "sky/sky512_up.tex")].into());
     let left_out = entry(&sorted, "rbxassetid://9001");
-    assert_eq!(left_out.replacement, Some("a plain gradient sky"));
+    assert_eq!(left_out.replacement, Some("RbxNative's own daytime sky"));
 }

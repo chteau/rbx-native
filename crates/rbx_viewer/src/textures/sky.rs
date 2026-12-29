@@ -110,6 +110,7 @@ pub(super) fn celestial_bodies(dom: &WeakDom, referent: Option<Ref>) -> Vec<(Ass
         AssetRef::parse(uri)
             .ok()
             .filter(|reference| *reference != AssetRef::Empty)
+            .map(crate::look::dressed)
     };
     let size = |name: &str, default: f32| match properties.get(name) {
         Some(&Variant::Float32(degrees)) if degrees > 0.0 => degrees,
@@ -168,7 +169,7 @@ pub(super) fn panels(dom: &WeakDom, referent: Ref) -> Option<Vec<(AssetRef, Quad
         .into_iter()
         .map(|face: SkyFace| {
             let reference = AssetRef::parse(asset_uri(properties.get(face.property())?)?).ok()?;
-            (reference != AssetRef::Empty).then(|| (reference, quad(face)))
+            (reference != AssetRef::Empty).then(|| (crate::look::dressed(reference), quad(face)))
         })
         .collect()
 }

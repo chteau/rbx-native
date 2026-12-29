@@ -142,10 +142,7 @@ pub(crate) fn prepare(image: &Arc<Image>, reference: &AssetRef, layer: bool) {
     let (upload, chain) = if layer {
         let side = crate::gpu::material_resolution();
         // By id: a colour map Studio regrades is nothing else.
-        let grade = match reference {
-            AssetRef::Id(id) => rbx_materials::grade_for(*id),
-            _ => None,
-        };
+        let grade = crate::look::grade(reference);
         let graded = grade.is_some();
         let chain = super::super::material::chain(image, side, grade);
         (Upload::Layer { side, graded }, chain)

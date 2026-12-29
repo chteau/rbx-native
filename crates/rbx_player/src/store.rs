@@ -44,12 +44,13 @@ impl SealedStore for Store {
 
 /// Shuts this process in with `bundle`'s assets, for good: no network of any
 /// kind, no asset cache, no Roblox install or package, no stored key or
-/// sign-in. Before anything else of a game runs; it can't be undone, so an
+/// sign-in. What it is drawn with is ours. Before anything else of a game runs; it can't be undone, so an
 /// editor must never call it. `false` when the process was closed off
 /// already, with another game's assets.
 #[must_use]
 pub fn close_off(bundle: &Bundle) -> bool {
     rbx_net::seal();
+    rbx_viewer::set_look(rbx_viewer::Look::Own);
     sealed::seal(Arc::new(Store::new(bundle)))
 }
 

@@ -15,7 +15,7 @@ impl SkyFace {
     /// The lowercase suffix Studio's own panel files use, matching the
     /// property name's own casing (`SkyboxUp` -> `up`, ...), not the GL/D3D
     /// cube map convention (`+y`, ...) some other engines use.
-    fn default_suffix(self) -> &'static str {
+    pub(crate) fn default_suffix(self) -> &'static str {
         match self {
             SkyFace::Rt => "rt",
             SkyFace::Lf => "lf",
@@ -33,10 +33,7 @@ impl SkyFace {
 pub(super) fn panels() -> Vec<(AssetRef, Quad)> {
     SKY_FACES
         .into_iter()
-        .map(|face| {
-            let path = format!("sky/sky512_{}.tex", face.default_suffix());
-            (AssetRef::Native(path), quad(face))
-        })
+        .map(|face| (crate::look::sky_panel(face), quad(face)))
         .collect()
 }
 

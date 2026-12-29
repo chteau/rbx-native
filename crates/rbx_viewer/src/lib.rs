@@ -47,6 +47,7 @@ mod input;
 mod joints;
 mod lighting;
 mod load;
+mod look;
 mod pacing;
 pub mod pick;
 mod quality;
@@ -87,6 +88,7 @@ pub use assets::asset_bytes;
 pub use lighting::sun;
 pub use lighting::Calibration;
 pub use load::{parse_place, read_place, read_place_repairing};
+pub use look::{look, set_look, Look};
 pub use quality::{valid_band_ends, FrameRateManager, QualityLevel, TUNED_BAND_ENDS};
 pub use renderer::{
     gui_particle_burst, hold_effects, measure_text, particle_burst, text_faces_generation,

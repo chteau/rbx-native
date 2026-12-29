@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! cargo run -p rbx_viewer --release --example fidelity -- --out DIR \
-//!     [--real DIR] [--before DIR] [--only a,b] [--write-goldens]
+//!     [--real DIR] [--before DIR] [--only a,b] [--own] [--write-goldens]
 //! ```
 //!
 //! `--real` takes full-size captures (`<scene>.png`, as `record_render_goldens`
@@ -45,6 +45,11 @@ fn main() {
                 .collect()
         })
         .unwrap_or_default();
+    // Our own sky and materials against the real client's pictures: how close
+    // a standalone game's look comes.
+    if args.iter().any(|a| a == "--own") {
+        rbx_viewer::set_look(rbx_viewer::Look::Own);
+    }
     let write_goldens = args.iter().any(|a| a == "--write-goldens");
     let (cw, ch) = fidelity::COMPARE;
     let (w, h) = fidelity::CAPTURE;

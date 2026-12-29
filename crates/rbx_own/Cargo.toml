@@ -11,6 +11,7 @@ rbx_animation = { path = "../rbx_animation" }
 rbx_assets = { path = "../rbx_assets" }
 rbx_binary = { path = "../rbx_binary" }
 rbx_dom = { path = "../rbx_dom" }
+rbx_look = { path = "../rbx_look" }
 rbx_materials = { path = "../rbx_materials" }
 rbx_sim = { path = "../rbx_sim" }
 png = "0.18"
