@@ -42,6 +42,14 @@ What we can replace, we do, with things we made or that are free to ship: our ow
 
 Plain blocks, a round head and a smile, so you can make it yours. It's built like Roblox's own R6 and R15, with the same part, joint and attachment names and sizes, so your scripts, tools, clothes, hats and animations work on it. Your own `StarterCharacter` or `Animate` script still wins.
 
+It comes in three bodies. Pick one in the export window or with `--body`:
+
+- `r15`: fifteen parts, and you can see where they bend.
+- `r15classic`: moves like R15, looks like the plain six blocks of R6.
+- `r6`: six parts and the R6 animations.
+
+If you don't pick, it follows the avatar type of your place.
+
 Steps, jumps, landing, swimming and the rest have sounds of our own, made in code. They're in `rbxasset://rbxnative/sounds/` if you want one somewhere else, like `jump.wav`. Your own `RbxCharacterSounds` still wins.
 
 ### Our sky and materials {#materials}
