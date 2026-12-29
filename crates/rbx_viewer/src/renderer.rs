@@ -1199,7 +1199,7 @@ impl Renderer {
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "translucent");
         }
-        self.overlay_pass(&mut encoder, targets);
+        self.overlay_pass(&mut encoder, targets, &cull);
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "overlay");
         }

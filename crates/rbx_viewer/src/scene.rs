@@ -44,7 +44,7 @@ pub(crate) use effects::EffectKind;
 // everything else reaches one through `Beam::curve`.
 #[cfg(test)]
 pub(crate) use beam::Curve;
-pub(crate) use bounds::{of_box, of_part, Bounds};
+pub(crate) use bounds::{of_box, of_part, of_transform, Bounds};
 use canvases::Canvases;
 pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;

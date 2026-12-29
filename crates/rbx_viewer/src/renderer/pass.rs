@@ -104,7 +104,7 @@ impl Renderer {
 
         if decals {
             pass.set_bind_group(0, &self.frame.bind_group, &[]);
-            self.textured.draw_opaque(&mut pass, &self.meshes);
+            self.textured.draw_opaque(&mut pass, &self.meshes, cull);
         }
     }
 
@@ -171,7 +171,12 @@ impl Renderer {
     /// Everything else that blends over the opaque half, in the order it was
     /// drawn in when all of it was one pass: the translucent decals, then the
     /// adornments the place asks for, then the editor's own cues.
-    pub(super) fn overlay_pass(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets) {
+    pub(super) fn overlay_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        targets: &Targets,
+        cull: &MainCull<'_>,
+    ) {
         let (view, resolve) = targets.color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rbxview scene overlay"),
@@ -202,7 +207,7 @@ impl Renderer {
         let decals = self.quality.decals && !self.textured.is_empty();
         if decals {
             pass.set_bind_group(0, &self.frame.bind_group, &[]);
-            self.textured.draw_blended(&mut pass, &self.meshes);
+            self.textured.draw_blended(&mut pass, &self.meshes, cull);
         }
 
         // Last, so the outlines never get drawn over by geometry they should
