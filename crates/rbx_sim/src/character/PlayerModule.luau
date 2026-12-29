@@ -174,6 +174,20 @@ end
 -- Click to Move's walk: the waypoints left to the clicked spot.
 local clickPath = nil
 
+-- A VehicleSeat takes the walk keys as its throttle and steering, unscaled:
+-- live Roblox sets each float, then the whole number beside it.
+local function drive(seat, throttle, turn)
+	for name, value in { Throttle = throttle, Steer = turn } do
+		if seat[name .. "Float"] ~= value then
+			seat[name .. "Float"] = value
+			seat[name] = math.sign(value)
+		end
+	end
+end
+
+-- The VehicleSeat driven last, let go of when its driver leaves it.
+local driven = nil
+
 local function steer()
 	if not Controls.enabled or movementMode() == 3 then
 		return
@@ -185,6 +199,17 @@ local function steer()
 	local move = Vector3.new(held.right - held.left, 0, held.back - held.forward)
 	local dir, amount = pastDeadzone(sticks.move)
 	move += Vector3.new(dir.X, 0, -dir.Y) * amount
+	local seat = h.SeatPart
+	if seat and not seat:IsA("VehicleSeat") then
+		seat = nil
+	end
+	if driven and driven ~= seat then
+		drive(driven, 0, 0)
+	end
+	driven = seat
+	if seat then
+		drive(seat, math.clamp(-move.Z, -1, 1), math.clamp(move.X, -1, 1))
+	end
 	if move.Magnitude > 1 then
 		move = move.Unit
 	end

@@ -4,6 +4,8 @@
 
 - **Local Run: the server hears `Player.Chatted`.** It only fired on the client, so a chat command handled in a Script did nothing. It fires on both now, for messages sent with `SendAsync` and for `/e` too, like on Roblox (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
+- **Local Run: you can drive a VehicleSeat.** W, A, S, D, the arrows and the left stick set `Throttle`, `Steer` and their Float versions, on your client and on the server, and they go back to 0 when you get out (@chteau)
+- **Local Run: jump off an anchored seat and the server knows.** On a bench or a chair that's anchored, you stood up on your screen while the server kept you seated: `Occupant`, `Sit` and the `SeatWeld` stayed. It lets go like any other seat now (@chteau)
 - **Local Run: unions collide like they do on Roblox.** Studio's current files keep a union's collision in a newer format Local Run didn't read, so it guessed one from the mesh. It now uses the saved pieces, and a union set to Box collides as its box. It also weighs, balances and spins as saved, and `CollisionFidelity` reads what you set in Studio instead of always Default (@chteau)
 - **Local Run: MeshParts and unions are as heavy as they say.** `Mass` was right, but the physics used the weight of the shape they collide with: lighter or heavier, and balanced somewhere else. They fall over, spin, push and float by their real mass now (@chteau)
 - **Big maps take a lot less memory.** Copies of a union share their mesh and collision, and the terrain is read once instead of three times. A map with 75,000 unions kept growing past 13 GB in Local Run (@chteau)
