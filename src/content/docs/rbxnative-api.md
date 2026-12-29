@@ -12,7 +12,7 @@ if rbxnative then
 end
 ```
 
-`rbxnative.CoreGui` is for LocalScripts. `rbxnative.App` can be read from anywhere.
+`rbxnative.CoreGui` is for LocalScripts. `rbxnative.App` can be read from anywhere. `rbxnative.Multiplayer` and `rbxnative.Chat` are in [multiplayer](/docs/multiplayer-apps/).
 
 ## The app
 
@@ -92,7 +92,7 @@ CoreGui:AddMenuItem({
 
 - `AddMenuItem({ Text, Icon, Order, KeepOpen, Callback })` adds a line. The menu closes after a click unless you set `KeepOpen`.
 - `AddPage({ Name, Icon, Order, Build })` adds a whole page. `Build(frame)` fills it with your own UI. Return a function if you need to clean up when the page goes away.
-- `SetPageEnabled(name, on)` hides one of the built-in pages: `Players`, `Settings`, `Emotes` or `Controls`. `Reset` hides the reset entry.
+- `SetPageEnabled(name, on)` hides one of the built-in pages: `Players`, `Account`, `Settings`, `Emotes` or `Controls`. `Reset` hides the reset entry.
 - `OpenMenu(page)`, `CloseMenu()`, `IsMenuOpen()`, and the `MenuOpened` and `MenuClosed` events.
 - `SetLogo(nil)` brings the title back.
 
@@ -119,6 +119,37 @@ CoreGui:AddSetting({
 
 `Kind` is `Toggle` (the default), `Slider`, `Choice` (with `Options = { "Low", "High" }`) or `Button`. What you get back has `:Get()`, `:Set(value)` and `:Remove()`.
 
+## Ads
+
+`rbxnative.Ads` shows ads in a phone game that was exported with them. It's always there, for LocalScripts, and where there are no ads it just says none is available. How to set them up is in [Shop and ads](/docs/shop-and-ads/#ads).
+
+```lua
+local Ads = rbxnative.Ads
+
+button.Visible = Ads:IsAvailable("Rewarded")
+Ads.AvailableChanged:Connect(function(kind, available)
+	if kind == "Rewarded" then
+		button.Visible = available
+	end
+end)
+
+button.Activated:Connect(function()
+	if Ads:ShowRewarded() then
+		giveCoins(50)
+	end
+end)
+```
+
+| | |
+|---|---|
+| `Ads:IsAvailable(kind)` | Whether one can be shown right now. `kind` is `"Rewarded"` (the default) or `"Interstitial"` |
+| `Ads:ShowRewarded()` | Shows an ad and waits until it's closed. `true` only if the player watched it to the end |
+| `Ads:ShowInterstitial()` | Shows one between two rounds and waits. `true` if there was one. Does nothing in the first three minutes, within three minutes of another ad, or if you didn't turn these on |
+| `Ads.AvailableChanged(kind, available)` | One is ready, or not anymore |
+| `Ads.Closed(kind, shown, earned)` | The ad is gone and the game goes on |
+
+In a server game the reward is given on the word of the player's app, so keep it small.
+
 ## Notices
 
 ```lua
@@ -134,3 +165,33 @@ CoreGui:Notify({
 ```
 
 `StarterGui:SetCore("SendNotification", ...)` shows up the same way.
+
+## Logins and AI
+
+For games on a server of yours. [Logins and AI text](/docs/accounts-and-ai/) has the whole story and how to set them up.
+
+In a LocalScript:
+
+| | |
+|---|---|
+| `Account:IsAvailable()` | Whether players can log in here |
+| `Account:IsLoggedIn()` | `false` for a guest |
+| `Account:GetProvider()` | `"Google"`, `"Apple"`, `"Discord"` or `nil` |
+| `Account:GetProviders()` | A list, if they linked more than one |
+| `Account:Prompt()` | Shows the Account page |
+| `Account.Changed` | A login was linked, or they logged out |
+| `AI:IsAvailable()` | Whether `TextGenerator` can write for this player |
+| `AI:Report(text)` | Reports an answer. `false` if it isn't one of the last ten |
+
+In a Script:
+
+| | |
+|---|---|
+| `Account:IsAvailable()` | |
+| `Account:IsLoggedIn(player)`, `Account:GetProviders(player)`, `Account:Prompt(player)` | |
+| `Account.Changed` | Gives you the player |
+| `Account.Deleting:Connect(function(userId) end)` | Somebody deleted their account: delete what you saved for them |
+| `AI:IsAvailable()`, `AI:IsAvailable(player)` | Set up at all, and for this player |
+| `AI.Reported` | Gives you the player and the answer's text |
+
+Both are there in every game, so you don't have to check for them. Without a server `IsAvailable` just says `false`.

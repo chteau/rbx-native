@@ -23,7 +23,7 @@ The first export for a system downloads the player for it and checks it against 
 | Windows | A folder with one `.exe` | Not signed, so Windows asks before the first start |
 | macOS | A `.app` for Apple chips | Not notarized: right click, then Open, the first time |
 | Linux | A folder with one program | Needs a Vulkan or OpenGL driver |
-| Android | An `.apk` | Signed with a key in RbxNative's settings folder. Back it up, updates need the same one |
+| Android | An `.apk`, or an app bundle for Google Play | Signed with a key in RbxNative's settings folder. Back it up, updates need the same one |
 | iOS | An `.ipa` | You sign it with your own Apple developer account |
 
 Keep the `licenses` folder with the game when you share it.
@@ -42,6 +42,8 @@ What we can replace, we do, with things we made or that are free to ship: our ow
 
 Plain blocks, a round head and a smile, so you can make it yours. It's built like Roblox's own R6 and R15, with the same part, joint and attachment names and sizes, so your scripts, tools, clothes, hats and animations work on it. Your own `StarterCharacter` or `Animate` script still wins.
 
+Steps, jumps, landing, swimming and the rest have sounds of our own, made in code. They're in `rbxasset://rbxnative/sounds/` if you want one somewhere else, like `jump.wav`. Your own `RbxCharacterSounds` still wins.
+
 ### Our sky and materials {#materials}
 
 A daytime sky with clouds, a sun and a moon, and all 39 materials that have a texture on Roblox. Same names, our own pictures: a brick wall is still a brick wall, but its bricks sit elsewhere. You can name them yourself too, like `rbxasset://rbxnative/materials/brick/color` or `rbxasset://rbxnative/sky/up`.
@@ -52,7 +54,7 @@ What's saved inside the place itself, like terrain and unions, goes along as it 
 
 Scripts, physics, the character, your UI, sounds, gamepads on a computer, touch controls on phones. DataStores are saved on the player's device. F11 is full screen on a computer.
 
-A running app only sees the files packed with it. It doesn't open a Roblox or Studio install, doesn't read your keys and doesn't call Roblox. `game:GetService("MarketplaceService")` always answers that nothing was bought.
+A running app only sees the files packed with it. It doesn't open a Roblox or Studio install, doesn't read your keys and doesn't call Roblox. Phone games can [sell your products through the phone's store and show ads](/docs/shop-and-ads/), if you set that up. On a computer `MarketplaceService` always answers that nothing was bought.
 
 The menu, hotbar and the rest can be restyled from Luau, see [the rbxnative API](/docs/rbxnative-api/).
 
