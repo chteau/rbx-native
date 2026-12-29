@@ -616,10 +616,13 @@ fn has_instances(batches: &Batches) -> bool {
     batches.groups().iter().any(|group| group.slots.count() > 0)
 }
 
+/// A face as its batch takes it, with where it can draw.
+type Placed = (FaceId, DecalRaw, Sphere);
+
 /// Splits the face instances sharing one image into one batch per shape kind,
 /// since each kind is a different mesh to instance.
 fn add_batches(device: &wgpu::Device, batches: &mut Batches, image: usize, faces: &[FaceInstance]) {
-    let mut grouped: Vec<(Shape, Vec<(FaceId, DecalRaw, Sphere)>)> = Vec::new();
+    let mut grouped: Vec<(Shape, Vec<Placed>)> = Vec::new();
     for face in faces {
         let entry = (face.id(), DecalRaw::new(face), sphere(face));
         let shape = Shape::of(face);
