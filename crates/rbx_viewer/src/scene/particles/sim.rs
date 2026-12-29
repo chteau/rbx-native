@@ -17,6 +17,10 @@ use super::shape::side_of;
 /// for a 60 Hz window.
 const PREWARM_STEP: f32 = 1.0 / 60.0;
 
+/// The most steps an emitter coming back into view is caught up in: four
+/// seconds of them as fine as any frame's, longer ones a little coarser.
+const MOST_CAUGHT_UP: f32 = 240.0;
+
 struct Particle {
     position: Vec3,
     velocity: Vec3,
@@ -56,6 +60,11 @@ pub(crate) struct Simulation {
     /// away every step (which would silently slow down a low-rate emitter).
     owed: f32,
     parent: Following,
+    /// The time that went by unseen since the last step.
+    missed: f32,
+    /// For how long the emitter has been where and what it is. Once that is
+    /// a particle's life, none is left from before.
+    settled: f32,
 }
 
 /// Longest a parent is taken to keep moving after it was last seen to: past
@@ -98,7 +107,55 @@ impl Simulation {
             rng: Rng::new(seed),
             owed: 0.0,
             parent: Following::default(),
+            missed: 0.0,
+            settled: 0.0,
         }
+    }
+
+    /// `dt` goes by. An emitter out of view (`seen` says whether its
+    /// [`Emitter::reach`] is in it) only takes note of it, and is caught up
+    /// once it is looked at: a map is full of torches nobody sees. One that
+    /// moves goes on, its particles are left all along its way.
+    pub(crate) fn pass(&mut self, emitter: &Emitter, dt: f32, seen: bool) {
+        let rests = self.parent.pose == Some(emitter.pose) && self.settled >= emitter.lifetime.1;
+        if !seen && rests {
+            self.missed += dt.max(0.0);
+            return;
+        }
+        self.catch_up(emitter);
+        self.step(emitter, dt);
+    }
+
+    /// Whether it is out of view and not up to date.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.missed > 0.0
+    }
+
+    /// Makes good the time that went by unseen. Nothing older than a
+    /// particle's life is still in the air, so no more than that is run.
+    pub(crate) fn catch_up(&mut self, emitter: &Emitter) {
+        let missed = std::mem::take(&mut self.missed);
+        if missed <= 0.0 {
+            return;
+        }
+        let life = emitter.lifetime.1.max(0.0);
+        if missed >= life {
+            self.particles.clear();
+            // What a full emitter had put off would all come out at once.
+            self.owed = self.owed.fract();
+        }
+        let span = missed.min(life);
+        let steps = (span / PREWARM_STEP).ceil().clamp(1.0, MOST_CAUGHT_UP);
+        for _ in 0..steps as u32 {
+            self.step(emitter, span / steps);
+        }
+    }
+
+    /// The emitter was `before` until now, and is something else from here
+    /// on: the time it missed was spent as it was.
+    pub(crate) fn changed(&mut self, before: &Emitter) {
+        self.catch_up(before);
+        self.settled = 0.0;
     }
 
     /// Runs enough fixed `dt` steps to reach the steady state a continuously
@@ -122,6 +179,10 @@ impl Simulation {
             return;
         }
 
+        self.settled = match self.parent.pose {
+            Some(was) if was != emitter.pose => 0.0,
+            _ => self.settled + dt,
+        };
         let moved = self
             .parent
             .step(emitter.pose, dt)

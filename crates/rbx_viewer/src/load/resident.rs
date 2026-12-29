@@ -308,6 +308,11 @@ impl Resident {
         settled
     }
 
+    /// Whether the image `reference` is being fetched right now.
+    pub(crate) fn is_fetching(&self, reference: &AssetRef) -> bool {
+        self.images.in_flight.contains(reference)
+    }
+
     /// Whether anything is still on its way. Drives the one-off swap-in the
     /// moment a place has finished loading, and tells a test when to stop
     /// waiting.

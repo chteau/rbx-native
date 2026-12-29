@@ -28,6 +28,8 @@ const DEFAULT_TEXTURE: &str = "rbxasset://textures/particles/sparkles_main.dds";
 /// not spiral with however many emitters a map happens to have.
 pub(crate) const PER_EMITTER_CAP: u32 = 2000;
 pub(crate) const TOTAL_CAP: u32 = 20_000;
+/// No step a simulation is advanced by is longer, see `effect_clock`.
+const LONGEST_STEP: f32 = 0.25;
 
 /// Where an emitter spawns and which way it points.
 ///
@@ -89,7 +91,7 @@ impl Origin {
 /// A `ParticleEmitter`'s static definition: everything [`super::sim::Simulation`]
 /// needs to spawn and advance particles, already resolved into world space so
 /// stepping it never has to touch the DOM again.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Emitter {
     pub(crate) rate: f32,
     pub(crate) lifetime: (f32, f32),
@@ -154,6 +156,30 @@ impl Emitter {
     /// What a re-plan matches a running simulation by, see [`Emitter::slot`].
     pub(crate) fn id(&self) -> (Ref, u8) {
         (self.referent, self.slot)
+    }
+
+    /// A sphere none of its particles leaves, as long as it stays put:
+    /// centre and radius, an endless one where that can't be told.
+    pub(crate) fn reach(&self) -> (Vec3, f32) {
+        let life = self.lifetime.1.max(0.0);
+        let volume = [self.volume.x_axis, self.volume.y_axis, self.volume.z_axis];
+        let start = volume.iter().map(|axis| axis.length()).sum::<f32>() * 0.5;
+        let widest = |sequence: &NumberSequence| {
+            (sequence.keypoints.iter())
+                .map(|key| key.value.abs() + key.envelope.abs())
+                .fold(0.0, f32::max)
+        };
+        let speed = self.speed.0.abs().max(self.speed.1.abs()) + self.manner.wind.length();
+        // A step moves a particle by the speed it has at the step's end.
+        let pulled = self.acceleration.length() * life * (life + LONGEST_STEP) * 0.5;
+        let quad = widest(&self.size) * widest(&self.manner.squash).exp2();
+        let radius = start + speed * life + pulled + quad + self.z_offset.abs();
+        let center = self.volume.w_axis.truncate();
+        // Drag below zero speeds particles up without end.
+        if self.drag < 0.0 || !radius.is_finite() || !center.is_finite() {
+            return (Vec3::ZERO, f32::INFINITY);
+        }
+        (center, radius)
     }
 
     /// The way it emits, in the world.

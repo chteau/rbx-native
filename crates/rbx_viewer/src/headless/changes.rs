@@ -19,14 +19,16 @@ use rbx_dom::{Change, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::join::{undress, Dressing, Painter};
+use super::waiting::Waiting;
 use super::Headless;
 use crate::capture::Offscreen;
 use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touched};
-use crate::hash::FastSet;
+use crate::hash::{FastMap, FastSet};
 use crate::load::{Loaded, Resident, Toggles};
 use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
 use pending::Pending;
+use web_time::Instant;
 
 /// How many patches may wait for a frame to carry them. The buffer each write
 /// went through is only let go by a submission after it, and a game running
@@ -52,7 +54,7 @@ impl Headless {
     /// before hitting such a change is simply overtaken by the rebuild.
     pub fn apply_changes(&mut self, dom: &WeakDom, changes: &[Change]) -> Result<Applied, String> {
         let touched = fold(changes);
-        let ran = self.patcher(dom).run(&touched);
+        let ran = self.patcher(dom, None).run(&touched);
         self.patched(dom, ran)
     }
 
@@ -64,13 +66,18 @@ impl Headless {
         player_gui: Option<Ref>,
     ) -> Result<Applied, String> {
         crate::scene::set_player_gui(player_gui);
-        let mut patcher = self.patcher(dom);
+        let mut patcher = self.patcher(dom, None);
         patcher.gui_restyled();
         let ran = patcher.finish();
         self.patched(dom, ran)
     }
 
-    fn patcher<'a>(&'a mut self, dom: &'a WeakDom) -> Patcher<'a> {
+    /// `until` is when new parts start to wait, never with `None`.
+    pub(super) fn patcher<'a>(
+        &'a mut self,
+        dom: &'a WeakDom,
+        until: Option<Instant>,
+    ) -> Patcher<'a> {
         let known_layers = self
             .offscreen
             .with_renderer(|renderer, _, _| renderer.material_layers());
@@ -90,12 +97,16 @@ impl Headless {
             above: None,
             framed: None,
             walked: FastSet::default(),
+            waiting: &mut self.waiting,
+            until,
+            putting: false,
+            open: FastMap::default(),
         }
     }
 
     /// What a patch that ran (`ran`) leaves to do: the new extent taken
     /// up, or the reload it could not do without.
-    fn patched(
+    pub(super) fn patched(
         &mut self,
         dom: &WeakDom,
         ran: Result<Option<Bounds>, Rebuild>,
@@ -129,7 +140,7 @@ impl Headless {
 
 /// Everything one batch of changes reaches, borrowed apart so the scene can
 /// be read while the renderer is written.
-struct Patcher<'a> {
+pub(super) struct Patcher<'a> {
     dom: &'a WeakDom,
     database: &'a ReflectionDatabase,
     roles: &'a mut Roles,
@@ -157,20 +168,142 @@ struct Patcher<'a> {
     framed: Option<(Ref, Option<Ref>)>,
     /// Everything the walk of a structural change has presented.
     walked: FastSet<Ref>,
+    /// See `headless::waiting`.
+    waiting: &'a mut Waiting,
+    until: Option<Instant>,
+    /// Whether a part that waited is being put in.
+    putting: bool,
+    /// What [`Patcher::is_map`] answered so far.
+    open: FastMap<Ref, bool>,
 }
 
 impl Patcher<'_> {
     /// The new extent, if the parts touched moved it.
-    fn run(&mut self, touched: &[Touched]) -> Result<Option<Bounds>, Rebuild> {
+    pub(super) fn run(&mut self, touched: &[Touched]) -> Result<Option<Bounds>, Rebuild> {
         for entry in touched {
             self.touch(entry)?;
         }
+        self.put_in(false)?;
         self.finish()
+    }
+
+    /// Puts in parts that wait for as long as there is time, one whether
+    /// there is or not with `one`.
+    pub(super) fn put_in(&mut self, mut one: bool) -> Result<(), Rebuild> {
+        if self.waiting.is_settled() {
+            return Ok(());
+        }
+        self.putting = true;
+        while one || !self.is_late() {
+            let Some(part) = self.waiting.next() else {
+                break;
+            };
+            if self.dom.get(part).is_some() {
+                one = false;
+                self.touch(&Touched {
+                    referent: part,
+                    structural: true,
+                    old_parent: None,
+                    moved: false,
+                    posed: false,
+                })?;
+            }
+        }
+        self.putting = false;
+        if self.waiting.is_empty() {
+            // These can hang off a part from anywhere in the tree, and one
+            // whose part wasn't there yet was left out.
+            self.pending.effect(crate::scene::EffectKind::Adornments);
+            for canvas in self.waiting.settle() {
+                if self.dom.get(canvas).is_some() {
+                    self.pending.spaces.root(canvas);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn is_late(&self) -> bool {
+        self.until.is_some_and(|until| Instant::now() >= until)
+    }
+
+    /// Whether `referent` is, or is on, a part that waits: it is read when
+    /// that is put in.
+    fn waits(&self, referent: Ref) -> bool {
+        if self.waiting.is_empty() {
+            return false;
+        }
+        let mut at = Some(referent);
+        while let Some(here) = at {
+            if self.loaded.scene().stands(here) {
+                return false;
+            }
+            if self.waiting.holds(here) {
+                return true;
+            }
+            at = self.dom.parent(here);
+        }
+        false
+    }
+
+    /// Whether `referent`, come across in the walk of a structural change,
+    /// is a new part there is no time for.
+    fn has_to_wait(&mut self, referent: Ref) -> bool {
+        if self.putting || !(self.waiting.holds(referent) || self.is_late()) {
+            return false;
+        }
+        let dom = self.dom;
+        let is_part = dom
+            .get(referent)
+            .is_some_and(|instance| Role::of(self.database, instance.class()) == Role::Part);
+        let was_part = (self.roles.get(referent)).is_none_or(|known| known.role == Role::Part);
+        is_part
+            && was_part
+            && !self.loaded.scene().stands(referent)
+            && !emits(dom, referent)
+            && dom
+                .parent(referent)
+                .is_some_and(|parent| self.is_map(parent))
+    }
+
+    /// Whether parts under `referent` are the map's: in the workspace, in no
+    /// character and not carried by the camera.
+    fn is_map(&mut self, referent: Ref) -> bool {
+        let dom = self.dom;
+        let mut path = Vec::new();
+        let mut at = Some(referent);
+        let is_map = loop {
+            let Some((here, instance)) = at.and_then(|at| Some((at, dom.get(at)?))) else {
+                break false;
+            };
+            if let Some(&known) = self.open.get(&here) {
+                break known;
+            }
+            path.push(here);
+            match instance.class() {
+                "Workspace" => break true,
+                "Camera" => break false,
+                _ => {}
+            }
+            let humanoid = |&child: &Ref| dom.get(child).is_some_and(|c| c.class() == "Humanoid");
+            if instance.children().iter().any(humanoid) {
+                break false;
+            }
+            at = dom.parent(here);
+        };
+        self.open
+            .extend(path.into_iter().map(|here| (here, is_map)));
+        is_map
     }
 
     fn touch(&mut self, touched: &Touched) -> Result<(), Rebuild> {
         let dom = self.dom;
         let referent = touched.referent;
+        if dom.get(referent).is_none() {
+            self.waiting.take_out(referent);
+        } else if !self.putting && touched.old_parent.is_none() && self.waits(referent) {
+            return Ok(());
+        }
         // A `ViewportFrame` draws what sits under it out of its GUI tree's
         // plan, so a change anywhere inside one, its `Camera`, a part, a
         // model dropped in or taken out, is a change to that tree,
@@ -241,10 +374,24 @@ impl Patcher<'_> {
         // for itself here, which is why `present` is not asked to look at
         // children again.
         let subtree: Vec<Ref> = descendants_of(dom, referent).collect();
+        // The parts among them that wait, with all that is on them.
+        let mut later: FastSet<Ref> = FastSet::default();
         for instance in subtree {
             if again && self.stands(instance) {
                 continue;
             }
+            let on_one = !later.is_empty()
+                && (dom.parent(instance)).is_some_and(|parent| later.contains(&parent));
+            if on_one {
+                later.insert(instance);
+                continue;
+            }
+            if self.has_to_wait(instance) {
+                self.waiting.add(instance);
+                later.insert(instance);
+                continue;
+            }
+            self.waiting.take_out(instance);
             self.present(instance, false)?;
             self.walked.insert(instance);
         }
@@ -924,6 +1071,17 @@ struct MovedFaces {
     own: Vec<(AssetRef, textures::FaceInstance)>,
     /// The clothing cut onto it.
     cuts: Vec<(AssetRef, textures::FaceInstance)>,
+}
+
+/// Whether particles come off `part`. A game puts such a part in and has it
+/// emit in the same breath, and what isn't there yet emits nothing.
+fn emits(dom: &WeakDom, part: Ref) -> bool {
+    let children = |of: Ref| dom.get(of).into_iter().flat_map(|of| of.children());
+    let is = |child: Ref, class: &str| dom.get(child).is_some_and(|c| c.class() == class);
+    children(part).any(|&child| {
+        is(child, "ParticleEmitter")
+            || is(child, "Attachment") && children(child).any(|&on| is(on, "ParticleEmitter"))
+    })
 }
 
 /// The `ViewportFrame` that `referent` is or sits somewhere under. By name, as

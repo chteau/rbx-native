@@ -28,6 +28,12 @@ const HEADROOM: f32 = 0.9;
 /// How late a picture is before the graphics card's own word for how long it
 /// took isn't taken any more.
 const VERY_LATE: u32 = 4;
+/// How long a picture may take new parts of the map in for, and how much
+/// longer for each thousand that wait: on a slow machine a big map would
+/// take minutes to come in otherwise.
+const PUT_IN: Duration = Duration::from_millis(3);
+const PUT_IN_MORE: Duration = Duration::from_millis(1);
+const PUT_IN_MOST: Duration = Duration::from_millis(8);
 /// The rate the picture's quality is traded for.
 const TARGET_HZ: f32 = 60.;
 
@@ -92,6 +98,8 @@ pub struct View {
     /// There was always something new to draw since the last picture, so the
     /// time it took is all its own.
     moving: bool,
+    /// Parts that waited were put in since the last picture: once is enough.
+    put_in: bool,
     ended: Option<String>,
     output: Vec<String>,
 }
@@ -141,6 +149,7 @@ impl View {
             times_gpu: false,
             stale: false,
             moving: false,
+            put_in: false,
             ended: None,
             output: Vec::new(),
         })
@@ -276,17 +285,30 @@ impl View {
     pub fn advance(&mut self, gpu: &WindowGpu) -> Result<bool, String> {
         self.back.get_or_insert_with(Instant::now);
         let mut stepped = false;
+        let until = Instant::now() + PUT_IN;
         for _ in 0..MOST_AHEAD {
             let Some(frame) = self.game.frame() else {
                 break;
             };
-            self.take(frame, gpu)?;
+            self.take(frame, gpu, until)?;
             stepped = true;
         }
-        Ok(stepped)
+        Ok(self.put_in()? || stepped)
     }
 
-    fn take(&mut self, mut frame: Frame, gpu: &WindowGpu) -> Result<(), String> {
+    /// Has the picture take in some of the parts that wait for it.
+    fn put_in(&mut self) -> Result<bool, String> {
+        let Some(picture) = self.picture.as_mut().filter(|_| !self.put_in) else {
+            return Ok(false);
+        };
+        let until = Instant::now() + put_in_for(picture.parts_waiting());
+        self.put_in = picture.put_in_waiting(&self.world, until)?;
+        self.stale |= self.put_in;
+        Ok(self.put_in)
+    }
+
+    /// New parts past `until` are left for [`View::put_in`].
+    fn take(&mut self, mut frame: Frame, gpu: &WindowGpu, until: Instant) -> Result<(), String> {
         self.output.append(&mut frame.output);
         if let Some(why) = frame.ended {
             self.ended = Some(why);
@@ -304,7 +326,7 @@ impl View {
         self.mouse = frame.mouse;
         if !frame.changes.is_empty() {
             shown::mirror_shown(&mut self.world, &mut frame.snapshots);
-            let _: Applied = picture.apply_changes(&self.world, &frame.changes)?;
+            let _: Applied = picture.apply_changes_until(&self.world, &frame.changes, until)?;
             self.stale = true;
         }
         if self.gui != Some(frame.player_gui) {
@@ -445,11 +467,18 @@ impl View {
             }
         }
         self.stale = false;
+        self.put_in = false;
         self.moving = true;
         let drawn = picture.draw_frame(self.screen.width, self.screen.height);
         self.work = started.elapsed();
         drawn
     }
+}
+
+/// How long to take parts in for with `waiting` of them left.
+fn put_in_for(waiting: usize) -> Duration {
+    let thousands = u32::try_from(waiting / 1000).unwrap_or(u32::MAX);
+    (PUT_IN + PUT_IN_MORE.saturating_mul(thousands)).min(PUT_IN_MOST)
 }
 
 /// The level to draw at: the player's, or with `level` 0 the automatic one.
@@ -502,6 +531,14 @@ mod tests {
             rotation: [1., 0., 0., 0., 1., 0., 0., 0., 1.],
         };
         assert_eq!(eye_and_target(&camera), ([1., 2., 3.], [1., 2., 2.]));
+    }
+
+    #[test]
+    fn the_more_parts_wait_the_longer_a_picture_takes_them_in() {
+        let ms = Duration::from_millis;
+        assert_eq!(put_in_for(1), ms(3));
+        assert_eq!(put_in_for(2500), ms(5));
+        assert_eq!(put_in_for(usize::MAX), ms(8));
     }
 
     #[test]
