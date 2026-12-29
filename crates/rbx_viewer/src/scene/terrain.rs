@@ -85,13 +85,25 @@ pub(crate) fn blob<'a>(properties: &'a Properties, key: &str) -> Option<&'a [u8]
 }
 
 impl Terrain {
+    /// The terrain `dom` has, or `None` without one. `before` is the ground
+    /// an earlier scene of the same place held: what is still the same in
+    /// it is taken over instead of read again.
     pub(crate) fn plan(
         dom: &WeakDom,
         database: &ReflectionDatabase,
         catalog: &mut Catalog,
+        before: Option<Terrain>,
     ) -> Option<Terrain> {
         let referent = find(dom)?;
         let properties = dom.get(referent)?.properties();
+        if let Some(mut terrain) = before.filter(|before| before.referent == referent) {
+            terrain.resync(properties);
+            terrain.grass.wind = read_wind(dom);
+            // Layers are the catalog's, and this one is new.
+            terrain.slots.clear();
+            terrain.claim_slots(catalog, database, None);
+            return Some(terrain);
+        }
         let source = blob(properties, "SmoothGrid").unwrap_or_default().to_vec();
         let mut grid = VoxelGrid::new();
         let (index, error) = match apply_blob(&mut grid, &source, &[], &[]) {
@@ -324,13 +336,13 @@ impl super::Scene {
 
     /// Brings the terrain in line with `dom` after an edit to the `Terrain`
     /// instance, answering the chunks to re-mesh. A material the place had
-    /// never drawn needs a pack only a reload fetches.
+    /// never drawn takes a new layer in the catalog, which the renderer has
+    /// to be given before it draws them.
     pub(crate) fn resync_terrain(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
-        known_layers: usize,
-    ) -> Result<BTreeSet<ChunkKey>, crate::changes::Rebuild> {
+    ) -> BTreeSet<ChunkKey> {
         let changed = match (find(dom), self.terrain.as_mut()) {
             (Some(referent), Some(terrain)) if terrain.referent == referent => {
                 let properties = dom.get(referent).map(|i| i.properties());
@@ -346,7 +358,7 @@ impl super::Scene {
                     .map(|old| rbx_terrain::mesh::meshable_chunks(&old.grid))
                     .unwrap_or_default();
                 if found.is_some() {
-                    self.terrain = Terrain::plan(dom, database, &mut self.materials);
+                    self.terrain = Terrain::plan(dom, database, &mut self.materials, None);
                     if let Some(terrain) = &self.terrain {
                         changed.extend(rbx_terrain::mesh::meshable_chunks(&terrain.grid));
                     }
@@ -354,13 +366,15 @@ impl super::Scene {
                 changed
             }
         };
-        if self.materials.layers() > known_layers {
-            return Err(crate::changes::Rebuild::Asset);
-        }
         if !changed.is_empty() {
             self.extent_stale = true;
         }
-        Ok(changed)
+        changed
+    }
+
+    /// The ground, for the scene that takes this one's place.
+    pub(crate) fn take_terrain(&mut self) -> Option<Terrain> {
+        self.terrain.take()
     }
 }
 

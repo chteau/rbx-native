@@ -373,13 +373,22 @@ impl Scene {
     /// A place with no parts and no terrain frames an [`EMPTY_EXTENT`] box
     /// round the origin. The `Result` is kept for the callers' sake.
     pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+        Scene::from_dom_on(dom, database, None)
+    }
+
+    /// [`Scene::from_dom`] with the ground of the scene this one replaces.
+    pub(crate) fn from_dom_on(
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        ground: Option<terrain::Terrain>,
+    ) -> Result<Self, String> {
         let mut materials = Catalog::new(dom, database);
         let parts: Vec<Part> = workspace_descendants(dom, database)
             .filter(|&referent| is_drawable(dom, database, referent))
             .filter_map(|referent| build_part(dom, database, referent, &mut materials))
             .collect();
 
-        let terrain = terrain::Terrain::plan(dom, database, &mut materials);
+        let terrain = terrain::Terrain::plan(dom, database, &mut materials, ground);
         let bounds = [
             bounds::of(&parts),
             terrain.as_ref().and_then(terrain::Terrain::extent),
