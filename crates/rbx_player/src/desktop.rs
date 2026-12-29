@@ -12,7 +12,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rbx_lua::server::Device;
-use rbx_own::Look;
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -51,14 +50,12 @@ pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), Strin
     }
     let title = bundle.meta.title.clone();
     let icon = icon(&bundle.meta.icon);
-    let look = bundle.meta.look;
     let place = bundle.place().to_vec();
     drop(bundle);
     let mut host = Host {
         saves: saves(&title),
         title,
         icon,
-        look,
         place: Some(place),
         open: None,
         error: None,
@@ -73,7 +70,6 @@ struct Host {
     title: String,
     icon: Option<Icon>,
     saves: Option<PathBuf>,
-    look: Look,
     /// The place, until the window it runs in is there.
     place: Option<Vec<u8>>,
     open: Option<Open>,
@@ -201,7 +197,6 @@ impl Host {
         let start = Start {
             saves: self.saves.clone(),
             device: device(),
-            look: self.look,
         };
         let view = View::start(self.title.clone(), place, start, shape(&window))?;
         Ok(Open {

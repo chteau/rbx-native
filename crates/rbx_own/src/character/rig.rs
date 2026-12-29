@@ -1,8 +1,7 @@
 //! Where the parts and joints of our characters are, at rest: feet on the
-//! origin, facing -Z. The part sizes and places are a standard R15's (and
-//! R6's), so a game's reach, height and hit boxes don't change; the joints
-//! sit in the middle of our own limbs, inside those boxes. The generator in
-//! `examples/make_character` builds the meshes around these same numbers.
+//! origin, facing -Z. The names, sizes and places are the standard R15's and
+//! R6's, which scripts, tools, clothes and other people's animations count
+//! on.
 
 pub type V3 = [f32; 3];
 
@@ -36,15 +35,15 @@ macro_rules! joint {
     };
 }
 
-pub const SHOULDER: V3 = [0.92, 3.68, 0.];
-pub const ELBOW: V3 = [1.16, 2.98, 0.03];
-pub const WRIST: V3 = [1.27, 2.36, -0.02];
-/// The middle of the palm, where a tool is held.
-pub const GRIP: V3 = [1.3, 2.08, -0.05];
-pub const HIP: V3 = [0.42, 2., 0.];
-pub const KNEE: V3 = [0.45, 1.16, -0.02];
-pub const ANKLE: V3 = [0.47, 0.34, 0.06];
-pub const NECK: V3 = [0., 4., 0.03];
+pub const SHOULDER: V3 = [1., 3.763, 0.];
+pub const ELBOW: V3 = [1.5, 3.035, 0.];
+pub const WRIST: V3 = [1.5, 2.275, 0.];
+/// Where a tool is held.
+pub const GRIP: V3 = [1.5, 2., 0.];
+pub const HIP: V3 = [0.5, 2., 0.];
+pub const KNEE: V3 = [0.5, 1.178, 0.];
+pub const ANKLE: V3 = [0.5, 0.252, 0.];
+pub const NECK: V3 = [0., 4., 0.];
 pub const WAIST: V3 = [0., 2.4, 0.];
 pub const ROOT: V3 = [0., 2., 0.];
 
@@ -231,6 +230,3 @@ pub const ATTACHMENTS: [(&str, &str, &str, V3); 19] = [
         [0., 3., 0.],
     ),
 ];
-
-/// The hair, an accessory's handle.
-pub const HAIR: Part = part("Hair", [0., 4.85, 0.05], [1.4, 1.1, 1.4]);

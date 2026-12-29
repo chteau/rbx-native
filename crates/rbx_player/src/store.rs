@@ -7,14 +7,13 @@ use rbx_assets::sealed::{self, SealedStore};
 use rbx_assets::{AssetFetcher, AssetRef, FetchError};
 
 use crate::bundle::Bundle;
-use rbx_own::{self as replace, Look};
+use rbx_own as replace;
 
 /// The bundle's assets, then our own stand-ins, then nothing.
 pub struct Store {
     packed: HashMap<AssetRef, Vec<u8>>,
     /// Sky panels left out, see [`crate::policy::Sorted::sky`].
     sky: BTreeMap<u64, &'static str>,
-    look: Look,
 }
 
 impl Store {
@@ -25,7 +24,6 @@ impl Store {
                 .map(|(reference, bytes)| (reference.clone(), bytes.to_vec()))
                 .collect(),
             sky: bundle.meta.sky.clone(),
-            look: bundle.meta.look,
         }
     }
 }
@@ -33,17 +31,14 @@ impl Store {
 impl SealedStore for Store {
     fn get(&self, reference: &AssetRef) -> Option<Vec<u8>> {
         let panel = || match reference {
-            AssetRef::Id(id) => {
-                let side = *self.sky.get(id)?;
-                replace::bytes(&AssetRef::Native(side.into()), self.look)
-            }
+            AssetRef::Id(id) => replace::bytes(&AssetRef::Native((*self.sky.get(id)?).into())),
             _ => None,
         };
         self.packed
             .get(reference)
             .cloned()
             .or_else(panel)
-            .or_else(|| replace::bytes(reference, self.look))
+            .or_else(|| replace::bytes(reference))
     }
 }
 

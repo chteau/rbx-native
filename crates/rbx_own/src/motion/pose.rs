@@ -319,7 +319,7 @@ fn r15_joints(body: &Body) -> Vec<(&'static str, Frame)> {
 }
 
 /// How far a leg in one piece may slide up into the body for the bend its
-/// knee doesn't have: any further and it shows through the vest.
+/// knee doesn't have: any further and it shows through the torso.
 const TUCK: f32 = 0.09;
 
 /// The direction and length of a leg in one piece whose foot should be at

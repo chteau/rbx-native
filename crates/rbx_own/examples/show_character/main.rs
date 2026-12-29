@@ -2,8 +2,8 @@
 //! nothing but the files an exported game has:
 //!
 //! ```sh
-//! cargo run -p rbx_own --example show_character -- DIR [--r6] [--look classic]
-//!     [--seconds S] [STATE[-VARIANT]...]
+//! cargo run -p rbx_own --example show_character -- DIR [--r6] [--seconds S]
+//!     [STATE[-VARIANT]...]
 //! ```
 //!
 //! With no state it stands there and is seen from all sides; a state gives
@@ -17,20 +17,18 @@ use rbx_animation::{Clip, Frame, Keyframe};
 use rbx_assets::sealed::{seal, SealedStore};
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, Vector3Data, WeakDom};
-use rbx_own::Look;
 use rbx_viewer::Headless;
 
-struct Own(Look);
+struct Own;
 
 impl SealedStore for Own {
     fn get(&self, reference: &AssetRef) -> Option<Vec<u8>> {
-        rbx_own::bytes(reference, self.0)
+        rbx_own::bytes(reference)
     }
 }
 
 struct Args {
     out: PathBuf,
-    look: Look,
     r15: bool,
     seconds: Option<f32>,
     side: bool,
@@ -40,7 +38,6 @@ struct Args {
 fn args() -> Result<Args, String> {
     let mut args = Args {
         out: PathBuf::new(),
-        look: Look::default(),
         r15: true,
         seconds: None,
         side: false,
@@ -52,7 +49,6 @@ fn args() -> Result<Args, String> {
         match arg.as_str() {
             "--r6" => args.r15 = false,
             "--side" => args.side = true,
-            "--look" => args.look = given.next().unwrap_or_default().parse()?,
             "--seconds" => {
                 let text = given.next().unwrap_or_default();
                 args.seconds = Some(text.parse().map_err(|_| "how many seconds?")?);
@@ -65,10 +61,10 @@ fn args() -> Result<Args, String> {
 
 fn main() -> Result<(), String> {
     let args = args()?;
-    seal(Arc::new(Own(args.look)));
+    seal(Arc::new(Own));
     std::fs::create_dir_all(&args.out).map_err(|e| e.to_string())?;
     let rig = if args.r15 { "r15" } else { "r6" };
-    let kind = format!("{rig}-{}", args.look);
+    let kind = rig;
     if args.states.is_empty() {
         let turns = [0.6f32, 0., 1.571, std::f32::consts::PI, -2.5];
         let mut place = Place::new(3.4 * turns.len() as f32);
@@ -95,15 +91,11 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     for name in &args.states {
-        if name == "faces" {
-            faces(&args, &args.out.join(format!("{kind}-faces.png")))?;
-            continue;
-        }
         let (state, variant) = match name.split_once('-') {
             Some((state, n)) => (state, n.parse::<usize>().map_err(|e| e.to_string())? - 1),
             None => (name.as_str(), 0),
         };
-        let clip = rbx_own::clip(args.look, state, variant, args.r15);
+        let clip = rbx_own::clip(state, variant, args.r15);
         let clip = clip.ok_or_else(|| format!("no motion for {name}"))?;
         const FRAMES: usize = 8;
         let long = clip.keyframes.last().map_or(0., |k| k.time);
@@ -125,68 +117,6 @@ fn main() -> Result<(), String> {
         place.picture(&to, (2000, 420), 35., 2.85, 10.5)?;
         println!("{}", to.display());
     }
-    Ok(())
-}
-
-/// Heads side by side, each with something else on its mind.
-fn faces(args: &Args, to: &PathBuf) -> Result<(), String> {
-    let moods: [&[(&str, f32)]; 8] = [
-        &[],
-        &[("LeftEyeClosed", 0.5), ("RightEyeClosed", 0.5)],
-        &[("LeftEyeClosed", 1.), ("RightEyeClosed", 1.)],
-        &[
-            ("LeftCheekRaiser", 1.),
-            ("RightCheekRaiser", 1.),
-            ("LeftLipCornerPuller", 1.),
-            ("RightLipCornerPuller", 1.),
-            ("LeftOuterBrowRaiser", 0.6),
-            ("RightOuterBrowRaiser", 0.6),
-        ],
-        &[
-            ("JawDrop", 0.8),
-            ("LeftCheekRaiser", 1.),
-            ("RightCheekRaiser", 1.),
-            ("LeftLipCornerPuller", 0.8),
-            ("RightLipCornerPuller", 0.8),
-        ],
-        &[
-            ("LeftBrowLowerer", 1.),
-            ("RightBrowLowerer", 1.),
-            ("LeftLipCornerDown", 1.),
-            ("RightLipCornerDown", 1.),
-        ],
-        &[
-            ("LeftInnerBrowRaiser", 1.),
-            ("RightInnerBrowRaiser", 1.),
-            ("LeftLipCornerDown", 1.),
-            ("RightLipCornerDown", 1.),
-            ("EyesLookDown", 1.),
-        ],
-        &[
-            ("JawDrop", 1.),
-            ("Funneler", 1.),
-            ("LeftEyeUpperLidRaiser", 1.),
-            ("RightEyeUpperLidRaiser", 1.),
-            ("LeftOuterBrowRaiser", 1.),
-            ("RightOuterBrowRaiser", 1.),
-        ],
-    ];
-    let mut place = Place::new(16.);
-    for (i, mood) in moods.iter().enumerate() {
-        let mut key = Keyframe::at(0.);
-        for (control, value) in *mood {
-            let value = rbx_animation::facs::FaceKey::new(*value);
-            key.faces.insert((*control).to_owned(), value);
-        }
-        let clip = Clip {
-            keyframes: vec![key],
-            ..Clip::default()
-        };
-        place.stand(args, across(i, moods.len(), 2.), 0., Some((&clip, 0.)));
-    }
-    let (eye, look) = ([0., 4.9, -40.], [0., 4.65, 0.]);
-    place.shot(to, (2000, 300), eye, look, 3.4)?;
-    println!("{}", to.display());
     Ok(())
 }
 
@@ -232,7 +162,7 @@ impl Place {
     }
 
     fn stand(&mut self, args: &Args, x: f32, turn: f32, moving: Option<(&Clip, f32)>) {
-        let from = rbx_own::character(args.look, args.r15);
+        let from = rbx_own::character(args.r15);
         let model = graft(&mut self.dom, &from, from.root_refs()[0], self.workspace);
         if let Some((clip, time)) = moving {
             let key = clip.keyframes.iter().min_by(|a, b| {

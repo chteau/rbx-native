@@ -18,28 +18,30 @@ fn named(dom: &WeakDom) -> HashMap<String, Ref> {
 }
 
 #[test]
-fn both_looks_have_the_parts_and_joints_scripts_count_on() {
-    for look in Look::ALL {
-        for r15 in [true, false] {
-            let dom = character(look, r15);
-            let made = named(&dom);
-            let (parts, joints): (Vec<_>, Vec<_>) = match r15 {
-                true => (
-                    rig::R15.iter().map(|p| p.name).collect(),
-                    rig::R15_JOINTS.iter().map(|j| j.name).collect(),
-                ),
-                false => (
-                    rig::R6.iter().map(|p| p.name).collect(),
-                    rig::R6_JOINTS.iter().map(|j| j.name).collect(),
-                ),
-            };
-            let moods = usize::from(look == Look::RbxNative || r15);
-            let all: Vec<_> = made.keys().filter(|name| *name == "mood").collect();
-            assert_eq!(all.len(), moods, "{look}, R15 {r15}");
-            let rest = ["Humanoid", "Animator", "Animate", "Health", "Body Colors"];
-            for name in parts.into_iter().chain(joints).chain(rest) {
-                assert!(made.contains_key(name), "{look}, R15 {r15}: no {name}");
-            }
+fn both_rigs_have_the_parts_and_joints_scripts_count_on() {
+    for r15 in [true, false] {
+        let dom = character(r15);
+        let made = named(&dom);
+        let (parts, joints): (Vec<_>, Vec<_>) = match r15 {
+            true => (
+                rig::R15.iter().map(|p| p.name).collect(),
+                rig::R15_JOINTS.iter().map(|j| j.name).collect(),
+            ),
+            false => (
+                rig::R6.iter().map(|p| p.name).collect(),
+                rig::R6_JOINTS.iter().map(|j| j.name).collect(),
+            ),
+        };
+        let rest = [
+            "Humanoid",
+            "Animator",
+            "Animate",
+            "Health",
+            "Body Colors",
+            "face",
+        ];
+        for name in parts.into_iter().chain(joints).chain(rest) {
+            assert!(made.contains_key(name), "R15 {r15}: no {name}");
         }
     }
 }
@@ -49,7 +51,7 @@ fn both_looks_have_the_parts_and_joints_scripts_count_on() {
 #[test]
 fn joints_agree_with_the_standing_parts() {
     for r15 in [true, false] {
-        let dom = character(Look::RbxNative, r15);
+        let dom = character(r15);
         let get = |at: Ref, key: &str| dom.get(at).unwrap().properties()[key].clone();
         let frame = |at: Ref, key: &str| match get(at, key) {
             Variant::CFrame(data) => rbx_animation::Frame::from_data(&data),
@@ -71,31 +73,17 @@ fn joints_agree_with_the_standing_parts() {
 }
 
 #[test]
-fn every_file_the_character_names_is_there_and_small() {
-    let mut total = 0;
+fn every_file_the_character_names_is_there() {
     for r15 in [true, false] {
-        let dom = character(Look::RbxNative, r15);
-        let mut triangles = 0;
+        let dom = character(r15);
         for at in named(&dom).into_values() {
-            for (key, value) in dom.get(at).unwrap().properties() {
+            for value in dom.get(at).unwrap().properties().values() {
                 let Variant::Content(Content::Uri(uri)) = value else {
                     continue;
                 };
-                let path = uri.strip_prefix("rbxasset://rbxnative/").unwrap();
-                if key == "MeshId" {
-                    let bytes = file(path).unwrap_or_else(|| panic!("no {path}"));
-                    let mesh = rbx_mesh::parse_skinned(&bytes).unwrap();
-                    triangles += mesh.indices.len() / 3;
-                    total += bytes.len();
-                } else if key == "AnimationId" {
-                    assert!(crate::motion::file(path).is_some(), "no {path}");
-                }
+                let reference = rbx_assets::AssetRef::parse(uri).unwrap();
+                assert!(crate::bytes(&reference).is_some(), "no {uri}");
             }
         }
-        assert!(
-            (3_000..12_000).contains(&triangles),
-            "{triangles} triangles"
-        );
     }
-    assert!(total < 900_000, "{total} bytes");
 }

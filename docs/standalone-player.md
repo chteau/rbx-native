@@ -41,22 +41,21 @@ A game that runs only sees the files packed with it. It never opens a Roblox or 
 | --- | --- |
 | Material textures | A plain surface in the part's color |
 | Default sky, sun and moon | A gradient, drawn by code |
-| Default character | RbxNative's own, R15 or R6 like the place asks, with a face that blinks |
+| Default character | RbxNative's own plain blocks, R15 or R6 like the place asks, with a round head and a smile |
 | Walk, run, jump, fall, climb, swim, sit, tool | RbxNative's own animations |
 | Wave, point, cheer, laugh and the three dances | RbxNative's own animations |
 | Fonts | Manrope, or JetBrains Mono for code |
 | Default particles, spawn pad, scroll bars | Simple shapes, drawn by code |
 | Default sounds | Silence |
 
-These still need a real free replacement: material textures (terrain too), character sounds, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
+These still need a real free replacement: material textures (terrain too), character sounds, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
 
 ### The character
 
-It has the standard part, joint and attachment names and sizes, so scripts, tools, hats and animations made for R15 or R6 work on it. Each part's `Color` changes its skin or clothes, and so does `BodyColors`.
+Plain blocks, a round head and a smile, so you can make it yours. It has the standard part, joint and attachment names and sizes, so scripts, tools, clothes, hats and animations made for R15 or R6 work on it. Color it with each part's `Color` or with `BodyColors`, dress it with a `Shirt` and `Pants`, and swap the smile with the `face` decal in its head.
 
 - A place with its own `StarterCharacter` or its own `Animate` script keeps them.
-- `--look classic` gives players plain blocks with simple animations instead.
-- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The meshes are at `rbxasset://rbxnative/character/Head.mesh` and so on, and their picture is `Character.png` next to them. On Roblox itself those paths lead nowhere.
+- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The R15 limbs are at `rbxasset://rbxnative/character/UpperArm.mesh` and so on, one file for left and right. On Roblox itself those paths lead nowhere.
 
 ## What works
 

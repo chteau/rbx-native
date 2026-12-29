@@ -27,11 +27,7 @@ fn entry<'a>(sorted: &'a Sorted, name: &str) -> &'a Entry {
 
 #[test]
 fn an_id_alone_is_never_proof_of_ownership() {
-    let sorted = sort(
-        &place("rbxassetid://9001"),
-        &Claims::default(),
-        Look::RbxNative,
-    );
+    let sorted = sort(&place("rbxassetid://9001"), &Claims::default());
     let found = entry(&sorted, "rbxassetid://9001");
     assert_eq!(found.verdict, Verdict::Blocked(Reason::Unconfirmed));
     assert_eq!(found.users.first, ["Workspace.Sign.Picture"]);
@@ -43,7 +39,7 @@ fn a_file_handed_over_is_packed_and_one_nothing_uses_is_not() {
     let mut claims = Claims::default();
     claims.confirm(9001, b"mine".to_vec());
     claims.confirm(9002, b"spare".to_vec());
-    let sorted = sort(&place("rbxassetid://9001"), &claims, Look::RbxNative);
+    let sorted = sort(&place("rbxassetid://9001"), &claims);
     assert_eq!(sorted.packed, [(AssetRef::Id(9001), b"mine".to_vec())]);
     assert_eq!(entry(&sorted, "rbxassetid://9001").verdict, Verdict::Yours);
     assert_eq!(sorted.report.unused, [9002]);
@@ -58,11 +54,7 @@ fn what_roblox_made_stays_out_even_when_claimed() {
     let mut claims = Claims::default();
     for id in [walk, grass] {
         claims.confirm(id, b"x".to_vec());
-        let sorted = sort(
-            &place(&format!("rbxassetid://{id}")),
-            &claims,
-            Look::RbxNative,
-        );
+        let sorted = sort(&place(&format!("rbxassetid://{id}")), &claims);
         assert!(sorted.packed.is_empty());
         assert_eq!(
             entry(&sorted, &format!("rbxassetid://{id}")).verdict,
@@ -81,7 +73,7 @@ fn client_files_and_thumbnails_are_blocked() {
         ("rbxasset://rbxnative/not-a-file", Reason::Roblox),
         ("rbxthumb://type=Asset&id=1&w=150&h=150", Reason::RobloxWeb),
     ] {
-        let sorted = sort(&place(name), &Claims::default(), Look::RbxNative);
+        let sorted = sort(&place(name), &Claims::default());
         assert_eq!(entry(&sorted, name).verdict, Verdict::Blocked(reason));
     }
 }
@@ -95,7 +87,7 @@ fn a_model_handed_over_answers_for_what_is_inside_it() {
         .unwrap();
     let mut claims = Claims::default();
     claims.confirm(9001, rbx_binary::serialize(&inner).unwrap());
-    let sorted = sort(&place("rbxassetid://9001"), &claims, Look::RbxNative);
+    let sorted = sort(&place("rbxassetid://9001"), &claims);
     let found = entry(&sorted, "rbxassetid://9100");
     assert_eq!(found.verdict, Verdict::Blocked(Reason::Unconfirmed));
     assert_eq!(found.users.first, ["inside rbxassetid://9001"]);
@@ -111,33 +103,26 @@ fn what_the_engine_loads_by_itself_is_listed_too() {
         .unwrap();
     dom.set_property(part, "Material", Variant::Enum(grass))
         .unwrap();
-    let sorted = sort(&dom, &Claims::default(), Look::RbxNative);
+    let sorted = sort(&dom, &Claims::default());
     let material = entry(&sorted, "the Grass material");
     assert_eq!(material.users.first, ["Workspace.Sign"]);
     assert!(material.replacement.is_some());
     entry(&sorted, "rbxasset://sky/sky512_up.tex");
+    entry(&sorted, "rbxasset://textures/face.png");
     let walk = animate::r15_animation("walk").unwrap();
     let walk = entry(&sorted, &format!("rbxassetid://{walk}"));
     assert_eq!(walk.replacement, Some("RbxNative's own motion"));
-    // Only the plain character wears it.
-    let sorted = sort(&dom, &Claims::default(), Look::Classic);
-    entry(&sorted, "rbxasset://textures/face.png");
 }
 
 #[test]
 fn our_own_files_are_ours() {
     for (name, licence) in [
-        (
-            "rbxasset://rbxnative/fonts/Manrope.json",
-            replace::OWN_LICENCE,
-        ),
-        (
-            "rbxasset://rbxnative/character/Head.mesh",
-            replace::MADE_HERE,
-        ),
+        ("fonts/Manrope.json", replace::OWN_LICENCE),
+        ("animations/r15/walk.rbxm", replace::MADE_HERE),
     ] {
-        let sorted = sort(&place(name), &Claims::default(), Look::RbxNative);
-        assert_eq!(entry(&sorted, name).verdict, Verdict::Ours(licence));
+        let name = format!("rbxasset://rbxnative/{name}");
+        let sorted = sort(&place(&name), &Claims::default());
+        assert_eq!(entry(&sorted, &name).verdict, Verdict::Ours(licence));
     }
 }
 
@@ -148,7 +133,7 @@ fn a_package_link_asks_for_nothing() {
     let link = dom.new_instance("PackageLink", "PackageLink", Some(model));
     dom.set_property(link, "PackageId", uri("rbxassetid://9001"))
         .unwrap();
-    let sorted = sort(&dom, &Claims::default(), Look::RbxNative);
+    let sorted = sort(&dom, &Claims::default());
     assert!(sorted
         .report
         .entries
@@ -169,7 +154,7 @@ fn a_sky_panel_left_out_has_a_stand_in() {
         .unwrap();
     let mut claims = Claims::default();
     claims.confirm(9002, b"mine".to_vec());
-    let sorted = sort(&dom, &claims, Look::RbxNative);
+    let sorted = sort(&dom, &claims);
     assert_eq!(sorted.sky, [(9001, "sky/sky512_up.tex")].into());
     let left_out = entry(&sorted, "rbxassetid://9001");
     assert_eq!(left_out.replacement, Some("a plain gradient sky"));

@@ -23,5 +23,3 @@ pub mod policy;
 pub mod report;
 pub mod store;
 pub mod view;
-
-pub use rbx_own::Look;

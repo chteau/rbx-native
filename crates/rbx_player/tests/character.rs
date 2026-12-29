@@ -8,7 +8,6 @@ use rbx_dom::{Variant, WeakDom};
 use rbx_player::bundle::{self, Bundle, Meta};
 use rbx_player::game::{Game, Start};
 use rbx_player::store::close_off;
-use rbx_player::Look;
 
 const PROBE: &str = r#"
 local character = game:GetService("Players").LocalPlayer.Character
@@ -21,13 +20,13 @@ for _, track in animator:GetPlayingAnimationTracks() do
 	lengths += track.Length
 end
 print("rig", humanoid.RigType.Name, character:FindFirstChild("UpperTorso") ~= nil)
-print("mesh", character.Head.ClassName, "moves", lengths > 1)
 local root = character.HumanoidRootPart
 local ignore = RaycastParams.new()
 ignore.FilterDescendantsInstances = { character }
 local floor = workspace:Raycast(root.Position, Vector3.new(0, -20, 0), ignore)
 print("stands", floor and math.abs(floor.Distance - 3) < 0.1, floor and floor.Distance)
 local hand = character:FindFirstChild("LeftHand") or character["Left Arm"]
+print("arm", hand.ClassName, "moves", lengths > 1)
 local neutral = Color3.fromRGB(163, 162, 165)
 print("colored", character.Head.Color ~= neutral and character.Head.Color == hand.Color, character.Head.Color)
 print("done")
@@ -50,12 +49,8 @@ fn place(kind: u32) -> Vec<u8> {
     rbx_binary::serialize(&dom).unwrap()
 }
 
-fn printed(place: Vec<u8>, look: Look) -> Vec<String> {
-    let start = Start {
-        look,
-        ..Start::default()
-    };
-    let game = Game::start(place, start).unwrap();
+fn printed(place: Vec<u8>) -> Vec<String> {
+    let game = Game::start(place, Start::default()).unwrap();
     let mut printed = Vec::new();
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(60) {
@@ -80,26 +75,15 @@ fn players_get_our_character_on_the_rig_the_place_asks_for() {
     assert!(close_off(&Bundle::open(&path).unwrap()));
 
     // `GameAvatarType`: R6, R15, and the player's choice.
-    for (kind, look, rig, mesh) in [
-        (
-            1,
-            Look::RbxNative,
-            "rig R15 true",
-            "mesh MeshPart moves true",
-        ),
-        (
-            0,
-            Look::RbxNative,
-            "rig R6 false",
-            "mesh MeshPart moves true",
-        ),
-        (2, Look::Classic, "rig R15 true", "mesh Part moves true"),
-        (0, Look::Classic, "rig R6 false", "mesh Part moves true"),
+    for (kind, rig, mesh) in [
+        (0, "rig R6 false", "arm Part moves true"),
+        (1, "rig R15 true", "arm MeshPart moves true"),
+        (2, "rig R15 true", "arm MeshPart moves true"),
     ] {
-        let printed = printed(place(kind), look);
+        let printed = printed(place(kind));
         for line in [rig, mesh, "stands true", "colored true"] {
             let found = printed.iter().any(|l| l.contains(line));
-            assert!(found, "{kind} {look}: no {line} in {printed:#?}");
+            assert!(found, "{kind}: no {line} in {printed:#?}");
         }
         let failed = printed.iter().find(|l| l.contains("Failed to load"));
         assert_eq!(failed, None);

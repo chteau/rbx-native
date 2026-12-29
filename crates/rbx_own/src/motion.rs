@@ -1,13 +1,12 @@
 //! The moves a character plays, worked out in code and handed over as
-//! animation files: ours, and the simple ones of [`Look::Classic`].
+//! animation files.
 
 use rbx_animation::{Clip, Priority};
 use rbx_dom::WeakDom;
 
-use crate::{Look, OWN_PREFIX};
+use crate::OWN_PREFIX;
 
 mod act;
-mod classic;
 mod curve;
 mod dance;
 mod face;
@@ -84,13 +83,9 @@ fn motion(state: &str, variant: usize) -> Option<Motion> {
     Some(motion)
 }
 
-/// The motion of `look` for a state of the `Animate` script (`walk`,
-/// `idle`, ...) and which of its variants, counted from 0, on an R15 or an
-/// R6 rig. The classic look has none for the emotes.
-pub fn clip(look: Look, state: &str, variant: usize, r15: bool) -> Option<Clip> {
-    if look == Look::Classic {
-        return classic::clip(state, r15);
-    }
+/// The motion for a state of the `Animate` script (`walk`, `idle`, ...) and
+/// which of its variants, counted from 0, on an R15 or an R6 rig.
+pub fn clip(state: &str, variant: usize, r15: bool) -> Option<Clip> {
     let motion = motion(state, variant)?;
     let steps = (motion.long * motion.keys).ceil().max(1.) as usize;
     let keyframes = (0..=steps)
@@ -114,8 +109,8 @@ pub fn clip(look: Look, state: &str, variant: usize, r15: bool) -> Option<Clip> 
 }
 
 /// [`clip`] as the model file an animation asset is.
-pub(crate) fn model(look: Look, state: &str, variant: usize, r15: bool) -> Option<Vec<u8>> {
-    let clip = clip(look, state, variant, r15)?;
+pub(crate) fn model(state: &str, variant: usize, r15: bool) -> Option<Vec<u8>> {
+    let clip = clip(state, variant, r15)?;
     let mut dom = WeakDom::new();
     rbx_animation::sequence::write(&mut dom, None, &clip, None);
     rbx_binary::serialize(&dom).ok()
@@ -145,7 +140,7 @@ pub(crate) fn file(path: &str) -> Option<Vec<u8>> {
         Some((state, number)) => (state, number.parse::<usize>().ok()?.checked_sub(1)?),
         None => (name, 0),
     };
-    model(Look::RbxNative, state, variant, r15)
+    model(state, variant, r15)
 }
 
 #[cfg(test)]

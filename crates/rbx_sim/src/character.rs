@@ -49,6 +49,14 @@ const FACE: &str = "rbxasset://textures/face.png";
 /// `NormalId.Front`.
 const FRONT: u32 = 5;
 
+/// Gives a block `head` the round shape of a classic one: a `SpecialMesh`
+/// named `Mesh`, as Studio's R6 rigs carry at a `scale` of 1.25.
+pub fn round_head(dom: &mut WeakDom, head: Ref, scale: f32) {
+    let mesh = dom.new_instance("SpecialMesh", "Mesh", Some(head));
+    let _ = dom.set_property(mesh, "MeshType", Variant::Enum(0));
+    let _ = dom.set_property(mesh, "Scale", v3([scale; 3]));
+}
+
 /// Gives `head` the default face: a `Decal` named `face` on its front, as
 /// every default character carries. A dynamic head (one with a
 /// `FaceControls`) has its face in its mesh and gets none, as in Studio
@@ -146,7 +154,10 @@ pub fn noob(dom: &mut WeakDom, name: &str, parent: Option<Ref>) -> Ref {
             "HumanoidRootPart" => {
                 let _ = dom.set_property(part, "Transparency", Variant::Float32(1.0));
             }
-            "Head" => add_face(dom, part),
+            "Head" => {
+                round_head(dom, part, 1.25);
+                add_face(dom, part);
+            }
             _ => {}
         }
         refs.insert(part_name, part);

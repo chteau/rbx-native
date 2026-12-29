@@ -68,8 +68,8 @@ pub const RUN: Gait = Gait {
 };
 
 /// Heel and ball of the foot, from the ankle, as (height, depth).
-const HEEL: (f32, f32) = (-rig::ANKLE[1], 0.24);
-const BALL: (f32, f32) = (-rig::ANKLE[1], -0.42);
+const HEEL: (f32, f32) = (-rig::ANKLE[1], 0.46);
+const BALL: (f32, f32) = (-rig::ANKLE[1], -0.46);
 
 impl Gait {
     /// How long a foot rests on the ground, in seconds.

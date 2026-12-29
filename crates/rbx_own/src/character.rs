@@ -1,26 +1,22 @@
-//! Our character: a friendly figure in a hooded vest, trousers and
-//! trainers, on the standard R15 or R6 rig. Its meshes and the picture they
-//! share come from `examples/make_character`, which describes them in code;
-//! part names, sizes, joints and attachments are the standard ones, so
-//! scripts, tools, accessories and other people's animations work on it.
+//! Our character: plain blocks with a round head and a smile, on the
+//! standard R15 or R6 rig. Part names, sizes, joints and attachments are the
+//! standard ones, so scripts, tools, clothes, accessories and other people's
+//! animations work on it and a game can dress it as it likes.
 
 use rbx_dom::{CFrameData, Color3Data, Content, Ref, Variant, Vector3Data, WeakDom};
 use rbx_sim::character::animate;
 
-use crate::Look;
-
-mod files;
 pub(crate) mod rig;
+mod shape;
 
-pub(crate) use files::file;
+pub(crate) use shape::file;
+pub(crate) use shape::head as head_mesh;
 
 use rig::{Joint, Part, V3};
 
-/// Colours of what shows the part's own: vest, skin, trousers, hair.
-const VEST: [u8; 3] = [226, 92, 74];
-const SKIN: [u8; 3] = [232, 184, 150];
-const TROUSERS: [u8; 3] = [58, 70, 98];
-const HAIR: [u8; 3] = [78, 52, 40];
+const SKIN: [u8; 3] = [240, 200, 158];
+const TORSO: [u8; 3] = [104, 116, 232];
+const LEGS: [u8; 3] = [52, 56, 84];
 
 const STRAIGHT: [f32; 9] = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
 /// A quarter turn forward: which way a hand's grip points.
@@ -44,46 +40,20 @@ const R6: Kind = Kind {
     hip_height: 0.,
 };
 
-/// A character of `look`, its feet on the origin and facing -Z, alone in a
-/// tree: what a player spawns as, `Animate` and `Health` included.
-pub fn character(look: Look, r15: bool) -> WeakDom {
+/// A character, its feet on the origin and facing -Z, alone in a tree: what
+/// a player spawns as, `Animate` and `Health` included.
+pub fn character(r15: bool) -> WeakDom {
     let mut dom = WeakDom::new();
-    let kind = if r15 { &R15 } else { &R6 };
-    match (look, r15) {
-        (Look::Classic, false) => {
-            rbx_sim::character::noob(&mut dom, "Player", None);
-        }
-        (_, _) => {
-            let meshes = look == Look::RbxNative;
-            let model = body(&mut dom, kind, meshes);
-            if meshes {
-                animate::add_playing(&mut dom, model, r15, |state, variant, _| {
-                    motion_file(state, variant, r15)
-                });
-                if !r15 {
-                    mood(&mut dom, model);
-                }
-            }
-            rbx_sim::character::finish(&mut dom, model, r15);
-        }
-    }
+    let model = body(&mut dom, if r15 { &R15 } else { &R6 });
+    animate::add_playing(&mut dom, model, r15, |state, variant, _| {
+        motion_file(state, variant, r15)
+    });
+    rbx_sim::character::finish(&mut dom, model, r15);
     dom
 }
 
 fn motion_file(state: &str, variant: usize, r15: bool) -> String {
     format!("rbxasset://{}", crate::motion::path(state, variant, r15))
-}
-
-/// The face that blinks, which the stock R6 `Animate` has no folder for: an
-/// R6 head has no face to move, ours does.
-fn mood(dom: &mut WeakDom, model: Ref) {
-    let children = dom.get(model).map(|i| i.children().to_vec());
-    let mut children = children.unwrap_or_default().into_iter();
-    let script = children.find(|c| dom.get(*c).is_some_and(|i| i.name() == "Animate"));
-    let folder = dom.new_instance("StringValue", "mood", script);
-    let animation = dom.new_instance("Animation", "Animation1", Some(folder));
-    let file = Content::Uri(motion_file("mood", 0, false));
-    set(dom, animation, "AnimationId", Variant::Content(file));
 }
 
 fn set(dom: &mut WeakDom, of: Ref, property: &str, value: Variant) {
@@ -114,20 +84,18 @@ fn colour(part: &str) -> [u8; 3] {
     match part {
         "Head" => SKIN,
         name if name.contains("Arm") || name.contains("Hand") => SKIN,
-        name if name.contains("Leg") || name.contains("Foot") => TROUSERS,
-        _ => VEST,
+        name if name.contains("Leg") || name.contains("Foot") => LEGS,
+        _ => TORSO,
     }
 }
 
-fn body(dom: &mut WeakDom, kind: &Kind, meshes: bool) -> Ref {
+fn body(dom: &mut WeakDom, kind: &Kind) -> Ref {
     let model = dom.new_instance("Model", "Player", None);
     let mut made = Vec::new();
     for part in kind.parts {
         let root = part.name == "HumanoidRootPart";
-        let mesh = (meshes && !root).then(|| match (kind.r15, part.name) {
-            (true, name) => format!("{name}.mesh"),
-            (false, name) => format!("R6{}.mesh", name.replace(' ', "")),
-        });
+        // R15's limbs are meshes, which clothes are cut for.
+        let mesh = kind.r15 && !root && part.name != "Head";
         let node = limb(dom, model, part, colour(part.name), mesh);
         let solid = !kind.r15 || root || part.name == "Head" || part.name.contains("Torso");
         set(dom, node, "CanCollide", Variant::Bool(solid));
@@ -159,54 +127,32 @@ fn body(dom: &mut WeakDom, kind: &Kind, meshes: bool) -> Ref {
         }
     }
     let head = node("Head");
-    match meshes {
-        // The mesh has a face of its own that moves.
-        true => {
-            dom.new_instance("FaceControls", "FaceControls", Some(head));
-        }
-        false => rbx_sim::character::add_face(dom, head),
-    }
+    rbx_sim::character::round_head(dom, head, if kind.r15 { 1.04 } else { 1.25 });
+    rbx_sim::character::add_face(dom, head);
     let main = node(if kind.r15 { "HumanoidRootPart" } else { "Head" });
     set(dom, model, "PrimaryPart", Variant::Ref(main));
     humanoid(dom, model, kind);
-    if meshes {
-        hair(dom, model, kind, head);
-    }
     model
 }
 
-fn limb(
-    dom: &mut WeakDom,
-    parent: Ref,
-    part: &Part,
-    [r, g, b]: [u8; 3],
-    mesh: Option<String>,
-) -> Ref {
-    let class = if mesh.is_some() { "MeshPart" } else { "Part" };
+fn limb(dom: &mut WeakDom, parent: Ref, part: &Part, [r, g, b]: [u8; 3], mesh: bool) -> Ref {
+    let class = if mesh { "MeshPart" } else { "Part" };
     let node = dom.new_instance(class, part.name, Some(parent));
     set(dom, node, "size", Variant::Vector3(v3(part.size)));
     set(dom, node, "CFrame", frame(part.at, STRAIGHT));
     set(dom, node, "Color3uint8", Variant::Color3uint8 { r, g, b });
     set(dom, node, "Anchored", Variant::Bool(false));
-    if let Some(mesh) = mesh {
-        let file = |name: &str| Variant::Content(Content::Uri(files::uri(name)));
-        set(dom, node, "MeshId", file(&mesh));
-        // Drawn at the size it was made: the part is the hit box, the mesh
-        // sits inside it.
+    if mesh {
+        let shape = Variant::Content(Content::Uri(shape::uri(part.name)));
+        set(dom, node, "MeshId", shape);
         set(dom, node, "InitialSize", Variant::Vector3(v3(part.size)));
         set(dom, node, "CollisionFidelity", Variant::Enum(BOX));
-        set(dom, node, "Material", Variant::Enum(SMOOTH_PLASTIC));
-        let paint = dom.new_instance("SurfaceAppearance", "SurfaceAppearance", Some(node));
-        set(dom, paint, "ColorMap", file(files::PICTURE));
-        set(dom, paint, "AlphaMode", Variant::Enum(OVERLAY));
     }
     node
 }
 
-/// `CollisionFidelity.Box`, `Material.SmoothPlastic`, `AlphaMode.Overlay`.
+/// `CollisionFidelity.Box`.
 const BOX: u32 = 2;
-const SMOOTH_PLASTIC: u32 = 272;
-const OVERLAY: u32 = 0;
 
 fn motor(dom: &mut WeakDom, parent: Ref, name: &str, part0: Ref, part1: Ref) -> Ref {
     let motor = dom.new_instance("Motor6D", name, Some(parent));
@@ -263,41 +209,14 @@ fn humanoid(dom: &mut WeakDom, model: Ref, kind: &Kind) {
         ("HeadColor3", SKIN),
         ("LeftArmColor3", SKIN),
         ("RightArmColor3", SKIN),
-        ("TorsoColor3", VEST),
-        ("LeftLegColor3", TROUSERS),
-        ("RightLegColor3", TROUSERS),
+        ("TorsoColor3", TORSO),
+        ("LeftLegColor3", LEGS),
+        ("RightLegColor3", LEGS),
     ] {
         let [r, g, b] = color.map(|c| f32::from(c) / 255.);
         set(dom, colors, key, Variant::Color3(Color3Data { r, g, b }));
     }
 }
-
-/// The hair, an accessory like any other: a game may take it off.
-fn hair(dom: &mut WeakDom, model: Ref, kind: &Kind, head: Ref) {
-    let accessory = dom.new_instance("Accessory", "Hair", Some(model));
-    set(dom, accessory, "AccessoryType", Variant::Enum(HAIR_TYPE));
-    let shape = Part {
-        name: "Handle",
-        ..rig::HAIR
-    };
-    let mesh = Some("Hair.mesh".to_owned());
-    let handle = limb(dom, accessory, &shape, HAIR, mesh);
-    set(dom, handle, "CanCollide", Variant::Bool(false));
-    set(dom, handle, "Massless", Variant::Bool(true));
-    let (name, .., at) = rig::ATTACHMENTS[0];
-    let here = less(at, shape.at);
-    let point = dom.new_instance("Attachment", name, Some(handle));
-    set(dom, point, "CFrame", frame(here, STRAIGHT));
-    let weld = dom.new_instance("Weld", "AccessoryWeld", Some(handle));
-    set(dom, weld, "Part0", Variant::Ref(handle));
-    set(dom, weld, "Part1", Variant::Ref(head));
-    set(dom, weld, "C0", frame(here, STRAIGHT));
-    let there = less(at, part(kind, "Head").at);
-    set(dom, weld, "C1", frame(there, STRAIGHT));
-}
-
-/// `AccessoryType.Hair`.
-const HAIR_TYPE: u32 = 2;
 
 #[cfg(test)]
 mod tests;

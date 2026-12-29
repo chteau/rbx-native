@@ -24,7 +24,7 @@ use rbx_assets::AssetRef;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use rbx_own::{Look, SKY_FILES};
+use rbx_own::SKY_FILES;
 
 const START: &[u8; 8] = b"RBXNGAME";
 const END: &[u8; 8] = b"RBXNGEND";
@@ -68,8 +68,6 @@ pub struct Meta {
     pub icon: Vec<u8>,
     /// See [`crate::policy::Sorted::sky`].
     pub sky: BTreeMap<u64, &'static str>,
-    /// The character and motions players get.
-    pub look: Look,
 }
 
 /// A bundle that passed every check, still in the bytes it came in.
@@ -89,12 +87,7 @@ pub fn write(
     let sky: BTreeMap<String, &str> = (meta.sky.iter())
         .map(|(id, side)| (id.to_string(), *side))
         .collect();
-    let json = json!({
-        "title": clean_title(&meta.title),
-        "sky": sky,
-        "look": meta.look.name(),
-    })
-    .to_string();
+    let json = json!({ "title": clean_title(&meta.title), "sky": sky }).to_string();
     if json.len() > MAX_META {
         return Err(BundleError::Invalid("the description is too long"));
     }
@@ -311,9 +304,6 @@ impl Bundle {
             title: clean_title(meta["title"].as_str().unwrap_or_default()),
             icon,
             sky: sky(&meta["sky"]),
-            look: (meta["look"].as_str())
-                .and_then(|name| name.parse().ok())
-                .unwrap_or_default(),
         };
         Ok(Bundle {
             meta,

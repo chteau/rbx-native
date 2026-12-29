@@ -16,7 +16,7 @@ mod zip;
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
 use crate::report::Report;
-use rbx_own::{self as replace, Look};
+use rbx_own as replace;
 
 /// The bundle's file name when it isn't inside the player.
 pub const SIDECAR: &str = "game.rbxgame";
@@ -132,25 +132,23 @@ pub struct Request<'a> {
     pub key: &'a Path,
     /// The assets the user handed over as theirs.
     pub claims: &'a Claims,
-    /// The character and motions players get where the place has none.
-    pub look: Look,
 }
 
 /// Sorts the place's assets without writing anything: what an export would
 /// leave out, to show before it happens.
-pub fn check(place: &[u8], claims: &Claims, look: Look) -> Result<Report, ExportError> {
-    Ok(sorted(place, claims, look)?.report)
+pub fn check(place: &[u8], claims: &Claims) -> Result<Report, ExportError> {
+    Ok(sorted(place, claims)?.report)
 }
 
-fn sorted(place: &[u8], claims: &Claims, look: Look) -> Result<policy::Sorted, ExportError> {
+fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> {
     let dom = rbx_sim::load::parse_place(place).map_err(ExportError::Place)?;
-    Ok(policy::sort(&dom, claims, look))
+    Ok(policy::sort(&dom, claims))
 }
 
 /// Writes the app and says where it is. What was left out of it is in the
 /// report; nothing already in the folder is overwritten.
 pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
-    let sorted = sorted(request.place, request.claims, request.look)?;
+    let sorted = sorted(request.place, request.claims)?;
     if !request.icon.is_empty() {
         read_icon(request.icon).map_err(ExportError::Icon)?;
     }
@@ -160,7 +158,6 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         title: title.clone(),
         icon: request.icon.to_vec(),
         sky: sorted.sky.clone(),
-        look: request.look,
     };
     let game = bundle::write(&meta, request.place, &sorted.packed)?;
 

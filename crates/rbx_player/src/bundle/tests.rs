@@ -5,7 +5,6 @@ fn meta() -> Meta {
         title: "Tower".into(),
         icon: vec![1, 2, 3],
         sky: [(43, "sky/sky512_up.tex")].into(),
-        look: Look::Classic,
     }
 }
 
@@ -59,18 +58,6 @@ fn what_goes_in_comes_out() {
             (&AssetRef::Id(42), &b""[..])
         ]
     );
-}
-
-#[test]
-fn a_game_made_before_there_were_looks_gets_ours() {
-    let whole = payload();
-    let text = br#""look":"classic","#;
-    let at = whole.windows(text.len()).position(|w| w == text);
-    let mut old = whole.clone();
-    // As long, so the rest of the file still fits it.
-    old.splice(at.unwrap()..at.unwrap() + text.len(), [b' '; 17]);
-    assert_eq!(open(&sign(&old)).unwrap().meta.look, Look::RbxNative);
-    assert_eq!(open(&sign(&whole)).unwrap().meta.look, Look::Classic);
 }
 
 #[test]

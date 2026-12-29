@@ -13,7 +13,7 @@ fn all() -> impl Iterator<Item = (&'static str, usize, bool)> {
 #[test]
 fn every_state_of_the_animate_script_has_a_motion() {
     for (state, variant, r15) in all() {
-        let clip = clip(Look::RbxNative, state, variant, r15);
+        let clip = clip(state, variant, r15);
         let clip = clip.unwrap_or_else(|| panic!("nothing for {state}"));
         let emote = ["wave", "point", "cheer", "laugh"].contains(&state);
         let swing = state == "jump" || state == "toolslash" || state == "toollunge";
@@ -24,7 +24,7 @@ fn every_state_of_the_animate_script_has_a_motion() {
 #[test]
 fn loops_end_where_they_start_and_nothing_jumps() {
     for (state, variant, r15) in all() {
-        let clip = clip(Look::RbxNative, state, variant, r15).unwrap();
+        let clip = clip(state, variant, r15).unwrap();
         let (first, last) = (&clip.keyframes[0], clip.keyframes.last().unwrap());
         if clip.looped {
             assert_eq!(first.poses, last.poses, "{state}");
@@ -57,7 +57,7 @@ fn a_motion_reads_back_as_an_animation_asset() {
     for (state, r15) in [("walk", true), ("cheer", false), ("mood", true)] {
         let bytes = file(path(state, 0, r15).strip_prefix(OWN_PREFIX).unwrap()).unwrap();
         let read = clip_from_model(&bytes, state).unwrap();
-        let made = clip(Look::RbxNative, state, 0, r15).unwrap();
+        let made = clip(state, 0, r15).unwrap();
         assert_eq!(read.looped, made.looped);
         assert_eq!(read.keyframes.len(), made.keyframes.len());
         assert_eq!(read.keyframes[3].poses.len(), made.keyframes[3].poses.len());

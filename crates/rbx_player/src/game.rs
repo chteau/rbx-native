@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use rbx_dom::{CFrameData, Change, Ref, Snapshot, Variant, WeakDom};
 use rbx_lua::server::{Device, Services};
-use rbx_own::Look;
 use rbx_sim::audio::Voice;
 use rbx_sim::gui::CoreGui;
 use rbx_sim::replay::Action;
@@ -38,8 +37,6 @@ pub struct Start {
     pub device: Device,
     /// Where the game's DataStores are kept between runs; nowhere without.
     pub saves: Option<std::path::PathBuf>,
-    /// The character players get when the place has none of its own.
-    pub look: Look,
 }
 
 /// What a step changed, for whoever shows it.
@@ -151,7 +148,7 @@ impl Drop for Game {
 fn open(place: &[u8], start: Start) -> Result<Session, String> {
     let dom = rbx_sim::load::parse_place(place)
         .map_err(|why| format!("the game's place can't be read: {why}"))?;
-    let character = rbx_own::character(start.look, plays_r15(&dom));
+    let character = rbx_own::character(plays_r15(&dom));
     let mut session = Session::new(dom)?;
     session.set_wall_clock(true);
     session.set_fetcher(Arc::new(Shut));
