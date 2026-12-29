@@ -26,12 +26,13 @@ fn lean_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec3<f32>(1.0);
     }
-    let near = sky_grid_at(world_position + normal * SKY_GRID_LIFT);
+    let surface = world_position + normal * SKY_GRID_NUDGE;
+    let near = sky_grid_at(surface + normal * SKY_GRID_LIFT);
     if near.x >= 1.0 && near.y >= 1.0 && (near.z >= 1.0 || lighting.locals.x < 0.5) {
         return near;
     }
     let level = vec3<f32>(normal.x, 0.0, normal.z);
-    return max(near, sky_grid_at(world_position + level * SKY_GRID_LIFT));
+    return max(near, sky_grid_at(surface + level * SKY_GRID_LIFT));
 }
 
 fn lean_sky_ambient(normal: vec3<f32>) -> vec3<f32> {

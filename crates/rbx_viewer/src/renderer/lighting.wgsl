@@ -274,6 +274,11 @@ fn sky_ambient(normal: vec3<f32>) -> vec3<f32> {
 // wall reads the air on its own side rather than the voxel its part shares
 // with the other side.
 const SKY_GRID_LIFT: f32 = 4.0;
+// How far out of a surface that lift starts, in studs. Most ceilings and floors
+// sit exactly on a line of the grid, where rounding alone would pick the layer
+// above for one pixel and the one below for the next: from here all of them
+// read the one the surface faces.
+const SKY_GRID_NUDGE: f32 = 0.05;
 // Over how many studs the grid fades to open sky at its edges, so moving it
 // with the camera never shows a seam.
 const SKY_GRID_FADE: f32 = 16.0;
@@ -287,15 +292,20 @@ fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec2<f32>(1.0);
     }
-    // Lifted along the normal, and along its level part alone, keeping the
-    // brighter: a face turned down still reads the room's air under a roof,
-    // but the underside of a ball on the baseplate doesn't read the
-    // baseplate's own cells.
+    return sky_grid_before(world_position, normal).xy;
+}
+
+/// The grid in front of a surface: lifted along the normal, and along its
+/// level part alone, keeping the brighter. A face turned down still reads the
+/// room's air under a roof, but the underside of a ball on the baseplate
+/// doesn't read the baseplate's own cells.
+fn sky_grid_before(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let surface = world_position + normal * SKY_GRID_NUDGE;
     return max(
-        sky_grid_at(world_position + normal * SKY_GRID_LIFT),
-        sky_grid_at(world_position + level * SKY_GRID_LIFT),
-    ).xy;
+        sky_grid_at(surface + normal * SKY_GRID_LIFT),
+        sky_grid_at(surface + level * SKY_GRID_LIFT),
+    );
 }
 
 /// How much of the voxel-lit local lights reaches this surface, read from the
@@ -306,11 +316,7 @@ fn light_share(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
     if lighting.sky_grid_min.w < 0.5 {
         return 1.0;
     }
-    let level = vec3<f32>(normal.x, 0.0, normal.z);
-    return max(
-        sky_grid_at(world_position + normal * SKY_GRID_LIFT).z,
-        sky_grid_at(world_position + level * SKY_GRID_LIFT).z,
-    );
+    return sky_grid_before(world_position, normal).z;
 }
 
 fn sky_grid_at(point: vec3<f32>) -> vec3<f32> {
