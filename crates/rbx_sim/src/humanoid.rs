@@ -1517,7 +1517,14 @@ impl Humanoids {
         // this one (SwimMove `_r15_jumphold_states`: Freefall>Swimming@68,
         // Swimming>Jumping@69).
         let swim_ready = c.surfacing && c.age > 0;
-        if !can || !self.enabled(id, State::Jumping) || (state == State::Swimming && !swim_ready) {
+        // Nor on the frame Running starts (SwimMove `_*_ledge3_states`:
+        // Landed>Running@149, Running>Jumping@150).
+        let ready = match state {
+            State::Swimming => swim_ready,
+            State::Running => c.age > 0,
+            _ => true,
+        };
+        if !can || !ready || !self.enabled(id, State::Jumping) {
             return;
         }
         if state == State::Seated {
