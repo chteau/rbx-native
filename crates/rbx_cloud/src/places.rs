@@ -331,6 +331,13 @@ impl Client {
         Ok(raw.owner.map(|o| o.user_id))
     }
 
+    /// A group's name, from the same anonymous route.
+    pub fn group_name(&self, group_id: u64) -> Result<String, CloudError> {
+        let url = self.web_url("groups", &format!("/v1/groups/{group_id}"));
+        let raw: GroupRaw = self.anonymous_json(&url)?;
+        Ok(raw.name)
+    }
+
     fn anonymous_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T, CloudError> {
         let response = self.get_raw(url, Auth::Anonymous, true)?;
         if !(200..300).contains(&response.status) {

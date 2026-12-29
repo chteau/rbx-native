@@ -5,9 +5,13 @@
 //! attributes (`"rbxassetid://123"`, `require(123)`,
 //! `InsertService:LoadAsset(123)`).
 
+mod named;
+
 use std::collections::BTreeSet;
 
-use rbx_dom::{Content, Ref, Variant, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
+
+pub use named::{named, replaced};
 
 use crate::AssetRef;
 
@@ -96,38 +100,11 @@ fn collect(dom: &WeakDom, root: Ref, into: &mut BTreeSet<AssetRef>) {
 }
 
 fn value_refs(class: &str, name: &str, value: &Variant, into: &mut BTreeSet<AssetRef>) {
-    let id = |n: f64| (n >= 1.0).then_some(AssetRef::Id(n as u64));
-    let numbered = (class == "HumanoidDescription" && DESCRIPTION_IDS.contains(&name))
-        || (matches!(class, "AccessoryDescription" | "BodyPartDescription") && name == "AssetId");
-    let found = match value {
-        Variant::Content(Content::Uri(uri)) => AssetRef::parse(uri).ok(),
-        Variant::Font(font) => AssetRef::parse(&font.family).ok(),
-        Variant::String(list)
-            if class == "HumanoidDescription" && DESCRIPTION_LISTS.contains(&name) =>
-        {
-            into.extend(
-                list.split(',')
-                    .filter_map(|n| n.trim().parse::<f64>().ok())
-                    .filter_map(id),
-            );
-            None
-        }
-        // A value that is one asset string as a whole keeps its spaces
-        // (`rbxasset://sounds/Rocket shot.wav`); other text is scanned.
-        Variant::String(text) => match AssetRef::parse(text) {
-            Ok(found) if !text.contains('\n') => Some(found),
-            _ => {
-                in_text(text, into);
-                None
-            }
-        },
-        Variant::Int64(n) if numbered => id(*n as f64),
-        Variant::Int32(n) if numbered => id(f64::from(*n)),
-        Variant::Float64(n) if numbered => id(*n),
-        Variant::Float32(n) if numbered => id(f64::from(*n)),
-        _ => None,
-    };
-    into.extend(found.filter(|r| *r != AssetRef::Empty));
+    let whole = named(class, name, value);
+    match value {
+        Variant::String(text) if whole.is_empty() => in_text(text, into),
+        _ => into.extend(whole),
+    }
 }
 
 /// The asset strings and literal ids in `text` (a script's source, a
@@ -217,7 +194,7 @@ fn quoted(text: &str, quote: char) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbx_dom::Font;
+    use rbx_dom::{Content, Font};
 
     fn text_refs(text: &str) -> Vec<AssetRef> {
         let mut found = BTreeSet::new();

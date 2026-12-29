@@ -74,7 +74,8 @@ impl ExportRights {
     }
 }
 
-fn is_roblox(by: Owner) -> bool {
+/// Whether `by` is Roblox itself.
+pub fn is_roblox(by: Owner) -> bool {
     match by {
         Owner::User(id) => id == ROBLOX_USER,
         Owner::Group(id) => ROBLOX_GROUPS.contains(&id),
