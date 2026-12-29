@@ -134,7 +134,9 @@ local function commandsFor(channel, text)
 	if #held > 0 then
 		return held, false
 	end
-	return passed, true
+	-- The emote command (TextChatService's RBXEmoteCommand) is not a
+	-- message: the local Animate hears it through `Player.Chatted`.
+	return passed, not (string.match(text, "^/e%s") or string.match(text, "^/emote%s"))
 end
 
 local function trigger(triggers, source)
@@ -155,6 +157,11 @@ local function sendAsync(channel, text)
 	-- A command fires here, and on the server once the text gets there;
 	-- one that sinks the message keeps it from being said.
 	local triggers, deliver = commandsFor(channel, text)
+	-- Here and on the server, a script's own SendAsync and `/e` included, as
+	-- live Roblox does.
+	if player then
+		host.fire(player, "Chatted", text)
+	end
 	trigger(triggers, source)
 	if not deliver then
 		host.send(channel, text, id)
@@ -296,6 +303,9 @@ function M.fromClient(player, channel, text, id)
 	if sender and not sender.CanSend then
 		return
 	end
+	if player then
+		host.fire(player, "Chatted", text)
+	end
 	local triggers, deliver = commandsFor(channel, text)
 	trigger(triggers, sender)
 	if not deliver then
@@ -332,15 +342,6 @@ end
 -- The editor's chat bar: what the local player typed, to the general
 -- channel.
 function M.say(text)
-	-- The emote command (TextChatService's RBXEmoteCommand) is not a
-	-- message: the local Animate hears it through `Player.Chatted`.
-	local player = Players.LocalPlayer
-	if player then
-		host.fire(player, "Chatted", text)
-	end
-	if string.match(text, "^/e%s") or string.match(text, "^/emote%s") then
-		return
-	end
 	local channels = TextChatService:FindFirstChild("TextChannels")
 	local general = channels and channels:FindFirstChild("RBXGeneral")
 	if general then

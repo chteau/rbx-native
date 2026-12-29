@@ -2,6 +2,7 @@
 
 ## v0.5.1
 
+- **Local Run: the server hears `Player.Chatted`.** It only fired on the client, so a chat command handled in a Script did nothing. It fires on both now, for messages sent with `SendAsync` and for `/e` too, like on Roblox (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
 - **`shared` always gives the latest value.** A script that read `shared.Something` got the value it had when that script loaded, for good, however often another script changed it since. `_G` was fine. Both read what's there now (@chteau)
 - **Local Run: a script you destroy really stops.** Destroy a script, or anything it's in, and it kept going here: its connections still fired and its loops still ran, also the ones a module started for it, so after a few respawns the old characters' LocalScripts were all still at work. They stop now, like in Studio, whether the script is destroyed, parented to nil or cleared with the rest. What a module set up for itself stays, and a script that destroys itself still gets to finish what it was doing. Put one back in the game and it starts over (@chteau)
