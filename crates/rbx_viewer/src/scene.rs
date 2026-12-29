@@ -437,7 +437,11 @@ impl Scene {
         // Needs the parts placed, which they only are once `parts` is set,
         // an emitter's spawn volume is its parent's own placement, and a
         // `SurfaceGui`'s canvas covers one face of the part as drawn.
-        scene.emitters = particles::plan(dom, database, &scene.emitter_placements());
+        let standings = Standings {
+            parts: &scene.parts,
+            standing: &scene.standing,
+        };
+        scene.emitters = particles::plan(dom, database, &standings);
         let placements = Standings {
             parts: &scene.parts,
             standing: &scene.standing,
@@ -799,22 +803,8 @@ impl Scene {
             .collect()
     }
 
-    /// Where each emitter's parent part stands: [`Scene::placements`] with
-    /// suppressed parts kept. An emitter spawns from its part's box whatever
-    /// draws that box, a `MeshPart` whose mesh landed is suppressed, yet its
-    /// sparks still fly from its `Size` and `CFrame`. Planning off
-    /// [`Scene::placements`] instead lost every such emitter on the first
-    /// re-plan after the mesh arrived, which a pose triggers on every frame.
-    pub(crate) fn emitter_placements(&self) -> FastMap<Ref, Placement> {
-        self.parts
-            .iter()
-            .filter(|part| part.id.is_whole() && !part.isolated_out)
-            .map(|part| (part.referent(), part.placement()))
-            .collect()
-    }
-
-    /// The same, suppressed parts included, what the selection outline and
-    /// the transform gizmo stand on.
+    /// [`Scene::placements`] with suppressed parts included, what the selection
+    /// outline and the transform gizmo stand on.
     ///
     /// The opposite call from [`Scene::placements`]' for the opposite reason:
     /// a `MeshPart` or a union whose real mesh replaced its box is still a
