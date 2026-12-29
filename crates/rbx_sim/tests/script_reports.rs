@@ -279,3 +279,39 @@ print("worldmodel", typeof(inside), #inside, inside[1] == inModel)
     has(&out, "workspace table 1 true");
     has(&out, "worldmodel table 1 true");
 }
+
+/// A value in `shared` that was there when a script loaded reads what it is
+/// now, not what it was then, as `_G`'s does.
+#[test]
+fn shared_reads_what_another_script_wrote_since() {
+    let out = play(
+        "",
+        &[
+            (
+                "Reader",
+                r#"
+if script.Name == "Reader" then return end
+print("reader", shared.score, shared.state.round)
+task.wait(0.5)
+print("reader later", shared.score, shared.state.round)
+"#,
+            ),
+            (
+                "Writer",
+                r#"
+shared.score = 1
+shared.state = { round = 1 }
+local late = script.Parent.Reader:Clone()
+late.Name = "Late"
+late.Parent = script.Parent
+task.wait(0.2)
+shared.score = 2
+shared.state = { round = 2 }
+"#,
+            ),
+        ],
+        1.5,
+    );
+    has(&out, "reader 1 1");
+    has(&out, "reader later 2 2");
+}

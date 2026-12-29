@@ -143,7 +143,9 @@ impl WeakDom {
             .into_iter()
             .map(|referent| Snapshot {
                 referent,
-                parent: self.parent(referent),
+                // One under a destroyed parent is in no tree, like one
+                // parented to nil: the mirror has no such parent.
+                parent: (self.parent(referent)).filter(|p| self.instances.contains_key(p)),
                 held: match self.instances.get(&referent) {
                     None => Held::Gone,
                     Some(instance) if !whole.contains(&referent) => Held::Motion(

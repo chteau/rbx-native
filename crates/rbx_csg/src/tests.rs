@@ -52,3 +52,50 @@ fn moving_a_solid_moves_its_centroid_and_keeps_its_volume() {
     assert!((moved.volume() - 6.0).abs() < 1e-9);
     assert!((moved.centroid().unwrap() - DVec3::X * 3.0).length() < 1e-9);
 }
+
+#[test]
+fn uniting_many_blocks_at_once_gives_what_one_by_one_gives() {
+    // A fence: posts apart, a rail through each pair, and one pair that only touches.
+    let mut solids = Vec::new();
+    for i in 0..6 {
+        let x = i as f32 * 10.0;
+        solids.push(block(Vec3::new(x, 0.0, 0.0), Vec3::new(1.0, 4.0, 1.0)));
+        solids.push(block(Vec3::new(x, 1.0, 0.0), Vec3::new(6.0, 0.5, 0.5)));
+    }
+    solids.push(block(Vec3::new(51.0, 0.0, 3.0), Vec3::ONE));
+    solids.push(block(Vec3::new(52.0, 0.0, 3.0), Vec3::ONE));
+    let mut one_by_one = solids.clone().into_iter();
+    let first = one_by_one.next().unwrap();
+    let slow = one_by_one
+        .try_fold(first, Solid::union)
+        .unwrap()
+        .finish(None)
+        .unwrap();
+    let fast = Solid::union_all(solids).unwrap().finish(None).unwrap();
+    // 6 * (4 + 1.5 - 0.25) + 2
+    assert!((fast.volume() - 33.5).abs() < 1e-6);
+    assert!((slow.volume() - fast.volume()).abs() < 1e-6);
+    assert!(fast.polygons.len() <= slow.polygons.len());
+}
+
+#[test]
+fn blocks_between_two_others_hold_them_in_one_group() {
+    let at = |x: f32| block(Vec3::new(x, 0.0, 0.0), Vec3::new(2.0, 1.0, 1.0));
+    // 0 and 3 stand apart until the last one bridges them; 20 stays alone.
+    let groups = super::meeting(vec![at(0.0), at(3.0), at(20.0), at(1.5)]);
+    assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), [3, 1]);
+}
+
+#[test]
+fn turned_bars_side_by_side_are_apart_though_their_bounds_overlap() {
+    let turn = Mat4::from_rotation_y(0.7);
+    let bar = |x: f32| {
+        Solid::from_mesh(
+            &shapes::block(),
+            turn * Mat4::from_translation(Vec3::new(x, 0.0, 0.0))
+                * Mat4::from_scale(Vec3::new(0.5, 0.1, 40.0)),
+        )
+    };
+    assert_eq!(super::meeting(vec![bar(0.0), bar(2.0)]).len(), 2);
+    assert_eq!(super::meeting(vec![bar(0.0), bar(0.4)]).len(), 1);
+}

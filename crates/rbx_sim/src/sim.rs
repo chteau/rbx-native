@@ -46,6 +46,16 @@ pub const FRAME_HZ: f64 = 60.0;
 const DEFAULT_GRAVITY: f64 = 196.2;
 const DEFAULT_FALLEN_HEIGHT: f64 = -500.0;
 
+/// The joints the world has yet to build, for [`Simulation::late_along`].
+#[derive(Default)]
+struct Late {
+    /// How much was new when these were looked for.
+    new: (usize, usize),
+    joints: Vec<Ref>,
+    /// The built assemblies they join something to.
+    on: HashSet<usize>,
+}
+
 /// Property writes that change what physics is built from.
 const STRUCTURAL: &[&str] = &[
     "Size",
@@ -98,9 +108,18 @@ pub struct Simulation {
     /// Joints that came or hold their parts another way since the last
     /// changes were applied: they pull them together (`snap.rs`).
     pulling: Vec<Ref>,
+    /// Parts of assemblies placed since the last step where another peer has
+    /// a say (see [`Self::follows`]).
+    placed: HashSet<Ref>,
+    /// The assemblies that lost a joint or a part the world still has them
+    /// with, until it is built again.
+    parting: HashSet<usize>,
+    /// Where the parts moved in those went.
+    parted: rustc_hash::FxHashMap<Ref, rbx_dom::CFrameData>,
     /// Those the world hasn't built yet: a part moved until then left
     /// behind what they hold.
     unbuilt_joints: Vec<Ref>,
+    late: Late,
     /// Constraints whose attachments or switches changed: built again
     /// on their own.
     rerig: Vec<Ref>,
@@ -212,7 +231,11 @@ impl Simulation {
             refit: Vec::new(),
             rejoined: Vec::new(),
             pulling: Vec::new(),
+            placed: HashSet::default(),
+            parting: HashSet::default(),
+            parted: rustc_hash::FxHashMap::default(),
             unbuilt_joints: Vec::new(),
+            late: Late::default(),
             rerig: Vec::new(),
             full_rebuilds: 0,
             output: Output::default(),
@@ -480,17 +503,21 @@ impl Simulation {
                 name: "Transform".to_string(),
             }));
         }
-        self.lay_out_rigs();
+        self.lay_out_rigs(false);
         self.collect_output();
     }
 
     /// Lays animated rigs out through their joints (see
     /// [`crate::animation::lay_out`]): limbs and what they wear. The view's
     /// copy follows them; the replay trace leaves them out, it hashes what
-    /// physics moved.
-    fn lay_out_rigs(&mut self) {
-        let posed =
-            crate::animation::lay_out(&mut self.dom.borrow_mut(), &self.shared.borrow().animations);
+    /// physics moved. `stepped`: right after a step, so bodies and DOM agree.
+    fn lay_out_rigs(&mut self, stepped: bool) {
+        let laid = stepped.then(|| self.world.lay_anew());
+        let posed = crate::animation::lay_out(
+            &mut self.dom.borrow_mut(),
+            &self.shared.borrow().animations,
+            laid,
+        );
         self.shared.borrow_mut().moved.extend(posed.iter().copied());
         if let Some(kept) = self.view_changes.as_mut() {
             kept.extend(posed.into_iter().map(|referent| Change::Property {
@@ -1463,6 +1490,7 @@ impl Simulation {
         crate::laps::lap("scripts");
         self.animate(world_dt);
         crate::laps::lap("animations");
+        self.shared.borrow_mut().humanoids.read_moves();
         self.fire(Event::RunService("Stepped", vec![started, dt]));
         self.fire(Event::RunService("PreSimulation", vec![dt]));
         if self.inputs.is_some() {
@@ -2002,6 +2030,7 @@ impl Simulation {
         let touches = self
             .world
             .step(gravity, steps, self.adaptive_stepping(), &mut drives);
+        self.placed.clear();
         self.world.write_back(&mut self.dom.borrow_mut(), self.db);
         self.world.write_constraints(&mut self.dom.borrow_mut());
         crate::laps::lap("physics");
@@ -2013,7 +2042,7 @@ impl Simulation {
                 args: Vec::new(),
             });
         }
-        self.lay_out_rigs();
+        self.lay_out_rigs(true);
         crate::laps::lap("limbs");
         self.shared
             .borrow_mut()
@@ -2448,12 +2477,17 @@ impl Simulation {
     /// that is enough.
     fn rebuild(&mut self) {
         self.bring_along();
+        self.parting.clear();
+        self.parted.clear();
+        self.late = Late::default();
         let joints = std::mem::take(&mut self.unbuilt_joints);
         self.pull(&joints);
         let added = std::mem::take(&mut self.added);
         let removed = std::mem::take(&mut self.removed);
         let refit = std::mem::take(&mut self.refit);
         let mut rejoined = std::mem::take(&mut self.rejoined);
+        self.world.forget_welds(&rejoined);
+        self.world.forget_welds(&removed);
         let mut rig = std::mem::take(&mut self.rerig);
         let groups = self.vm.collision_groups();
         let groups = groups.borrow();
@@ -2626,7 +2660,9 @@ impl Simulation {
                         self.start_scripts_under(character);
                     }
                 }
-                Change::Property { referent, name } => self.property_changed(referent, &name),
+                Change::Property { referent, name } => {
+                    self.property_changed(referent, &name, &changes[i + 1..])
+                }
                 Change::Added(referent) | Change::Parent { referent, .. } => {
                     let moved = match change {
                         Change::Parent { old, .. } => Some(old),
@@ -2636,11 +2672,15 @@ impl Simulation {
                     self.dirty |= self.is_variant(referent);
                     if !in_workspace(&self.dom.borrow(), referent) {
                         let dom = self.dom.borrow();
+                        let from = self.removed.len();
                         self.removed.extend(
                             scripts::subtree(&dom, referent)
                                 .into_iter()
                                 .filter(|r| self.world.is_part(*r) || self.world.is_joint(*r)),
                         );
+                        let gone = self.removed[from..].iter();
+                        self.parting
+                            .extend(gone.flat_map(|r| self.world.held_by(*r)));
                     } else if self.touches_physics(referent) {
                         self.snap(referent);
                         self.added.push(referent);
@@ -2664,6 +2704,7 @@ impl Simulation {
                     self.dirty |= self.is_variant(referent);
                     if self.world.is_part(referent) || self.world.is_joint(referent) {
                         self.removed.push(referent);
+                        self.parting.extend(self.world.held_by(referent));
                     }
                 }
                 Change::Class(_) => self.dirty = true,
@@ -2708,7 +2749,8 @@ impl Simulation {
                 }
             };
             let posed = || crate::animation::posed_models(&dom, &self.shared.borrow().animations);
-            snap::pull(&dom, self.db, &self.world, joints, unbuilt, posed)
+            let remote = self.shared.borrow().tools.remote;
+            snap::pull(&dom, self.db, &self.world, joints, unbuilt, posed, remote)
         };
         if pulled.is_empty() {
             return false;
@@ -2751,7 +2793,8 @@ impl Simulation {
         }
     }
 
-    fn property_changed(&mut self, referent: Ref, name: &str) {
+    /// `after` is what changed since.
+    fn property_changed(&mut self, referent: Ref, name: &str, after: &[Change]) {
         let dom = self.dom.borrow();
         let Some(instance) = dom.get(referent) else {
             return;
@@ -2822,6 +2865,12 @@ impl Simulation {
             }
             return;
         }
+        if crate::physics::is_no_collision(class) {
+            if in_workspace(&dom, referent) {
+                self.world.keep_apart(self.db, referent, Some(instance));
+            }
+            return;
+        }
         if self.db.is_subclass_of(class, "Attachment") {
             if self.world.is_joint(referent) && name != "Name" {
                 // Only the constraints built on it, when that's all it is.
@@ -2875,8 +2924,23 @@ impl Simulation {
             // A part's own shape and surface: its assembly is built again.
             if is_part {
                 self.refit.push(referent);
+                if name == "Anchored" {
+                    let anchored = crate::humanoid::flag(&dom, self.db, referent, name);
+                    drop(dom);
+                    if anchored {
+                        self.bring_along();
+                    }
+                    self.world.set_anchored(referent, anchored);
+                    if anchored {
+                        self.world
+                            .measure_welds(&self.dom.borrow(), referent, false);
+                    } else {
+                        self.let_go(referent, after);
+                    }
+                }
             } else {
                 self.rejoined.push(referent);
+                self.parting.extend(self.world.held_by(referent));
             }
             return;
         }
@@ -2895,6 +2959,10 @@ impl Simulation {
                     if self.world.is_remote(referent) {
                         self.overruled.push(referent);
                     }
+                    if self.moves_apart(referent, &cf) {
+                        self.shared.borrow_mut().humanoids.turned(referent, &cf);
+                        return;
+                    }
                     // The server's frame brings every part it moved: an
                     // anchored assembly's go where it says one by one.
                     let alone = if self.shared.borrow().tools.remote {
@@ -2905,10 +2973,23 @@ impl Simulation {
                     };
                     if alone {
                         self.world.place_alone(referent, &cf);
+                        if !self.shared.borrow().tools.remote {
+                            self.world.measure_welds(&self.dom.borrow(), referent, true);
+                        }
                     } else if !self.world.stands_at(referent, &cf) {
+                        if self.follows(referent) {
+                            return;
+                        }
+                        let late = self.late_along(referent, &cf, after);
                         let carried = self.world.teleport(referent, &cf);
                         self.world.note_moved(referent, cf);
                         self.carry(carried);
+                        // Now, or their own change would take this one along.
+                        for (other, at) in &late {
+                            self.world.teleport(*other, at);
+                            self.world.note_moved(*other, *at);
+                        }
+                        self.carry(late);
                     }
                     self.shared.borrow_mut().humanoids.turned(referent, &cf);
                 }
@@ -2922,6 +3003,170 @@ impl Simulation {
             }
             _ => {}
         }
+    }
+
+    /// Moves `part` to `to` when its assembly came apart since the world was
+    /// built: what still holds to it goes along, the seat it just left
+    /// doesn't. In the DOM alone, which the body is built from next.
+    fn moves_apart(&mut self, part: Ref, to: &rbx_dom::CFrameData) -> bool {
+        let Some(assembly) = self.world.assembly_of(part) else {
+            return false;
+        };
+        if !self.parting.contains(&assembly) {
+            return false;
+        }
+        if (self.parted.get(&part)).is_some_and(|at| crate::physics::same_place(at, to)) {
+            return true;
+        }
+        let (with, root) = {
+            let dom = self.dom.borrow();
+            let rejoined = self.rejoined.clone();
+            let with = snap::held_with(&dom, self.db, &self.world, part, rejoined);
+            let root = crate::joints::root_of(&dom, self.db, &with);
+            (with, root.filter(|root| *root != part))
+        };
+        // As in `follows`.
+        let theirs = self.shared.borrow().tools.remote || self.world.is_remote(part);
+        if theirs && root.is_some_and(|root| self.parted.contains_key(&root)) {
+            self.parted.insert(part, *to);
+            return true;
+        }
+        self.bring_along();
+        let along = self.world.along(part, to, &with);
+        self.parted.extend(along.iter().copied());
+        self.carry(along);
+        true
+    }
+
+    /// `part` was let go: what holds it to an anchored part that moved away
+    /// puts it back at once. `after` is what changed since.
+    fn let_go(&mut self, part: Ref, after: &[Change]) {
+        // The server's frame brings every part it moved.
+        if self.shared.borrow().tools.remote {
+            return;
+        }
+        let back = {
+            let dom = self.dom.borrow();
+            let posed = || crate::animation::posed_models(&dom, &self.shared.borrow().animations);
+            snap::let_go(&dom, &self.world, part, posed)
+        };
+        let joints = self.world.joints_of(part);
+        self.world.forget_welds(&joints);
+        let Some(snap::LetGo { to, offset, with }) = back else {
+            return;
+        };
+        // Physics is where it was at this change, the DOM where the last
+        // one left it.
+        let (Some(was), Some(stays)) = (self.world.stands(part), self.world.stands(to)) else {
+            return;
+        };
+        let by = stays * offset * was.inverse();
+        for &other in &with {
+            if let Some(at) = self.world.stands(other) {
+                (self.world).place_alone(other, &crate::physics::cframe_of(&(by * at)));
+            }
+        }
+        let moves = |part: Ref| {
+            (after.iter()).any(|change| {
+                matches!(change, Change::Property { referent, name } if *referent == part && name == "CFrame")
+            })
+        };
+        if moves(part) && !moves(to) {
+            return; // and takes the other along from there
+        }
+        let at: Vec<_> = {
+            let dom = self.dom.borrow();
+            let read = |part| {
+                let at = crate::humanoid::cframe(&dom, self.db, part)?;
+                Some(crate::physics::pose_of(&at))
+            };
+            let (Some(was), Some(stays)) = (read(part), read(to)) else {
+                return;
+            };
+            let by = stays * offset * was.inverse();
+            (with.iter())
+                .filter_map(|&other| Some((other, crate::physics::cframe_of(&(by * read(other)?)))))
+                .collect()
+        };
+        self.carry(at);
+    }
+
+    /// Where the parts go that hold to `part` by joints the world has yet to
+    /// build, when `part` goes to `to`: something a script welded on just
+    /// before. Not one it moves itself `after`.
+    fn late_along(
+        &mut self,
+        part: Ref,
+        to: &rbx_dom::CFrameData,
+        after: &[Change],
+    ) -> Vec<(Ref, rbx_dom::CFrameData)> {
+        let new = (self.added.len(), self.rejoined.len());
+        // The server's frame brings every part it moved.
+        if new == (0, 0) || self.shared.borrow().tools.remote {
+            return Vec::new();
+        }
+        let dom = self.dom.borrow();
+        if self.late.new != new {
+            let under = (self.added.iter()).flat_map(|&r| scripts::subtree(&dom, r));
+            let mut late = Late {
+                new,
+                ..Late::default()
+            };
+            for joint in under.chain(self.rejoined.iter().copied()) {
+                let ends = (dom.get(joint))
+                    .and_then(|i| crate::physics::joint_parts(&dom, self.db, i))
+                    .map(|(a, b)| (self.world.assembly_of(a), self.world.assembly_of(b)));
+                if let Some((a, b)) = ends.filter(|(a, b)| a != b) {
+                    late.joints.push(joint);
+                    late.on.extend([a, b].into_iter().flatten());
+                }
+            }
+            self.late = late;
+        }
+        let own = self.world.assembly_of(part);
+        let (Some(was), true) = (
+            self.world.stands(part),
+            own.is_some_and(|own| self.late.on.contains(&own)),
+        ) else {
+            return Vec::new();
+        };
+        if crate::physics::same_place(&crate::physics::cframe_of(&was), to) {
+            return Vec::new();
+        }
+        let by = crate::physics::pose_of(to) * was.inverse();
+        let joints = self.late.joints.clone();
+        let mut along = snap::taken_along(&dom, self.db, &self.world, part, joints);
+        along.retain(|&other| {
+            let moves = |change: &Change| {
+                matches!(change, Change::Property { referent, name } if *referent == other && name == "CFrame")
+            };
+            self.world.assembly_of(other) != own && !after.iter().any(moves)
+        });
+        (along.into_iter())
+            .filter_map(|other| {
+                let at = crate::humanoid::cframe(&dom, self.db, other)?;
+                let to = by * crate::physics::pose_of(&at);
+                Some((other, crate::physics::cframe_of(&to)))
+            })
+            .collect()
+    }
+
+    /// Whether the root of `part`'s assembly was placed since the last step
+    /// where another peer has a say: that says where they go. A limb's pose
+    /// there isn't the one here, and going by it would shift the lot.
+    fn follows(&mut self, part: Ref) -> bool {
+        if !(self.shared.borrow().tools.remote || self.world.is_remote(part)) {
+            return false;
+        }
+        let parts = self.world.assembly_parts(part);
+        if parts.len() < 2 {
+            return false;
+        }
+        let follows = !self.placed.is_empty()
+            && crate::joints::root_of(&self.dom.borrow(), self.db, parts)
+                .is_some_and(|root| root != part && self.placed.contains(&root));
+        self.placed.insert(part);
+        follows
     }
 
     /// The DOM catches up with loose assemblies moved since the last step,
@@ -3052,6 +3297,7 @@ impl Simulation {
                     || self.db.is_subclass_of(class, "JointInstance")
                     || matches!(class, "WeldConstraint" | "RigidConstraint")
                     || crate::physics::is_constraint(class)
+                    || crate::physics::is_no_collision(class)
             })
         })
     }

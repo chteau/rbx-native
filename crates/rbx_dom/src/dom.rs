@@ -53,6 +53,8 @@ pub struct WeakDom {
     tree_version: u64,
     // See [`WeakDom::remove_keeping`].
     destroyed: HashMap<Ref, Arc<Instance>>,
+    // See [`WeakDom::remove_loose`].
+    loose: Vec<Ref>,
     // See [`WeakDom::joints`].
     joints: joints::Joints,
 }
@@ -359,9 +361,7 @@ impl WeakDom {
         match parent {
             Some(parent_ref) => {
                 self.parents.insert(child, parent_ref);
-                if let Some(parent_instance) =
-                    self.instances.get_mut(&parent_ref).map(Arc::make_mut)
-                {
+                if let Some(parent_instance) = self.holder(parent_ref).map(Arc::make_mut) {
                     parent_instance.children_mut().push(child);
                 }
             }
@@ -488,7 +488,7 @@ impl WeakDom {
                 // shared with another DOM is copied by that, and one that
                 // does not list the child (a mirror's, already replaced by
                 // its source's) has nothing to be copied for.
-                if let Some(parent_instance) = self.instances.get_mut(&old_parent) {
+                if let Some(parent_instance) = self.holder(old_parent) {
                     if let Some(at) = position_of(parent_instance.children(), child) {
                         Arc::make_mut(parent_instance).children_mut().remove(at);
                     }

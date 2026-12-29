@@ -31,49 +31,58 @@ pub(crate) fn member(lua: &Lua, ctx: &Ctx, class: &str, key: &str) -> Result<Opt
         return Ok(None);
     }
     let ctx = ctx.clone();
-    let f = lua.create_function(move |lua, (this, parts): (Value, Value)| {
-        let base = referent(&this)
-            .ok_or_else(|| mlua::Error::runtime("Expected ':' not '.' calling member function"))?;
-        let Value::Table(list) = parts else {
-            return Err(mlua::Error::runtime("Unable to cast value to Objects"));
-        };
-        let others = list
-            .sequence_values::<Value>()
-            .map(|v| {
-                referent(&v?).ok_or_else(|| mlua::Error::runtime("Unable to cast value to Objects"))
-            })
-            .collect::<Result<Vec<Ref>>>()?;
-        let db = ctx.database();
-        let solid = {
-            let dom = ctx.dom();
-            let all_parts = std::iter::once(&base).chain(&others).all(|&r| {
-                dom.get(r).is_some_and(|i| {
-                    db.is_subclass_of(i.class(), "BasePart") && i.class() != "Terrain"
+    let f = lua.create_function(
+        move |lua, (this, parts, collision, render): (Value, Value, Value, Value)| {
+            let base = referent(&this).ok_or_else(|| {
+                mlua::Error::runtime("Expected ':' not '.' calling member function")
+            })?;
+            let Value::Table(list) = parts else {
+                return Err(mlua::Error::runtime("Unable to cast value to Objects"));
+            };
+            let others = list
+                .sequence_values::<Value>()
+                .map(|v| {
+                    referent(&v?)
+                        .ok_or_else(|| mlua::Error::runtime("Unable to cast value to Objects"))
                 })
-            });
-            if !all_parts {
-                return Err(mlua::Error::runtime(UNKNOWN_PRIMITIVE));
+                .collect::<Result<Vec<Ref>>>()?;
+            let db = ctx.database();
+            let solid = {
+                let dom = ctx.dom();
+                let all_parts = std::iter::once(&base).chain(&others).all(|&r| {
+                    dom.get(r).is_some_and(|i| {
+                        db.is_subclass_of(i.class(), "BasePart") && i.class() != "Terrain"
+                    })
+                });
+                if !all_parts {
+                    return Err(mlua::Error::runtime(UNKNOWN_PRIMITIVE));
+                }
+                match combine(&dom, db, operation, base, &others) {
+                    Ok(solid) => solid,
+                    Err(why) if why == "Empty" => return Ok(Value::Nil),
+                    Err(why) => return Err(mlua::Error::runtime(format!("CSG: {why}"))),
+                }
+            };
+            let made = build(
+                &mut ctx.dom_mut(),
+                db,
+                operation,
+                Flavor::Part,
+                base,
+                &others,
+                solid,
+                false,
+                super::asked(&collision),
+            );
+            let Some(made) = made.first() else {
+                return Ok(Value::Nil);
+            };
+            let made = LuaInstance::new(made.referent, ctx.clone()).into_lua(lua)?;
+            if let Value::UserData(made) = &made {
+                super::set_fidelities(made, &collision, &render)?;
             }
-            match combine(&dom, db, operation, base, &others) {
-                Ok(solid) => solid,
-                Err(why) if why == "Empty" => return Ok(Value::Nil),
-                Err(why) => return Err(mlua::Error::runtime(format!("CSG: {why}"))),
-            }
-        };
-        let made = build(
-            &mut ctx.dom_mut(),
-            db,
-            operation,
-            Flavor::Part,
-            base,
-            &others,
-            solid,
-            false,
-        );
-        match made.first() {
-            Some(m) => LuaInstance::new(m.referent, ctx.clone()).into_lua(lua),
-            None => Ok(Value::Nil),
-        }
-    })?;
+            Ok(made)
+        },
+    )?;
     Ok(Some(Value::Function(f)))
 }

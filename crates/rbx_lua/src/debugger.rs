@@ -98,5 +98,5 @@ fn debug_compiler() -> Compiler {
         .set_optimization_level(0)
         .set_debug_level(2)
         .set_coverage_level(1)
-        .set_mutable_globals(["game", "workspace", "Workspace"])
+        .set_mutable_globals(["game", "workspace", "Workspace", "shared"])
 }

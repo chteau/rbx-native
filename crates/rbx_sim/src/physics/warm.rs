@@ -243,7 +243,7 @@ mod tests {
     /// A union kept in ServerStorage, carved here (so with no convex
     /// pieces of its own to collide with), and a copy a script would place.
     fn stored_union(dom: &mut WeakDom, width: f32) -> (Ref, Ref) {
-        use rbx_lua::csg::{build, combine, Flavor, Operation};
+        use rbx_lua::csg::{build, combine, Fidelity, Flavor, Operation};
         let db = ReflectionDatabase::shared();
         let mut block = |x: f32, y: f32| {
             let part = dom.new_instance("Part", "Part", None);
@@ -272,6 +272,7 @@ mod tests {
             &[b],
             solid,
             false,
+            Fidelity::Default,
         );
         let union = made[0].referent;
         let properties = dom.get_mut(union).unwrap().properties_mut();

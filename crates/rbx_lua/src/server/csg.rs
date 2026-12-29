@@ -75,10 +75,8 @@ fn new_instance(lua: &Lua, ctx: &Ctx, referent: Ref) -> Result<Value> {
     LuaInstance::new(referent, ctx.clone()).into_lua(lua)
 }
 
-/// Every result as a script gets it: fidelities set through the property
-/// setter (an enum item, its name or its number cast as an assignment
-/// does; `Performance` leaves the render fidelity `Automatic`, as the
-/// golden shows), the mesh handed to the physics.
+/// Every result as a script gets it: with the fidelities it asked for, the
+/// mesh handed to the physics.
 fn finish(
     lua: &Lua,
     ctx: &Ctx,
@@ -91,31 +89,7 @@ fn finish(
     for piece in made {
         let value = new_instance(lua, ctx, piece.referent)?;
         if let Value::UserData(instance) = &value {
-            let cast = |value: &Value, kind: &str| {
-                let from = match value {
-                    Value::String(_) => "string",
-                    Value::Integer(_) | Value::Number(_) => "int",
-                    _ => "value",
-                };
-                error(format!("Unable to cast {from} to {kind}"))
-            };
-            if !collision.is_nil() {
-                instance
-                    .set("CollisionFidelity", collision.clone())
-                    .map_err(|_| cast(collision, "CollisionFidelity"))?;
-            }
-            if !render.is_nil() {
-                instance
-                    .set("RenderFidelity", render.clone())
-                    .map_err(|_| cast(render, "RenderFidelity"))?;
-                let item: Value = instance.get("RenderFidelity")?;
-                let name: String = item
-                    .as_userdata()
-                    .map_or(Ok(String::new()), |u| u.get("Name"))?;
-                if name == "Performance" {
-                    instance.set("RenderFidelity", "Automatic")?;
-                }
-            }
+            csg::set_fidelities(instance, collision, render)?;
         }
         physics.register_mesh(piece.referent, piece.vertices, piece.triangles);
         out.push(value);
@@ -131,6 +105,7 @@ fn operate(
     base: Ref,
     others: &[Ref],
     split: bool,
+    collision: &Value,
 ) -> Result<Option<Vec<Made>>> {
     let db = ctx.database();
     let solid = {
@@ -151,7 +126,15 @@ fn operate(
     };
     let mut dom = ctx.dom_mut();
     Ok(Some(csg::build(
-        &mut dom, db, operation, flavor, base, others, solid, split,
+        &mut dom,
+        db,
+        operation,
+        flavor,
+        base,
+        others,
+        solid,
+        split,
+        csg::asked(collision),
     )))
 }
 
@@ -167,7 +150,15 @@ fn part_method(
             let base = instance_of(&this)
                 .ok_or_else(|| error("Expected ':' not '.' calling member function"))?;
             let others = instances(&parts, "Objects")?;
-            match operate(&ctx, operation, Flavor::Part, base, &others, false)? {
+            match operate(
+                &ctx,
+                operation,
+                Flavor::Part,
+                base,
+                &others,
+                false,
+                &collision,
+            )? {
                 Some(made) => Ok(finish(lua, &ctx, &physics, made, &collision, &render)?.remove(0)),
                 None => Ok(Value::Nil),
             }
@@ -232,7 +223,15 @@ fn service_method(
             let base = instance_of(&part).ok_or_else(|| error(UNKNOWN_PRIMITIVE))?;
             let others = instances(&parts, "Array")?;
             let (collision, render, split) = options(&opts)?;
-            let made = operate(&ctx, operation, Flavor::Service, base, &others, split)?;
+            let made = operate(
+                &ctx,
+                operation,
+                Flavor::Service,
+                base,
+                &others,
+                split,
+                &collision,
+            )?;
             let results = match made {
                 Some(made) => finish(lua, &ctx, &physics, made, &collision, &render)?,
                 None => Vec::new(),
