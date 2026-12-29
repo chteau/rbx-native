@@ -56,23 +56,51 @@ fn the_sky_reaches_a_little_way_in_past_the_walls() {
     let center = Vec3::new(-142.0, 0.0, -330.0);
     let origin = origin_for(center);
     let texels = texels(&Occupancy::build(origin, &room(center)), SUN);
-    // The wall's own cell takes the open side's sky, the first one in from
-    // it some of it, and further in less again.
+    // The wall's own cell keeps about half of the open side's sky, as one of
+    // 16 studs does in the real client (0.46), the first one in from it some
+    // of that, and further in less again.
     let (wall, _) = at(&texels, origin, center + Vec3::new(19.5, 3.0, 0.0));
     let (edge, _) = at(&texels, origin, center + Vec3::new(14.0, 3.0, 0.0));
     let (middle, _) = at(&texels, origin, center + Vec3::new(6.0, 3.0, 0.0));
-    assert_eq!(wall, 255);
+    assert!((100..135).contains(&wall), "{wall}");
     assert!(edge > 10 && edge < 200, "{edge}");
     assert!(middle < edge, "{middle} against {edge}");
 }
 
 #[test]
-fn a_wall_out_in_the_open_shades_no_sky_beside_it() {
+fn the_sky_thins_toward_the_foot_of_a_wall_the_higher_it_is() {
+    let origin = origin_for(Vec3::new(0.0, 30.0, 0.0));
+    // The share of the sky the real client leaves 2, 6 and 10 studs from the
+    // foot of a wall this high.
+    for (height, client) in [
+        (8.0, [0.955, 1.0, 1.0]),
+        (32.0, [0.817, 0.984, 1.0]),
+        (128.0, [0.568, 0.861, 0.963]),
+        (432.0, [0.554, 0.85, 0.963]),
+    ] {
+        let wall = [block(
+            Vec3::new(-4.0, height / 2.0, 0.0),
+            Vec3::new(8.0, height, 160.0),
+        )];
+        let texels = texels(&Occupancy::build(origin, &wall), SUN);
+        for (out, client) in [2.0, 6.0, 10.0].into_iter().zip(client) {
+            let (sky, _) = at(&texels, origin, Vec3::new(out, 2.0, 0.0));
+            let sky = f32::from(sky) / 255.0;
+            assert!(
+                (sky - client).abs() < 0.05,
+                "{sky} against {client}, {out} studs from {height}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_thin_post_hardly_shades_the_air_beside_it() {
     let origin = origin_for(Vec3::ZERO);
-    let wall = [block(Vec3::new(20.0, 7.5, 0.0), Vec3::new(1.0, 15.0, 40.0))];
-    let texels = texels(&Occupancy::build(origin, &wall), SUN);
-    let (sky, _) = at(&texels, origin, Vec3::new(22.0, 2.0, 0.0));
-    assert_eq!(sky, 255);
+    let post = [block(Vec3::new(2.0, 20.0, 2.0), Vec3::new(0.7, 40.0, 0.7))];
+    let texels = texels(&Occupancy::build(origin, &post), SUN);
+    let (sky, _) = at(&texels, origin, Vec3::new(6.0, 2.0, 2.0));
+    assert!(sky > 250, "{sky}");
 }
 
 #[test]
@@ -138,13 +166,14 @@ fn the_air_behind_a_wall_from_the_sun_is_shaded_even_where_it_shares_the_voxel()
 }
 
 #[test]
-fn a_part_in_the_open_leaves_no_dark_rim_at_its_foot() {
+fn a_part_in_the_open_leaves_hardly_a_dark_rim_at_its_foot() {
     let origin = origin_for(Vec3::ZERO);
     let noob = [block(Vec3::new(0.0, 2.5, 0.0), Vec3::new(4.0, 5.0, 2.0))];
     let texels = texels(&Occupancy::build(origin, &noob), SUN);
     // Its own cell too: the ground beside it reads that one filtered.
     for x in [0.0, 3.0, 6.0] {
-        assert_eq!(at(&texels, origin, Vec3::new(x, 2.0, 0.0)).0, 255, "{x}");
+        let (sky, _) = at(&texels, origin, Vec3::new(x, 2.0, 0.0));
+        assert!(sky > 160, "{sky} at {x}");
     }
 }
 
@@ -189,9 +218,23 @@ fn a_city_fills_byte_for_byte_as_it_always_has() {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         })
     };
-    assert_eq!(fnv(&texels(&occupancy, SUN)), 0x6185_282a_df9b_a7f6);
+    let channel = |toward: Vec3, at: usize| -> Vec<u8> {
+        let texels = texels(&occupancy, toward);
+        texels.into_iter().skip(at).step_by(2).collect()
+    };
     let low = Vec3::new(0.9, 0.2, 0.1);
-    assert_eq!(fnv(&texels(&occupancy, low)), 0x7ebb_b878_1078_16ba);
+    assert_eq!(
+        [
+            fnv(&channel(SUN, 0)),
+            fnv(&channel(SUN, 1)),
+            fnv(&channel(low, 1))
+        ],
+        [
+            0xfae6_4e53_ff64_1e6d,
+            0x35cd_37f6_3f17_483c,
+            0x084e_2c61_f366_ef30,
+        ]
+    );
 }
 
 /// A chunk that is `fill` in every voxel `within` holds, air elsewhere.

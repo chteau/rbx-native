@@ -74,9 +74,10 @@ const DOF_FALLOFF_RADII: f32 = 1.0;
 #[cfg(test)]
 const DOF_MIN_FALLOFF: f32 = 1.0e-3;
 
-/// Rec. 709 luma, which is what the saturation term rotates around.
+/// The grey the saturation term turns a colour toward, fitted on the real
+/// client with two effects at `Saturation` -0.5.
 #[cfg(test)]
-const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+const LUMA: Vec3 = Vec3::new(0.343, 0.535, 0.122);
 
 /// Contrast pivots here rather than around black, so raising it darkens the
 /// lower half of the range and brightens the upper half instead of just
@@ -233,37 +234,36 @@ impl DepthOfField {
 /// looks wrong.
 #[cfg(test)]
 impl ColorCorrection {
-    /// The grade: tint, then brightness, then contrast, then saturation, on a
+    /// The grade: saturation, then contrast, then brightness, then tint, on a
     /// tone-mapped, gamma-encoded colour (the shader grades the displayable
-    /// frame, not linear light).
-    ///
-    /// Roblox's docs describe each property's own effect independently and
-    /// never state a combination order, so this chain is this renderer's own
-    /// choice, not a verified one; each property's formula, on the other hand,
-    /// is: Brightness -1/1 map to fully black/white, Contrast pivots on grey,
-    /// Saturation -1 is full desaturation and >1 keeps intensifying, all
-    /// matched exactly to create.roblox.com/docs, ColorCorrectionEffect.
+    /// frame, not linear light). Filmed on the real client over seventeen
+    /// settings; every other order is off by up to 25 levels in one of them.
     fn apply(&self, color: Vec3) -> Vec3 {
-        let tinted = color * self.tint + Vec3::splat(self.brightness);
-        let contrasted = (tinted - Vec3::splat(CONTRAST_PIVOT)) * (1.0 + self.contrast)
+        let saturated = Vec3::splat(color.dot(LUMA)).lerp(color, 1.0 + self.saturation);
+        let contrasted = (saturated - Vec3::splat(CONTRAST_PIVOT)) * (1.0 + self.contrast)
             + Vec3::splat(CONTRAST_PIVOT);
 
-        Vec3::splat(contrasted.dot(LUMA)).lerp(contrasted, 1.0 + self.saturation)
+        (contrasted + Vec3::splat(self.brightness)) * self.tint
     }
 }
 
 /// Reads the effects parented to the `Lighting` service.
 ///
-/// Only the first *enabled* effect of each class counts: Roblox composites them
-/// all, but a place that carries two of a kind almost always has one turned off
-/// as a spare. `BlurEffect` is the one exception, see [`strongest_blur`] for
-/// the tie-break Roblox documents for it specifically.
+/// Two enabled effects of a kind count as one, which a day's lighting script
+/// beside a place's own effects needs: filmed on the real client, blooms, grades
+/// and sun rays each add up, in whatever order. `BlurEffect` has a rule of its
+/// own (see [`strongest_blur`]), and of the rest the first one counts.
 pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase, lighting: Ref) -> Effects {
     Effects {
-        bloom: enabled(dom, lighting, |instance| {
+        bloom: all_enabled(dom, lighting, |instance| {
             database.is_subclass_of(instance.class(), BLOOM_CLASS)
         })
         .map(bloom)
+        .reduce(|a, b| Bloom {
+            intensity: a.intensity + b.intensity,
+            size: a.size.max(b.size),
+            threshold: a.threshold.min(b.threshold),
+        })
         .unwrap_or_default(),
         // Unlike every other effect here, Roblox documents BlurEffect's
         // multi-instance rule explicitly: "Only one BlurEffect can be applied
@@ -274,10 +274,19 @@ pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase, lighting: Ref) 
         blur: strongest_blur(dom, database, lighting)
             .map(blur)
             .filter(|blur| blur.size > 0.0),
-        color_correction: enabled(dom, lighting, |instance| {
+        // Every one counts, as one: their numbers add up and their tints
+        // multiply, whatever order they are in. Filmed on the real client,
+        // where two of `Contrast` -0.5 leave a flat grey.
+        color_correction: all_enabled(dom, lighting, |instance| {
             database.is_subclass_of(instance.class(), COLOR_CORRECTION_CLASS)
         })
-        .map(color_correction),
+        .map(color_correction)
+        .reduce(|a, b| ColorCorrection {
+            brightness: a.brightness + b.brightness,
+            contrast: a.contrast + b.contrast,
+            saturation: a.saturation + b.saturation,
+            tint: a.tint * b.tint,
+        }),
         // `ColorGradingEffect` is missing from this renderer's embedded API dump
         // (see `assets/API-Dump.json`) even though Roblox documents it, so
         // `is_subclass_of` can never confirm it, an exact name match is the
@@ -287,10 +296,15 @@ pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase, lighting: Ref) 
         })
         .map(tonemap)
         .unwrap_or_default(),
-        sun_rays: enabled(dom, lighting, |instance| {
+        sun_rays: all_enabled(dom, lighting, |instance| {
             database.is_subclass_of(instance.class(), SUN_RAYS_CLASS)
         })
-        .map(sun_rays),
+        .map(sun_rays)
+        .reduce(|a, b| SunRays {
+            intensity: a.intensity + b.intensity,
+            spread: a.spread.max(b.spread),
+            ..a
+        }),
         depth_of_field: enabled(dom, lighting, |instance| {
             database.is_subclass_of(instance.class(), DEPTH_OF_FIELD_CLASS)
         })
@@ -329,10 +343,19 @@ fn enabled(
     lighting: Ref,
     is_a_match: impl Fn(&rbx_dom::Instance) -> bool,
 ) -> Option<&rbx_dom::Properties> {
+    all_enabled(dom, lighting, is_a_match).next()
+}
+
+/// The properties of every enabled child matching `is_a_match`.
+fn all_enabled(
+    dom: &WeakDom,
+    lighting: Ref,
+    is_a_match: impl Fn(&rbx_dom::Instance) -> bool,
+) -> impl Iterator<Item = &rbx_dom::Properties> {
     holding(dom, lighting)
-        .filter(|instance| is_a_match(instance))
+        .filter(move |instance| is_a_match(instance))
         .map(rbx_dom::Instance::properties)
-        .find(|properties| boolean(properties.get("Enabled")).unwrap_or(true))
+        .filter(|properties| boolean(properties.get("Enabled")).unwrap_or(true))
 }
 
 /// The properties of the *enabled* `BlurEffect` child with the greatest

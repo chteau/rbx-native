@@ -45,9 +45,9 @@ struct PostUniform {
     sun_ray_color: vec4<f32>,
 }
 
-// Rec. 709 luma, which the saturation term rotates around. Mirrors `LUMA` in
-// `lighting::effects`, whose `apply` is this grade in Rust.
-const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+// What a ColorCorrectionEffect takes as the grey of a colour, on gamma-encoded
+// values. Mirrors `LUMA` in `lighting::effects`.
+const GRADE_LUMA: vec3<f32> = vec3<f32>(0.343, 0.535, 0.122);
 // The `*Srgb` target's encode, near enough, so the grade below can work on the
 // same values the screen shows and undo itself before the target re-encodes.
 const DISPLAY_GAMMA: f32 = 2.2;
@@ -416,14 +416,13 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
         // Graded after the tone map, on gamma-encoded values: Roblox's grade
         // runs on the displayable frame, and a +0.1 Brightness has to lift
         // black by a tenth of the screen's range, done in linear light it
-        // lifted it to sRGB 89 and greyed whole places out. The order (tint,
-        // brightness, contrast about middle grey, saturation) is this
-        // renderer's own choice; `ColorCorrection::apply` is the same grade
-        // in Rust, where it is unit-tested.
+        // lifted it to sRGB 89 and greyed whole places out. The order and the
+        // weights are filmed on the real client; `ColorCorrection::apply` is
+        // the same grade in Rust, where it is unit-tested.
         var display = pow(mapped, vec3<f32>(1.0 / DISPLAY_GAMMA));
-        display = display * post.tint.rgb + vec3<f32>(post.correction.x);
+        display = mix(vec3<f32>(dot(display, GRADE_LUMA)), display, 1.0 + post.correction.z);
         display = (display - vec3<f32>(0.5)) * (1.0 + post.correction.y) + vec3<f32>(0.5);
-        display = mix(vec3<f32>(dot(display, LUMA)), display, 1.0 + post.correction.z);
+        display = (display + vec3<f32>(post.correction.x)) * post.tint.rgb;
         mapped = pow(saturate(display), vec3<f32>(DISPLAY_GAMMA));
     }
 

@@ -291,6 +291,9 @@ fn sky_ambient(normal: vec3<f32>) -> vec3<f32> {
 // wall reads the air on its own side rather than the voxel its part shares
 // with the other side.
 const SKY_GRID_LIFT: f32 = 4.0;
+// The same for a wall's sky alone, which the real client reads a little
+// further out: walls at every half stud of the grid agree on it.
+const SKY_WALL_LIFT: f32 = 6.3;
 // How far out of a surface that lift starts, in studs. Most ceilings and floors
 // sit exactly on a line of the grid, where rounding alone would pick the layer
 // above for one pixel and the one below for the next: from here all of them
@@ -309,7 +312,15 @@ fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec2<f32>(1.0);
     }
-    return sky_grid_before(world_position, normal).xy;
+    let near = sky_grid_before(world_position, normal).xy;
+    let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let upright = dot(level, level);
+    if upright < 0.01 {
+        return near;
+    }
+    let surface = world_position + normal * SKY_GRID_NUDGE;
+    let far = sky_grid_at(surface + level * SKY_WALL_LIFT).x;
+    return vec2<f32>(mix(near.x, far, upright), near.y);
 }
 
 /// The grid in front of a surface: lifted along the normal, and along its
