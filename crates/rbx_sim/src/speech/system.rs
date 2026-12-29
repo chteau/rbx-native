@@ -38,7 +38,10 @@ pub(super) struct Words {
     /// `fr-FR`.
     pub language: &'static str,
     // The others are only asked for a language: `say` lists no more.
-    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "ios")),
+        allow(dead_code)
+    )]
     pub female: bool,
     /// 1 is the voice's own.
     pub speed: f32,
@@ -49,6 +52,15 @@ impl Words {
     #[allow(dead_code)] // Not every system goes by it.
     fn short(&self) -> &'static str {
         &self.language[..2]
+    }
+
+    /// How well a voice of `language` that is a woman's, or isn't, would
+    /// say this: the more, the better. First by country, then by whose it
+    /// is. `None` for one that speaks another language.
+    #[cfg(any(test, windows, target_os = "ios"))]
+    fn fit(&self, language: &str, female: Option<bool>) -> Option<(bool, bool)> {
+        let speaks = language.split('-').next() == Some(self.short());
+        speaks.then(|| (language == self.language, female == Some(self.female)))
     }
 }
 
@@ -181,6 +193,24 @@ mod tests {
         assert_eq!(spoken(" 1002 "), Some(("pt-BR", true)));
         for ours in ["1", "11", "1101", "", "rbxassetid://401"] {
             assert_eq!(spoken(ours), None, "{ours}");
+        }
+    }
+
+    #[test]
+    fn the_country_counts_more_than_whose_voice_it_is() {
+        // Every one there is, best first: 402 asks for a woman from France.
+        let words = words(&line("402", "a"), 1.0).unwrap();
+        let ranked = [
+            ("fr-FR", Some(true)),
+            ("fr-FR", None),
+            ("fr-CA", Some(true)),
+            ("fr-CA", Some(false)),
+        ];
+        let fits = ranked.map(|(language, female)| words.fit(language, female).unwrap());
+        assert!(fits.is_sorted_by(|a, b| a > b), "{fits:?}");
+        assert_eq!(words.fit("fr-FR", Some(false)), words.fit("fr-FR", None));
+        for other in ["en-US", "frr-DE", ""] {
+            assert_eq!(words.fit(other, Some(true)), None, "{other}");
         }
     }
 

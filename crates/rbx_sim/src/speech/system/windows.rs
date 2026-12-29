@@ -23,17 +23,13 @@ impl Voice for Platform {
 /// The best there is for `words`: its language, then its country, then a
 /// man's or a woman's.
 fn voice(words: &Words) -> Result<Option<VoiceInformation>> {
-    let gender = match words.female {
-        true => VoiceGender::Female,
-        false => VoiceGender::Male,
-    };
     let mut best = None;
     for voice in SpeechSynthesizer::AllVoices()? {
         let language = voice.Language()?.to_string();
-        if !language.starts_with(words.short()) {
+        let female = voice.Gender()? == VoiceGender::Female;
+        let Some(fits) = words.fit(&language, Some(female)) else {
             continue;
-        }
-        let fits = (language == words.language, voice.Gender()? == gender);
+        };
         if best.as_ref().is_none_or(|(known, _)| fits > *known) {
             best = Some((fits, voice));
         }
