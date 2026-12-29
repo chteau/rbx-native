@@ -10,15 +10,19 @@
 // narrow and ragged rather than a wide linear smear across the 4-stud cell.
 
 struct TerrainMaterial {
-    // Linear tint in xyz, studs per tile in w.
+    // Linear tint in xyz, or for VARIANT_ALPHA_RECOLORED what
+    // `recolored_albedo` takes; studs per tile in w.
     tint: vec4<f32>,
-    // Texture-array layer in x, shading kind in y.
+    // Texture-array layer of the top in x, of the sides in z and of the
+    // underside in w; how it shades in y, packed as an instance's.
     slot: vec4<u32>,
 }
 
 // One entry per terrain material slot, so a colour edit rewrites this table
 // and never the chunks' vertices.
 @group(2) @binding(0) var<uniform> terrain_materials: array<TerrainMaterial, 23>;
+// The grass standing on it.
+@group(2) @binding(1) var<uniform> grass: GrassLook;
 
 struct TerrainVertex {
     @location(0) position: vec3<f32>,
@@ -38,6 +42,8 @@ struct TerrainOut {
 
 // How far a texture's brightness can push its share up or down (0 to 1).
 const TERRAIN_HEIGHT_INFLUENCE: f32 = 0.5;
+// `rbx_terrain::Material::Grass`.
+const TERRAIN_GRASS: u32 = 2u;
 // The band, in weight, over which two materials cross-fade. Weights change
 // by about 1/8 per stud across a border cell, so this is about a stud.
 const TERRAIN_BLEND_DEPTH: f32 = 0.12;
@@ -74,13 +80,16 @@ fn terrain_input(in: TerrainOut, slot: u32) -> MaterialInput {
     input.studs_per_tile = material.tint.w;
     input.kind = material.slot.y & KIND_MASK;
     input.organic = (material.slot.y & KIND_ORGANIC) != 0u;
+    input.variant_alpha = material.slot.y >> VARIANT_ALPHA_SHIFT;
+    input.faced = true;
+    input.side_layer = material.slot.z;
+    input.bottom_layer = material.slot.w;
     return input;
 }
 
 /// The colour map's brightness, independent of the tint.
 fn terrain_height(mapped: Mapped) -> f32 {
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    return clamp(dot(mapped.albedo, luma) / max(dot(mapped.base_albedo, luma), 0.001), 0.0, 1.0);
+    return clamp(mapped.brightness, 0.0, 1.0);
 }
 
 /// Narrows the interpolated weights to a height-driven border: each share is
@@ -119,5 +128,8 @@ fn fs_main(in: TerrainOut) -> @location(0) vec4<f32> {
     } else if w.z > w.x && w.z > w.y {
         mapped.kind = c.kind;
     }
+    let grassy = dot(w, vec3<f32>(in.materials == vec3<u32>(TERRAIN_GRASS)));
+    let studs = length(lighting.camera.xyz - in.world_position);
+    mapped.hidden = (1.0 - grass_cover(grass, 0.0, studs)) * grassy;
     return vec4<f32>(mapped_shade(mapped), 1.0);
 }

@@ -193,3 +193,50 @@ fn a_city_fills_byte_for_byte_as_it_always_has() {
     let low = Vec3::new(0.9, 0.2, 0.1);
     assert_eq!(fnv(&texels(&occupancy, low)), 0x7ebb_b878_1078_16ba);
 }
+
+/// A chunk that is `fill` in every voxel `within` holds, air elsewhere.
+fn ground(fill: impl Fn([i32; 3]) -> f32) -> Vec<Ground> {
+    let mut grid = rbx_terrain::VoxelGrid::new();
+    for x in 0..CHUNK {
+        for y in 0..CHUNK {
+            for z in 0..CHUNK {
+                let full = fill([x, y, z]);
+                if full > 0.0 {
+                    let cell = rbx_terrain::Cell::with_fraction(rbx_terrain::Material::Rock, full);
+                    grid.set([x, y, z], cell);
+                }
+            }
+        }
+    }
+    (grid.chunk_keys())
+        .filter_map(|key| Some((key, grid.chunk(key)?.clone())))
+        .collect()
+}
+
+#[test]
+fn ground_shades_what_is_under_it() {
+    let origin = origin_for(Vec3::splat(64.0));
+    let mut occupancy = Occupancy::build(origin, &[]);
+    // A slab 32 studs up, over the whole chunk.
+    occupancy.add_ground(origin, &ground(|[_, y, _]| f32::from(y == 8)));
+    let texels = texels(&occupancy, Vec3::Y);
+    let under = at(&texels, origin, Vec3::new(66.0, 10.0, 66.0));
+    let over = at(&texels, origin, Vec3::new(66.0, 46.0, 66.0));
+    assert_eq!(under, (0, 0));
+    assert_eq!(over, (255, 255));
+}
+
+#[test]
+fn ground_reaches_half_a_voxel_into_the_air_beside_it() {
+    let slab = |full: f32| ground(move |[_, y, _]| if y == 5 { full } else { 0.0 });
+    let mask = |full, y| ground_mask(&slab(full)[0].1, [3, y, 3]);
+    let [lower, upper] = HALVES[1];
+    assert_eq!(
+        (mask(1.0, 4), mask(1.0, 5), mask(1.0, 6)),
+        (upper, u8::MAX, lower)
+    );
+    // Half full, its surface stops where its own voxel does.
+    assert_eq!((mask(0.5, 4), mask(0.5, 5), mask(0.5, 6)), (0, u8::MAX, 0));
+    // A wisp keeps no light out.
+    assert_eq!(mask(0.1, 5), 0);
+}

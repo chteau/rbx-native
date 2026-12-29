@@ -24,13 +24,16 @@ use crate::quality::MAX_TEXTURE_SIZE;
 const KEPT_BYTES: usize = 192 << 20;
 
 /// What an image is uploaded as, which decides its chain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Upload {
     /// On its own, at most [`MAX_TEXTURE_SIZE`] a side.
     Alone,
     /// A layer of the material arrays: `side` texels square, and regraded
     /// if it's a colour map Studio regrades.
-    Layer { side: u32, graded: bool },
+    Layer {
+        side: u32,
+        grade: Option<rbx_materials::Grade>,
+    },
 }
 
 /// Every mip level of an image as uploaded.
@@ -141,11 +144,11 @@ fn shelf<T>(with: impl FnOnce(&mut Shelf) -> T) -> T {
 pub(crate) fn prepare(image: &Arc<Image>, reference: &AssetRef, layer: bool) {
     let (upload, chain) = if layer {
         let side = crate::gpu::material_resolution();
-        // By id: a colour map Studio regrades is nothing else.
-        let grade = crate::look::grade(reference);
-        let graded = grade.is_some();
+        // By id: a colour map Studio regrades is nothing else. For the set
+        // nearly every place asks for; another makes its own on upload.
+        let grade = crate::look::grade(reference, rbx_materials::Set::Current);
         let chain = super::super::material::chain(image, side, grade);
-        (Upload::Layer { side, graded }, chain)
+        (Upload::Layer { side, grade }, chain)
     } else {
         (Upload::Alone, Chain::alone(image))
     };
@@ -195,7 +198,7 @@ mod tests {
         prepare(&image, &AssetRef::Id(1), false);
         let layer = Upload::Layer {
             side: 8,
-            graded: false,
+            grade: None,
         };
         assert!(take(&image, layer).is_none());
     }

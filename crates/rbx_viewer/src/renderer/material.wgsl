@@ -45,6 +45,8 @@ const SURFACES_SHIFT: u32 = 12u;
 const VARIANT_ALPHA_OVERLAY: u32 = 1u;
 const VARIANT_ALPHA_TRANSPARENCY: u32 = 2u;
 const VARIANT_ALPHA_TINT_MASK: u32 = 3u;
+// The ground only, whose own table has the bit it takes.
+const VARIANT_ALPHA_RECOLORED: u32 = 4u;
 // Below this colour map alpha a `Transparency` variant draws nothing. Studio
 // cuts it out rather than blending it: a white part over grey shows no grey
 // through it anywhere, and the edge sits where the map's alpha crosses one
@@ -157,6 +159,10 @@ struct MaterialInput {
     variant_alpha: u32,
     // Tiled without a visible repeat, see `organic_texels`.
     organic: bool,
+    // Terrain: whether its sides and underside have layers of their own.
+    faced: bool,
+    side_layer: u32,
+    bottom_layer: u32,
     // The part's size in studs, whether it tiles from a corner of each face
     // (`FACE_ANCHORED`), and whether it is round, a ball or a cylinder, its
     // face picked by the normal and pushed out onto it (`FACE_CURVED`).
@@ -258,6 +264,8 @@ struct Mapped {
     base_albedo: vec3<f32>,
     /// The same with the colour map already folded in.
     albedo: vec3<f32>,
+    /// The colour map alone, as a grey.
+    brightness: f32,
     /// The geometric normal, world space, before the normal map.
     geometric_normal: vec3<f32>,
     /// And after it.
@@ -269,6 +277,8 @@ struct Mapped {
     kind: u32,
     // Towards the eye, for the rim a `ForceField` brightens at.
     to_eye: vec3<f32>,
+    /// `Surface`'s.
+    hidden: vec2<f32>,
     // `MaterialInput`'s, passed through.
     pattern: f32,
     edge: f32,
@@ -336,6 +346,7 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
 
     var surface: Surface;
     surface.albedo = mapped.albedo;
+    surface.hidden = mapped.hidden;
     surface.normal = mapped.normal;
     surface.world_position = mapped.world_position;
     surface.mirror_roughness = mapped.roughness;
@@ -448,6 +459,22 @@ fn srgb_decode(encoded: vec3<f32>) -> vec3<f32> {
     );
 }
 
+/// The colour of ground from before 2022, whose maps are finished pictures:
+/// `recolor` in `scene/terrain.rs` worked out what a picture's brightness (x)
+/// and its chroma (y and z, a turn about the grey axis) are multiplied by.
+/// All of it is in sRGB, and the picture keeps its luma whatever happens to
+/// its chroma.
+fn recolored_albedo(change: vec3<f32>, map: vec3<f32>) -> vec3<f32> {
+    let picture = srgb_encode(map);
+    let luma = dot(picture, RECOLOR_LUMA);
+    let chroma = picture - luma;
+    let turned = chroma * change.y + (chroma.zxy - chroma.yzx) * (change.z * 0.57735027);
+    return srgb_decode(saturate(luma * change.x + turned - dot(turned, RECOLOR_LUMA)));
+}
+
+/// The weights that fit how light each ground is once it is turned grey.
+const RECOLOR_LUMA: vec3<f32> = vec3<f32>(0.25, 0.5, 0.25);
+
 /// A textured surface's colour from the part's own (`part`, linear) and its
 /// colour map's texel, under a `MaterialVariant`'s `AlphaMode`.
 ///
@@ -458,6 +485,9 @@ fn srgb_decode(encoded: vec3<f32>) -> vec3<f32> {
 /// are straight lines in sRGB output, not in linear light, so they are
 /// blended in sRGB here.
 fn variant_albedo(part: vec3<f32>, map: vec4<f32>, mode: u32) -> vec3<f32> {
+    if mode == VARIANT_ALPHA_RECOLORED {
+        return recolored_albedo(part, map.rgb);
+    }
     let tinted = part * map.rgb;
     if mode == VARIANT_ALPHA_OVERLAY {
         return srgb_decode(mix(srgb_encode(part), srgb_encode(map.rgb), map.a));
@@ -472,7 +502,11 @@ fn variant_albedo(part: vec3<f32>, map: vec4<f32>, mode: u32) -> vec3<f32> {
 /// blending: the single-axis case (`material_shade`'s fast path) and each leg
 /// of the triplanar blend both funnel through here so they sample identically.
 fn sample_axis(axis: vec3<f32>, input: MaterialInput) -> Mapped {
-    return sample_frame(face_frame(axis), vec2<f32>(0.0), input);
+    var face = input;
+    if input.faced && axis.y < 0.5 {
+        face.layer = select(input.side_layer, input.bottom_layer, axis.y < -0.5);
+    }
+    return sample_frame(face_frame(axis), vec2<f32>(0.0), face);
 }
 
 /// A part's face, tiled the way Studio tiles it (measured 2026-11-24 with
@@ -640,6 +674,7 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
     var mapped: Mapped;
     mapped.base_albedo = input.albedo;
     mapped.albedo = variant_albedo(input.albedo, color, input.variant_alpha);
+    mapped.brightness = dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     mapped.coverage = color.a;
     mapped.geometric_normal = input.world_normal;
     mapped.normal = tangent_normal(normal.rgb, frame, input);
@@ -825,6 +860,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     var mapped: Mapped;
     mapped.base_albedo = input.albedo;
     mapped.albedo = vec3<f32>(0.0);
+    mapped.brightness = 0.0;
     mapped.coverage = 0.0;
     mapped.geometric_normal = input.world_normal;
     mapped.normal = vec3<f32>(0.0);
@@ -840,6 +876,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.x >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(sign_of(n.x), 0.0, 0.0), input);
         mapped.albedo += leg.albedo * weights.x;
+        mapped.brightness += leg.brightness * weights.x;
         mapped.coverage += leg.coverage * weights.x;
         mapped.normal += leg.normal * weights.x;
         mapped.metalness += leg.metalness * weights.x;
@@ -848,6 +885,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.y >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(0.0, sign_of(n.y), 0.0), input);
         mapped.albedo += leg.albedo * weights.y;
+        mapped.brightness += leg.brightness * weights.y;
         mapped.coverage += leg.coverage * weights.y;
         mapped.normal += leg.normal * weights.y;
         mapped.metalness += leg.metalness * weights.y;
@@ -856,6 +894,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.z >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(0.0, 0.0, sign_of(n.z)), input);
         mapped.albedo += leg.albedo * weights.z;
+        mapped.brightness += leg.brightness * weights.z;
         mapped.coverage += leg.coverage * weights.z;
         mapped.normal += leg.normal * weights.z;
         mapped.metalness += leg.metalness * weights.z;

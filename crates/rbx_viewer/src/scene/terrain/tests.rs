@@ -36,11 +36,12 @@ fn reads_the_voxels_and_claims_a_layer_per_material() {
     let terrain = Terrain::plan(&dom, &database, &mut catalog, None).unwrap();
     assert_eq!(terrain.grid, grid);
     assert!(terrain.error.is_none());
-    // Plastic plus Grass and Rock; water takes no pack.
-    assert_eq!(catalog.layers(), 3);
+    // Plastic, then the top, the sides and the underside of Grass and Rock;
+    // water takes no pack.
+    assert_eq!(catalog.layers(), 7);
     assert_ne!(
-        terrain.slot(&catalog, Material::Grass).layer,
-        terrain.slot(&catalog, Material::Rock).layer
+        terrain.slots(&catalog, Material::Grass)[0].layer,
+        terrain.slots(&catalog, Material::Rock)[0].layer
     );
     assert!(terrain.has_water());
     assert_eq!(terrain.water_slot().kind, Kind::Water);
@@ -184,4 +185,23 @@ fn a_new_scene_takes_the_old_ones_ground() {
     assert!(!changed.contains(&ChunkKey::containing([0, 0, 0])));
     let fresh = crate::scene::Scene::from_dom(&dom, &database).unwrap();
     assert_eq!(ground.slots, fresh.terrain().unwrap().slots);
+}
+
+#[test]
+fn a_picture_in_its_own_colour_is_left_alone() {
+    let [brightness, along, across] = recolor([106, 127, 63], [106, 127, 63]);
+    assert_eq!((brightness, along, across), (1.0, 1.0, 0.0));
+}
+
+#[test]
+fn a_grey_takes_all_of_a_picture_s_colour_away() {
+    let [brightness, along, across] = recolor([128, 128, 128], [138, 86, 62]);
+    assert!((brightness - 128.0 / 138.0).abs() < 1e-6);
+    assert_eq!((along, across), (0.0, 0.0));
+}
+
+#[test]
+fn a_dark_picture_is_at_most_twice_as_bright() {
+    let [brightness, ..] = recolor([255, 255, 255], [30, 30, 37]);
+    assert_eq!(brightness, 2.0);
 }

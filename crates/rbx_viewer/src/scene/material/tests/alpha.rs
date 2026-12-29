@@ -80,9 +80,16 @@ fn the_same_maps_under_two_modes_take_two_layers() {
 }
 
 #[test]
-fn a_builtin_material_never_carries_an_alpha_mode() {
-    let mut catalog = Catalog::build(&WeakDom::new(), &ReflectionDatabase::embedded(), true);
-    let wood = slot(&mut catalog, &material_of("Wood"));
-    resolve_all(&mut catalog);
-    assert_eq!(catalog.slot(wood.layer).alpha, VariantAlpha::Ignored);
+fn only_a_2022_picture_says_where_its_material_takes_a_colour() {
+    let alpha = |dom: &WeakDom, name: &str| {
+        let mut catalog = Catalog::build(dom, &ReflectionDatabase::embedded(), true);
+        let layer = slot(&mut catalog, &material_of(name)).layer;
+        resolve_all(&mut catalog);
+        catalog.slot(layer).alpha
+    };
+    let current = WeakDom::new();
+    let legacy = service_dom(&[("Use2022MaterialsXml", Variant::Bool(false))], &[]);
+    assert_eq!(alpha(&current, "Wood"), VariantAlpha::TintMask);
+    assert_eq!(alpha(&current, "SmoothPlastic"), VariantAlpha::Ignored);
+    assert_eq!(alpha(&legacy, "Wood"), VariantAlpha::Ignored);
 }

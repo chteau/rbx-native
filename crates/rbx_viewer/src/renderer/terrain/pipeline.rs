@@ -51,10 +51,14 @@ pub(super) struct MaterialRaw {
 }
 
 impl MaterialRaw {
-    pub(super) fn new(tint: [f32; 3], slot: Slot) -> Self {
+    /// `faces` are the top's, the sides' and the underside's. The shading
+    /// kind and the size of a tile are the top's for all three, as no pack
+    /// has them differ.
+    pub(super) fn new(tint: [f32; 3], faces: [Slot; 3]) -> Self {
+        let [top, side, bottom] = faces;
         MaterialRaw {
-            tint: [tint[0], tint[1], tint[2], slot.studs_per_tile],
-            slot: [slot.layer, slot.kind_byte(), 0, 0],
+            tint: [tint[0], tint[1], tint[2], top.studs_per_tile],
+            slot: [top.layer, top.shading(), side.layer, bottom.layer],
         }
     }
 }
@@ -62,8 +66,9 @@ impl MaterialRaw {
 pub(super) fn table_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("rbxview terrain materials"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
+        // The materials' table, and the look of the grass on them.
+        entries: &[0, 1].map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
@@ -71,7 +76,7 @@ pub(super) fn table_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 min_binding_size: None,
             },
             count: None,
-        }],
+        }),
     })
 }
 

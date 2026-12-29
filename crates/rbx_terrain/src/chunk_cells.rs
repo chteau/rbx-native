@@ -73,6 +73,11 @@ impl Cells {
     }
 
     /// The `len` voxels along X from `index`, which are in one row.
+    /// The voxel `local` (0 to 31 on each axis) from the chunk's lowest one.
+    pub fn at(&self, local: [i32; 3]) -> Cell {
+        self.get(crate::grid::index_in_chunk(local))
+    }
+
     pub(crate) fn run(&self, index: usize, len: usize) -> &[Cell] {
         &self.row(index / ROW)[index % ROW..][..len]
     }

@@ -12,9 +12,9 @@ use glam::Vec3;
 use rbx_terrain::mesh::{Blend, ChunkMesh};
 use rbx_terrain::{Material, VoxelGrid, CHUNK, VOXEL_STUDS};
 
-/// Blades per square stud of surface at full density. Roblox's grass is a
-/// carpet: at a few per stud the ground under it barely shows near the eye.
-const BLADES_PER_STUD: f32 = 7.0;
+/// Blades per square stud of surface at full density: about as many as show
+/// the ground in as much of a film of the real client from straight above.
+const BLADES_PER_STUD: f32 = 5.5;
 /// Below this upward component a slope grows nothing; full density from
 /// `FLAT` up. Roblox's grass thins out on hillsides and leaves cliffs bare.
 const STEEP: f32 = 0.6;
@@ -117,7 +117,7 @@ pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) 
             return None;
         }
         let corners = [a, b, c].map(|i| Vec3::from(surface.positions[i]));
-        let above = (corners[0] + corners[1] + corners[2]) / 3.0 + Vec3::Y * 2.0;
+        let above = (corners[0] + corners[1] + corners[2]) / 3.0 + Vec3::Y;
         let voxel = (above / VOXEL_STUDS).floor().as_ivec3().to_array();
         (grid.get(voxel).water_fraction() == 0.0).then_some((*triangle, grass, up))
     });

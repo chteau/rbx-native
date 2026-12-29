@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use rbx_assets::AssetRef;
 use rbx_look::{materials, sky};
-use rbx_materials::{Grade, MapKind};
+use rbx_materials::{Grade, MapKind, Set};
 
 use crate::assets::Image;
 use crate::textures::SkyFace;
@@ -195,9 +195,9 @@ pub(crate) fn stood_in(reference: &AssetRef) -> Option<f32> {
 
 /// The regrade `reference` is uploaded with: Roblox's maps have one, ours
 /// are painted as they should look.
-pub(crate) fn grade(reference: &AssetRef) -> Option<Grade> {
+pub(crate) fn grade(reference: &AssetRef, set: Set) -> Option<Grade> {
     match reference {
-        AssetRef::Id(id) if stood_in(reference).is_none() => rbx_materials::grade_for(*id),
+        AssetRef::Id(id) if stood_in(reference).is_none() => rbx_materials::grade_for(*id, set),
         _ => None,
     }
 }

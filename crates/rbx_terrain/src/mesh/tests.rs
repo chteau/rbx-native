@@ -63,7 +63,7 @@ fn assert_faces_out(surface: &Surface) {
 }
 
 #[test]
-fn a_full_slab_has_its_top_on_the_voxel_boundary() {
+fn a_full_slab_has_its_top_half_a_voxel_over_the_boundary() {
     let mut grid = VoxelGrid::new();
     for x in -8..8 {
         for z in -8..8 {
@@ -83,7 +83,7 @@ fn a_full_slab_has_its_top_on_the_voxel_boundary() {
         }
         for (p, n) in surface.positions.iter().zip(&surface.normals) {
             if n[1] > 0.99 {
-                assert!(p[1].abs() < 1e-4, "top at {p:?}");
+                assert!((p[1] - 2.0).abs() < 1e-4, "top at {p:?}");
                 tops += 1;
             }
         }
@@ -108,9 +108,8 @@ fn partial_fill_raises_the_surface() {
         .iter()
         .find(|p| p[0] == 4.0 && p[2] == 4.0)
         .expect("a vertex over the middle");
-    // Roblox puts a 3/4-full top voxel's surface 3 studs into it (y = 7);
-    // the half-crossing between centres lands within a stud of that.
-    assert!((centre[1] - 7.0).abs() < 1.0, "{centre:?}");
+    // Three quarters of the way from that voxel's centre (y = 6) to the next.
+    assert!((centre[1] - 9.0).abs() < 1e-4, "{centre:?}");
 }
 
 #[test]

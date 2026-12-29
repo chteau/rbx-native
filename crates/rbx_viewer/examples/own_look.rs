@@ -8,6 +8,8 @@
 //!     [--size 1600x900]
 //! cargo run -p rbx_viewer --release --example own_look -- --out DIR \
 //!     --place FILE --eye X,Y,Z --at X,Y,Z [--fov 70] [--look …] [--size …]
+//! cargo run -p rbx_viewer --release --example own_look -- --out DIR \
+//!     --place FILE --views "NAME X,Y,Z X,Y,Z;NAME …" [--look …] [--size …]
 //! ```
 //!
 //! `--look roblox` draws the same with Roblox's files, for this machine
@@ -56,13 +58,30 @@ fn main() {
     };
 
     if let Some(place) = flag("--place") {
-        let point = |name: &str| {
-            let text = flag(name).unwrap_or_else(|| panic!("{name} X,Y,Z"));
-            let all: Vec<f32> = text.split(',').map(|n| n.parse().expect(name)).collect();
-            <[f32; 3]>::try_from(all).expect(name)
+        let parse = |text: &str| {
+            let all: Vec<f32> = text.split(',').map(|n| n.parse().expect("X")).collect();
+            <[f32; 3]>::try_from(all).expect("X,Y,Z")
         };
+        let point = |name: &str| parse(&flag(name).unwrap_or_else(|| panic!("{name} X,Y,Z")));
         let fov = flag("--fov").map_or(70., |fov| fov.parse().expect("--fov"));
         let dom = rbx_viewer::read_place(place.as_ref()).expect("a place");
+        if let Some(views) = flag("--views") {
+            let mut headless = landed(&dom, [0., 40., 0.], [0.01, 0., 0.], fov);
+            for view in views.split(';') {
+                let words: Vec<&str> = view.split_whitespace().collect();
+                let [name, eye, at] = words[..] else {
+                    panic!("--views \"NAME EYE AT;…\", not {view:?}");
+                };
+                headless.open_at(parse(eye), parse(at), fov);
+                for _ in 0..24 {
+                    headless.render_frame(size.0, size.1).expect("frame");
+                }
+                let frame = headless.take_frame().expect("frame").expect("a frame");
+                let file = out.join(format!("{name}.png"));
+                fidelity::write_png(&file, size, &frame.pixels).expect("write");
+            }
+            return;
+        }
         write("place", &dom, point("--eye"), point("--at"), fov);
         return;
     }
@@ -124,13 +143,8 @@ fn main() {
     }
 }
 
-fn draw(
-    dom: &WeakDom,
-    eye: [f32; 3],
-    look_at: [f32; 3],
-    fov: f32,
-    (width, height): (u32, u32),
-) -> Vec<u8> {
+/// `dom` seen from `eye`, once all its files are in.
+fn landed(dom: &WeakDom, eye: [f32; 3], look_at: [f32; 3], fov: f32) -> Headless {
     let mut headless = Headless::from_dom(dom, true).expect("a GPU");
     headless.open_at(eye, look_at, fov);
     let started = Instant::now();
@@ -141,6 +155,17 @@ fn draw(
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    headless
+}
+
+fn draw(
+    dom: &WeakDom,
+    eye: [f32; 3],
+    look_at: [f32; 3],
+    fov: f32,
+    (width, height): (u32, u32),
+) -> Vec<u8> {
+    let mut headless = landed(dom, eye, look_at, fov);
     for _ in 0..24 {
         headless.render_frame(width, height).expect("frame");
     }

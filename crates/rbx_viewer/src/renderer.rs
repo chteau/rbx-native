@@ -876,10 +876,14 @@ impl Renderer {
                 if !keys.is_empty() {
                     self.terrain.remesh(device, terrain, keys);
                     self.shadows.terrain_changed();
+                    self.sky_grid.set_ground(Some(terrain));
                 }
                 self.terrain.write_instances(queue, terrain, catalog);
             }
-            None => self.terrain.replace(device, queue, None, catalog),
+            None => {
+                self.terrain.replace(device, queue, None, catalog);
+                self.sky_grid.set_ground(None);
+            }
         }
     }
 

@@ -11,8 +11,10 @@
 mod grade;
 pub mod physics;
 mod table;
+mod terrain;
 
 pub use grade::{grade_for, Grade};
+pub use terrain::{terrain, Face};
 
 /// Which generation of texture packs a place asks for, through
 /// `MaterialService.Use2022MaterialsXml`.
@@ -137,6 +139,7 @@ pub fn builtin_map(id: u64) -> Option<(&'static str, MapKind)> {
     table::CURRENT
         .iter()
         .chain(&table::LEGACY)
+        .chain(terrain::all())
         .find_map(|material| {
             let is_it = |&kind: &MapKind| material.map(kind) == Some(id);
             let kind = MapKind::ALL.into_iter().find(is_it)?;

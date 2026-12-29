@@ -54,6 +54,12 @@ pub(crate) enum VariantAlpha {
     /// The alpha says where the part's colour tints the map: fully where it
     /// is opaque, not at all where it is clear.
     TintMask = 3,
+    /// The map is a finished picture, and the ground's colour turns its hue,
+    /// saturation and brightness by as much as it is away from the colour the
+    /// material was drawn for. Only
+    /// the ground of a place without the 2022 materials, whose table has the
+    /// room for it.
+    Recolored = 4,
 }
 
 /// Whether the host switched alpha modes on, see [`set_variant_alpha_modes`].

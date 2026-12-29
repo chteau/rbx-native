@@ -152,6 +152,18 @@ fn the_special_flavors_reach_the_shader_as_their_own_kinds() {
 }
 
 #[test]
+fn a_place_that_does_not_ask_for_the_2022_materials_has_the_old_ones() {
+    let mut place = WeakDom::new();
+    place.insert(Instance::new(Ref::new(1), "Workspace", "Workspace"));
+    assert_eq!(built(&place).set(), Set::Legacy);
+    assert_eq!(built(&service_dom(&[], &[])).set(), Set::Legacy);
+    let asks = service_dom(&[("Use2022MaterialsXml", Variant::Bool(true))], &[]);
+    assert_eq!(built(&asks).set(), Set::Current);
+    // A model says nothing about the place it will go in.
+    assert_eq!(built(&WeakDom::new()).set(), Set::Current);
+}
+
+#[test]
 fn use_2022_materials_false_selects_the_legacy_pack() {
     let legacy = service_dom(&[("Use2022MaterialsXml", Variant::Bool(false))], &[]);
     let mut catalog = built(&legacy);
@@ -211,10 +223,13 @@ fn a_part_naming_a_variant_is_drawn_with_it() {
 #[test]
 fn a_service_wide_substitution_replaces_the_builtin_material() {
     let dom = service_dom(
-        &[(
-            "RockName",
-            Variant::String("HyperRealisticGrayRock 1".into()),
-        )],
+        &[
+            (
+                "RockName",
+                Variant::String("HyperRealisticGrayRock 1".into()),
+            ),
+            ("Use2022MaterialsXml", Variant::Bool(true)),
+        ],
         &[("HyperRealisticGrayRock 1", variant_maps())],
     );
     let mut catalog = built(&dom);
@@ -234,7 +249,10 @@ fn a_service_wide_substitution_replaces_the_builtin_material() {
 #[test]
 fn a_name_property_equal_to_its_own_material_overrides_nothing() {
     let dom = service_dom(
-        &[("WoodName", Variant::String("Wood".to_string()))],
+        &[
+            ("WoodName", Variant::String("Wood".to_string())),
+            ("Use2022MaterialsXml", Variant::Bool(true)),
+        ],
         &[("Wood", vec![("BaseMaterial", Variant::Enum(value("Rock")))])],
     );
     let mut catalog = built(&dom);

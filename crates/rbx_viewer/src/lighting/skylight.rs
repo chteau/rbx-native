@@ -28,9 +28,14 @@
 //! - a voxel a part sits in takes the open air beside it, so the filtered
 //!   read at the foot of a part doesn't dip into the part's own dark cell.
 //!
-//! Terrain occludes nothing here: only parts are voxelized.
+//! Smooth terrain shares the light grid's own four-stud voxels, so each of
+//! them says straight away which of its halves are ground. Filmed on the real client, the underside of
+//! a block of ground and a tunnel through one are as dark as a part's.
+
+use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use rbx_terrain::{Cells, ChunkKey, CHUNK};
 
 pub(crate) mod lamps;
 
@@ -155,7 +160,83 @@ pub(crate) struct Occupancy {
     masks: Vec<u8>,
 }
 
+/// One chunk of smooth terrain, as far as blocking light goes.
+pub(crate) type Ground = (ChunkKey, Arc<Cells>);
+
+/// The world box a chunk fills.
+pub(crate) fn chunk_box(key: ChunkKey) -> (Vec3, Vec3) {
+    let min = Vec3::from(key.origin().map(|v| v as f32)) * VOXEL;
+    (min, min + Vec3::splat(CHUNK as f32 * VOXEL))
+}
+
+/// The octants of a voxel on one side of it, by axis: the half nearer its
+/// lower neighbour, then the half nearer the upper one.
+const HALVES: [[u8; 2]; 3] = [
+    [0b0101_0101, 0b1010_1010],
+    [0b0011_0011, 0b1100_1100],
+    [0b0000_1111, 0b1111_0000],
+];
+
+/// The octants of the voxel at `local` that are ground. Its surface runs a
+/// solid voxel's fill of the way from its centre to an empty one's (see
+/// `rbx_terrain::mesh`), and an octant is ground if its middle is: past a
+/// quarter of the way it is in the solid voxel, past three quarters in the
+/// empty one too.
+fn ground_mask(cells: &Cells, local: [i32; 3]) -> u8 {
+    let fill = cells.at(local).solid_fraction();
+    if fill > 0.25 {
+        return u8::MAX;
+    }
+    // Little enough of its own keeps only what is not toward the air; an
+    // empty one gets what its neighbours reach in.
+    let mut mask = if fill > 0.0 { u8::MAX } else { 0 };
+    for (axis, halves) in HALVES.iter().enumerate() {
+        for (half, step) in halves.iter().zip([-1, 1]) {
+            let mut beside = local;
+            beside[axis] += step;
+            // Past a chunk's own edge nothing is known, and nothing changes.
+            if !(0..CHUNK).contains(&beside[axis]) {
+                continue;
+            }
+            let other = cells.at(beside).solid_fraction();
+            if fill > 0.0 && other == 0.0 {
+                mask &= !half;
+            } else if fill == 0.0 && other > 0.75 {
+                mask |= half;
+            }
+        }
+    }
+    mask
+}
+
 impl Occupancy {
+    /// Adds the ground that reaches into the grid at `origin`, whose corner
+    /// is always on a voxel's.
+    pub(crate) fn add_ground(&mut self, origin: Vec3, ground: &[Ground]) {
+        let corner = (origin / VOXEL).round().as_ivec3().to_array();
+        for (key, cells) in ground {
+            let base = key.origin();
+            let range = |axis: usize| {
+                let start = corner[axis] - base[axis];
+                start.max(0)..(start + DIMS[axis] as i32).min(CHUNK)
+            };
+            for y in range(1) {
+                for z in range(2) {
+                    for x in range(0) {
+                        let mask = ground_mask(cells, [x, y, z]);
+                        if mask != 0 {
+                            let at = [x, y, z];
+                            let [x, y, z] = std::array::from_fn(|axis| {
+                                (base[axis] + at[axis] - corner[axis]) as usize
+                            });
+                            self.masks[index(x, y, z)] |= mask;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn build<'a>(origin: Vec3, blockers: impl IntoIterator<Item = &'a Blocker>) -> Self {
         let mut masks = vec![0u8; DIMS[0] * DIMS[1] * DIMS[2]];
         let cell = VOXEL * 0.5;

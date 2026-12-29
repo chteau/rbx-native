@@ -12,7 +12,7 @@ use std::sync::{Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use rbx_materials::MapKind;
+use rbx_materials::{MapKind, Set};
 
 use super::texture::{self, Chain, Upload};
 use crate::assets::Image;
@@ -62,6 +62,8 @@ pub(super) struct Materials {
     /// the very same texels, the common case for any edit that is not a new
     /// material, and keep them (see [`Materials::holds`]).
     maps: Vec<Maps>,
+    /// Which set the place asks for: the same map is regraded by it.
+    set: Set,
 }
 
 pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -130,13 +132,16 @@ impl Materials {
         old: Option<&Materials>,
     ) -> Self {
         let maps = catalog.resolved_maps();
+        let set = catalog.set();
+        let old = old.filter(|old| old.set == set);
         let side = crate::gpu::material_resolution();
         if old.is_none() {
-            if let Some(arrays) = shared(device, &maps, side) {
+            if let Some(arrays) = shared(device, &maps, set, side) {
                 return Materials {
                     bind_group: bind(device, layout, &arrays, quality),
                     arrays,
                     maps,
+                    set,
                 };
             }
         }
@@ -152,12 +157,13 @@ impl Materials {
             })
             .collect();
         queue.submit([encoder.finish()]);
-        share(device, &maps, side, &arrays);
+        share(device, &maps, set, side, &arrays);
 
         Materials {
             bind_group: bind(device, layout, &arrays, quality),
             arrays,
             maps,
+            set,
         }
     }
 
@@ -169,6 +175,7 @@ impl Materials {
     /// quality level only re-views them.
     pub(super) fn holds(&self, catalog: &Catalog) -> bool {
         self.maps == catalog.resolved_maps()
+            && self.set == catalog.set()
             && self.arrays.first().map(wgpu::Texture::width)
                 == Some(crate::gpu::material_resolution())
     }
@@ -202,24 +209,30 @@ static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
 struct Shared {
     device: DeviceKey,
     maps: Vec<Maps>,
+    set: Set,
     side: u32,
     arrays: Weak<[wgpu::Texture]>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn shared(device: &wgpu::Device, maps: &[Maps], side: u32) -> Option<Arc<[wgpu::Texture]>> {
+fn shared(
+    device: &wgpu::Device,
+    maps: &[Maps],
+    set: Set,
+    side: u32,
+) -> Option<Arc<[wgpu::Texture]>> {
     let device = DeviceKey::of(device)?;
     let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     shared.retain(|s| s.arrays.strong_count() > 0);
     shared
         .iter()
-        .find(|s| s.device == device && s.side == side && s.maps == maps)?
+        .find(|s| s.device == device && s.side == side && s.set == set && s.maps == maps)?
         .arrays
         .upgrade()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn share(device: &wgpu::Device, maps: &[Maps], side: u32, arrays: &Arc<[wgpu::Texture]>) {
+fn share(device: &wgpu::Device, maps: &[Maps], set: Set, side: u32, arrays: &Arc<[wgpu::Texture]>) {
     let Some(device) = DeviceKey::of(device) else {
         return;
     };
@@ -228,18 +241,19 @@ fn share(device: &wgpu::Device, maps: &[Maps], side: u32, arrays: &Arc<[wgpu::Te
     shared.push(Shared {
         device,
         maps: maps.to_vec(),
+        set,
         side,
         arrays: Arc::downgrade(arrays),
     });
 }
 
 #[cfg(target_arch = "wasm32")]
-fn shared(_: &wgpu::Device, _: &[Maps], _: u32) -> Option<Arc<[wgpu::Texture]>> {
+fn shared(_: &wgpu::Device, _: &[Maps], _: Set, _: u32) -> Option<Arc<[wgpu::Texture]>> {
     None
 }
 
 #[cfg(target_arch = "wasm32")]
-fn share(_: &wgpu::Device, _: &[Maps], _: u32, _: &Arc<[wgpu::Texture]>) {}
+fn share(_: &wgpu::Device, _: &[Maps], _: Set, _: u32, _: &Arc<[wgpu::Texture]>) {}
 
 /// Views every array from the level the cap allows and binds the lot behind one
 /// sampler.
@@ -351,12 +365,14 @@ fn array(
                     None => Cow::Borrowed(image),
                 };
                 let grade = match (kind, map) {
-                    (MapKind::Color, Some(reference)) => crate::look::grade(reference),
+                    (MapKind::Color, Some(reference)) => {
+                        crate::look::grade(reference, catalog.set())
+                    }
                     _ => None,
                 };
                 let upload = Upload::Layer {
                     side: resolution,
-                    graded: grade.is_some(),
+                    grade,
                 };
                 let made =
                     texture::take(image, upload).unwrap_or_else(|| chain(image, resolution, grade));

@@ -13,6 +13,8 @@ use rbx_dom::{Blob, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 use rbx_terrain::{ChunkKey, Material, MaterialColors, VoxelGrid, VOXEL_STUDS};
 
+use rbx_materials::Face;
+
 use super::material::{Catalog, Kind, Slot, VariantAlpha};
 use super::props::{bool_or, float_or, linear_color_or, vector3_or, Properties};
 use super::Bounds;
@@ -53,7 +55,7 @@ pub(crate) struct Terrain {
     pub(crate) water: Water,
     pub(crate) grass: Grass,
     /// The texture-array slot each solid material present draws with.
-    slots: HashMap<Material, Slot>,
+    slots: HashMap<Material, [Slot; 3]>,
     /// Why the voxels could not be read, when they could not.
     pub(crate) error: Option<String>,
 }
@@ -200,21 +202,32 @@ impl Terrain {
                 "Material".into(),
                 Variant::Enum(material.enum_value()),
             )]);
-            self.slots
-                .insert(material, catalog.slot_for(&properties, database));
+            let part = catalog.slot_for(&properties, database);
+            // A variant standing in for the material covers every face.
+            let built_in = catalog.is_built_in(part.layer, material.name());
+            let faces = Face::ALL.map(|face| {
+                let own = built_in.then(|| catalog.ground_slot(material.name(), face));
+                own.flatten().unwrap_or(part)
+            });
+            self.slots.insert(material, faces);
         }
         catalog.layers() > before
     }
 
-    /// The slot `material` draws with right now (plastic until its pack
-    /// arrives, see `Catalog::slot`).
-    pub(crate) fn slot(&self, catalog: &Catalog, material: Material) -> Slot {
-        let layer = self.slots.get(&material).map_or(0, |slot| slot.layer);
-        let mut slot = catalog.slot(layer);
-        // Roblox's own materials never show their repeat on terrain, though
-        // they do on parts. A variant's pattern is its author's.
-        slot.organic |= Self::is_loose(material) && catalog.is_built_in(layer, material.name());
-        slot
+    /// The slots `material` draws its top, sides and underside with right
+    /// now (plastic until their packs arrive, see `Catalog::slot`).
+    pub(crate) fn slots(&self, catalog: &Catalog, material: Material) -> [Slot; 3] {
+        let Some(claimed) = self.slots.get(&material) else {
+            return [catalog.slot(0); 3];
+        };
+        claimed.map(|claimed| {
+            let mut slot = catalog.slot(claimed.layer);
+            // Roblox's own materials never show their repeat on terrain,
+            // though they do on parts. A variant's pattern is its author's.
+            slot.organic |=
+                Self::is_loose(material) && catalog.is_ground(claimed.layer, material.name());
+            slot
+        })
     }
 
     /// The slot water draws with: no texture pack (Roblox's water is
@@ -227,6 +240,16 @@ impl Terrain {
             alpha: VariantAlpha::Ignored,
             organic: false,
         }
+    }
+
+    /// What `material` drawn with `slot` is coloured by: its linear tint, or
+    /// how to turn a picture of its own to the place's colour.
+    pub(crate) fn tint_for(&self, material: Material, slot: Slot) -> [f32; 3] {
+        if slot.alpha != VariantAlpha::Recolored {
+            return self.tint(material);
+        }
+        let drawn_for = MaterialColors::BEFORE_2022.get(material);
+        recolor(self.colors.get(material), drawn_for)
     }
 
     /// The linear tint `material` is drawn with.
@@ -407,3 +430,41 @@ impl super::Scene {
 
 #[cfg(test)]
 mod tests;
+
+/// The most a picture is brightened or its colour strengthened. Mud and
+/// Basalt, the two darkest, stop at twice their own brightness in the real
+/// client however light their colour is.
+const MOST: f32 = 2.0;
+
+/// How the ground of before 2022 takes a colour: its brightness against the
+/// brightness of the colour it was `drawn_for`, then what its chroma is
+/// multiplied by, as a turn of the hue (a cosine and a sine, scaled by the
+/// saturation). Fitted to all 21 materials filmed on the real client in three
+/// colours each: the ones they were drawn for, light ones and plain grey.
+fn recolor(color: [u8; 3], drawn_for: [u8; 3]) -> [f32; 3] {
+    let ([hue, saturation, value], [own_hue, own_saturation, own_value]) =
+        (hsv(color), hsv(drawn_for));
+    let ratio = |new: f32, own: f32| (new / own.max(1.0 / 255.0)).min(MOST);
+    let brightness = ratio(value, own_value);
+    let chroma = brightness * ratio(saturation, own_saturation);
+    let (sin, cos) = ((hue - own_hue) * std::f32::consts::TAU).sin_cos();
+    [brightness, chroma * cos, chroma * sin]
+}
+
+/// Hue, saturation and value, 0 to 1 each.
+fn hsv(color: [u8; 3]) -> [f32; 3] {
+    let [r, g, b] = color.map(|c| f32::from(c) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let spread = max - min;
+    if spread <= 0.0 {
+        return [0.0, 0.0, max];
+    }
+    let sixth = if max == r {
+        (g - b) / spread
+    } else if max == g {
+        (b - r) / spread + 2.0
+    } else {
+        (r - g) / spread + 4.0
+    };
+    [(sixth / 6.0).rem_euclid(1.0), spread / max, max]
+}

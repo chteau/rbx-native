@@ -52,6 +52,7 @@ const INSTANCE_ATTRIBUTES_AFTER_TANGENT: [wgpu::VertexAttribute; 9] = wgpu::vert
 /// The material triple sits exactly where the padding to 16 bytes used to, so
 /// the stride still matches WGSL's default layout for `InstanceInput`.
 /// Where `material_kind` keeps the variant alpha mode, past the kind's byte.
+#[cfg(test)]
 const VARIANT_ALPHA_SHIFT: u32 = 8;
 /// Set in `material_kind` for every part shape but a truss, whose material
 /// tiles from a corner of each face rather than from the part's centre (see
@@ -123,7 +124,7 @@ impl InstanceRaw {
             reflectance,
             material_layer: material.layer,
             studs_per_tile: material.studs_per_tile,
-            material_kind: material.kind_byte() | (material.alpha as u32) << VARIANT_ALPHA_SHIFT,
+            material_kind: material.shading(),
         }
     }
 

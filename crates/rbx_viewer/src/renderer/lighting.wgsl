@@ -178,6 +178,9 @@ struct Surface {
     /// White on a dielectric; the albedo on a metal, which is the whole of what
     /// makes gold look like gold and not like painted plastic.
     spec_tint: vec3<f32>,
+    /// How much of the lamps (x) and of the ambient and the sky (y) whatever
+    /// stands around it takes: nothing but in a carpet of grass.
+    hidden: vec2<f32>,
 }
 
 /// A surface with Plastic's material constants, which is also what every
@@ -468,10 +471,10 @@ fn shade(surface: Surface) -> vec3<f32> {
     // surface gets. Where the map does shade a lamp it is the sharper of the
     // two, and the grid's 4-stud cells would only smudge a dark rim around
     // the foot of every part on top. `GlobalShadows` off turns it off.
-    let access = sky_access(surface.world_position, normal);
+    let access = sky_access(surface.world_position, normal) * vec2<f32>(1.0 - surface.hidden.y, 1.0);
     let grid_lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
-    let sun_lit = select(grid_lamp, visibility, lamp > 0.5);
-    let fill_lit = select(grid_lamp, visibility, lamp < -0.5);
+    let sun_lit = select(grid_lamp, visibility, lamp > 0.5) * (1.0 - surface.hidden.x);
+    let fill_lit = select(grid_lamp, visibility, lamp < -0.5) * (1.0 - surface.hidden.x);
     let direct = lighting.sun_color.rgb * saturate(facing) * sun_lit
         + lighting.fill_color.rgb * saturate(fill_facing) * fill_lit;
 
