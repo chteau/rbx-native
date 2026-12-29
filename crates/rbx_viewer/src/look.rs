@@ -53,6 +53,15 @@ pub(crate) fn material(name: &str) -> Option<&'static materials::Material> {
         .flatten()
 }
 
+/// What the colour of ground made of `name` is multiplied by: nothing but
+/// where it is drawn with ours.
+pub(crate) fn on_ground(name: &str, set: Set) -> [f32; 3] {
+    match material(name) {
+        Some(ours) => materials::on_ground(ours.name, set == Set::Legacy),
+        None => [1.0; 3],
+    }
+}
+
 pub(crate) fn map_of(material: &materials::Material, kind: MapKind) -> Option<AssetRef> {
     let map = materials::Map::ALL[kind.index()];
     material
@@ -193,12 +202,24 @@ pub(crate) fn stood_in(reference: &AssetRef) -> Option<f32> {
     stood_in.as_ref()?.get(reference).copied()
 }
 
-/// The regrade `reference` is uploaded with: Roblox's maps have one, ours
-/// are painted as they should look.
+/// The regrade `reference` is uploaded with: Roblox's maps have one, and ours
+/// are painted as a place with the 2022 materials should look.
 pub(crate) fn grade(reference: &AssetRef, set: Set) -> Option<Grade> {
-    match reference {
-        AssetRef::Id(id) if stood_in(reference).is_none() => rbx_materials::grade_for(*id, set),
-        _ => None,
+    let ours = match reference {
+        AssetRef::Native(_) => reference.clone(),
+        AssetRef::Id(_) if stood_in(reference).is_some() => stand_in(reference)?,
+        AssetRef::Id(id) => return rbx_materials::grade_for(*id, set),
+        _ => return None,
+    };
+    let AssetRef::Native(path) = ours else {
+        return None;
+    };
+    match set {
+        Set::Current => None,
+        Set::Legacy => {
+            let (gain, contrast) = materials::before_2022(path.strip_prefix(rbx_look::PREFIX)?)?;
+            Some(Grade { gain, contrast })
+        }
     }
 }
 

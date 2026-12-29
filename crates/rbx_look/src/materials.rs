@@ -14,6 +14,8 @@ mod stone;
 mod tone;
 mod wood;
 
+pub use tone::{before_2022, on_ground};
+
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::noise::Field;

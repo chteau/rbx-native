@@ -56,6 +56,8 @@ pub(crate) struct Terrain {
     pub(crate) grass: Grass,
     /// The texture-array slot each solid material present draws with.
     slots: HashMap<Material, [Slot; 3]>,
+    /// Which generation of the built-in materials those are.
+    set: rbx_materials::Set,
     /// Why the voxels could not be read, when they could not.
     pub(crate) error: Option<String>,
 }
@@ -111,6 +113,7 @@ impl Terrain {
             terrain.grass.wind = read_wind(dom);
             // Layers are the catalog's, and this one is new.
             terrain.slots.clear();
+            terrain.set = catalog.set();
             terrain.claim_slots(catalog, database, None);
             return Some(terrain);
         }
@@ -130,6 +133,7 @@ impl Terrain {
             water: read_water(properties),
             grass: read_grass(properties, read_wind(dom)),
             slots: HashMap::new(),
+            set: catalog.set(),
             error,
         };
         terrain.claim_slots(catalog, database, None);
@@ -246,7 +250,9 @@ impl Terrain {
     /// how to turn a picture of its own to the place's colour.
     pub(crate) fn tint_for(&self, material: Material, slot: Slot) -> [f32; 3] {
         if slot.alpha != VariantAlpha::Recolored {
-            return self.tint(material);
+            let gain = crate::look::on_ground(material.name(), self.set);
+            let tint = self.tint(material);
+            return std::array::from_fn(|c| tint[c] * gain[c]);
         }
         let drawn_for = MaterialColors::BEFORE_2022.get(material);
         recolor(self.colors.get(material), drawn_for)
