@@ -9,7 +9,9 @@ mod motion;
 use rbx_assets::AssetRef;
 use rbx_sim::character::animate;
 
-use crate::policy::OWN_PREFIX;
+/// Where our own files answer, inside `rbxasset://`: a place may name them
+/// outright (`rbxasset://rbxnative/fonts/Manrope.json`).
+pub const OWN_PREFIX: &str = "rbxnative/";
 
 /// The licence of the only files we ship as they are, the fonts.
 pub const OWN_LICENCE: &str = "SIL Open Font License 1.1";

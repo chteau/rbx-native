@@ -5,7 +5,7 @@
 //! only when the person exporting hands over its file and says it is theirs
 //! ([`Claims`]). What Roblox made stays out even then, and everything else
 //! is blocked, listed with who uses it, and replaced where the player has
-//! something of its own (see [`crate::replace`]).
+//! something of its own (see [`rbx_own`]).
 //!
 //! What this can't see: a file claimed as one's own that isn't, and content
 //! of others already inside the place file (a pasted script, a union's
@@ -19,12 +19,10 @@ use rbx_materials::Set;
 use rbx_reflection::ReflectionDatabase;
 use rbx_sim::character::animate;
 
-use crate::replace;
 use crate::report::{Entry, Report, Users};
+use rbx_own as replace;
 
-/// Where this player's own files answer, inside `rbxasset://`: a place may
-/// name them outright (`rbxasset://rbxnative/fonts/Manrope.json`).
-pub const OWN_PREFIX: &str = "rbxnative/";
+pub use rbx_own::OWN_PREFIX;
 
 /// Classes whose references nothing loads: a package keeps the id it came
 /// from, and its instances are in the place already.

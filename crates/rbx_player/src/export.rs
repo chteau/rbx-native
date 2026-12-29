@@ -15,8 +15,8 @@ mod zip;
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
-use crate::replace;
 use crate::report::Report;
+use rbx_own as replace;
 
 /// The bundle's file name when it isn't inside the player.
 pub const SIDECAR: &str = "game.rbxgame";

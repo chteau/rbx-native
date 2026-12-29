@@ -7,7 +7,7 @@ use rbx_assets::sealed::{self, SealedStore};
 use rbx_assets::{AssetFetcher, AssetRef, FetchError};
 
 use crate::bundle::Bundle;
-use crate::replace;
+use rbx_own as replace;
 
 /// The bundle's assets, then our own stand-ins, then nothing.
 pub struct Store {

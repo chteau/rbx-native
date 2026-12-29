@@ -24,7 +24,7 @@ use rbx_assets::AssetRef;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::replace::SKY_FILES;
+use rbx_own::SKY_FILES;
 
 const START: &[u8; 8] = b"RBXNGAME";
 const END: &[u8; 8] = b"RBXNGEND";

@@ -7243,6 +7243,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbx_own"
+version = "0.1.0"
+dependencies = [
+ "png 0.18.1",
+ "rbx_animation",
+ "rbx_assets",
+ "rbx_binary",
+ "rbx_dom",
+ "rbx_materials",
+ "rbx_sim",
+ "serde_json",
+]
+
+[[package]]
 name = "rbx_parser_cli"
 version = "0.1.0"
 dependencies = [
@@ -7322,6 +7336,7 @@ dependencies = [
  "rbx_lua",
  "rbx_materials",
  "rbx_net",
+ "rbx_own",
  "rbx_reflection",
  "rbx_sim",
  "rbx_viewer",

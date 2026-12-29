@@ -29,6 +29,7 @@ rbx_binary = { path = "../rbx_binary" }
 rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
 rbx_materials = { path = "../rbx_materials" }
 rbx_assets = { path = "../rbx_assets" }
+rbx_own = { path = "../rbx_own" }
 # `store`: closing the process off from the network.
 rbx_net = { path = "../rbx_net" }
 rbx_animation = { path = "../rbx_animation" }
