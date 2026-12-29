@@ -3,12 +3,17 @@
 //! picks between the two there are, a man's (`kal`) for odd ids and a
 //! woman's (`slt`) for even ones. `Pitch` shifts the voice by semitones
 //! and `Speed` speaks faster without changing the pitch.
+//!
+//! The ids of Roblox's voices for other languages go to the system's own
+//! ([`system`]), and to Flite where the system has none.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use flite_rs::Engine;
 
 use crate::audio::Clip;
+
+mod system;
 
 /// What a speaker says: its `Text`, `VoiceId`, `Pitch` and `Speed`.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +33,9 @@ fn engine() -> &'static Mutex<Engine> {
 pub(crate) fn speak(line: &Line) -> Option<Arc<Clip>> {
     if line.text.trim().is_empty() {
         return None;
+    }
+    if let Some(clip) = system::speak(line) {
+        return Some(Arc::new(clip));
     }
     let even = line.voice.trim().parse::<i64>().is_ok_and(|n| n % 2 == 0);
     let mut engine = rbx_dom::editable::lock(engine());
