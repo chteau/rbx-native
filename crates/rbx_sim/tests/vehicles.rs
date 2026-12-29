@@ -2,6 +2,7 @@
 //! assembly has one network owner whatever is welded into it.
 
 use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_lua::server::{Device, Services};
 use rbx_sim::{conformance, Peer, Session};
 
 mod common;
@@ -21,6 +22,11 @@ fn service(dom: &WeakDom, class: &str) -> Ref {
 }
 
 fn session(server: &str, client: &str) -> Session {
+    session_on(Device::default(), server, client)
+}
+
+/// [`session`] with `device` in the player's hands.
+fn session_on(device: Device, server: &str, client: &str) -> Session {
     let mut dom = conformance::bare_place();
     let sss = service(&dom, "ServerScriptService");
     let script = dom.new_instance("Script", "Server", Some(sss));
@@ -35,6 +41,10 @@ fn session(server: &str, client: &str) -> Session {
     let _ = dom.set_property(local, "Source", Variant::String(client.into()));
     dom.take_changes();
     let mut session = Session::new(dom).expect("the place runs");
+    session.set_services(Services {
+        device,
+        ..Services::default()
+    });
     session.start();
     session.join("Player1", -1, None).expect("joins");
     session
@@ -197,4 +207,107 @@ fn a_ridden_part_weighs_what_it_weighs() {
             "lift {lift}: {lines:#?}"
         );
     }
+}
+
+/// The walk keys drive a VehicleSeat, read off live Roblox on 2026-12-29:
+/// W is throttle 1, S -1, D steer 1, A -1, two keys are both whole (not a
+/// normalised pair), and both peers read the same.
+#[test]
+fn the_walk_keys_drive_a_vehicle_seat_on_both_peers() {
+    const WATCH: &str = "local function read() return seat.Throttle, seat.ThrottleFloat, seat.Steer, seat.SteerFloat end ";
+    let mut s = session(
+        &format!(
+            "local seat = Instance.new('VehicleSeat') seat.Name = 'Car' seat.Anchored = true \
+             seat.Position = Vector3.new(20, 1, 0) seat.Parent = workspace {WATCH} \
+             task.wait(1) seat:Sit(character.Humanoid) \
+             while task.wait() do print('at', read()) end"
+        ),
+        &format!(
+            "local seat = workspace:WaitForChild('Car') {WATCH} while task.wait() do print('at', read()) end"
+        ),
+    );
+    run(&mut s, 120);
+    let mut hold = |keys: &[(&str, bool)]| {
+        for (code, down) in keys {
+            let sim = s.sim_mut(Peer::Client(0)).unwrap();
+            sim.input(rbx_sim::Input::Key {
+                code: (*code).into(),
+                down: *down,
+            });
+        }
+        let lines = run(&mut s, 20);
+        [Peer::Client(0), Peer::Server].map(|peer| {
+            let last = lines
+                .iter()
+                .rfind(|(p, l)| *p == peer && l.starts_with("at"));
+            last.map(|(_, l)| l.replace("-0", "0")).unwrap_or_default()
+        })
+    };
+    for (keys, expected) in [
+        (&[("W", true)][..], "at 1 1 0 0"),
+        (&[("A", true)], "at 1 1 -1 -1"),
+        (&[("W", false)], "at 0 0 -1 -1"),
+        (&[("A", false), ("S", true), ("D", true)], "at -1 -1 1 1"),
+        (&[("S", false)], "at 0 0 1 1"),
+        // Out of the seat with D still held: it's let go of.
+        (&[("Space", true)], "at 0 0 0 0"),
+    ] {
+        assert_eq!(hold(keys), [expected; 2], "{keys:?}");
+    }
+}
+
+/// A finger on the thumbstick drives as the keys do.
+#[test]
+fn the_thumbstick_drives_a_vehicle_seat() {
+    let mut s = session_on(
+        Device {
+            touch: true,
+            keyboard: false,
+            mouse: false,
+            gamepad: false,
+        },
+        "local seat = Instance.new('VehicleSeat') seat.Name = 'Car' seat.Anchored = true \
+         seat.Position = Vector3.new(20, 1, 0) seat.Parent = workspace \
+         task.wait(1) seat:Sit(character.Humanoid)",
+        "local seat = workspace:WaitForChild('Car') \
+         while task.wait() do print('at', seat.Throttle, seat.Steer) end",
+    );
+    run(&mut s, 120);
+    let mut finger = |position, phase| {
+        let sim = s.sim_mut(Peer::Client(0)).unwrap();
+        sim.input(rbx_sim::Input::Touch {
+            id: 1,
+            position,
+            phase,
+        });
+        let lines = run(&mut s, 10);
+        lines.last().map(|(_, l)| l.replace("-0", "0"))
+    };
+    finger([120.0, 500.0], rbx_sim::Phase::Began);
+    let forward = finger([120.0, 440.0], rbx_sim::Phase::Moved);
+    assert_eq!(forward.as_deref(), Some("at 1 0"));
+    let let_go = finger([120.0, 440.0], rbx_sim::Phase::Ended);
+    assert_eq!(let_go.as_deref(), Some("at 0 0"));
+}
+
+/// An anchored seat's rider is nobody's to simulate on the server, and
+/// jumping off it still frees the seat there.
+#[test]
+fn jumping_off_an_anchored_seat_frees_it_on_the_server() {
+    let mut s = session(
+        "local seat = Instance.new('Seat') seat.Anchored = true seat.Position = Vector3.new(20, 1, 0) \
+         seat.Parent = workspace local humanoid = character.Humanoid \
+         task.wait(1) seat:Sit(humanoid) task.wait(0.5) print('sat', seat.Occupant == humanoid) \
+         seat:GetPropertyChangedSignal('Occupant'):Wait() task.wait() print('left', humanoid.Sit, seat.Occupant, seat:FindFirstChild('SeatWeld'), humanoid.SeatPart)",
+        "local player = game:GetService('Players').LocalPlayer \
+         local character = player.Character or player.CharacterAdded:Wait() \
+         local humanoid = character:WaitForChild('Humanoid') \
+         humanoid:GetPropertyChangedSignal('SeatPart'):Wait() task.wait(1) humanoid.Jump = true",
+    );
+    let lines = run(&mut s, 300);
+    assert!(has(&lines, Peer::Server, "sat true"), "{lines:#?}");
+    assert!(
+        has(&lines, Peer::Server, "left false nil nil nil"),
+        "{lines:#?}"
+    );
 }
