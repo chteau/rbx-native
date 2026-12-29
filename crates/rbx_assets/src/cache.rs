@@ -233,10 +233,17 @@ impl AssetCache {
 
 /// Whether asking for the upload `reference` is sure to fail: it isn't on
 /// disk, and there is no network to get it from. `false` promises nothing.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn out_of_reach(reference: &AssetRef) -> bool {
     matches!(reference, AssetRef::Id(_))
         && rbx_net::is_offline()
         && AssetCache::new(None).is_ok_and(|cache| !cache.contains(reference))
+}
+
+/// A browser asks the server the page came from, whatever the asset.
+#[cfg(target_arch = "wasm32")]
+pub fn out_of_reach(_: &AssetRef) -> bool {
+    false
 }
 
 /// How much the downloaded-asset cache may hold before the least recently
