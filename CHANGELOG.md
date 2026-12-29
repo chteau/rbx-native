@@ -3,6 +3,8 @@
 ## v0.5.1
 
 - **Local Run: touch controls on screen.** Pick a phone or a tablet in the device menu and you get a thumbstick where your finger lands in the lower left, a jump button, one finger to look around and two to zoom. They're in `TouchGui.TouchControlFrame` like on Roblox, so scripts that move or hide them work, and `GuiService.TouchControlsEnabled` is on by default (@chteau)
+- **Local Run doesn't freeze when a script brings in a union.** The whole picture was built again for every union in a new shape. Now only that union is made, right when it comes in (@chteau)
+- **A game that changes a lot of terrain doesn't freeze anymore.** Filling or loading a big map stopped the picture until every piece of ground was rebuilt. That happens in the background now, nearest first, and pieces that didn't change are kept (@chteau)
 - **Local Run: the server hears `Player.Chatted`.** It only fired on the client, so a chat command handled in a Script did nothing. It fires on both now, for messages sent with `SendAsync` and for `/e` too, like on Roblox (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
 - **Local Run: holding a key is one press on Linux with X11.** The game got the key let go and pressed again some thirty times a second, for as long as you held it: `InputBegan` and `InputEnded` kept firing, so a sprint, a charge or a toggle on a held key went wild (@chteau)

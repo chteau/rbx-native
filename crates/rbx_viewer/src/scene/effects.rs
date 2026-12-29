@@ -94,7 +94,13 @@ impl Scene {
             .unwrap_or_else(|| candidates(dom, database, kind));
         match kind {
             EffectKind::Particles => {
-                let placements = self.emitter_placements();
+                // An emitter spawns from its part's box whatever draws that
+                // box: a `MeshPart`'s sparks fly from its `Size` and
+                // `CFrame` once its mesh landed too.
+                let placements = super::Standings {
+                    parts: &self.parts,
+                    standing: &self.standing,
+                };
                 self.emitters = particles::plan_among(dom, database, &placements, &among);
             }
             EffectKind::Beams => self.beams = beam::plan_among(dom, &among),

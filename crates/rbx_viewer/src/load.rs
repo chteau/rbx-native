@@ -232,7 +232,18 @@ impl Loaded {
         toggles: Toggles,
         resident: &mut Resident,
     ) -> Result<Self, String> {
-        let scene = Scene::from_dom(dom, database).map_err(|err| err.to_string())?;
+        Loaded::from_dom_on(dom, database, toggles, resident, None)
+    }
+
+    /// [`Loaded::from_dom`] with the ground of the scene this one replaces.
+    pub(crate) fn from_dom_on(
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        toggles: Toggles,
+        resident: &mut Resident,
+        ground: Option<crate::scene::terrain::Terrain>,
+    ) -> Result<Self, String> {
+        let scene = Scene::from_dom_on(dom, database, ground).map_err(|err| err.to_string())?;
         // Here and not deeper: one load is the unit a transient failure is
         // retried per, and every pass below asks through the same `resident`.
         resident.forget_failures();

@@ -547,10 +547,12 @@ impl VoxelGrid {
             .collect();
         let mut marks = VoxelGrid::new();
         for key in keys {
-            let (a, b) = (
-                self.chunks.get(&key).map(|c| &c.cells[..]),
-                other.chunks.get(&key).map(|c| &c.cells[..]),
-            );
+            let (a, b) = (self.chunks.get(&key), other.chunks.get(&key));
+            // Copies of one grid share most of their stamps.
+            if a.map(|c| c.revision) == b.map(|c| c.revision) {
+                continue;
+            }
+            let (a, b) = (a.map(|c| &c.cells[..]), b.map(|c| &c.cells[..]));
             if a == b {
                 continue;
             }

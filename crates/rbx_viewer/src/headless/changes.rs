@@ -394,10 +394,9 @@ impl Patcher<'_> {
 
     /// Re-reads the terrain and re-meshes the chunks whose voxels changed.
     fn sync_terrain(&mut self) -> Result<(), Rebuild> {
-        let keys =
-            self.loaded
-                .scene_mut()
-                .resync_terrain(self.dom, self.database, self.known_layers)?;
+        let scene = self.loaded.scene_mut();
+        let keys = scene.resync_terrain(self.dom, self.database);
+        self.hold_materials();
         let scene = self.loaded.scene();
         let (terrain, catalog) = (scene.terrain(), scene.materials());
         self.offscreen.with_renderer(|renderer, device, queue| {
@@ -487,6 +486,18 @@ impl Patcher<'_> {
         }
     }
 
+    /// Gives the renderer the layers of materials the place had not used
+    /// before.
+    fn hold_materials(&mut self) {
+        let catalog = self.loaded.scene().materials();
+        if catalog.layers() > self.known_layers {
+            self.known_layers = self.offscreen.with_renderer(|renderer, device, queue| {
+                renderer.hold_materials(device, queue, catalog);
+                renderer.material_layers()
+            });
+        }
+    }
+
     /// Re-derives one part and rewrites its records; with `with_children`,
     /// re-reads everything drawn on, at or from it as well.
     fn sync_part(&mut self, referent: Ref, with_children: bool) -> Result<(), Rebuild> {
@@ -494,11 +505,7 @@ impl Patcher<'_> {
             // A material the place had not used yet: the arrays take one
             // more layer, rather than the whole scene being rebuilt for it.
             Err(Rebuild::Asset) if self.loaded.scene().materials().layers() > self.known_layers => {
-                let catalog = self.loaded.scene().materials();
-                self.known_layers = self.offscreen.with_renderer(|renderer, device, queue| {
-                    renderer.hold_materials(device, queue, catalog);
-                    renderer.material_layers()
-                });
+                self.hold_materials();
                 self.resync_part(referent)?
             }
             sync => sync?,
@@ -780,7 +787,7 @@ impl Patcher<'_> {
             self.database,
             referent,
             self.known_layers,
-            &self.resident.unions,
+            &mut self.resident.unions,
         )
     }
 
