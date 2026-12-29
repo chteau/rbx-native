@@ -1,6 +1,6 @@
 //! A session and the players connected to it: one place with people in it.
 
-use rbx_sim::{Dropped, GuestId, Limits, Session, Shelf};
+use rbx_sim::{GuestDropped, GuestId, Limits, Session, Shelf};
 
 use crate::{Arrival, Listing, Peer, Reason, Traffic};
 
@@ -144,9 +144,9 @@ impl Room {
                 continue;
             };
             let reason = match why {
-                Dropped::Kicked(message) => Reason::Kicked(message),
-                Dropped::BadMessage => Reason::BadMessage,
-                Dropped::TooMuch => Reason::TooMuch,
+                GuestDropped::Kicked(message) => Reason::Kicked(message),
+                GuestDropped::BadMessage => Reason::BadMessage,
+                GuestDropped::TooMuch => Reason::TooMuch,
             };
             let player = self.players.remove(at);
             player.peer.close(reason.clone());

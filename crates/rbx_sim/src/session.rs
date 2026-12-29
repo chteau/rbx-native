@@ -31,7 +31,7 @@ pub mod snapshot;
 mod view;
 
 pub use net::{
-    keep_for_clients, Dropped, Guest, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION,
+    keep_for_clients, Guest, GuestDropped, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION,
 };
 use view::View;
 
@@ -1346,6 +1346,18 @@ impl Session {
             client.sim.set_services(config.clone());
         }
         self.services = Some(config);
+    }
+
+    /// What player `user_id` brings from a teleport, set before they join;
+    /// `None` when they come by themselves.
+    pub fn set_arrival(&mut self, user_id: i64, arrival: Option<rbx_lua::server::Arrival>) {
+        self.server.vm().arrives(user_id, arrival.clone());
+        if let Some(services) = &mut self.services {
+            match arrival {
+                Some(arrival) => services.arrivals.insert(user_id, arrival),
+                None => services.arrivals.remove(&user_id),
+            };
+        }
     }
 
     /// The teleport GUI player `user_id` brings from the run they left

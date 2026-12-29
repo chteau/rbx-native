@@ -41,7 +41,7 @@ pub struct Parcel {
 
 /// Why the server let a guest go.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Dropped {
+pub enum GuestDropped {
     /// A script's `Player:Kick`, with its message.
     Kicked(String),
     /// They sent something no copy of the game sends.

@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rbx_dom::{CFrameData, Change, Ref, Snapshot, WeakDom};
-use rbx_lua::server::{Device, Services, UserSettings};
+use rbx_lua::server::{Device, Services, Teleports, UserSettings};
 use rbx_sim::audio::Voice;
 use rbx_sim::own::{HostRequest, Own};
 use rbx_sim::replay::Action;
@@ -149,23 +149,36 @@ impl Drop for Game {
     }
 }
 
-fn open(place: &[u8], start: Start) -> Result<Session, String> {
-    let dom = rbx_sim::load::parse_place(place)
-        .map_err(|why| format!("the game's place can't be read: {why}"))?;
-    let mut session = Session::new(dom)?;
+/// A place's file as it runs.
+pub fn read_place(place: &[u8]) -> Result<WeakDom, String> {
+    rbx_sim::load::parse_place(place)
+        .map_err(|why| format!("the game's place can't be read: {why}"))
+}
+
+/// A session of `place` as an app plays it, with what this process was
+/// closed off with for assets. Nobody is in it, and it isn't started.
+pub fn session(place: WeakDom, services: Services) -> Result<Session, String> {
+    let mut session = Session::new(place)?;
     session.set_wall_clock(true);
     session.set_fetcher(Arc::new(Shut));
-    session.set_services(Services {
+    session.set_services(services);
+    session.outside_studio();
+    session.warm_storages();
+    Ok(session)
+}
+
+fn open(place: &[u8], start: Start) -> Result<Session, String> {
+    let services = Services {
         device: start.device,
         data_file: start.saves,
         // One store for the server and the client, not one each.
         universe: Some("game".into()),
+        teleports: Teleports::Nowhere,
         ..Services::default()
-    });
+    };
+    let mut session = session(read_place(place)?, services)?;
     session.set_own(start.own);
     session.act(US, Action::UserSettings(start.settings));
-    session.outside_studio();
-    session.warm_storages();
     session.start();
     session.join_later(PLAYER_NAME, PLAYER_ID, None);
     Ok(session)

@@ -66,9 +66,9 @@ pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
 pub use services::snapshot::{Stores, StoresRestored};
 pub use services::{
-    measure_text, set_text_measure, web_cache_file, Arrival, AssetOwners, AssetSource, Creators,
-    Device, LiveData, Notice, PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest,
-    TextMeasure, UserSettings, WebSession,
+    check_stores, measure_text, save_stores, set_text_measure, web_cache_file, Arrival,
+    AssetOwners, AssetSource, Creators, Device, LiveData, Notice, PurchasePrompt, Services,
+    SignedWeb, StreamRequest, TeleportRequest, Teleports, TextMeasure, UserSettings, WebSession,
 };
 pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};
 
@@ -873,6 +873,12 @@ impl ServerVm {
     /// on, which servers it shares them and messages with.
     pub fn set_services(&self, config: Services) {
         self.services.configure(config);
+    }
+
+    /// What player `user`, about to join, brings from a teleport; `None` for
+    /// one who comes by themselves.
+    pub fn arrives(&self, user: i64, arrival: Option<Arrival>) {
+        self.services.arrives(user, arrival);
     }
 
     /// The player's own settings (`UserSettings()`, the Escape menu's).

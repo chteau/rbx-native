@@ -12,7 +12,7 @@ use super::checks;
 use super::message::{read_word, write_welcome, Said, Welcome, Word};
 use super::poses::Outbox;
 use super::shelf::Shelf;
-use super::{Dropped, GuestId, Limits, Parcel};
+use super::{GuestDropped, GuestId, Limits, Parcel};
 use crate::animation::TrackOp;
 use crate::humanoid::State;
 use crate::link::Meter;
@@ -108,7 +108,7 @@ pub(in crate::session) struct Guests {
     next: u64,
     shelf: Shelf,
     limits: Limits,
-    dropped: Vec<(GuestId, Dropped)>,
+    dropped: Vec<(GuestId, GuestDropped)>,
 }
 
 /// The server's frame, for its guests: what the local clients got too.
@@ -237,6 +237,7 @@ impl Session {
         let nodes = nodes(&view);
         let known = nodes.iter().map(|node| node.0).collect();
         let services = self.services.as_ref();
+        let arrival = services.and_then(|s| s.arrivals.get(&user_id));
         let welcome = Welcome {
             player,
             name: name.to_owned(),
@@ -244,6 +245,7 @@ impl Session {
             authority,
             place: services.map_or((0, 0), |s| (s.place_id, s.game_id)),
             shelf: self.guests.shelf.digest(),
+            arrival: arrival.map(|a| (a.source_place, a.data.clone())),
             nodes,
         };
         let bytes = write_welcome(&welcome, &self.guests.shelf);
@@ -298,7 +300,7 @@ impl Session {
         if !guest.messages.spend(1.0, limits.messages)
             || !guest.bytes.spend(size as f64, limits.bytes)
         {
-            self.drop_guest(id, Dropped::TooMuch);
+            self.drop_guest(id, GuestDropped::TooMuch);
             return;
         }
         match read_word(bytes, limits.message) {
@@ -308,7 +310,7 @@ impl Session {
                 guest.meters[meter].add(now, bytes.len());
                 guest.inbox.push(word);
             }
-            Err(_) => self.drop_guest(id, Dropped::BadMessage),
+            Err(_) => self.drop_guest(id, GuestDropped::BadMessage),
         }
     }
 
@@ -333,11 +335,11 @@ impl Session {
 
     /// Guests the server let go since the last call, and why: they are out
     /// of the game, their connection is the caller's to close.
-    pub fn take_dropped(&mut self) -> Vec<(GuestId, Dropped)> {
+    pub fn take_dropped(&mut self) -> Vec<(GuestId, GuestDropped)> {
         std::mem::take(&mut self.guests.dropped)
     }
 
-    fn drop_guest(&mut self, id: GuestId, why: Dropped) {
+    fn drop_guest(&mut self, id: GuestId, why: GuestDropped) {
         self.guest_left(id);
         self.guests.dropped.push((id, why));
     }
@@ -346,14 +348,14 @@ impl Session {
         let guest = self.guests.all.iter().find(|g| g.player == player);
         if let Some((id, name)) = guest.map(|g| (g.id, g.name.clone())) {
             self.kicked.push((name, message.clone()));
-            self.drop_guest(id, Dropped::Kicked(message));
+            self.drop_guest(id, GuestDropped::Kicked(message));
         }
     }
 
     /// The host lets guest `id` go itself, as a script's `Kick` would.
     pub fn turn_out(&mut self, id: GuestId, message: &str) {
         if self.guests.get(id).is_some() {
-            self.drop_guest(id, Dropped::Kicked(message.to_owned()));
+            self.drop_guest(id, GuestDropped::Kicked(message.to_owned()));
         }
     }
 

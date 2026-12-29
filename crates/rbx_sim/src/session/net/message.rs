@@ -36,6 +36,8 @@ pub(super) struct Welcome {
     /// `game.PlaceId` and `game.GameId`.
     pub place: (i64, i64),
     pub shelf: u64,
+    /// The place they teleported from, and `TeleportData`.
+    pub arrival: Option<(i64, Option<String>)>,
     /// What a client has before the place arrives (`first_view`), parents
     /// first.
     pub nodes: Vec<Node>,
@@ -162,6 +164,10 @@ pub(super) fn write_welcome(welcome: &Welcome, shelf: &Shelf) -> Vec<u8> {
     w.b(welcome.authority);
     w.i(welcome.place.0);
     w.i(welcome.place.1);
+    w.opt(welcome.arrival.as_ref(), |w, (from, data)| {
+        w.i(*from);
+        w.opt(data.as_ref(), |w, data| w.s(data));
+    });
     w.list(&welcome.nodes, |w, node| write_node(w, shelf, node));
     pack(w)
 }
@@ -188,6 +194,7 @@ pub(super) fn read_welcome(
         frame: frame(&mut r.r)?,
         authority: r.r.b()?,
         place: (r.r.i()?, r.r.i()?),
+        arrival: r.r.opt(|r| Ok((r.i()?, r.opt(|r| r.s())?)))?,
         nodes: r.nodes()?,
     };
     r.end()?;

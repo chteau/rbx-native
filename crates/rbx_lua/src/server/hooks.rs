@@ -1226,7 +1226,14 @@ impl Hooks for ServerHooks {
             }
             "PlaceId" => Ok(Some(Value::Integer(self.services.place().0))),
             "GameId" => Ok(Some(Value::Integer(self.services.place().1))),
-            "PrivateServerId" | "VIPServerId" => Ok(Some(Value::String(lua.create_string("")?))),
+            "JobId" => {
+                let job = self.services.job().0;
+                Ok(Some(Value::String(lua.create_string(job)?)))
+            }
+            "PrivateServerId" | "VIPServerId" => {
+                let job = self.services.job().1;
+                Ok(Some(Value::String(lua.create_string(job)?)))
+            }
             "PrivateServerOwnerId" | "VIPServerOwnerId" => Ok(Some(Value::Integer(0))),
             _ => events::game_member(lua, key),
         }

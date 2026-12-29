@@ -58,6 +58,14 @@ pub fn close_off(bundle: &Bundle) -> bool {
     sealed::seal(Arc::new(Store::new(bundle)))
 }
 
+/// For the server program: the bundle's assets are the only ones, as in the
+/// players' copies, but the game's server scripts may use the web, and what
+/// the machine has of Roblox's stays shut. `false` as for [`close_off`].
+#[must_use]
+pub fn close_off_assets(bundle: &Bundle) -> bool {
+    sealed::seal(Arc::new(Store::new(bundle)))
+}
+
 /// Answers the simulation's own requests by id from the sealed store.
 pub(crate) struct Shut;
 

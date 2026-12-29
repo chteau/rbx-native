@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rbx_dom::{Instance, Ref, WeakDom};
+use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_lua::server::{Packet, Services, UserSettings};
 use rbx_lua::LineKind;
 use rustc_hash::FxHashMap;
@@ -107,6 +107,21 @@ impl Guest {
         }
         if let Some(mut services) = setup.services {
             (services.place_id, services.game_id) = welcome.place;
+            services.arrivals.clear();
+            let user_id = match sim.dom().get(welcome.player) {
+                Some(player) => player.properties().get("UserId").cloned(),
+                None => None,
+            };
+            if let (Some((source_place, data)), Some(Variant::Int64(user_id))) =
+                (welcome.arrival, user_id)
+            {
+                let arrival = rbx_lua::server::Arrival {
+                    data,
+                    source_place,
+                    gui: None,
+                };
+                services.arrivals.insert(user_id, arrival);
+            }
             sim.set_services(services);
         }
         if let Some(user) = setup.user {
