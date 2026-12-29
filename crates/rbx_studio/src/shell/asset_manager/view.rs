@@ -349,6 +349,7 @@ impl Shell {
                 notice(IconName::UserX, t!("assetmanager-makers-signed-out"))
             }
             Folder::NotYours => notice(fine, t!("assetmanager-empty-not-yours")),
+            Folder::Local => notice(IconName::HardDrive, t!("assetmanager-local-empty")),
             Folder::Idle => notice(fine, t!("assetmanager-empty-idle")),
             Folder::Large => notice(fine, t!("assetmanager-empty-large")),
             _ => notice(IconName::Images, t!("assetmanager-place-empty")),

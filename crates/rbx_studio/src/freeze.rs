@@ -30,7 +30,7 @@ mod local;
 mod mesh;
 
 pub(crate) use local::freeze_local;
-pub(crate) use mesh::{apply, mesh_asset_id, mesh_uri, plan, same_shape, Plan};
+pub(crate) use mesh::{apply, as_export, mesh_asset_id, mesh_uri, plan, same_shape, Plan};
 
 const JOINT: &str = "JointInstance";
 

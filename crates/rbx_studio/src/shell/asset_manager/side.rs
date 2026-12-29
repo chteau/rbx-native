@@ -71,9 +71,14 @@ impl Shell {
             t!("assetmanager-folder-scripts"),
             IconName::FileCode,
         ));
-        place.retain(|row| {
-            row.folder == Folder::All || row.count != Some(0) || row.folder == manager.folder
-        });
+        place.push(row(
+            Folder::Local,
+            t!("assetmanager-folder-local"),
+            IconName::HardDrive,
+        ));
+        // The local one stays, or nobody finds out about it.
+        let always = [Folder::All, Folder::Local, manager.folder];
+        place.retain(|row| row.count != Some(0) || always.contains(&row.folder));
         let look = vec![
             row(
                 Folder::NotYours,

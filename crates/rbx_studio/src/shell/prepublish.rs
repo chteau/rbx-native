@@ -47,7 +47,7 @@ const QUIET: Duration = Duration::from_millis(300);
 
 /// Each rule as the dock's Rules list explains it; `docs/prepublish-check.md`
 /// says the same at more length.
-pub(super) fn rules() -> [(Check, String); 9] {
+pub(super) fn rules() -> [(Check, String); 10] {
     use prepublish::{INSTANCE_BUDGET, MESH_TRIANGLE_LIMIT, PART_BUDGET, UNION_TRIANGLES};
     [
         (
@@ -58,6 +58,7 @@ pub(super) fn rules() -> [(Check, String); 9] {
             Check::AssetsNotChecked,
             t!("misc7-prepublish-rule-not-checked").into(),
         ),
+        (Check::LocalAsset, t!("misc7-prepublish-rule-local").into()),
         (
             Check::DeprecatedApi,
             t!("misc7-prepublish-rule-deprecated").into(),
@@ -570,6 +571,7 @@ mod tests {
         for check in [
             Check::BrokenAsset,
             Check::AssetsNotChecked,
+            Check::LocalAsset,
             Check::DeprecatedApi,
             Check::UnanchoredParts,
             Check::DataStoreWithoutPcall,

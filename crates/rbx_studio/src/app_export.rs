@@ -162,7 +162,10 @@ the ones made by whoever owns the game, by its group, or by who owns the group.
 /// `rbxnative export`, and its exit code.
 pub(crate) fn main(args: impl Iterator<Item = String>) -> i32 {
     let mut args = args.peekable();
-    if matches!(args.peek().map(String::as_str), None | Some("--help" | "-h")) {
+    if matches!(
+        args.peek().map(String::as_str),
+        None | Some("--help" | "-h")
+    ) {
         println!("{USAGE}{}", command::OPTIONS);
         return 0;
     }

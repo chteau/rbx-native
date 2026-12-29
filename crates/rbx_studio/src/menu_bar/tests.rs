@@ -2,10 +2,10 @@ use gpui_kit::{Action, OwnedMenuItem};
 
 use super::menus::{menus_with, Betas};
 use super::{
-    menus, MenuAbout, MenuClosePlace, MenuExportApp, MenuExportFbx, MenuExportGltf, MenuInsertTemplate,
-    MenuLinkRobloxPlace, MenuMergePlace, MenuOpenAutoSaves, MenuOpenLogs, MenuPlaceholder,
-    MenuPublishAsNew, MenuPublishToRoblox, MenuSave, MenuSaveToFile, MenuSaveToRoblox,
-    MenuVersionHistory,
+    menus, MenuAbout, MenuClosePlace, MenuExportApp, MenuExportFbx, MenuExportGltf,
+    MenuInsertTemplate, MenuLinkRobloxPlace, MenuMergePlace, MenuOpenAutoSaves, MenuOpenLogs,
+    MenuPlaceholder, MenuPublishAsNew, MenuPublishToRoblox, MenuSave, MenuSaveToFile,
+    MenuSaveToRoblox, MenuVersionHistory,
 };
 use crate::script_templates::Template;
 

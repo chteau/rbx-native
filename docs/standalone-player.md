@@ -31,7 +31,7 @@ The editor finds it next to itself. For other systems, put players in a folder a
 Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox.
 
 - **Ours:** the sky, materials, character, animations, icons and effects we made, plus Manrope and JetBrains Mono under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
-- **Yours:** made by whoever owns the game, by its group, or by the person who owns the group. Roblox says who made each one.
+- **Yours:** made by whoever owns the game, by its group, or by the person who owns the group. Roblox says who made each one. Files you keep beside the place are yours too, see [Local only](asset-manager.md#local-only-or-on-roblox).
 - **Blocked:** everything else. That's all of Roblox's own files (`rbxasset://`, its materials, sky, sounds, animations and fonts) and everybody else's uploads. The report lists each one, who made it and what uses it.
 
 A file you hand over for an id we know is Roblox's is refused too. What's saved inside the place itself, like terrain and unions, goes along as it is, so that part is on you.

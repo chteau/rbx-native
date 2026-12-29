@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::*;
-use rbx_assets::AssetRef;
+use rbx_assets::{beside, AssetRef};
 use rbx_dom::{Ref, WeakDom};
 use rbx_viewer::pick::Ray;
 
@@ -143,6 +143,12 @@ impl Shell {
                     );
                     match set {
                         Ok(_) => contents.push((content, name)),
+                        Err(err) => self.report_asset(Feedback::Error(err), cx),
+                    }
+                }
+                (None, _) if beside::name_of(&key).is_some() && kind != Kind::Font => {
+                    match super::local::content(&key, &name) {
+                        Ok(content) => contents.push((content, name)),
                         Err(err) => self.report_asset(Feedback::Error(err), cx),
                     }
                 }

@@ -3,12 +3,14 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::*;
+use rbx_assets::{beside, AssetRef};
 
 use super::collect::{id_of, Kind};
 use super::facts::Rights;
 use super::filter::{Folder, SortBy};
 use super::Shell;
 use crate::shell::menu::{self, Item, MenuId};
+use crate::shell::ribbon::model_tiles::import_items;
 use crate::shell::sound_preview::SoundState;
 
 impl Shell {
@@ -88,6 +90,32 @@ impl Shell {
                 .icon(IconName::Copy)
                 .on_click(|shell, cx| shell.copy_asset_ids(cx)),
         );
+        let idle = editable && !self.asset_manager.local.busy;
+        let local: Vec<(AssetRef, Kind)> = (picked.iter())
+            .filter(|(key, _)| beside::name_of(key).is_some())
+            .cloned()
+            .collect();
+        if !local.is_empty() {
+            items.push(enabled(
+                menu::item(t!("assetmanager-local-upload"))
+                    .icon(IconName::CloudUpload)
+                    .on_click(move |shell, cx| shell.ask_upload_local(local.clone(), cx)),
+                idle,
+            ));
+        }
+        let uploads: Vec<AssetRef> = (picked.iter())
+            .map(|(key, _)| key.clone())
+            .filter(|key| id_of(key).is_some())
+            .filter(|key| self.asset_manager.facts.rights(key) == Rights::Goes)
+            .collect();
+        if !uploads.is_empty() {
+            items.push(enabled(
+                menu::item(t!("assetmanager-local-keep"))
+                    .icon(IconName::HardDrive)
+                    .on_click(move |shell, cx| shell.keep_assets_local(uploads.clone(), cx)),
+                idle,
+            ));
+        }
         let Some(key) = only else {
             return items;
         };
@@ -107,6 +135,20 @@ impl Shell {
                 .on_click(move |shell, cx| shell.save_asset_copy(key.clone(), cx)),
             mine,
         ));
+        items
+    }
+
+    /// What the import button offers: a file for this computer only, or the
+    /// uploads the Model tab has.
+    pub(super) fn asset_import_items(&self) -> Vec<Item> {
+        let mut items = vec![menu::item(t!("assetmanager-local-add"))
+            .icon(IconName::HardDrive)
+            .hint(t!("assetmanager-local-add-hint"))
+            .on_click(|shell, cx| shell.add_local_assets(cx))];
+        if !crate::offline::blocked() {
+            items.push(menu::separator());
+            items.extend(import_items());
+        }
         items
     }
 

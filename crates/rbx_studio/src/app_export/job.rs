@@ -15,6 +15,8 @@ use super::{gather, players, Failed, Signed, Step};
 pub(crate) struct Job {
     /// The place, as a file's bytes.
     pub(crate) place: Vec<u8>,
+    /// Where the files kept beside it are.
+    pub(crate) beside: PathBuf,
     /// The experience it is linked to, 0 for none.
     pub(crate) universe: u64,
     /// What earlier runs downloaded, so it isn't downloaded again.
@@ -72,10 +74,12 @@ pub(crate) struct Outcome {
 pub(crate) fn run(job: Job, mut said: impl FnMut(Doing)) -> Outcome {
     let Job {
         place,
+        beside,
         universe,
         mut claims,
         app,
     } = job;
+    claims.beside(&beside);
     let found = look(&place, universe, &mut claims, &mut said);
     let (failed, asked) = match found {
         Ok(found) => found,
@@ -128,9 +132,7 @@ fn make(
     said: &mut impl FnMut(Doing),
 ) -> Result<PathBuf, Problem> {
     let icon = match &app.icon {
-        Some(path) => {
-            std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?
-        }
+        Some(path) => std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?,
         None => Vec::new(),
     };
     let key = crate::settings::default_config_dir()

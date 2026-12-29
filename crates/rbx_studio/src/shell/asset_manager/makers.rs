@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::*;
-use rbx_assets::{AssetCache, AssetRef};
+use rbx_assets::{beside, AssetCache, AssetRef};
 use rbx_cloud::{is_roblox, AssetPresence, Client, CloudError, ExportRights, Group, Made, Owner};
 
 use super::facts::{Account, Size};
@@ -49,6 +49,13 @@ enum Answer {
 enum Round {
     Makers(Vec<u64>),
     Presence(Vec<u64>),
+}
+
+impl Asking {
+    /// Whom the experience belongs to, once that is known.
+    pub(super) fn owner(&self) -> Option<Owner> {
+        Some(self.rights.as_ref()?.as_ref()?.owner())
+    }
 }
 
 impl AssetManager {
@@ -272,7 +279,16 @@ impl Shell {
 
     /// Reads the size of every asset that is already on disk.
     pub(super) fn measure_assets(&mut self, cx: &mut Context<Self>) {
-        let manager = &self.asset_manager;
+        let manager = &mut self.asset_manager;
+        let gone: HashSet<AssetRef> = (manager.index.iter())
+            .map(|asset| &asset.key)
+            .filter(|key| beside::name_of(key).is_some() && measure(key).is_none())
+            .cloned()
+            .collect();
+        if manager.facts.local_gone != gone {
+            manager.facts.local_gone = gone;
+            manager.facts.changed();
+        }
         let unmeasured: Vec<AssetRef> = manager
             .index
             .iter()
@@ -312,6 +328,9 @@ impl Shell {
 /// `key`'s file in the asset cache, measured; `None` when it was never
 /// downloaded.
 pub(super) fn measure(key: &AssetRef) -> Option<Size> {
+    if let Some(name) = beside::name_of(key) {
+        return Size::read(&beside::open_folder()?.join(name));
+    }
     let root = rbx_assets::cache_root()?.join("assets");
     let entry = AssetCache::new(Some(root.clone())).ok()?.entry_of(key)?;
     Size::read(&root.join(entry))

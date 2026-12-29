@@ -22,6 +22,7 @@ mod grid;
 mod inventory;
 mod keys;
 mod list;
+mod local;
 mod makers;
 mod menus;
 mod places;
@@ -108,6 +109,7 @@ pub(crate) struct AssetManager {
     /// Where the open context menu was asked for.
     menu_at: Point<Pixels>,
     replace: replace::Replacing,
+    local: local::Local,
 
     /// The linked experience's places; `None` before a fetch or unlinked.
     places: Option<places::Listing>,
@@ -302,14 +304,15 @@ impl Shell {
             if settle {
                 cx.background_executor().timer(SETTLE).await;
             }
-            let Ok(dom) = this.update(cx, |shell, _| {
+            let Ok((dom, folder)) = this.update(cx, |shell, _| {
                 shell.asset_manager.fresh = true;
-                shell.dom.clone()
+                let folder = rbx_assets::beside::folder_of(&shell.path);
+                (shell.dom.clone(), folder)
             }) else {
                 return;
             };
             let assets = cx
-                .background_spawn(async move { collect::collect(&dom) })
+                .background_spawn(async move { local::with_files(collect::collect(&dom), &folder) })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 let manager = &mut shell.asset_manager;

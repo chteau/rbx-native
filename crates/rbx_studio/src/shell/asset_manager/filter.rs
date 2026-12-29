@@ -7,6 +7,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use rbx_assets::beside;
 use rbx_cloud::Owner;
 
 use super::collect::{Asset, Kind};
@@ -20,6 +21,8 @@ pub(super) enum Folder {
     Kind(Kind),
     /// Ids that only scripts write.
     Scripts,
+    /// Files kept beside the place, that Roblox doesn't have.
+    Local,
     NotYours,
     Idle,
     Missing,
@@ -47,6 +50,7 @@ impl Folder {
         match self {
             Folder::Kind(kind) => facts.kind(asset) == kind,
             Folder::Scripts => asset.users.is_empty(),
+            Folder::Local => beside::name_of(&asset.key).is_some(),
             Folder::NotYours => is_not_yours(facts.rights(&asset.key)),
             Folder::Idle => asset.idle,
             Folder::Missing => facts.is_missing(&asset.key) || facts.is_refused(&asset.key),
@@ -65,7 +69,9 @@ pub(super) fn counts(assets: &[Asset], facts: &Facts) -> HashMap<Folder, usize> 
     let mut counts = HashMap::new();
     for asset in assets {
         let kind = Folder::Kind(facts.kind(asset));
-        let smart = Folder::SMART.into_iter().chain([Folder::Scripts]);
+        let smart = Folder::SMART
+            .into_iter()
+            .chain([Folder::Scripts, Folder::Local]);
         for folder in smart.filter(|folder| folder.holds(asset, facts)) {
             *counts.entry(folder).or_default() += 1;
         }
@@ -178,6 +184,7 @@ fn amount(text: &str) -> Option<(Ordering, usize)> {
 
 fn state(text: &str) -> Option<Folder> {
     Some(match text {
+        "local" => Folder::Local,
         "unused" => Folder::Idle,
         "missing" | "failed" => Folder::Missing,
         "large" | "big" => Folder::Large,

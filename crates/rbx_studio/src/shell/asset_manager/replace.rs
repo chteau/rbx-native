@@ -49,7 +49,7 @@ fn count(dom: &WeakDom, from: &AssetRef) -> usize {
 
 /// Puts `to` wherever a property or an attribute is set to `from`; how many
 /// instances that changed.
-fn replace(dom: &mut WeakDom, from: &AssetRef, to: &AssetRef) -> usize {
+pub(super) fn replace(dom: &mut WeakDom, from: &AssetRef, to: &AssetRef) -> usize {
     let mut changed = 0;
     for at in everything(dom) {
         let Some(instance) = dom.get(at) else {

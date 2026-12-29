@@ -154,3 +154,27 @@ fn a_sky_left_out_has_a_stand_in_and_so_has_its_sun() {
         assert_eq!(left_out.replacement, Some(ours.as_str()));
     }
 }
+
+#[test]
+fn a_file_beside_the_place_goes_along_and_a_missing_one_is_told() {
+    let folder = std::env::temp_dir().join(format!("rbx_player_beside_{}", std::process::id()));
+    rbx_assets::beside::add(&folder, "step.ogg", b"OggS").unwrap();
+    let mut claims = Claims::default();
+    claims.beside(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let there = "rbxasset://local/step.ogg";
+    let sorted = sort(&place(there), &claims);
+    assert_eq!(entry(&sorted, there).verdict, Verdict::Yours);
+    let packed: Vec<String> = sorted.packed.iter().map(|(key, _)| key.uri()).collect();
+    assert_eq!(packed, [there]);
+    assert!(may_be_packed(&sorted.packed[0].0));
+
+    let gone = "rbxasset://local/gone.ogg";
+    let sorted = sort(&place(gone), &claims);
+    assert_eq!(entry(&sorted, gone).verdict, Verdict::Blocked(Reason::Gone));
+    assert!(sorted.packed.is_empty());
+
+    let out = AssetRef::parse("rbxasset://local/../sounds/uuhhh.mp3").unwrap();
+    assert!(!may_be_packed(&out));
+}

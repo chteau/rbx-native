@@ -44,11 +44,10 @@ impl Mixer {
     /// At the player's Volume, on their Output Device.
     pub(crate) fn new() -> Mixer {
         let settings = crate::game_settings::get();
-        let mix = Arc::new(Mutex::new(Mix {
-            volume: settings.master_volume,
-            muted: true,
-            ..Default::default()
-        }));
+        let mut mix = Mix::default();
+        mix.volume = settings.master_volume;
+        mix.muted = true;
+        let mix = Arc::new(Mutex::new(mix));
         audio::set_output_device(settings.output_device.clone());
         Mixer {
             _stop: Self::output(&mix),

@@ -94,6 +94,7 @@ pub enum Check {
     // The pre-publish rules; see `prepublish`.
     BrokenAsset,
     AssetsNotChecked,
+    LocalAsset,
     DeprecatedApi,
     UnanchoredParts,
     DataStoreWithoutPcall,
@@ -115,6 +116,7 @@ impl Check {
             Check::InvokeClient => "invoke-client",
             Check::BrokenAsset => "broken-asset",
             Check::AssetsNotChecked => "assets-not-checked",
+            Check::LocalAsset => "local-asset",
             Check::DeprecatedApi => "deprecated-api",
             Check::UnanchoredParts => "unanchored-parts",
             Check::DataStoreWithoutPcall => "datastore-without-pcall",
@@ -135,6 +137,7 @@ impl Check {
             Check::InvokeClient => "Server trusts a client callback",
             Check::BrokenAsset => "Broken asset id",
             Check::AssetsNotChecked => "Asset ids not checked",
+            Check::LocalAsset => "Local only asset",
             Check::DeprecatedApi => "Deprecated API",
             Check::UnanchoredParts => "Parts that fall at start",
             Check::DataStoreWithoutPcall => "DataStore call outside pcall",

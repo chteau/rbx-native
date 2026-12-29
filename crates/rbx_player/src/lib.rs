@@ -20,7 +20,10 @@ pub mod desktop;
 pub mod export;
 pub mod game;
 mod kept;
-#[cfg(all(feature = "desktop", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(
+    feature = "desktop",
+    not(any(target_os = "android", target_os = "ios"))
+))]
 mod pads;
 pub mod policy;
 pub mod report;

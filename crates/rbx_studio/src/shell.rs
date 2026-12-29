@@ -1078,6 +1078,9 @@ impl Shell {
         let ui = ui_editor::UiEditor::new(window, cx);
         let recovery = recovery::Recovery::new(auto_recovery, recovery_minutes, &path);
         let settings_only = launch.settings_only;
+        if !settings_only {
+            rbx_assets::beside::open(Some(&path));
+        }
         let window_activated = cx.observe_window_activation(window, move |shell, window, cx| {
             let active = window.is_window_active();
             shell.discord_window_activation(active, cx);
@@ -2664,6 +2667,7 @@ impl Render for Shell {
             self.playtests_export_dialog(cx),
             self.toolbox_notice_dialog(cx),
             self.replace_asset_dialog(cx),
+            self.upload_local_dialog(cx),
             self.video_upload_dialog(cx),
             self.rig_dialog_overlay(cx),
             self.animation_publish_overlay(cx),

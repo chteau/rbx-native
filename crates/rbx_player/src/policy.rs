@@ -3,7 +3,7 @@
 //! A place names assets by id or by path, and neither says who owns them.
 //! So nothing is packed on the strength of a reference: an asset goes in
 //! only when the person exporting hands over its file and says it is theirs
-//! ([`Claims`]). What Roblox made stays out even then, and everything else
+//! ([`Claims`]), which a file they keep beside their place is. What Roblox made stays out even then, and everything else
 //! is blocked, listed with who uses it, and replaced where the player has
 //! something of its own (see [`rbx_own`]).
 //!
@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rbx_assets::{refs, sniff, AssetRef};
+use rbx_assets::{beside, refs, sniff, AssetRef};
 use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
 use rbx_materials::Set;
 use rbx_reflection::ReflectionDatabase;
@@ -33,6 +33,7 @@ const NOT_LOADED: &[&str] = &["PackageLink"];
 pub struct Claims {
     files: BTreeMap<u64, Vec<u8>>,
     others: BTreeMap<u64, String>,
+    beside: BTreeMap<String, Vec<u8>>,
 }
 
 impl Claims {
@@ -49,6 +50,22 @@ impl Claims {
     pub fn made_by(&mut self, id: u64, maker: &str) {
         if !self.files.contains_key(&id) {
             self.others.insert(id, maker.to_owned());
+        }
+    }
+
+    /// Takes the files kept beside the place, from `folder`: the user put
+    /// them there for their game to carry, and Roblox has no part in them.
+    pub fn beside(&mut self, folder: &std::path::Path) {
+        self.beside = beside::list(folder)
+            .into_iter()
+            .filter_map(|name| Some((name.clone(), std::fs::read(folder.join(name)).ok()?)))
+            .collect();
+    }
+
+    fn file(&self, reference: &AssetRef) -> Option<&Vec<u8>> {
+        match reference {
+            AssetRef::Id(id) => self.files.get(id),
+            _ => self.beside.get(beside::name_of(reference)?),
         }
     }
 
@@ -76,6 +93,8 @@ pub enum Reason {
     Others,
     /// Somebody's upload, and nobody said whose.
     Unconfirmed,
+    /// A file that should be beside the place and isn't.
+    Gone,
 }
 
 impl Reason {
@@ -85,6 +104,7 @@ impl Reason {
             Reason::RobloxWeb => "only Roblox's servers have it",
             Reason::Others => "made by somebody else",
             Reason::Unconfirmed => "not confirmed as yours",
+            Reason::Gone => "its file isn't beside the place",
         }
     }
 }
@@ -92,7 +112,7 @@ impl Reason {
 /// Whether `reference` is known to be Roblox's. `false` proves nothing.
 pub fn is_roblox(reference: &AssetRef) -> bool {
     match reference {
-        AssetRef::Native(path) => !is_own(path),
+        AssetRef::Native(path) => !is_own(path) && beside::name_of(reference).is_none(),
         AssetRef::Id(id) => {
             rbx_materials::is_builtin_map(*id)
                 || rbx_assets::is_roblox_upload(*id)
@@ -107,10 +127,11 @@ fn is_own(path: &str) -> bool {
 }
 
 /// Whether a bundle may hold `reference` at all: a plain asset id that
-/// isn't Roblox's. Asked when a game is written and again when it is
+/// isn't Roblox's, or a file from beside the place. Asked when a game is written and again when it is
 /// opened, since the file may come from anywhere.
 pub fn may_be_packed(reference: &AssetRef) -> bool {
-    matches!(reference, AssetRef::Id(_)) && !is_roblox(reference)
+    let kind = matches!(reference, AssetRef::Id(_)) || beside::name_of(reference).is_some();
+    kind && !is_roblox(reference)
 }
 
 pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
@@ -120,7 +141,8 @@ pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
         }
         AssetRef::Thumb(_) => Verdict::Blocked(Reason::RobloxWeb),
         _ if is_roblox(reference) => Verdict::Blocked(Reason::Roblox),
-        AssetRef::Id(id) if claims.files.contains_key(id) => Verdict::Yours,
+        _ if claims.file(reference).is_some() => Verdict::Yours,
+        AssetRef::Native(_) => Verdict::Blocked(Reason::Gone),
         AssetRef::Id(id) if claims.others.contains_key(id) => Verdict::Blocked(Reason::Others),
         _ => Verdict::Blocked(Reason::Unconfirmed),
     }
@@ -171,8 +193,8 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
     let mut seen: BTreeSet<AssetRef> = waiting.iter().cloned().collect();
     while let Some(reference) = waiting.pop() {
         let verdict = judge(&reference, claims);
-        if let (Verdict::Yours, AssetRef::Id(id)) = (verdict, &reference) {
-            let bytes = &claims.files[id];
+        let file = claims.file(&reference);
+        if let (Verdict::Yours, Some(bytes)) = (verdict, file) {
             // A model or a font family the user made can still lead to
             // assets that aren't theirs.
             for inner in rbx_sim::offline_pack::nested(bytes, &sniff(bytes)) {

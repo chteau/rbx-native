@@ -47,9 +47,8 @@ fn within(folder: &Path, target: Target) -> Option<PathBuf> {
     let name = match target {
         Target::Windows => "rbxplayer.exe",
         Target::Android => {
-            let library = |file: std::fs::DirEntry| {
-                file.path().extension().is_some_and(|end| end == "so")
-            };
+            let library =
+                |file: std::fs::DirEntry| file.path().extension().is_some_and(|end| end == "so");
             let mut files = std::fs::read_dir(folder).ok()?.flatten();
             return files.any(library).then(|| folder.to_owned());
         }

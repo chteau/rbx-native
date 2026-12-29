@@ -175,9 +175,7 @@ impl AppWindow {
         if self.busy() {
             return;
         }
-        let place = self
-            .shell
-            .update(cx, |shell, cx| shell.encode_for_app(cx));
+        let place = self.shell.update(cx, |shell, cx| shell.encode_for_app(cx));
         let place = match place {
             Ok(place) => place,
             Err(why) => {
@@ -186,9 +184,11 @@ impl AppWindow {
                 return;
             }
         };
-        let universe = home::link_of(&self.shell.read(cx).path).map_or(0, |link| link.universe_id);
+        let path = &self.shell.read(cx).path;
+        let universe = home::link_of(path).map_or(0, |link| link.universe_id);
         let job = Job {
             place,
+            beside: rbx_assets::beside::folder_of(path),
             universe,
             claims: self.found.take().map(|f| f.claims).unwrap_or_default(),
             app,

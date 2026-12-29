@@ -15,7 +15,6 @@ use crate::launcher::ui::{self, Weight};
 use crate::settings::AssetBrowser;
 use crate::shell::chrome;
 use crate::shell::menu::{self, MenuId};
-use crate::shell::ribbon::model_tiles::import_items;
 use crate::shell::rows::rail_slider;
 use crate::tokens;
 
@@ -51,7 +50,7 @@ impl Shell {
             self,
             MenuId::AssetImport,
             chrome::icon_trigger("assets-import", IconName::Upload, t!("assetmanager-import")),
-            import_items(),
+            self.asset_import_items(),
             cx,
         );
         let refresh = chrome::icon_button(
@@ -71,7 +70,7 @@ impl Shell {
                     .child(rail_slider(&zoom, cx));
                 this.child(sort).child(zoom)
             })
-            .when(!crate::offline::blocked(), |this| this.child(import))
+            .child(import)
             .child(refresh);
         let row = |first: Option<AnyElement>| {
             h_flex()

@@ -95,30 +95,28 @@ impl System {
 
     fn listen(&mut self) {
         let said = &mut self.said;
-        self.pads.retain(|_, pad| {
-            loop {
-                match pad.device.fetch_events() {
-                    Ok(events) => {
-                        for event in events {
-                            let (first, second) = match event.destructure() {
-                                EventSummary::Key(_, key, value) => {
-                                    (pad.layout.key(key, value != 0), None)
-                                }
-                                EventSummary::AbsoluteAxis(_, axis, value) => {
-                                    let range = pad.ranges.get(&axis).copied();
-                                    pad.layout.axis(axis, value, range.unwrap_or_default())
-                                }
-                                _ => (None, None),
-                            };
-                            said.extend(first.into_iter().chain(second).map(|did| (pad.id, did)));
-                        }
+        self.pads.retain(|_, pad| loop {
+            match pad.device.fetch_events() {
+                Ok(events) => {
+                    for event in events {
+                        let (first, second) = match event.destructure() {
+                            EventSummary::Key(_, key, value) => {
+                                (pad.layout.key(key, value != 0), None)
+                            }
+                            EventSummary::AbsoluteAxis(_, axis, value) => {
+                                let range = pad.ranges.get(&axis).copied();
+                                pad.layout.axis(axis, value, range.unwrap_or_default())
+                            }
+                            _ => (None, None),
+                        };
+                        said.extend(first.into_iter().chain(second).map(|did| (pad.id, did)));
                     }
-                    Err(err) if err.kind() == ErrorKind::WouldBlock => return true,
-                    Err(err) if err.kind() == ErrorKind::Interrupted => {}
-                    Err(_) => {
-                        said.push_back((pad.id, Did::Went));
-                        return false;
-                    }
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => return true,
+                Err(err) if err.kind() == ErrorKind::Interrupted => {}
+                Err(_) => {
+                    said.push_back((pad.id, Did::Went));
+                    return false;
                 }
             }
         });

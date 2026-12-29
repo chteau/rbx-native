@@ -124,6 +124,20 @@ impl Client {
         self.create_asset("Animation", display_name, description, creator, &file)
     }
 
+    /// Uploads `file` as a new asset of `asset_type` (`Audio`, `Decal`,
+    /// `Model`, `Animation`: the ones the usage guide's table lists) owned by
+    /// `creator` and waits for Roblox to process it. Returns its id.
+    pub fn create_file_asset(
+        &self,
+        asset_type: &str,
+        display_name: &str,
+        description: &str,
+        creator: Owner,
+        file: &ModelFile,
+    ) -> Result<u64, CloudError> {
+        self.create_asset(asset_type, display_name, description, creator, file)
+    }
+
     /// Unknown bytes go up as PNG and Roblox's own check names the problem.
     pub(crate) fn image_kind(bytes: &[u8]) -> (&'static str, &'static str) {
         match bytes {

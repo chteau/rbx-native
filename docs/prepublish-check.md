@@ -27,6 +27,7 @@ instance it's about.
 | | An empty `Sound.SoundId`, `Decal.Texture` or `Texture.Texture` (often filled in by a script, so only a note). | info |
 | | A legacy id and its `Content` twin naming different assets (`TextureID` and `TextureContent`), which Studio refuses to open. Shown once with the count; saving and publishing already write the `Content` one to both. | warning |
 | `assets-not-checked` | Asset ids the asset service couldn't be asked about, because you're offline. Shown once with the count; run the check again online. | info |
+| `local-asset` | A file kept beside the place ([local only](asset-manager.md#local-only-or-on-roblox)) that something still uses. Roblox doesn't have it, so it won't load there: upload it from the Asset Manager. | error |
 | `deprecated-api` | `wait`, `spawn`, `delay` (use the `task` library), `Instance.new(class, parent)` (set `Parent` last), `:connect` / `:disconnect`, `game.Workspace` (use `workspace`), and methods the API dump tags `Deprecated`, like `FindPartOnRay` or `SetPrimaryPartCFrame`. | info |
 | `unanchored-parts` | Unanchored parts in the Workspace that aren't welded or constrained to an anchored part and aren't held by a mover, so they fall when the game starts. One finding per top-level model with the count. | warning |
 | `datastore-without-pcall` | DataStore and MemoryStore calls (`GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync`, `RemoveAsync`, `GetSortedAsync`, MemoryStore maps and queues) that aren't inside `pcall`, `xpcall` or a `Promise`. | warning |

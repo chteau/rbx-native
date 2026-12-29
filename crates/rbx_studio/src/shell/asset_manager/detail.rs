@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_assets::AssetRef;
+use rbx_assets::{beside, AssetRef};
 use rbx_dom::Ref;
 
 use super::collect::{id_of, Asset, Kind};
@@ -240,7 +240,31 @@ impl Shell {
             )
             .on_click(cx.listener(move |shell, _, _, cx| shell.open_asset_page(&page, cx)))
         });
-        let save = (self.asset_manager.facts.rights(&key) == Rights::Goes).then(|| {
+        // Beside the place or on Roblox: the button takes it to the other.
+        let goes = self.asset_manager.facts.rights(&key) == Rights::Goes;
+        let free = self.assets_editable() && !self.asset_manager.local.busy;
+        let home = (goes && free).then(|| {
+            let key = key.clone();
+            match beside::name_of(&key).is_some() {
+                true => chrome::icon_button(
+                    "asset-upload",
+                    IconName::CloudUpload,
+                    t!("assetmanager-local-upload"),
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.ask_upload_local(vec![(key.clone(), kind)], cx);
+                })),
+                false => chrome::icon_button(
+                    "asset-keep-local",
+                    IconName::HardDrive,
+                    t!("assetmanager-local-keep"),
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.keep_assets_local(vec![key.clone()], cx);
+                })),
+            }
+        });
+        let save = goes.then(|| {
             chrome::icon_button(
                 "asset-save",
                 IconName::Download,
@@ -257,6 +281,7 @@ impl Shell {
             .children((used || !asset.texts.is_empty()).then(|| self.asset_users_button(cx)))
             .children(replace)
             .children(page)
+            .children(home)
             .children(save)
     }
 
@@ -300,6 +325,7 @@ impl Shell {
         let facts = &self.asset_manager.facts;
         let rights = facts.rights(key);
         let theirs = facts.account == Account::NotTheirs;
+        let local = beside::name_of(key).is_some();
         let (icon, color, verdict) = match rights {
             Rights::Goes => (
                 IconName::CircleCheck,
@@ -323,6 +349,8 @@ impl Shell {
             ),
         };
         let fix = match (rights, &facts.account) {
+            _ if facts.is_missing(key) && local => t!("assetmanager-local-gone"),
+            _ if local => t!("assetmanager-local-fix"),
             _ if facts.is_missing(key) => t!("assetmanager-gone"),
             _ if facts.is_refused(key) => t!("assetmanager-refused"),
             (Rights::Goes, _) => t!("assetmanager-fix-goes"),

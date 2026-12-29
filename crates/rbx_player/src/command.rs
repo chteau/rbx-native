@@ -102,13 +102,14 @@ impl Options {
                 "--report" => options.report = Some(value()?.into()),
                 "--universe" => {
                     let id = value()?;
-                    let id = id.parse().map_err(|_| format!("not an experience id: {id}"))?;
+                    let id = id
+                        .parse()
+                        .map_err(|_| format!("not an experience id: {id}"))?;
                     options.universe = Some(id);
                 }
                 "--style" => {
                     let name = value()?;
-                    options.style =
-                        Style::parse(&name).ok_or(format!("no such style: {name}"))?;
+                    options.style = Style::parse(&name).ok_or(format!("no such style: {name}"))?;
                 }
                 "--replace" => options.replace = true,
                 "--offline" => options.offline = true,
@@ -147,6 +148,7 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
     let options = Options::parse(args)?;
     let place = read(&options.place)?;
     let mut claims = Claims::default();
+    claims.beside(&rbx_assets::beside::folder_of(&options.place));
     for (id, file) in &options.mine {
         claims.confirm(*id, read(file)?);
     }

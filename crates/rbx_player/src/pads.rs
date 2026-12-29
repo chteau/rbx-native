@@ -233,15 +233,24 @@ mod tests {
         let mut hands = Hands::default();
         heard(&mut hands, 0, Did::Came);
         assert!(heard(&mut hands, 0, Did::Stick(0, 0, 0.03)).is_empty());
-        assert_eq!(heard(&mut hands, 0, Did::Stick(0, 1, 1.)), [stick(0.03, 1.)]);
-        assert_eq!(heard(&mut hands, 0, Did::Stick(0, 1, 0.01)), [stick(0., 0.)]);
+        assert_eq!(
+            heard(&mut hands, 0, Did::Stick(0, 1, 1.)),
+            [stick(0.03, 1.)]
+        );
+        assert_eq!(
+            heard(&mut hands, 0, Did::Stick(0, 1, 0.01)),
+            [stick(0., 0.)]
+        );
     }
 
     #[test]
     fn a_window_left_behind_lets_go_of_the_pad() {
         let mut hands = Hands::default();
         heard(&mut hands, 0, Did::Came);
-        assert_eq!(heard(&mut hands, 0, Did::Button("ButtonA", true)), [button(true)]);
+        assert_eq!(
+            heard(&mut hands, 0, Did::Button("ButtonA", true)),
+            [button(true)]
+        );
         // Said twice, it is still one press.
         assert!(heard(&mut hands, 0, Did::Button("ButtonA", true)).is_empty());
         heard(&mut hands, 0, Did::Stick(0, 0, -1.));

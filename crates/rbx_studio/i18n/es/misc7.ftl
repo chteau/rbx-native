@@ -11,6 +11,7 @@ misc7-sandbox-not-private = La experiencia de pruebas { $id } no es privada. Pon
 # Panel previo a la publicación
 misc7-prepublish-rule-broken-asset = Ids de contenido que no son referencias `rbxassetid://`, que Roblox dice que no existen o rechaza, e ids vacíos que un MeshPart, FileMesh, Animation, Sound o Decal necesita.
 misc7-prepublish-rule-not-checked = Ids que no se pudieron consultar al servicio de activos (sin conexión). Solicitudes de solo lectura, una por id en cada sesión.
+misc7-prepublish-rule-local = Archivos guardados junto al lugar, de la carpeta Solo en local del Administrador de activos. Roblox no los tiene, así que no se cargarán allí hasta que los subas.
 misc7-prepublish-rule-deprecated = `wait`, `spawn`, `delay`, `Instance.new(class, parent)`, `:connect`, `game.Workspace` y los métodos que el volcado de la API etiqueta como Deprecated.
 misc7-prepublish-rule-unanchored = Piezas sin anclar en el Workspace sin soldadura ni restricción hacia una pieza anclada, fuera de personajes y herramientas, contadas por modelo.
 misc7-prepublish-rule-pcall = Llamadas a DataStore y MemoryStore que no están dentro de `pcall`, `xpcall` o una Promise.

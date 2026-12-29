@@ -76,4 +76,3 @@ fn carried(program: &Path) -> Option<PathBuf> {
     .into_iter()
     .find(|file| file.is_file())
 }
-

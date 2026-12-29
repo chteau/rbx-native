@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rbx_assets::AssetRef;
+use rbx_assets::{beside, AssetRef};
 
 use super::collect::{Asset, Kind};
 use super::drag::DraggedAssets;
@@ -26,8 +26,15 @@ fn mark(shell: &Shell, key: &AssetRef) -> Option<(IconName, Rgba, &'static str)>
         return Some((
             IconName::TriangleAlert,
             tokens::text_error(),
-            t!("assetmanager-gone"),
+            match beside::name_of(key) {
+                Some(_) => t!("assetmanager-local-gone"),
+                None => t!("assetmanager-gone"),
+            },
         ));
+    }
+    if beside::name_of(key).is_some() {
+        let only = t!("assetmanager-local-maker");
+        return Some((IconName::HardDrive, tokens::text2(), only));
     }
     if facts.is_refused(key) {
         return Some((

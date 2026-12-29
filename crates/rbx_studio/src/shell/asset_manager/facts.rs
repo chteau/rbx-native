@@ -3,10 +3,10 @@
 //! how big its file is. Kept for the session, by id, and filled in from
 //! background threads (see `makers`), so anything here can be missing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use rbx_assets::AssetRef;
+use rbx_assets::{beside, AssetRef};
 use rbx_cloud::{is_roblox, AssetPresence, Made, Owner};
 
 use super::collect::{Asset, Kind};
@@ -81,6 +81,8 @@ pub(super) struct Facts {
     /// Whether Roblox still has it. Only what was asked is here.
     pub(super) presence: HashMap<u64, AssetPresence>,
     pub(super) sizes: HashMap<AssetRef, Size>,
+    /// Files the place names that aren't beside it.
+    pub(super) local_gone: HashSet<AssetRef>,
     /// Counts changes, for whatever is worked out from these.
     pub(super) stamp: u64,
 }
@@ -98,6 +100,9 @@ impl Facts {
     }
 
     pub(super) fn rights(&self, key: &AssetRef) -> Rights {
+        if beside::name_of(key).is_some() {
+            return Rights::Goes;
+        }
         let AssetRef::Id(id) = key else {
             // `rbxasset://` is Roblox's own folder.
             return Rights::Roblox;
@@ -145,6 +150,9 @@ impl Facts {
 
     /// Its maker's name, `None` while it isn't known.
     pub(super) fn maker(&self, key: &AssetRef) -> Option<&str> {
+        if beside::name_of(key).is_some() {
+            return Some(t!("assetmanager-local-maker"));
+        }
         if self.rights(key) == Rights::Roblox {
             return Some("Roblox");
         }
@@ -155,7 +163,9 @@ impl Facts {
     }
 
     pub(super) fn is_missing(&self, key: &AssetRef) -> bool {
-        self.presence_of(key) == Some(AssetPresence::Missing)
+        // A file beside the place is measured from the disk, every time.
+        let gone = beside::name_of(key).is_some() && self.local_gone.contains(key);
+        gone || self.presence_of(key) == Some(AssetPresence::Missing)
     }
 
     /// Whether Roblox refuses to hand it out: private to somebody else, or

@@ -263,11 +263,7 @@ impl AppWindow {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(style.name()),
                         )
-                        .child(
-                            ui::text(11.5, 16.)
-                                .text_color(tokens::text2())
-                                .child(about),
-                        ),
+                        .child(ui::text(11.5, 16.).text_color(tokens::text2()).child(about)),
                 )
                 .when(!busy, |el| {
                     el.on_click(cx.listener(move |this, _, _, cx| {
@@ -285,16 +281,8 @@ impl AppWindow {
 
     fn assets_card(&self, cx: &mut Context<Self>) -> Div {
         let body = match &self.found {
-            None if self.busy() => note(
-                "search",
-                tokens::text3(),
-                t!("appexport-assets-looking"),
-            ),
-            None => note(
-                "circle-alert",
-                ui::red(),
-                t!("appexport-assets-failed"),
-            ),
+            None if self.busy() => note("search", tokens::text3(), t!("appexport-assets-looking")),
+            None => note("circle-alert", ui::red(), t!("appexport-assets-failed")),
             Some(found) => {
                 let report = &found.report;
                 let packed = (report.entries.iter())
@@ -411,11 +399,7 @@ impl AppWindow {
                 t!("appexport-done", path = path.display()),
             ),
             Phase::Idle => match &self.out {
-                Some(out) => line(
-                    Some("folder"),
-                    tokens::text2(),
-                    out.display().to_string(),
-                ),
+                Some(out) => line(Some("folder"), tokens::text2(), out.display().to_string()),
                 None => line(
                     Some("folder"),
                     tokens::text3(),
