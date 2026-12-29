@@ -16,6 +16,7 @@ use super::{
 };
 use super::{Border, Fill, SizeAxes};
 use crate::fonts::Face;
+use crate::hash::{FastMap, FastSet};
 
 /// One `UDim2`: a fraction of the parent box plus a pixel offset, per axis.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -239,14 +240,33 @@ impl Screen {
         )
     }
 
+    /// What the `ViewportFrame`s on this screen show, taken out of it for the
+    /// plan that replaces it: a change to anything else on the screen, a timer
+    /// say, is no reason to read every model on it again. `stale` are the ones
+    /// something did change in.
+    pub(crate) fn take_viewports(&mut self, stale: &FastSet<Ref>) -> FastMap<Ref, Viewport> {
+        let mut taken = FastMap::default();
+        self.slots(&mut |referent, slot| {
+            if !stale.contains(&referent) {
+                taken.extend(slot.take().map(|kept| (referent, kept)));
+            }
+        });
+        taken
+    }
+
     /// Every `ViewportFrame` on the screen, see `viewport::each_viewport`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut Viewport)) {
+        self.slots(&mut |_, slot| slot.iter_mut().for_each(&mut *apply));
+    }
+
+    fn slots(&mut self, apply: &mut impl FnMut(Ref, &mut Option<Viewport>)) {
         // Looked for first: a tree with none is left shared.
-        if !self.roots.iter().any(viewport::holds_viewport) {
-            return;
-        }
-        for root in Arc::make_mut(&mut self.roots) {
-            viewport::each_viewport(root, apply);
+        if viewport::holds_viewport(&self.roots, &self.groups) {
+            viewport::each_viewport(
+                Arc::make_mut(&mut self.roots).as_mut_slice(),
+                Arc::make_mut(&mut self.groups).as_mut_slice(),
+                apply,
+            );
         }
     }
 }

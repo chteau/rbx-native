@@ -678,20 +678,22 @@ impl Scene {
         viewports_of(&mut self.gui, &mut self.gui_spaces, apply);
     }
 
-    /// `referent`, which a game only moved inside the `ViewportFrame`
-    /// `frame`, drawn where it is now, see `Viewport::repose`.
+    /// `moved`, which a game only moved inside the `ViewportFrame` `frame`,
+    /// drawn where they are now, see `Viewport::repose`. All of a frame's at
+    /// once: finding the frame is a walk of every interface, and a loading
+    /// screen turning a model of hundreds of parts walked it for each.
     pub(crate) fn repose_viewport(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         frame: Ref,
-        referent: Ref,
+        moved: &[(Ref, Ref)],
     ) -> Option<bool> {
         let materials = &mut self.materials;
         let viewport = (self.gui.iter_mut())
             .find_map(|screen| screen.viewport_mut(frame))
             .or_else(|| (self.gui_spaces.iter_mut()).find_map(|gui| gui.viewport_mut(frame)))?;
-        viewport.repose(dom, database, materials, frame, referent)
+        viewport.repose(dom, database, materials, moved)
     }
 
     /// The mesh and texture assets the `ViewportFrame`s want, see

@@ -456,6 +456,7 @@ fn one_tree_planned_alone_matches_the_whole_places_plan() {
         &mut Catalog::new(&dom, &database),
         target,
         true,
+        Default::default(),
     )
     .expect("a ScreenGui is a tree");
     let whole = screens(&dom);
@@ -476,7 +477,8 @@ fn one_tree_planned_alone_matches_the_whole_places_plan() {
         &database,
         &mut Catalog::new(&dom, &database),
         target,
-        true
+        true,
+        Default::default()
     )
     .is_none());
 }
@@ -491,7 +493,14 @@ fn an_element_that_changed_is_not_read_from_before() {
     let database = ReflectionDatabase::embedded();
     let background = |dom: &WeakDom| {
         let mut materials = Catalog::new(dom, &database);
-        let screen = crate::scene::gui::plan_root(dom, &database, &mut materials, gui, false);
+        let screen = crate::scene::gui::plan_root(
+            dom,
+            &database,
+            &mut materials,
+            gui,
+            false,
+            Default::default(),
+        );
         resolve(&[screen.unwrap()], VIEWPORT)[0].background
     };
     assert_eq!(background(&dom), unstyled());

@@ -471,6 +471,31 @@ fn a_part_moved_in_a_viewport_frame_plans_no_frame_again() {
         placed(&mut headless),
         placed(&mut self::headless(&place.dom))
     );
+
+    // Something beside the frames changed: their tree is planned again, what
+    // they show is not.
+    frame(&mut place.dom, screen);
+    place
+        .dom
+        .set_property(frames[1].0, "BackgroundTransparency", Variant::Float32(0.5))
+        .unwrap();
+    assert_eq!(place.patch(&mut headless), 0);
+    assert_eq!(marks(&mut headless, false), [99, 99]);
+
+    // Something in one of them did: that one is read anew.
+    place
+        .dom
+        .set_property(frames[1].1, "Transparency", Variant::Float32(0.5))
+        .unwrap();
+    part(&mut place.dom, frames[1].0, 9.0);
+    assert_eq!(place.patch(&mut headless), 0);
+    let after = marks(&mut headless, false);
+    assert_eq!(after[0], 99);
+    assert_ne!(after[1], 99);
+    assert_eq!(
+        placed(&mut headless),
+        placed(&mut self::headless(&place.dom))
+    );
 }
 
 #[test]

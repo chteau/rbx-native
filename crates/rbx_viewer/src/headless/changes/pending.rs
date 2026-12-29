@@ -62,6 +62,9 @@ pub(super) struct Pending {
     /// where it stands now without planning the tree again, see
     /// `Scene::repose_viewport`.
     pub(super) reposed: Vec<(Ref, Ref)>,
+    /// The `ViewportFrame`s with something else changed in them, which are
+    /// read anew when their tree is planned again.
+    pub(super) frames: FastSet<Ref>,
 }
 
 /// Which GUI trees a batch re-plans.
@@ -332,12 +335,17 @@ impl Patcher<'_> {
             });
             self.request_effect_textures(kind);
         }
-        let reposed = std::mem::take(&mut self.pending.reposed);
+        let mut reposed = std::mem::take(&mut self.pending.reposed);
+        reposed.sort_by_key(|&(frame, _)| frame);
         let mut rejoin = false;
-        for &(frame, referent) in &reposed {
-            match (self.loaded.scene_mut()).repose_viewport(dom, database, frame, referent) {
+        for moved in reposed.chunk_by(|a, b| a.0 == b.0) {
+            let frame = moved[0].0;
+            match (self.loaded.scene_mut()).repose_viewport(dom, database, frame, moved) {
                 Some(again) => rejoin |= again,
-                None => self.gui_changed(Some(frame), true),
+                None => {
+                    self.pending.frames.insert(frame);
+                    self.gui_changed(Some(frame), true);
+                }
             }
         }
         if rejoin {
@@ -359,6 +367,7 @@ impl Patcher<'_> {
                     roots,
                     &self.pending.placed,
                     self.roles.any_styling(),
+                    &self.pending.frames,
                 ) {
                     self.loaded.scene_mut().replan_gui_screens(dom, database);
                 }

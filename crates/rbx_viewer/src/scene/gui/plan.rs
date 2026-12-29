@@ -9,6 +9,7 @@ use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 use super::style::Styled;
+use crate::hash::FastMap;
 
 mod blur;
 mod constraints;
@@ -104,9 +105,10 @@ pub(crate) fn plan(
     #[cfg(test)]
     WHOLE_PLANS.set(WHOLE_PLANS.get() + 1);
     let styles = Styled::new(dom, database);
+    let mut making = Making::new(materials);
     let mut screens = Vec::new();
     for &root in dom.root_refs() {
-        gather(dom, database, &styles, materials, root, &mut screens);
+        gather(dom, database, &styles, &mut making, root, &mut screens);
     }
     screens
 }
@@ -123,13 +125,16 @@ thread_local! {
 /// planned exactly as [`plan`] plans it, without walking the rest of the
 /// DOM: `None` once it is not a tree [`plan`] would list at all (gone, no
 /// such root, or under a `StarterGui` hiding its contents). `links` is
-/// whether the place holds any styling at all (see `Styled::for_tree`).
+/// whether the place holds any styling at all (see `Styled::for_tree`), and
+/// `kept` the `ViewportFrame`s it had before in which nothing changed since
+/// (see `Screen::take_viewports`).
 pub(crate) fn plan_root(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     materials: &mut Catalog,
     root: Ref,
     links: bool,
+    kept: FastMap<Ref, Viewport>,
 ) -> Option<Screen> {
     let mut up = dom.parent(root);
     while let Some(ancestor) = up {
@@ -139,16 +144,33 @@ pub(crate) fn plan_root(
         up = dom.parent(ancestor);
     }
     let styles = Styled::for_tree(dom, database, root, links);
+    let mut making = Making { materials, kept };
     let mut found = Vec::new();
-    gather(dom, database, &styles, materials, root, &mut found);
+    gather(dom, database, &styles, &mut making, root, &mut found);
     found.into_iter().find(|screen| screen.referent == root)
+}
+
+/// What a plan's elements are made with.
+pub(super) struct Making<'a> {
+    materials: &'a mut Catalog,
+    kept: FastMap<Ref, Viewport>,
+}
+
+impl<'a> Making<'a> {
+    /// With nothing to take over from an earlier plan.
+    pub(super) fn new(materials: &'a mut Catalog) -> Self {
+        Making {
+            materials,
+            kept: FastMap::default(),
+        }
+    }
 }
 
 fn gather(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     styles: &Styled,
-    materials: &mut Catalog,
+    making: &mut Making,
     referent: Ref,
     into: &mut Vec<Screen>,
 ) {
@@ -167,7 +189,7 @@ fn gather(
             return;
         }
         let properties = &styles.properties_of(instance);
-        let (roots, groups) = elements(dom, database, styles, materials, instance.children());
+        let (roots, groups) = elements(dom, database, styles, making, instance.children());
         into.push(Screen {
             referent,
             enabled: flag(properties, "Enabled", true),
@@ -192,7 +214,7 @@ fn gather(
     let billboard = database.is_subclass_of(instance.class(), BILLBOARD_CLASS);
     if billboard || database.is_subclass_of(instance.class(), SURFACE_CLASS) {
         let properties = &styles.properties_of(instance);
-        let (roots, groups) = elements(dom, database, styles, materials, instance.children());
+        let (roots, groups) = elements(dom, database, styles, making, instance.children());
         // Without a part to measure, a `SurfaceGui` in its default
         // `PixelsPerStud` mode has no face to count pixels over, and falls
         // back to the default canvas; the scene's own canvas wins wherever
@@ -221,7 +243,7 @@ fn gather(
         return;
     }
     for &child in instance.children() {
-        gather(dom, database, styles, materials, child, into);
+        gather(dom, database, styles, making, child, into);
     }
 }
 
@@ -231,7 +253,7 @@ pub(super) fn elements(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     styles: &Styled,
-    materials: &mut Catalog,
+    making: &mut Making,
     children: &[Ref],
 ) -> (Vec<Node>, Vec<Group>) {
     let mut nodes = Vec::new();
@@ -244,7 +266,7 @@ pub(super) fn elements(
         // answers `None` for a `Visible = false` element, a subtree Roblox
         // hides whole, and that must not be walked around.
         if database.is_subclass_of(instance.class(), ELEMENT_CLASS) {
-            if let Some(node) = element(dom, database, styles, materials, child) {
+            if let Some(node) = element(dom, database, styles, making, child) {
                 nodes.push(node);
             }
             continue;
@@ -254,7 +276,7 @@ pub(super) fn elements(
         if !database.is_subclass_of(instance.class(), FOLDER_CLASS) {
             continue;
         }
-        let (children, groups_of) = elements(dom, database, styles, materials, instance.children());
+        let (children, groups_of) = elements(dom, database, styles, making, instance.children());
         let group = Group {
             at: nodes.len(),
             layout: layout_of(dom, database, styles, instance.children()),
@@ -277,7 +299,7 @@ fn element(
     dom: &WeakDom,
     database: &ReflectionDatabase,
     styles: &Styled,
-    materials: &mut Catalog,
+    making: &mut Making,
     referent: Ref,
 ) -> Option<Node> {
     let instance = dom.get(referent)?;
@@ -294,7 +316,7 @@ fn element(
     }
 
     let constraints = constraints(dom, database, styles, instance.children());
-    let (children, groups) = elements(dom, database, styles, materials, instance.children());
+    let (children, groups) = elements(dom, database, styles, making, instance.children());
     let group = database
         .is_subclass_of(class, GROUP_CLASS)
         .then(|| group::group(properties));
@@ -342,7 +364,7 @@ fn element(
         particles: modifiers(dom, database, instance.children(), flat::CLASS)
             .map(|emitter| flat::read(&styles.properties_of(emitter), emitter.referent()))
             .collect(),
-        viewport: viewport::read(dom, database, instance, properties, materials),
+        viewport: viewport::read(dom, database, instance, properties, making),
         scrolling: database
             .is_subclass_of(class, SCROLLING_CLASS)
             .then(|| scrolling::scrolling(properties)),

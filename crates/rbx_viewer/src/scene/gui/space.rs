@@ -15,6 +15,7 @@ use rbx_assets::AssetRef;
 use rbx_dom::{Instance, Ref, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
+use super::plan::Making;
 use super::plan::{
     collect_assets_of, collect_fonts_of, elements, flag, float, global_z_index, hides_contents,
     layout_of, Group, Layout, Node,
@@ -155,9 +156,9 @@ impl SpaceGui {
 
     /// Every `ViewportFrame` on the canvas, see `Screen::viewports`.
     pub(crate) fn viewports(&mut self, apply: &mut impl FnMut(&mut super::Viewport)) {
-        for root in &mut self.roots {
-            super::plan::each_viewport(root, apply);
-        }
+        super::plan::each_viewport(&mut self.roots, &mut self.groups, &mut |_, slot| {
+            slot.iter_mut().for_each(&mut *apply);
+        });
     }
 }
 
@@ -309,7 +310,7 @@ fn read(
         context.dom,
         context.database,
         context.styles,
-        materials,
+        &mut Making::new(materials),
         instance.children(),
     );
     // A tree that paints nothing is every `SurfaceGui` holding only

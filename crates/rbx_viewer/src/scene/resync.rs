@@ -683,7 +683,8 @@ impl Scene {
     /// `false`, leaving the list to be re-planned whole, when a place
     /// cannot be read, or when more trees need one than the whole walk is
     /// worth saving. `links` is whether the place holds anything of the
-    /// styling family, which a tree is then planned through.
+    /// styling family, which a tree is then planned through, and `stale` the
+    /// `ViewportFrame`s something changed in.
     pub(crate) fn replan_gui_roots(
         &mut self,
         dom: &WeakDom,
@@ -691,11 +692,15 @@ impl Scene {
         roots: &[Ref],
         placed: &FastSet<Ref>,
         links: bool,
+        stale: &FastSet<Ref>,
     ) -> bool {
         let mut budget = MOST_PLACED;
         for &root in roots {
-            let planned = super::gui::plan_root(dom, database, &mut self.materials, root, links);
             let at = self.gui.iter().position(|screen| screen.referent == root);
+            let kept = at.map(|index| self.gui[index].take_viewports(stale));
+            let kept = kept.unwrap_or_default();
+            let materials = &mut self.materials;
+            let planned = super::gui::plan_root(dom, database, materials, root, links, kept);
             match (at, planned) {
                 (Some(index), Some(screen)) if !placed.contains(&root) => self.gui[index] = screen,
                 (at, planned) => {

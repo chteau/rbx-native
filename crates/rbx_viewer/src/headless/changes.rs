@@ -193,9 +193,15 @@ impl Patcher<'_> {
                         return Ok(());
                     }
                     Role::Inert if instance.class() != "FaceControls" => return Ok(()),
-                    _ => self.gui_changed(Some(frame), true),
+                    _ => {
+                        self.pending.frames.insert(frame);
+                        self.gui_changed(Some(frame), true);
+                    }
                 },
-                None => self.gui_changed(Some(frame), !touched.structural),
+                None => {
+                    self.pending.frames.insert(frame);
+                    self.gui_changed(Some(frame), !touched.structural);
+                }
             }
         }
         if dom.get(referent).is_none() {
