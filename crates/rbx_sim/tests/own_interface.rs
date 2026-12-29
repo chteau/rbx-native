@@ -278,6 +278,39 @@ fn the_page_to_play_together_shows_what_there_is_and_asks_the_host() {
     }
 }
 
+/// Return ends the typing. It once also pressed "Resume", which had the
+/// focus since the menu opened.
+#[test]
+fn a_key_that_ends_typing_presses_nothing() {
+    let mut session = friends(
+        Style::RbxNative,
+        "",
+        "local input = game:GetService('UserInputService')
+        input.TextBoxFocused:Connect(function() print('typing') end)
+        input.TextBoxFocusReleased:Connect(function() print('typed') end)
+        task.wait(0.5) rbxnative.CoreGui:OpenMenu('Play together')",
+        &[],
+    );
+    let alone = serde_json::json!({
+        "state": "Alone", "seats": 4, "name": "Ana", "userId": -1,
+        "servers": [], "blocked": [], "nearby": [],
+    });
+    tell(&mut session, alone);
+    run(&mut session, 90);
+    let mut lines = Vec::new();
+    // Into the page, down to the address, into its text and out again.
+    for code in ["Right", "Down", "Down", "Return", "Return"] {
+        key(&mut session, code);
+        lines.extend(run(&mut session, 5));
+    }
+    clean(&lines);
+    let typed = |l: &&String| l.starts_with("typ");
+    let typed: Vec<&String> = lines.iter().filter(typed).collect();
+    assert_eq!(typed, ["typing", "typed"], "{lines:?}");
+    run(&mut session, 40);
+    assert!(there(&mut session, "Menu"));
+}
+
 /// Text goes nowhere until something looks at it, phrases always do.
 #[test]
 fn others_read_text_only_through_a_filter() {

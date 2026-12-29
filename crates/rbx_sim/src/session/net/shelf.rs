@@ -9,8 +9,16 @@ use std::sync::Arc;
 use rbx_dom::{Ref, Variant, WeakDom};
 use rustc_hash::FxHashMap;
 
+use crate::character;
 use crate::session::view::servers_own;
 use crate::session::SERVER_ONLY;
+
+/// What the engine itself gives a player to run, whatever the place.
+const ENGINES: [&str; 3] = [
+    character::animate::SOURCE,
+    character::CHARACTER_SOUNDS_SOURCE,
+    character::PLAYER_MODULE_SOURCE,
+];
 
 /// Shorter strings cost about what a number does.
 const LONG: usize = 96;
@@ -61,7 +69,7 @@ impl Shelf {
     /// the server has, no source of a script only it runs. So a client's
     /// copy of the place, which lacks those, gives the same shelf.
     pub fn of(place: &WeakDom) -> Shelf {
-        let mut found: BTreeSet<&str> = BTreeSet::new();
+        let mut found: BTreeSet<&str> = ENGINES.into();
         let mut stack: Vec<_> = place.root_refs().to_vec();
         while let Some(r) = stack.pop() {
             let Some(instance) = place.get(r) else {

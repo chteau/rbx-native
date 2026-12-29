@@ -61,6 +61,9 @@ return function(frame)
 			item.look()
 		end
 		function item.activate()
+			if focus.list[focus.at] ~= item then
+				setFocus(entries, at)
+			end
 			show(at)
 		end
 		function item.adjust(by)

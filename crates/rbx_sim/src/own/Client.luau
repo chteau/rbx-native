@@ -25,7 +25,7 @@ Talk.start(function()
 	Talk.update(Api.state)
 end)
 
--- Escape lets go of a text box before it opens anything.
+-- The key that lets go of a text box, Escape or Return, does nothing else.
 local letGo = false
 UserInputService.TextBoxFocusReleased:Connect(function()
 	letGo = true
@@ -46,7 +46,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			Menu.escape()
 		end
 	elseif Menu.open then
-		if UserInputService:GetFocusedTextBox() == nil then
+		if not letGo and UserInputService:GetFocusedTextBox() == nil then
 			Menu.key(name)
 		end
 	elseif not processed and Talk.key(name) then

@@ -352,3 +352,27 @@ fn what_the_server_changes_follows_to_a_copy_without_its_scripts() {
     };
     assert_eq!((at.position.x, at.position.z), (3.0, 5.0));
 }
+
+/// A guest walks and idles like anybody: the engine's own scripts are its to
+/// run, though no place has them.
+#[test]
+fn a_guests_character_has_the_engines_scripts_to_run() {
+    let mut room = Room::new("", "", 0);
+    room.join("Ana", 101);
+    room.run(120);
+    let dom = room.guests[0].1.sim().dom();
+    let workspace = service(&dom, "Workspace");
+    let named = |parent: Ref, name: &str| {
+        let mut children = dom.get(parent).unwrap().children().iter().copied();
+        children.find(|r| dom.get(*r).is_some_and(|i| i.name() == name))
+    };
+    let ana = named(workspace, "Ana").expect("in the world");
+    let animate = named(ana, "Animate").expect("Animate");
+    let source = dom
+        .get(animate)
+        .unwrap()
+        .properties()
+        .get("Source")
+        .cloned();
+    assert!(matches!(source, Some(Variant::String(text)) if !text.is_empty()));
+}

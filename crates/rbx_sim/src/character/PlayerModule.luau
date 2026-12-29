@@ -364,10 +364,13 @@ local function lookOf()
 end
 
 -- How far the camera can sit from `focus` along `back` before a wall: our
--- popper, a ray from the focus past the character and anything nearly
--- invisible.
+-- popper, a ray from the focus past anything nearly invisible and every
+-- player's character: somebody walking behind you isn't a wall.
 local function clearance(focus, back, distance, character)
 	local ignore = { character }
+	for _, other in Players:GetPlayers() do
+		table.insert(ignore, other.Character)
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	for _ = 1, 8 do

@@ -225,6 +225,10 @@ return function(frame)
 			end
 		end
 		function item.activate()
+			-- Pressed with the pointer: the keys go on from here.
+			if menu.open and focus.list[focus.at] ~= item then
+				setFocus(entries, table.find(entries, item))
+			end
 			act(item)
 		end
 		Make.states(button, function(state)
@@ -273,6 +277,7 @@ return function(frame)
 	setFocus(entries, 1)
 	settle(0.42)
 	if wanted then
+		setFocus(entries, table.find(entries, wanted[2]))
 		show(wanted[1], wanted[2])
 	end
 	menu.goBack = function()
