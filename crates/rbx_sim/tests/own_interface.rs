@@ -514,3 +514,86 @@ fn without_a_server_there_are_no_logins_and_no_ai() {
     );
     assert!(lines.iter().any(|l| l == "fails true"), "{lines:?}");
 }
+
+/// What the names over heads say, with how much of its bar is full.
+fn names(session: &mut Session) -> Vec<(String, Option<f32>)> {
+    let sim = session.sim_mut(Peer::Client(0)).unwrap();
+    let dom = sim.dom();
+    let core = dom.get(service(&dom, "CoreGui")).unwrap();
+    let named = |of: &[Ref], class: &str| -> Vec<Ref> {
+        let all = of.iter().copied();
+        all.filter(|r| dom.get(*r).is_some_and(|i| i.class() == class))
+            .collect()
+    };
+    let screens = named(core.children(), "ScreenGui");
+    let Some(screen) = screens
+        .into_iter()
+        .find(|r| dom.get(*r).unwrap().name() == "Names")
+    else {
+        return Vec::new();
+    };
+    let labels = named(dom.get(screen).unwrap().children(), "BillboardGui");
+    let read = |label: Ref| {
+        let parts = dom.get(label).unwrap().children().to_vec();
+        let text = named(&parts, "TextLabel")[0];
+        let text = match dom.get(text).unwrap().properties().get("Text") {
+            Some(Variant::String(text)) => text.clone(),
+            _ => String::new(),
+        };
+        let bar = dom.get(named(&parts, "Frame")[0]).unwrap();
+        let hidden = matches!(bar.properties().get("Visible"), Some(Variant::Bool(false)));
+        let fill = dom.get(named(bar.children(), "Frame")[0]).unwrap();
+        let full = match fill.properties().get("Size") {
+            Some(Variant::UDim2(size)) => size.x.scale,
+            other => panic!("{other:?}"),
+        };
+        (text, (!hidden).then_some(full))
+    };
+    labels.into_iter().map(read).collect()
+}
+
+/// A guard ahead of the player, whom `rbxnative` shows as the Humanoid says.
+#[test]
+fn a_name_stands_over_anybody_with_a_humanoid() {
+    let guard = "
+        local player = game:GetService('Players').LocalPlayer
+        local root = (player.Character or player.CharacterAdded:Wait()):WaitForChild('HumanoidRootPart')
+        local guard = Instance.new('Model')
+        guard.Name = 'Guard'
+        local head = Instance.new('Part')
+        head.Name, head.Anchored, head.Size = 'Head', true, Vector3.one
+        head.Position = root.Position + Vector3.new(0, 3, -10)
+        head.Parent = guard
+        local humanoid = Instance.new('Humanoid')
+        humanoid.Parent = guard
+        guard.Parent = workspace
+        task.wait(1)
+        humanoid.DisplayName = 'Bob'
+        humanoid.Health = 25
+        task.wait(1)
+        humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None";
+    let mut session = play(own(Style::RbxNative), guard);
+    let mut until = |wanted: &[(String, Option<f32>)]| {
+        let mut seen = Vec::new();
+        for _ in 0..60 {
+            clean(&run(&mut session, 5));
+            seen = names(&mut session);
+            if seen == wanted {
+                return;
+            }
+        }
+        panic!("{seen:?} instead of {wanted:?}");
+    };
+    until(&[("Guard".to_owned(), None)]);
+    until(&[("Bob".to_owned(), Some(0.25))]);
+    until(&[]);
+
+    // The editor's own window draws them there.
+    let editor = Own {
+        exported: false,
+        ..own(Style::RbxNative)
+    };
+    let mut session = play(editor, guard);
+    clean(&run(&mut session, 100));
+    assert!(names(&mut session).is_empty());
+}

@@ -27,6 +27,7 @@ use crate::scripts;
 use crate::snap;
 
 mod authority;
+mod names;
 mod selling;
 
 /// Which side of the game a simulation plays.
@@ -767,7 +768,11 @@ impl Simulation {
     pub(crate) fn start_own(&mut self, own: &crate::own::Own) {
         let client = self.role == Role::Client;
         if client {
-            self.own = Some(Default::default());
+            self.own = Some(crate::own::Running {
+                // The editor draws them itself.
+                names: own.exported,
+                ..Default::default()
+            });
         }
         let entry = if client { "Client" } else { "Server" };
         let changes = self.vm.start_own(crate::own::SOURCES, entry, &own.setup());
@@ -853,6 +858,9 @@ impl Simulation {
             state["notices"] = notices.into();
             let changes = self.vm.core_state(&state);
             self.apply(changes);
+        }
+        if own.names {
+            self.tell_names(&mut own);
         }
         self.own = Some(own);
     }
@@ -953,40 +961,9 @@ impl Simulation {
                 )
             });
         }
-        if let Some((camera, _)) = crate::input::camera(&dom).filter(|_| scene) {
-            use rbx_lua::server::Physics as _;
-            let bridge = Bridge(self.shared.clone());
-            let eye = [camera.position.x, camera.position.y, camera.position.z];
-            let humanoids: Vec<Ref> = self
-                .shared
-                .borrow()
-                .humanoids
-                .found()
-                .iter()
-                .copied()
-                .collect();
-            core.labels = crate::gui::name_labels(
-                &dom,
-                self.db,
-                humanoids,
-                player,
-                eye,
-                &|from, to, parts| {
-                    let filter = rbx_lua::server::QueryFilter {
-                        parts,
-                        under: Default::default(),
-                        include: false,
-                        respect_can_collide: false,
-                        collision_group: "Default".into(),
-                        max_parts: 0,
-                        ignore_water: true,
-                    };
-                    let direction = [0, 1, 2].map(|i| f64::from(to[i] - from[i]));
-                    bridge
-                        .raycast(from.map(f64::from), direction, &filter)
-                        .is_some()
-                },
-            );
+        if scene {
+            let labels = self.labels(player);
+            core.labels = labels.into_iter().map(|(_, label)| label).collect();
         }
         core.can_reset = !matches!(
             self.shared.borrow().gui.reset_callback(),

@@ -21,7 +21,7 @@ pub(crate) use hooks::wait_for_child;
 mod input;
 pub(crate) mod log_out;
 mod own;
-pub use own::{CoreRequest, Sources};
+pub use own::{CoreName, CoreRequest, Sources};
 mod pathfinding;
 pub use pathfinding::{PathRequest, Waypoint};
 mod query;
