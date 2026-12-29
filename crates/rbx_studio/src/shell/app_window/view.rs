@@ -21,7 +21,7 @@ use crate::tokens;
 /// Assets listed one by one; the rest are counted.
 const LISTED: usize = 60;
 
-fn card(title: &'static str, hint: &'static str, body: impl IntoElement) -> Div {
+pub(super) fn card(title: &'static str, hint: &'static str, body: impl IntoElement) -> Div {
     v_flex()
         .flex_none()
         .gap(px(14.))
@@ -64,7 +64,7 @@ fn field(label: &'static str, glyph: &'static str, state: &Entity<InputState>, b
 }
 
 /// One of a few things to choose from, lit when chosen.
-fn choice(id: impl Into<ElementId>, on: bool, busy: bool) -> Stateful<Div> {
+pub(super) fn choice(id: impl Into<ElementId>, on: bool, busy: bool) -> Stateful<Div> {
     div()
         .id(id.into())
         .rounded(px(6.))
@@ -83,7 +83,7 @@ fn choice(id: impl Into<ElementId>, on: bool, busy: bool) -> Stateful<Div> {
         })
 }
 
-fn note(glyph: &'static str, color: Rgba, text: impl Into<SharedString>) -> Div {
+pub(super) fn note(glyph: &'static str, color: Rgba, text: impl Into<SharedString>) -> Div {
     h_flex()
         .items_start()
         .gap(px(8.))
@@ -352,6 +352,7 @@ impl AppWindow {
                 .gap(px(12.))
                 .child(h_flex().items_stretch().gap(px(8.)).children(ways))
                 .children(more)
+                .children((self.play == Mode::Server).then(|| self.logins_row(cx)))
                 .children(about),
         )
     }
@@ -571,6 +572,7 @@ impl Render for AppWindow {
                         v_flex()
                             .gap(px(14.))
                             .p(px(20.))
+                            .children(self.keys_card(cx))
                             .child(self.app_card(cx))
                             .child(self.system_card(cx))
                             .child(self.players_card(cx))

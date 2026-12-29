@@ -19,6 +19,7 @@ pub(crate) mod snapshot;
 mod store;
 mod stream;
 mod web;
+mod writer;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -38,8 +39,9 @@ use crate::instance::LuaInstance;
 use crate::plugin::http::{self, HttpRequest};
 
 use super::pathfinding::PathRequest;
-pub use shared::{check_stores, save_stores};
+pub use shared::{check_stores, save_stores, stores_mention};
 use shared::{lock, universe, Universe};
+pub use writer::{TextAnswer, TextAsk, TextModel};
 
 type PathArgs = (f64, f64, f64, f64, f64, f64, f64, bool, f64, Table);
 
@@ -98,6 +100,8 @@ pub struct Services {
     /// Whose assets the place may open as editables; `None` skips the
     /// check.
     pub asset_owners: Option<Arc<dyn AssetOwners>>,
+    /// Who answers `TextGenerator:GenerateTextAsync`; `None` fails it.
+    pub text: Option<Arc<dyn TextModel>>,
 }
 
 /// The users and groups whose assets `CreateEditableMeshAsync` and
@@ -469,6 +473,7 @@ impl Default for Services {
             web_session: None,
             secrets: HashMap::new(),
             asset_owners: None,
+            text: None,
         }
     }
 }
@@ -678,6 +683,7 @@ const MODULES: &[(&str, &str)] = &[
     ("GuiObjects", include_str!("services/gui_objects.luau")),
     ("Avatar", include_str!("services/avatar.luau")),
     ("Animation", include_str!("services/animation.luau")),
+    ("Writer", include_str!("services/writer.luau")),
 ];
 
 /// The module that answers `class`.
@@ -722,6 +728,7 @@ fn module_of(class: &str) -> Option<&'static str> {
         "TextService" | "TextFilterResult" | "Chat" => "Text",
         "LocalizationService" | "LocalizationTable" | "Translator" => "LocalizationService",
         "GuiService" => "GuiService",
+        "TextGenerator" => "Writer",
         "AudioEmitter" | "AudioListener" | "AudioDeviceInput" | "AudioRecorder" => "Audio",
         "SoundService" | "VRService" | "HapticService" | "VideoService" | "VideoPlayer" => "Media",
         "UIPageLayout" => "GuiObjects",
@@ -1943,6 +1950,7 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
         },
     )?;
     host.set("web", checked(lua, scheduler::yielding(lua, web)?)?)?;
+    writer::host(lua, runtime, &host)?;
     // A GET as the editor's signed-in user, never kept on disk; fails as
     // a refused request without a sign-in.
     let r = runtime.clone();

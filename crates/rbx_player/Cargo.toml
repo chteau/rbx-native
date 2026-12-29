@@ -22,7 +22,7 @@ default = ["desktop"]
 # The window, the sound output and the event loop of Linux, Windows and
 # macOS. A phone host builds the library with `view` alone and drives `View`
 # itself.
-desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal", "dep:evdev", "dep:gilrs", "dep:arboard"]
+desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal", "dep:evdev", "dep:gilrs", "dep:arboard", "dep:open"]
 
 # Drawing the game. `rbxserver` builds without: a server has no screen.
 view = ["dep:rbx_viewer", "dep:wgpu"]
@@ -74,6 +74,14 @@ gilrs = { version = "0.11", optional = true }
 # clipboard. Only its text half.
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 arboard = { version = "3", default-features = false, optional = true }
+# desktop/browser.rs: logins happen in the player's browser. The version
+# already in Cargo.lock.
+open = { version = "5", optional = true }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# desktop/browser.rs: only UIApplication opens a page there. The version
+# already in Cargo.lock.
+objc2 = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
 # desktop/clipboard.rs: Android's clipboard is a Java class. The version

@@ -335,3 +335,182 @@ fn others_read_text_only_through_a_filter() {
     let broken = "rbxnative.Chat:SetFilter(function() return nil end)";
     assert_eq!(got(broken, &["darn"]), None);
 }
+
+/// A game on a server with logins and an AI, one player in it.
+fn online(style: Style, server: &str, client: &str) -> Session {
+    let mut dom = conformance::bare_place();
+    let scripts = service(&dom, "ServerScriptService");
+    let player = service(&dom, "StarterPlayer");
+    let folder = dom.get(player).unwrap().children()[0];
+    for (parent, class, source) in [(scripts, "Script", server), (folder, "LocalScript", client)] {
+        let script = dom.new_instance(class, class, Some(parent));
+        let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    }
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.set_own(Own {
+        mode: "Server",
+        logins: vec!["Google".into(), "Apple".into()],
+        ai: "Echo Inc.".into(),
+        ..own(style)
+    });
+    session.start();
+    session.join("Player1", 7, None).expect("joins");
+    let sim = session.sim_mut(Peer::Client(0)).unwrap();
+    sim.set_viewport([1280., 720.]);
+    session
+}
+
+fn say(session: &mut Session, said: serde_json::Value) {
+    session.tell_server(&serde_json::json!({ "said": [said] }));
+}
+
+#[test]
+fn a_player_logs_in_on_a_page_and_scripts_learn_only_that() {
+    for style in [Style::RbxNative, Style::Classic] {
+        let mut session = online(
+            style,
+            "rbxnative.Account.Changed:Connect(function(player)
+                print('server', player.UserId, rbxnative.Account:GetProviders(player)[1])
+            end)
+            game.Players.PlayerAdded:Connect(function(player)
+                task.wait(1)
+                print('first', rbxnative.Account:IsLoggedIn(player))
+                rbxnative.Account:Prompt(player)
+            end)",
+            "rbxnative.Account.Changed:Connect(function()
+                print('client', rbxnative.Account:GetProvider())
+            end)",
+        );
+        let guest = serde_json::json!({
+            "what": "Status", "user": 7, "logins": [], "privacy": "https://example.com/privacy",
+        });
+        say(&mut session, guest);
+        let lines = run(&mut session, 180);
+        clean(&lines);
+        assert!(lines.iter().any(|l| l == "first false"), "{lines:?}");
+        for name in [
+            "Continue with Google",
+            "Continue with Apple",
+            "Privacy policy",
+        ] {
+            assert!(there(&mut session, name), "{name}");
+        }
+
+        // A link the player didn't ask for just now opens nothing.
+        let url = "https://play.example.com/login/abc";
+        let browser = serde_json::json!({
+            "what": "Step", "user": 7, "step": "Browser", "login": "Google", "url": url,
+        });
+        say(&mut session, browser);
+        clean(&run(&mut session, 30));
+        assert!(there(&mut session, "The six digits"));
+        assert!(!asked(&mut session).contains(&HostRequest::Open(url.into())));
+
+        let choose = serde_json::json!({
+            "what": "Step", "user": 7, "step": "Choose", "login": "Google",
+        });
+        say(&mut session, choose);
+        clean(&run(&mut session, 30));
+        assert!(there(&mut session, "Keep the account's"));
+        assert!(there(&mut session, "Keep this device's"));
+
+        let linked = serde_json::json!({ "what": "Status", "user": 7, "logins": ["Google"] });
+        say(&mut session, linked);
+        let done = serde_json::json!({ "what": "Step", "user": 7, "step": "Idle", "why": "Done" });
+        say(&mut session, done);
+        let lines = run(&mut session, 30);
+        clean(&lines);
+        assert!(lines.iter().any(|l| l == "server 7 Google"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "client Google"), "{lines:?}");
+        assert!(there(&mut session, "Log out"));
+        assert!(there(&mut session, "Delete my account"));
+        assert!(!there(&mut session, "Continue with Google"));
+    }
+}
+
+#[test]
+fn deleting_waits_for_every_script_to_have_done_it() {
+    let mut session = online(
+        Style::RbxNative,
+        "local tries = 0
+        rbxnative.Account.Deleting:Connect(function(id)
+            tries += 1
+            task.wait(0.1)
+            if tries == 1 then error('the store is busy') end
+            print('deleted', id)
+        end)",
+        "",
+    );
+    run(&mut session, 30);
+    let delete = serde_json::json!({ "what": "Delete", "user": 9 });
+    let said = |session: &mut Session| -> Vec<serde_json::Value> {
+        let requests = session.take_server_requests().into_iter();
+        let mine = requests.filter(|request| request.name == "Deleted");
+        mine.map(|request| request.value).collect()
+    };
+    say(&mut session, delete.clone());
+    let lines = run(&mut session, 60);
+    assert!(lines.iter().any(|l| l.contains("the store is busy")));
+    assert!(said(&mut session).is_empty(), "asked again later");
+    say(&mut session, delete);
+    let lines = run(&mut session, 60);
+    assert!(lines.iter().any(|l| l == "deleted 9"), "{lines:?}");
+    let done = said(&mut session);
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0]["done"], true);
+}
+
+#[test]
+fn a_player_is_asked_about_the_ai_and_can_report_what_it_wrote() {
+    let mut session = online(
+        Style::RbxNative,
+        "rbxnative.AI.Reported:Connect(function(player, text) print('told', player.Name, text) end)",
+        "task.wait(1.5)
+        print('may', rbxnative.AI:IsAvailable())
+        print('reported', rbxnative.AI:Report('Hello there'), rbxnative.AI:Report('never said'))",
+    );
+    run(&mut session, 30);
+    say(
+        &mut session,
+        serde_json::json!({ "what": "Ask", "user": 7 }),
+    );
+    clean(&run(&mut session, 20));
+    assert!(there(&mut session, "Notice"));
+    let answer = serde_json::json!({ "what": "Answer", "user": 7, "text": "Hello there" });
+    say(&mut session, answer);
+    let lines = run(&mut session, 120);
+    clean(&lines);
+    assert!(lines.iter().any(|l| l == "may true"), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l == "reported true false"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == "told Player1 Hello there"),
+        "{lines:?}"
+    );
+    say(
+        &mut session,
+        serde_json::json!({ "what": "Agreed", "user": 7, "yes": false }),
+    );
+    clean(&run(&mut session, 20));
+}
+
+/// Alone or among friends there is no server, so neither is there.
+#[test]
+fn without_a_server_there_are_no_logins_and_no_ai() {
+    let mut session = play(
+        own(Style::RbxNative),
+        "local writer = Instance.new('TextGenerator')
+        print('none', rbxnative.Account:IsAvailable(), rbxnative.Account:IsLoggedIn(), rbxnative.AI:IsAvailable())
+        print('fails', not pcall(writer.GenerateTextAsync, writer, { UserPrompt = 'hi' }))",
+    );
+    let lines = run(&mut session, 60);
+    clean(&lines);
+    assert!(
+        lines.iter().any(|l| l == "none false false false"),
+        "{lines:?}"
+    );
+    assert!(lines.iter().any(|l| l == "fails true"), "{lines:?}");
+}

@@ -786,6 +786,18 @@ impl Simulation {
             .unwrap_or_default()
     }
 
+    /// What `rbxnative` asks of the program the server runs in
+    /// (`own/Doorman.luau`), since the last call.
+    pub(crate) fn take_server_requests(&mut self) -> Vec<rbx_lua::server::CoreRequest> {
+        self.vm.take_core_requests()
+    }
+
+    /// Hands the server's `rbxnative` what its program has to say.
+    pub(crate) fn tell_server(&mut self, said: &serde_json::Value) {
+        let changes = self.vm.core_state(said);
+        self.apply(changes);
+    }
+
     /// Where the game stands with others, for our interface: what
     /// `own/Multiplayer.luau` reads.
     pub fn set_together(&mut self, together: serde_json::Value) {

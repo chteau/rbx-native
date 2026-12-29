@@ -7,6 +7,7 @@ local Api = import("Api")
 local Hud = import("Hud")
 local Menu = import("Menu")
 local Talk = import("Talk")
+local Account = import("Account")
 
 Theme.style = host.setup.style
 Api.rebuild()
@@ -24,6 +25,10 @@ host.onState(Api.update)
 Talk.start(function()
 	Talk.update(Api.state)
 end)
+Account.show = function()
+	Menu.show("Account")
+end
+Account.listen()
 
 -- The key that lets go of a text box, Escape or Return, does nothing else.
 local letGo = false
@@ -62,4 +67,6 @@ return table.freeze({
 	App = import("App")(true),
 	CoreGui = Api.CoreGui,
 	Multiplayer = import("Multiplayer").api,
+	Account = Account.Account,
+	AI = Account.AI,
 })

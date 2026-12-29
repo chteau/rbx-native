@@ -34,6 +34,31 @@ impl Mode {
     }
 }
 
+/// Whom a player can log in with, in a game played on a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Login {
+    Google,
+    Apple,
+    Discord,
+}
+
+impl Login {
+    pub const ALL: [Login; 3] = [Login::Google, Login::Apple, Login::Discord];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Login::Google => "Google",
+            Login::Apple => "Apple",
+            Login::Discord => "Discord",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Login> {
+        let mut all = Login::ALL.into_iter();
+        all.find(|login| login.name().eq_ignore_ascii_case(name))
+    }
+}
+
 /// A server players find in the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
@@ -55,6 +80,8 @@ pub struct Together {
     pub servers: Vec<Server>,
     /// The developer's own relays.
     pub relays: Vec<String>,
+    /// The logins this copy offers, as far as its server has them too.
+    pub logins: Vec<Login>,
 }
 
 /// The most players a game may be exported for.
@@ -92,6 +119,12 @@ impl Together {
         }
     }
 
+    /// The logins as [`rbx_sim::own::Own`] has them.
+    pub fn login_names(&self) -> Vec<String> {
+        let all = self.logins.iter();
+        all.map(|login| login.name().to_owned()).collect()
+    }
+
     pub(crate) fn to_json(&self) -> Value {
         if self.mode == Mode::Solo {
             return Value::Null;
@@ -106,6 +139,7 @@ impl Together {
                 .map(|server| json!([server.name, server.ticket.to_string()]))
                 .collect::<Vec<_>>(),
             "relays": self.relays,
+            "logins": self.login_names(),
         })
     }
 
@@ -141,6 +175,10 @@ impl Together {
                     .filter_map(relay)
                     .take(MOST_LISTED)
                     .collect(),
+                logins: (list("logins").iter())
+                    .filter_map(|name| Login::parse(name.as_str()?))
+                    .take(Login::ALL.len())
+                    .collect(),
             })
         };
         read()
@@ -171,6 +209,7 @@ pub(crate) mod tests {
                 ticket: ticket.parse().unwrap(),
             }],
             relays: vec!["https://relay.example.com".into()],
+            logins: vec![Login::Google, Login::Apple],
         }
     }
 
@@ -187,8 +226,9 @@ pub(crate) mod tests {
         odd["seats"] = json!(9_000_000);
         odd["servers"] = json!([["x", "not a ticket"], 4]);
         odd["relays"] = json!(["http://plain.example.com"]);
+        odd["logins"] = json!(["Friendster", 7]);
         let odd = Together::from_json(&odd);
         assert_eq!(odd.seats, MOST_SEATS);
-        assert!(odd.servers.is_empty() && odd.relays.is_empty());
+        assert!(odd.servers.is_empty() && odd.relays.is_empty() && odd.logins.is_empty());
     }
 }

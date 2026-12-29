@@ -11,8 +11,10 @@ use rbx_multiplayer::{Arrival, Reason, Room, RoomPlayer};
 use rbx_player::game::{read_place, session};
 use rbx_sim::own::Own;
 use rbx_sim::{GuestId, Session, Shelf, Teleport, FRAME_HZ};
+use serde_json::json;
 
 use crate::log::Log;
+use crate::people::People;
 
 /// A thread's default 2 MB is little for scripts that call deep.
 const STACK: usize = 16 << 20;
@@ -30,7 +32,8 @@ pub struct Setup {
     pub services: Services,
     /// What `rbxnative` is made with for the server's scripts.
     pub own: Own,
-    pub log: Log,
+    pub people: People,
+    pub log: Arc<Log>,
 }
 
 pub enum Order {
@@ -125,6 +128,7 @@ impl Me {
             Reason::TooSlow => format!("{name} was cut off: their connection can't keep up"),
             _ => format!("{name} left"),
         });
+        self.setup.people.went(player.user_id, self.number);
         self.tell(What::Left(player.user_id));
     }
 }
@@ -151,6 +155,7 @@ fn run(
         Services {
             job: (job, private.unwrap_or_default()),
             teleports: Teleports::Rooms,
+            text: me.setup.people.writer(me.number),
             ..me.setup.services.clone()
         },
     )?;
@@ -178,6 +183,9 @@ fn run(
                     // still there.
                     session.shutdown();
                     print(me, &mut session);
+                    for player in room.players() {
+                        me.setup.people.went(player.user_id, me.number);
+                    }
                     room.close(Reason::HostLeft);
                     me.say("closed");
                     return Ok(());
@@ -189,6 +197,7 @@ fn run(
         for (player, why) in room.before(&mut session) {
             me.gone(&player, &why);
         }
+        people(me, &mut session, &mut room);
         session.step();
         for (player, why) in room.after(&mut session) {
             me.gone(&player, &why);
@@ -213,6 +222,24 @@ fn run(
     }
 }
 
+/// Passes on what the players and their accounts have to say.
+fn people(me: &Me, session: &mut Session, room: &mut Room) {
+    let people = &me.setup.people;
+    for request in session.take_server_requests() {
+        people.asked(me.number, &request.name, &request.value);
+    }
+    let heard = people.heard(me.number);
+    if !heard.said.is_empty() {
+        session.tell_server(&json!({ "said": heard.said }));
+    }
+    for user in heard.again {
+        if let Some(id) = id_of(room, user) {
+            // Back through the door, which knows who they are now.
+            send_off(me, session, room, id, Reason::Moved(String::new()));
+        }
+    }
+}
+
 fn arrive(
     me: &Me,
     session: &mut Session,
@@ -222,8 +249,15 @@ fn arrive(
 ) {
     let (name, user) = (player.name.clone(), player.user_id);
     session.set_arrival(user, arrival);
+    // Before the player is there: scripts ask about them at once.
+    let people = &me.setup.people;
+    let said = people.came(user, &player.key(), player.device(), me.number);
+    if !said.is_empty() {
+        session.tell_server(&json!({ "said": said }));
+    }
     room.arrive(session, player);
     if id_of(room, user).is_none() {
+        people.went(user, me.number);
         return me.tell(What::Left(user));
     }
     let (players, seats) = (room.players().len(), me.setup.seats);

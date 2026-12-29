@@ -32,6 +32,9 @@ pub(crate) const SOURCES: rbx_lua::server::Sources = &[
     ("Talk", include_str!("own/Talk.luau")),
     ("Phrases", include_str!("own/Phrases.luau")),
     ("Room", include_str!("own/Room.luau")),
+    ("Doorman", include_str!("own/Doorman.luau")),
+    ("Account", include_str!("own/Account.luau")),
+    ("AccountPage", include_str!("own/AccountPage.luau")),
 ];
 
 /// Which of the two styles the interface opens in. A game may change it.
@@ -82,6 +85,11 @@ pub struct Own {
     /// Words nobody gets to read in the chat, on the machine that has the
     /// say; with any, the players may write their own text.
     pub words: Vec<String>,
+    /// The logins this copy or this server has: `Google`, `Apple`,
+    /// `Discord`. A player is offered what both have.
+    pub logins: Vec<String>,
+    /// The company the server has text written by, empty for none.
+    pub ai: String,
 }
 
 impl Own {
@@ -98,6 +106,8 @@ impl Own {
             "kept": self.kept,
             "mode": if self.mode.is_empty() { "Solo" } else { self.mode },
             "words": self.words,
+            "logins": self.logins,
+            "ai": self.ai,
         })
     }
 }
@@ -115,6 +125,8 @@ pub enum HostRequest {
     Copy(String),
     /// Join with the invite on the clipboard.
     Paste,
+    /// Show this page in the player's own browser. One of [`safe_link`]'s.
+    Open(String),
     Together(Together),
 }
 
@@ -237,6 +249,22 @@ pub(crate) enum Do {
     Settings(UserSettings),
 }
 
+/// `url` if it may be handed to a browser: a page on the internet, or on
+/// this very machine while a developer tries things out. Anything else could
+/// start a program.
+pub fn safe_link(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://").or_else(|| {
+        let rest = url.strip_prefix("http://")?;
+        let host = rest.split(['/', ':', '?', '#']).next()?;
+        matches!(host, "localhost" | "127.0.0.1").then_some(rest)
+    })?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let plain = url
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !b"\"'`<>\\^{|}".contains(&b));
+    (plain && url.len() <= 500 && !host.is_empty() && !host.contains('@')).then_some(url)
+}
+
 /// No invite, name or address is near as long.
 fn cut(text: &str) -> String {
     text.chars().take(2000).collect()
@@ -285,6 +313,11 @@ pub(crate) fn sort(
             }
         }
         "Paste" => asked.push(HostRequest::Paste),
+        "Open" => {
+            if let Some(url) = value.as_str().and_then(safe_link) {
+                asked.push(HostRequest::Open(url.to_owned()));
+            }
+        }
         "Leave" => asked.push(HostRequest::Leave),
         "Save" => asked.push(HostRequest::Save(value.clone())),
         "Menu" => return Do::Menu(value.as_bool().unwrap_or(false)),
@@ -313,4 +346,35 @@ pub(crate) fn sort(
         _ => {}
     }
     Do::Nothing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pages_go_to_the_browser() {
+        for good in [
+            "https://play.example.com/login/abc",
+            "https://example.com",
+            "http://localhost:8080/login/abc",
+        ] {
+            assert_eq!(safe_link(good), Some(good));
+        }
+        let long = format!("https://example.com/{}", "a".repeat(500));
+        for bad in [
+            "http://example.com",
+            "http://localhost.example.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://",
+            "https://good.example@evil.example",
+            "https://example.com/a b",
+            "https://example.com/\"&calc",
+            "-https://example.com",
+            &long,
+        ] {
+            assert_eq!(safe_link(bad), None, "{bad}");
+        }
+    }
 }

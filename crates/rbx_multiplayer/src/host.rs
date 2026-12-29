@@ -76,6 +76,7 @@ impl Listing {
 /// [`Arrival::refuse`] doesn't, and dropping it says the host left.
 pub struct Arrival {
     pub name: String,
+    /// Their key's own, unless whoever takes them in knows better.
     pub user_id: i64,
     /// The room they ask for, empty for any.
     pub room: String,
@@ -83,6 +84,17 @@ pub struct Arrival {
 }
 
 impl Arrival {
+    /// The player's whole key, as text: who a login belongs to. The user id
+    /// made from it is too short to be sure by.
+    pub fn key(&self) -> String {
+        crate::ticket::base32(self.peer.key().as_bytes())
+    }
+
+    /// The user id their key makes, whatever `user_id` was changed to.
+    pub fn device(&self) -> i64 {
+        self.peer.user_id()
+    }
+
     pub fn refuse(self, reason: Reason) {
         self.peer.close(reason);
     }

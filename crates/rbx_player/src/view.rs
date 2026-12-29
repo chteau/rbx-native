@@ -64,6 +64,8 @@ pub struct View {
     /// Text for the clipboard, and that what is on it is wanted.
     copied: Option<String>,
     pasting: bool,
+    /// A page for the player's browser.
+    opened: Option<String>,
     /// The window is to fill the screen, or not to any more.
     fullscreen: Option<bool>,
     mouse: MouseBehavior,
@@ -119,6 +121,7 @@ impl View {
             left: false,
             copied: None,
             pasting: false,
+            opened: None,
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
             settled,
@@ -156,6 +159,12 @@ impl View {
         std::mem::take(&mut self.pasting)
     }
 
+    /// A page the player wants to see: the host shows it in their browser,
+    /// never in the game.
+    pub fn take_opened(&mut self) -> Option<String> {
+        self.opened.take()
+    }
+
     /// Goes to the game `invite` is for. The menu says so when it is none.
     pub fn join(&self, invite: String) {
         self.game.together(Ask::Join(invite));
@@ -182,6 +191,7 @@ impl View {
             HostRequest::Fullscreen(on) => self.fullscreen = Some(on),
             HostRequest::Copy(text) => self.copied = Some(text),
             HostRequest::Paste => self.pasting = true,
+            HostRequest::Open(url) => self.opened = Some(url),
             // The game's thread did it already.
             HostRequest::Together(_) => {}
             HostRequest::Settings(settings) => {

@@ -55,6 +55,19 @@ flite-rs = { version = "0.3", default-features = false, features = ["clustergen"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# speech/system: each system's own voices. All in the versions already in
+# Cargo.lock.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_SpeechSynthesis", "Storage_Streams"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+
 [dev-dependencies]
 # examples/record_goldens.rs: publish the suite over the sandbox place,
 # join it with the real client and read results back through the Play probe.

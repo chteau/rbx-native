@@ -91,9 +91,18 @@ impl Hall {
         Ok(number)
     }
 
-    pub fn arrive(&mut self, player: Arrival) {
+    pub fn arrive(&mut self, mut player: Arrival) {
+        // Their account decides who they are. A ban is of the player and of
+        // the device alike: logging in or out is no way around it.
+        match self.setup.people.who(&player.key(), player.device()) {
+            Ok(user) => player.user_id = user,
+            Err(_) => return player.refuse(Reason::NoRoom),
+        }
         let user = player.user_id;
-        if self.banned.contains(&user) {
+        if [user, player.device()]
+            .iter()
+            .any(|id| self.banned.contains(id))
+        {
             return player.refuse(Reason::Banned);
         }
         // A teleport's own way out is behind them by now, or right here.
@@ -258,7 +267,8 @@ mod tests {
             seats: 3,
             services: Default::default(),
             own: Default::default(),
-            log: crate::log::Log::open(dir.path()).unwrap(),
+            people: Default::default(),
+            log: Arc::new(crate::log::Log::open(dir.path()).unwrap()),
         };
         let mut hall = Hall::new(Arc::new(setup), most, &[]);
         for &(number, private, players) in rooms {

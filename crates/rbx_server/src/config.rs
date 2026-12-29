@@ -7,6 +7,8 @@ use rbx_multiplayer::Relay;
 use rbx_player::together::{Together, MOST_SEATS};
 use serde::Deserialize;
 
+use crate::{accounts, ai};
+
 pub const FILE: &str = "server.toml";
 const MOST_ROOMS: u16 = 64;
 
@@ -26,6 +28,8 @@ pub struct Config {
     pub relays: Vec<String>,
     pub banned: Vec<i64>,
     pub chat: Chat,
+    pub accounts: accounts::settings::Settings,
+    pub ai: ai::settings::Settings,
     pub secrets: BTreeMap<String, Secret>,
 }
 
@@ -40,6 +44,22 @@ pub struct Chat {
 pub enum Secret {
     Anywhere(String),
     For { value: String, domain: String },
+}
+
+impl Secret {
+    pub fn value(&self) -> &str {
+        match self {
+            Secret::Anywhere(value) | Secret::For { value, .. } => value,
+        }
+    }
+
+    /// The only website it may go to, if it was said.
+    pub fn domain(&self) -> Option<&str> {
+        match self {
+            Secret::Anywhere(_) => None,
+            Secret::For { domain, .. } => Some(domain),
+        }
+    }
 }
 
 // Never its value, wherever a config is printed.
@@ -65,6 +85,8 @@ impl Default for Config {
             relays: Vec::new(),
             banned: Vec::new(),
             chat: Chat::default(),
+            accounts: Default::default(),
+            ai: Default::default(),
             secrets: BTreeMap::new(),
         }
     }
@@ -122,10 +144,71 @@ banned = []
 [chat]
 # words = ["badword", "worse word"]
 
+# Players may log in to keep their progress on every device; nobody has to.
+# docs/accounts-and-ai.md says what to set up at each company, step by step.
+# A login is on once its lines are filled in, and when the game was exported
+# with it.
+[accounts]
+# Where players' browsers find this server: a name of yours, with https.
+# address = "https://play.example.com"
+# Where the page itself listens. This is only for a web server in front of it
+# (Caddy, nginx) that does the https. Without one, listen on 0.0.0.0:443 and
+# fill in the two lines after it.
+# listen = "127.0.0.1:8480"
+# certificate = "certificate.pem"
+# key = "key.pem"
+# Only with a web server in front, which says whom a request is from.
+# proxy = true
+# Shown to players who want their account deleted, or to know what you keep.
+# contact = "you@example.com"
+# privacy = "https://example.com/privacy"
+
+[accounts.google]
+# client_id = "1234-abc.apps.googleusercontent.com"
+# client_secret = "write it here"
+
+[accounts.apple]
+# services_id = "com.you.game.login"
+# team_id = "ABCDE12345"
+# key_id = "ABCDE12345"
+# key_file = "AuthKey.p8"
+
+[accounts.discord]
+# client_id = "123456789012345678"
+# client_secret = "write it here"
+
+# Lets the game's scripts have text written (TextGenerator). You pay for it,
+# so the limits here are yours to choose. A player is asked before anything
+# they wrote goes to the company.
+[ai]
+# "anthropic", or "openai" for OpenAI and everybody whose API is like theirs.
+# provider = "anthropic"
+# Who the words go to, as players are told.
+# company = "Anthropic"
+# model = "claude-opus-5-6"
+# The name of the line in [secrets] with the key.
+# secret = "ai_key"
+# Another address with the same API, up to the part before /chat/completions
+# or /messages.
+# url = "https://api.example.com/v1"
+# Requests for one player, and for all of them in a day.
+# per_minute = 6
+# per_day = 100
+# day_total = 2000
+# Characters a player's words may have, tokens of an answer, seconds to wait.
+# longest_prompt = 4000
+# longest_answer = 500
+# seconds = 45
+# How much it thinks first, where the model has that: "low", "medium", "high".
+# effort = "low"
+# Whether Temperature, TopP and Seed are sent on. Not every model takes them.
+# sampling = false
+
 # What your server scripts get from HttpService:GetSecret("name"). Players
 # never see these. With a domain, a secret only goes to that website.
 [secrets]
 # api_key = "write it here"
+# ai_key = {{ value = "write it here", domain = "api.example.com" }}
 # shop_key = {{ value = "write it here", domain = "api.example.com" }}
 "#
     )
@@ -164,8 +247,8 @@ impl Config {
         Config::parse(&text)
     }
 
-    /// What's wrong with it, all at once.
-    pub fn check(&self, together: &Together) -> Vec<String> {
+    /// What's wrong with it, all at once; files it names are in `folder`.
+    pub fn check(&self, folder: &Path, together: &Together) -> Vec<String> {
         let mut wrong = Vec::new();
         if let Some(seats) = self.players.filter(|n| !(1..=MOST_SEATS).contains(n)) {
             wrong.push(format!(
@@ -197,6 +280,8 @@ impl Config {
         if self.relay && self.relays.is_empty() && together.relays.is_empty() {
             wrong.push("relay is on, but there is no address in relays".to_owned());
         }
+        wrong.extend(self.accounts.check(folder, together));
+        wrong.extend(self.ai.check(&self.secrets));
         wrong
     }
 
@@ -214,9 +299,9 @@ impl Config {
 
     /// As `HttpService:GetSecret` takes them: value and domain.
     pub fn secrets(&self) -> std::collections::HashMap<String, (String, String)> {
-        let pair = |secret: &Secret| match secret {
-            Secret::Anywhere(value) => (value.clone(), "*".to_owned()),
-            Secret::For { value, domain } => (value.clone(), domain.clone()),
+        let pair = |secret: &Secret| {
+            let domain = secret.domain().unwrap_or("*");
+            (secret.value().to_owned(), domain.to_owned())
         };
         let all = self.secrets.iter();
         all.map(|(name, secret)| (name.clone(), pair(secret)))
@@ -233,7 +318,10 @@ mod tests {
         let config = Config::parse(&written("The \"Best\" Game")).unwrap();
         assert_eq!(config.name, "The \"Best\" Game");
         assert_eq!((config.port, config.rooms), (7777, 4));
-        assert_eq!(config.check(&Together::default()), Vec::<String>::new());
+        assert_eq!(
+            config.check(Path::new("."), &Together::default()),
+            Vec::<String>::new()
+        );
         // The examples in it are right too.
         let on = |line: &str| match line.strip_prefix("# ") {
             Some(rest) if rest.contains(" = ") && !rest.contains(". ") => rest.to_owned(),
@@ -246,6 +334,8 @@ mod tests {
         assert_eq!(config.chat.words.len(), 2);
         let secrets = config.secrets();
         assert_eq!(secrets["api_key"].1, "*");
+        assert_eq!(config.accounts.logins().len(), 3);
+        assert!(config.ai.on() && config.ai.day_total == 2_000);
         assert_eq!(secrets["shop_key"].1, "api.example.com");
     }
 
@@ -264,6 +354,12 @@ mod tests {
         let config = Config::parse(
             "players = 0\nrooms = 900\nrelay = true\naddresses = [\"example.com\"]\n",
         );
-        assert_eq!(config.unwrap().check(&Together::default()).len(), 4);
+        assert_eq!(
+            config
+                .unwrap()
+                .check(Path::new("."), &Together::default())
+                .len(),
+            4
+        );
     }
 }

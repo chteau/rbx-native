@@ -10,7 +10,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use rbx_player::export::Target;
-use rbx_player::together::{Mode, MOST_SEATS};
+use rbx_player::together::{Login, Mode, MOST_SEATS};
 use rbx_sim::own::Style;
 
 use super::Shell;
@@ -19,6 +19,7 @@ use crate::app_export::kept::Kept;
 use crate::home;
 use crate::tokens;
 
+mod online;
 mod view;
 
 const WIDTH: f32 = 760.;
@@ -45,6 +46,9 @@ struct AppWindow {
     play: Mode,
     seats: Entity<InputState>,
     servers: Entity<InputState>,
+    logins: Vec<Login>,
+    /// The marks of what the user said is no key.
+    not_keys: Vec<String>,
     /// `None` until the first look at the assets ends.
     found: Option<Found>,
     phase: Phase,
@@ -132,6 +136,8 @@ impl AppWindow {
             play: kept.play(),
             seats: input("8", kept.seats.clone()),
             servers: input("Europe=play.example.com:7777", kept.servers.clone()),
+            logins: kept.logins(),
+            not_keys: kept.not_keys.clone(),
             shell,
             found: None,
             phase: Phase::Idle,
@@ -173,6 +179,7 @@ impl AppWindow {
                 .map(|server| server.trim().to_owned())
                 .filter(|server| !server.is_empty())
                 .collect(),
+            logins: self.logins.clone(),
         };
         let kept = Kept {
             title: title.clone(),
@@ -181,6 +188,10 @@ impl AppWindow {
             out: Some(out.clone()),
             seats,
             servers,
+            logins: (self.logins.iter())
+                .map(|login| login.name().to_owned())
+                .collect(),
+            not_keys: self.not_keys.clone(),
             ..Kept::default()
         };
         kept.with(self.target, self.style, self.play)
@@ -218,6 +229,7 @@ impl AppWindow {
             beside: rbx_assets::beside::folder_of(path),
             universe,
             claims: self.found.take().map(|f| f.claims).unwrap_or_default(),
+            not_keys: self.not_keys.clone(),
             app,
         };
         self.phase = Phase::Working(Doing::Assets(crate::app_export::Step::Asking(0)));
@@ -243,6 +255,7 @@ impl AppWindow {
                     Ok(None) => Phase::Idle,
                     Ok(Some(path)) => Phase::Done(path),
                     Err(Problem::Exists(path)) => Phase::Exists(path),
+                    Err(Problem::Keys) => Phase::Failed(t!("appexport-keys-stop").to_owned()),
                     Err(Problem::Other(why)) => Phase::Failed(why),
                 };
                 cx.notify();

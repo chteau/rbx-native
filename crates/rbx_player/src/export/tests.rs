@@ -3,6 +3,7 @@ use rbx_dom::{Content, Variant, WeakDom};
 use super::*;
 use crate::bundle::Bundle;
 use crate::policy::{Reason, Verdict};
+use crate::together::Login;
 
 /// A place whose one decal shows asset 9001.
 fn place() -> Vec<u8> {
@@ -30,6 +31,7 @@ struct Setup {
     place: Vec<u8>,
     claims: Claims,
     replace: bool,
+    not_keys: Vec<String>,
 }
 
 impl Setup {
@@ -39,6 +41,7 @@ impl Setup {
             place: place(),
             claims: Claims::default(),
             replace: false,
+            not_keys: Vec::new(),
         }
     }
 
@@ -67,6 +70,7 @@ impl Setup {
             key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
             play,
+            not_keys: &self.not_keys,
         })
     }
 }
@@ -283,6 +287,7 @@ fn play<'a>(mode: Mode, servers: &'a [String], key: &'a Path) -> Play<'a> {
         relays: &[],
         program: None,
         key,
+        logins: &[],
     }
 }
 
@@ -374,4 +379,43 @@ fn friends_and_solo_copies_keep_everything() {
     let wrong = play(Mode::Server, &nonsense, &key);
     let again = setup.export_for(&windows_program(), Target::Windows, Some(&wrong));
     assert!(matches!(again, Err(ExportError::Play(_))));
+}
+
+#[test]
+fn a_key_in_the_place_stops_the_export_until_it_is_gone_or_fine() {
+    let mut setup = Setup::new();
+    let mut dom = WeakDom::new();
+    let service = dom.new_instance("ServerScriptService", "ServerScriptService", None);
+    let script = dom.new_instance("Script", "Shop", Some(service));
+    let key = format!("sk-ant-{}", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7");
+    let source = Variant::String(format!("local key = '{key}'"));
+    dom.set_property(script, "Source", source).unwrap();
+    setup.place = rbx_binary::serialize(&dom).unwrap();
+    let refused = setup.export(b"\x7fELF program", Target::Linux);
+    let Err(ExportError::Keys(leaks)) = &refused else {
+        panic!("it was exported");
+    };
+    let mark = leaks[0].mark.clone();
+    let why = refused.err().unwrap().to_string();
+    assert!(why.contains("ServerScriptService.Shop, line 1"), "{why}");
+    assert!(why.contains(&mark) && !why.contains(&key), "{why}");
+    assert!(
+        !setup.dir.path().join("out").exists(),
+        "nothing was written"
+    );
+    setup.not_keys = vec![mark];
+    assert!(setup.export(b"\x7fELF program", Target::Linux).is_ok());
+}
+
+#[test]
+fn an_iphone_that_offers_a_login_offers_apples() {
+    let key = Path::new("server.key");
+    let mut play = play(Mode::Server, &[], key);
+    assert!(play.logins_on(Target::Ios).is_empty(), "guests need none");
+    play.logins = &[Login::Discord];
+    assert_eq!(play.logins_on(Target::Linux), [Login::Discord]);
+    assert_eq!(play.logins_on(Target::Ios), [Login::Apple, Login::Discord]);
+    play.mode = Mode::Friends;
+    let friends = play.together("com.you.game", b"place", Target::Linux);
+    assert!(matches!(friends, Err(ExportError::Play(_))));
 }

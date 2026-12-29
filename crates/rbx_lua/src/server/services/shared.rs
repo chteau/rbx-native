@@ -114,6 +114,18 @@ pub fn check_stores(file: &Path) -> Result<(), String> {
     }
 }
 
+/// Whether any DataStore of this process has something under `user`'s
+/// number: a key with it in, as scripts usually name them, or a value.
+pub fn stores_mention(user: i64) -> bool {
+    let all: Vec<_> = lock(&UNIVERSES)
+        .values()
+        .filter_map(Weak::upgrade)
+        .collect();
+    let number = user.to_string();
+    all.iter()
+        .any(|universe| lock(&universe.data).mentions(&number))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +162,10 @@ mod tests {
         let again = universe(&rooms(&file));
         let entry = lock(&again.data).get(&bucket, "k").unwrap();
         assert_eq!(entry.version.value.as_deref(), Some("1"));
+        assert!(!lock(&again.data).mentions("4503599627370497"));
+        let key = "player_4503599627370497";
+        lock(&again.data).put(&bucket, key, Some("1".into()), "[]".into(), "{}".into(), 5);
+        assert!(stores_mention(4_503_599_627_370_497));
         let args = ["m", "k"].map(serde_json::Value::from);
         let item = lock(&again.memory).call("map_get", &args).unwrap();
         assert_eq!(item["value"], "2");

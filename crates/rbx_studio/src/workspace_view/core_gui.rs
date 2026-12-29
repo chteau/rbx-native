@@ -722,6 +722,7 @@ impl CoreGuiView {
             HostRequest::Fullscreen(_)
             | HostRequest::Copy(_)
             | HostRequest::Paste
+            | HostRequest::Open(_)
             | HostRequest::Together(_) => {}
         }
     }

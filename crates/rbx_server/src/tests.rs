@@ -127,6 +127,7 @@ fn a_server_runs_teleports_and_saves() {
             build: [7; 32],
             servers: Vec::new(),
             relays: Vec::new(),
+            logins: Vec::new(),
         },
     };
     let file = write(&meta, &place, &[]).unwrap();

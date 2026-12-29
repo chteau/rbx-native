@@ -8564,6 +8564,8 @@ dependencies = [
  "gilrs",
  "jni 0.21.1",
  "libc",
+ "objc2 0.6.4",
+ "open",
  "png 0.18.1",
  "pollster 1.0.1",
  "pulseaudio",
@@ -8628,27 +8630,37 @@ dependencies = [
 name = "rbx_server"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "httparse",
  "rbx_binary",
  "rbx_dom",
  "rbx_lua",
  "rbx_multiplayer",
  "rbx_player",
  "rbx_sim",
+ "ring",
+ "rustls",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
+ "ureq",
 ]
 
 [[package]]
 name = "rbx_sim"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "flite-rs",
+ "jni 0.21.1",
  "libc",
  "lz4_flex",
  "matroska-demuxer",
  "mlua",
+ "ndk-context",
+ "objc2 0.6.4",
  "opus-pure",
  "png 0.18.1",
  "rapier3d-f64",
@@ -8675,6 +8687,7 @@ dependencies = [
  "symphonia",
  "ureq",
  "vp8-decoder",
+ "windows 0.62.2",
  "x11rb",
 ]
 

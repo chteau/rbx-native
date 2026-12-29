@@ -75,7 +75,7 @@ Stop it with Ctrl+C. Scripts get their `BindToClose` first, then everything is s
 ### Three things to keep safe
 
 - `server.key` is who your server is. Players' games look for exactly that key. Lose it and you have to export the game again. The export says where the first copy of it is.
-- `saves/` has your DataStores. Back it up.
+- `saves/` has your DataStores, and who logged in with what. Back it up.
 - `server.toml` may have secrets in it.
 
 ### server.toml
@@ -95,6 +95,8 @@ The server writes this file the first time, with a note on each line. Change som
 | `relay`, `relays` | See [relays](#relays) |
 | `banned` | Player ids that can't come in. The log shows everybody's |
 | `[chat] words` | Words to cover, see [chat](#chat) |
+| `[accounts]` | [Logins](accounts-and-ai.md#setting-up-logins) with Google, Apple and Discord |
+| `[ai]` | [Text written by an AI](accounts-and-ai.md#ai-text), and its limits |
 | `[secrets]` | What `HttpService:GetSecret("name")` gives your server scripts |
 
 A room is what a server is on Roblox. When all rooms are full a new one opens, up to `rooms`. DataStores, MemoryStores and MessagingService are shared between rooms. `TeleportService` moves players between rooms, with their teleport data. Reserved servers work too. An export has one place in it, so a teleport to another place fails and says so.
@@ -157,11 +159,13 @@ By default a relay helps anybody who knows its address. Look at `access` in iroh
 
 ## Who players are
 
-There are no accounts. The first time somebody plays, their game makes a key and keeps it beside their saves. The key proves it's them, so nobody can take another player's place.
+Everybody starts as a guest. The first time somebody plays, their game makes a key and keeps it beside their saves. The key proves it's them, so nobody can take another player's place.
 
 `Player.UserId` comes from that key. It's a big number, far above any Roblox id, so the two never mix. Each game has its own key, so two games can't tell it's the same person.
 
-If somebody loses the key (a new computer, a deleted folder), they're a new player. Players choose their own name, and two can have the same one. Use `UserId` in your scripts, never the name.
+If somebody loses the key (a new computer, a deleted folder), they're a new player, unless they logged in before. On your own server players can [log in with Google, Apple or Discord](accounts-and-ai.md) and be the same player on every device. Nobody has to, and it's off until you set it up.
+
+Players choose their own name, and two can have the same one. Use `UserId` in your scripts, never the name.
 
 ## Chat
 

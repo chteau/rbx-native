@@ -619,6 +619,18 @@ impl Session {
         self.own = Some(own);
     }
 
+    /// What our `rbxnative` on the server asks of the program it runs in,
+    /// since the last call: logins and AI, as `own/Doorman.luau` says it.
+    pub fn take_server_requests(&mut self) -> Vec<rbx_lua::server::CoreRequest> {
+        self.server.take_server_requests()
+    }
+
+    /// Hands our `rbxnative` on the server `{ said: [...] }`, what that
+    /// program has to say.
+    pub fn tell_server(&mut self, said: &serde_json::Value) {
+        self.server.tell_server(said);
+    }
+
     /// Does `action` to `peer` (a client's own actions name it), kept
     /// when recording.
     pub fn act(&mut self, peer: Peer, action: Action) {
