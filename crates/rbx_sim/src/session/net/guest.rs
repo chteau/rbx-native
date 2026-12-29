@@ -64,6 +64,8 @@ pub struct Guest {
     limits: Limits,
     ping: f64,
     kicked: Option<String>,
+    /// What the server's shop said.
+    shop: Vec<String>,
     /// What to tell the player that no script printed.
     notes: Vec<String>,
 }
@@ -156,6 +158,7 @@ impl Guest {
             limits: Limits::default(),
             ping: 0.0,
             kicked: None,
+            shop: Vec::new(),
             notes: Vec::new(),
         })
     }
@@ -215,6 +218,7 @@ impl Guest {
                 self.clock.heard(at);
                 self.client.apply(Down::Authority(at, snapshot));
             }
+            News::Shop(text) => self.shop.push(text),
         }
     }
 
@@ -402,6 +406,16 @@ impl Guest {
     /// A script here kicked this player, with the message to show.
     pub fn take_kicked(&mut self) -> Option<String> {
         self.kicked.take()
+    }
+
+    /// What the server's shop said since the last call.
+    pub fn take_shop(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.shop)
+    }
+
+    /// Tells the server's shop about a purchase.
+    pub fn tell_shop(&mut self, text: String) {
+        self.post(true, write_word(&Word::Shop(text)));
     }
 
     /// What the player asked of the host through our interface.

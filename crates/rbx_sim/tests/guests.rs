@@ -221,14 +221,17 @@ fn a_guest_joins_talks_and_leaves() {
     assert_eq!(room.session.guests().count(), 0);
 }
 
+/// Ana walks away from Ben, who may have spawned right beside her.
 #[test]
 fn both_guests_and_the_server_see_one_walk_over_a_bad_link() {
     let walk = "local me = game:GetService('Players').LocalPlayer \
         if me.Name == 'Ana' then task.spawn(function() \
         local h = (me.Character or me.CharacterAdded:Wait()):WaitForChild('Humanoid') \
         local run = game:GetService('RunService') task.wait(1) \
+        local ben = workspace:WaitForChild('Ben'):WaitForChild('HumanoidRootPart') \
+        local away = if h.RootPart.Position.X < ben.Position.X then -1 else 1 \
         run:BindToRenderStep('walk', Enum.RenderPriority.Character.Value + 1, \
-            function() h:Move(Vector3.new(1, 0, 0)) end) \
+            function() h:Move(Vector3.new(away, 0, 0)) end) \
         task.wait(1.5) run:UnbindFromRenderStep('walk') end) end";
     let mut room = Room::new("", walk, 2);
     room.run(10);
@@ -240,7 +243,7 @@ fn both_guests_and_the_server_see_one_walk_over_a_bad_link() {
     let at_home = root_x(&room.guests[0].1.sim().dom(), "Ana").unwrap();
     let at_server = root_x(&room.session.server.dom(), "Ana").unwrap();
     let at_other = root_x(&room.guests[1].1.sim().dom(), "Ana").unwrap();
-    assert!(at_home > before + 10.0, "{before} to {at_home}");
+    assert!((at_home - before).abs() > 10.0, "{before} to {at_home}");
     // The last pose is reliable: nobody is left behind by a lost datagram.
     assert!((at_server - at_home).abs() < 0.2, "{at_server} {at_home}");
     assert!((at_other - at_home).abs() < 0.2, "{at_other} {at_home}");

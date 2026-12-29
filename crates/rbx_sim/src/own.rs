@@ -28,6 +28,8 @@ pub(crate) const SOURCES: rbx_lua::server::Sources = &[
     ("Tools", include_str!("own/Tools.luau")),
     ("Notices", include_str!("own/Notices.luau")),
     ("Multiplayer", include_str!("own/Multiplayer.luau")),
+    ("Ads", include_str!("own/Ads.luau")),
+    ("Shop", include_str!("own/Shop.luau")),
     ("Play", include_str!("own/Play.luau")),
     ("Talk", include_str!("own/Talk.luau")),
     ("Phrases", include_str!("own/Phrases.luau")),
@@ -128,6 +130,24 @@ pub enum HostRequest {
     /// Show this page in the player's own browser. One of [`safe_link`]'s.
     Open(String),
     Together(Together),
+    Selling(Selling),
+}
+
+/// What the shop and the ads are asked for, by the player or by the game.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Selling {
+    /// Look again for what the player bought before.
+    Restore,
+    /// What the player chose in the dialog of a store without one of its
+    /// own: `buy`, `wait`, `fail` or `cancel`.
+    Answer(String),
+    /// Show an ad, `Rewarded` or `Interstitial`. What becomes of it is told
+    /// under the same number.
+    Show { kind: String, id: u64 },
+    /// Tell the game's makers about the last ad.
+    Report,
+    /// The player's choices about ads and their data.
+    Choices,
 }
 
 /// What the player asked for on the page to play together.
@@ -156,6 +176,8 @@ pub(crate) struct Running {
     told: Value,
     /// See [`crate::Simulation::set_together`].
     pub(crate) together: Value,
+    /// See [`crate::Simulation::set_selling`].
+    pub(crate) selling: Value,
     pub(crate) asked: Vec<HostRequest>,
 }
 
@@ -270,6 +292,21 @@ fn cut(text: &str) -> String {
     text.chars().take(2000).collect()
 }
 
+fn selling(request: &CoreRequest) -> Option<Selling> {
+    let value = &request.value;
+    Some(match request.name.as_str() {
+        "Restore" => Selling::Restore,
+        "Answer" => Selling::Answer(cut(value.as_str()?)),
+        "ShowAd" => Selling::Show {
+            kind: cut(value["kind"].as_str()?),
+            id: value["id"].as_f64()? as u64,
+        },
+        "ReportAd" => Selling::Report,
+        "AdChoices" => Selling::Choices,
+        _ => return None,
+    })
+}
+
 /// Sorts `request` into what is done here and what the host has to do.
 pub(crate) fn sort(
     request: &CoreRequest,
@@ -278,6 +315,10 @@ pub(crate) fn sort(
 ) -> Do {
     let value = &request.value;
     let text = |value: &Value| value.as_str().map(cut);
+    if let Some(ask) = selling(request) {
+        asked.push(HostRequest::Selling(ask));
+        return Do::Nothing;
+    }
     let mut together = |ask: Together| asked.push(HostRequest::Together(ask));
     match request.name.as_str() {
         "Host" => together(Together::Host),

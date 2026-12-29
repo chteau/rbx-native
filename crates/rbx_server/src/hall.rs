@@ -268,6 +268,7 @@ mod tests {
             services: Default::default(),
             own: Default::default(),
             people: Default::default(),
+            shop: None,
             log: Arc::new(crate::log::Log::open(dir.path()).unwrap()),
         };
         let mut hall = Hall::new(Arc::new(setup), most, &[]);

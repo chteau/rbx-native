@@ -73,7 +73,7 @@ pub enum Secret {
     Apple {
         team: String,
         key_id: String,
-        key: EcdsaKeyPair,
+        key: Box<EcdsaKeyPair>,
     },
 }
 
@@ -89,7 +89,7 @@ impl Secret {
         Some(Secret::Apple {
             team: team.to_owned(),
             key_id: key_id.to_owned(),
-            key: key.ok()?,
+            key: Box::new(key.ok()?),
         })
     }
 

@@ -16,6 +16,7 @@ use rbx_sim::own::Style;
 use super::Shell;
 use crate::app_export::job::{self, Doing, Found, Job, Players, Problem};
 use crate::app_export::kept::Kept;
+use crate::app_export::stores::{AdsFrom, Chosen};
 use crate::home;
 use crate::tokens;
 
@@ -49,6 +50,10 @@ struct AppWindow {
     logins: Vec<Login>,
     /// The marks of what the user said is no key.
     not_keys: Vec<String>,
+    /// The version in it is what was last exported; the fields have today's.
+    stores: Chosen,
+    version: Entity<InputState>,
+    code: Entity<InputState>,
     /// `None` until the first look at the assets ends.
     found: Option<Found>,
     phase: Phase,
@@ -138,6 +143,9 @@ impl AppWindow {
             servers: input("Europe=play.example.com:7777", kept.servers.clone()),
             logins: kept.logins(),
             not_keys: kept.not_keys.clone(),
+            version: input("1.0", kept.stores.version.clone()),
+            code: input("1", kept.stores.code.clone()),
+            stores: kept.stores,
             shell,
             found: None,
             phase: Phase::Idle,
@@ -181,6 +189,8 @@ impl AppWindow {
                 .collect(),
             logins: self.logins.clone(),
         };
+        self.stores.version = text(&self.version);
+        self.stores.code = text(&self.code);
         let kept = Kept {
             title: title.clone(),
             id: id.clone(),
@@ -192,6 +202,7 @@ impl AppWindow {
                 .map(|login| login.name().to_owned())
                 .collect(),
             not_keys: self.not_keys.clone(),
+            stores: self.stores.clone(),
             ..Kept::default()
         };
         kept.with(self.target, self.style, self.play)
@@ -205,6 +216,7 @@ impl AppWindow {
             play,
             out,
             replace,
+            stores: self.stores.clone(),
         };
         self.start(Some(app), cx);
     }
@@ -272,6 +284,20 @@ impl AppWindow {
                 Err(why) => view.phase = Phase::Failed(t!("appexport-icon-unusable", why = why)),
             }
         });
+    }
+
+    fn choose_products(&mut self, cx: &mut Context<Self>) {
+        self.choose(false, cx, |view, path| view.stores.products = Some(path));
+    }
+
+    fn choose_ads(&mut self, cx: &mut Context<Self>) {
+        self.choose(false, cx, |view, path| {
+            view.stores.ads = AdsFrom::File(path)
+        });
+    }
+
+    fn choose_key(&mut self, cx: &mut Context<Self>) {
+        self.choose(false, cx, |view, path| view.stores.key = Some(path));
     }
 
     fn choose_out(&mut self, cx: &mut Context<Self>) {

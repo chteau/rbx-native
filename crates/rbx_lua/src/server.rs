@@ -28,6 +28,7 @@ mod query;
 mod reflection;
 mod remote;
 mod report;
+mod selling;
 mod services;
 pub(crate) use services::Background;
 mod styles;
@@ -64,12 +65,13 @@ pub use input::VirtualInput;
 pub use query::{QueryFilter, QueryHit, QueryShape};
 pub use remote::{decode_all, encode_args, Caller, Outgoing, Packet, To, Wire};
 pub(crate) use services::product_info;
+pub use services::shop::{Goods, ShopFront};
 pub use services::snapshot::{Stores, StoresRestored};
 pub use services::{
-    check_stores, measure_text, save_stores, set_text_measure, stores_mention, web_cache_file,
-    Arrival, AssetOwners, AssetSource, Creators, Device, LiveData, Notice, PurchasePrompt,
-    Services, SignedWeb, StreamRequest, TeleportRequest, Teleports, TextAnswer, TextAsk,
-    TextMeasure, TextModel, UserSettings, WebSession,
+    check_stores, measure_text, save_stores, set_text_measure, settle_stores, stores_mention,
+    web_cache_file, Arrival, AssetOwners, AssetSource, Creators, Device, LiveData, Notice,
+    PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest, Teleports, TextAnswer,
+    TextAsk, TextMeasure, TextModel, UserSettings, WebSession,
 };
 pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};
 

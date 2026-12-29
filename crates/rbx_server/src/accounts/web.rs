@@ -315,7 +315,7 @@ fn head(bytes: &[u8], from: IpAddr, proxy: bool) -> Result<(Asked, usize), u16> 
         .find_map(|pair| pair.trim().strip_prefix("rbxn="));
     // The last one is what the web server in front saw. Those before are
     // whatever the browser wrote.
-    let forwarded = named("x-forwarded-for").last();
+    let forwarded = named("x-forwarded-for").next_back();
     let forwarded = forwarded.and_then(|line| line.rsplit(',').next()?.trim().parse().ok());
     let from = forwarded.filter(|_| proxy).unwrap_or(from);
     Ok((

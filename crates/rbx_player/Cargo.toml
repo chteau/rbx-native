@@ -27,6 +27,11 @@ desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio",
 # Drawing the game. `rbxserver` builds without: a server has no screen.
 view = ["dep:rbx_viewer", "dep:wgpu"]
 
+# An iOS player with the Swift library in `ios/` linked in: the App Store,
+# and Google's ads on top. CI builds one of each beside the plain player.
+ios-store = []
+ios-ads = ["ios-store"]
+
 [dependencies]
 rbx_dom = { path = "../rbx_dom" }
 rbx_binary = { path = "../rbx_binary" }
@@ -43,6 +48,10 @@ rbx_viewer = { path = "../rbx_viewer", optional = true }
 rbx_multiplayer = { path = "../rbx_multiplayer" }
 # The bundle's title and the asset report; already in Cargo.lock.
 serde_json = "1"
+# `shop::products` and `ads`: the lists a developer writes, with the versions
+# rbx_server and rbx_studio use.
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
 thiserror = "2"
 # A bundle's checksum, the version rbx_lua and rbx_play use.
 sha2 = "0.10"
@@ -50,6 +59,9 @@ sha2 = "0.10"
 crc32fast = "1"
 base64 = "0.22"
 ring = "0.17"
+# export/template.rs: reading the prebuilt Android app that has the store's
+# Java in it. The version rbx_studio uses.
+zip = { version = "8", default-features = false, features = ["deflate"] }
 # Writing the images drawn in code, and reading the window icon.
 png = "0.18"
 winit = { version = "0.30", optional = true }

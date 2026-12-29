@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 use rbx_dom::Variant;
 use rbx_multiplayer::{Reason, Relay, Seat, Ticket};
 use rbx_player::bundle::{write, Meta};
+use rbx_player::shop::products::{Item, Products, Side};
+use rbx_player::shop::wire::{ToApp, ToServer};
 use rbx_player::together::Together;
 use rbx_sim::{GuestSetup, Shelf};
 
@@ -29,9 +31,29 @@ game.Players.PlayerAdded:Connect(function(player)
     player:SetAttribute("Private", game.PrivateServerId ~= "")
     local data = player:GetJoinData().TeleportData
     player:SetAttribute("Word", data and data.word or "")
+    player:SetAttribute("Vip", game:GetService("MarketplaceService"):UserOwnsGamePassAsync(player.UserId, 6))
     player:SetAttribute("Secret", tostring(game:GetService("HttpService"):GetSecret("key")))
 end)
+local market = game:GetService("MarketplaceService")
+market.ProcessReceipt = function(receipt)
+    local player = game.Players:GetPlayerByUserId(receipt.PlayerId)
+    player:SetAttribute("Coins", store:IncrementAsync("coins" .. receipt.PlayerId, 100))
+    return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+market.PromptProductPurchaseFinished:Connect(function(user, id, bought)
+    game.Players:GetPlayerByUserId(user):SetAttribute("Bought", bought)
+end)
 "#;
+
+/// What it sells.
+const SOLD: &str = "
+[[product]]
+product = 5
+google = \"coins\"
+
+[[product]]
+game_pass = 6
+";
 
 const CLIENT: &str = r#"
 local player = game.Players.LocalPlayer
@@ -109,6 +131,31 @@ fn play(seat: &mut Seat, mut done: impl FnMut(&Seat) -> bool) -> Result<(), Reas
     panic!("nothing came of it in a minute");
 }
 
+/// Shows the server's shop a proof, as an app does, and gives its answer.
+fn show(seat: &mut Seat, side: Side, product: &str, id: &str) -> (ToApp, Vec<(Item, bool)>) {
+    let proof = ToServer::Proof {
+        side,
+        product: product.to_owned(),
+        id: id.to_owned(),
+        proof: "test".to_owned(),
+        asked: true,
+    };
+    seat.guest_mut().tell_shop(proof.write());
+    let began = Instant::now();
+    let mut owned = Vec::new();
+    while began.elapsed() < Duration::from_secs(30) {
+        seat.step().unwrap();
+        for said in seat.guest_mut().take_shop() {
+            match ToApp::read(&said).unwrap() {
+                ToApp::Owned(items) => owned.extend(items),
+                answer => return (answer, owned),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(12));
+    }
+    panic!("no answer in half a minute");
+}
+
 /// A whole server on this machine: a player comes in, is teleported to a
 /// reserved room with their data, and what the scripts stored is there
 /// after the server stopped.
@@ -129,12 +176,17 @@ fn a_server_runs_teleports_and_saves() {
             relays: Vec::new(),
             logins: Vec::new(),
         },
+        shop: rbx_player::shop::Shop {
+            products: Products::read(SOLD).unwrap(),
+            test: true,
+        },
+        ..Meta::default()
     };
     let file = write(&meta, &place, &[]).unwrap();
     std::fs::write(dir.path().join(SIDECAR), file).unwrap();
     std::fs::write(
         dir.path().join(config::FILE),
-        "port = 0\nlocal_network = false\n[secrets]\nkey = \"hunter2\"\n",
+        "port = 0\nlocal_network = false\n[shop]\ntest_store = true\n[secrets]\nkey = \"hunter2\"\n",
     )
     .unwrap();
     let ready = Ready::read(dir.path()).unwrap();
@@ -172,6 +224,26 @@ fn a_server_runs_teleports_and_saves() {
     assert_eq!(has("Visits"), Some(Variant::Float64(2.)));
     assert_eq!(has("Secret"), Some(Variant::String("Secret".into())));
     assert_ne!(has("Room"), first);
+    assert_eq!(has("Vip"), Some(Variant::Bool(false)));
+
+    // Bought once, whatever the app says afterwards.
+    let given = ToApp::Given("test-1".to_owned());
+    for _ in 0..2 {
+        let (answer, _) = show(&mut seat, Side::Test, "product:5", "test-1");
+        assert_eq!(answer, given);
+    }
+    play(&mut seat, |seat| attribute(seat, "Bought").is_some()).unwrap();
+    assert_eq!(attribute(&seat, "Coins"), Some(Variant::Float64(100.)));
+    assert_eq!(attribute(&seat, "Bought"), Some(Variant::Bool(true)));
+    // A pass is there without asking its scripts.
+    let (answer, owned) = show(&mut seat, Side::Test, "pass:6", "test-2");
+    assert_eq!(answer, ToApp::Given("test-2".to_owned()));
+    assert!(owned.contains(&(Item::GamePass(6), true)), "{owned:?}");
+    // It sells nothing by that name, and can't ask Google.
+    let (answer, _) = show(&mut seat, Side::Test, "product:7", "test-3");
+    assert!(matches!(answer, ToApp::Refused { again: false, .. }));
+    let (answer, _) = show(&mut seat, Side::Google, "coins", "google-1");
+    assert!(matches!(answer, ToApp::Refused { again: true, .. }));
 
     STOP.store(true, Ordering::Relaxed);
     let ended = play(&mut seat, |_| false);
@@ -179,6 +251,11 @@ fn a_server_runs_teleports_and_saves() {
     server.join().unwrap().unwrap();
     let kept = std::fs::read_to_string(dir.path().join("saves/datastores.json")).unwrap();
     assert!(kept.contains(&ann.user_id().to_string()), "{kept}");
+    let sold = std::fs::read_to_string(dir.path().join("saves/purchases.json")).unwrap();
+    assert!(
+        sold.contains("product:5") && sold.contains("pass:6"),
+        "{sold}"
+    );
 }
 
 #[test]
@@ -191,6 +268,7 @@ fn a_folder_that_isnt_ready_says_everything_thats_wrong() {
         icon: Vec::new(),
         style: Default::default(),
         together: Together::default(),
+        ..Meta::default()
     };
     let put = |meta: &Meta| {
         let file = write(meta, &game(), &[]).unwrap();

@@ -718,12 +718,13 @@ impl CoreGuiView {
             }
             HostRequest::Save(kept) => crate::game_settings::keep(kept),
             // The editor's window isn't the game's to change, and Local Run
-            // has its own way to add players.
+            // has its own way to add players and its own test purchases.
             HostRequest::Fullscreen(_)
             | HostRequest::Copy(_)
             | HostRequest::Paste
             | HostRequest::Open(_)
-            | HostRequest::Together(_) => {}
+            | HostRequest::Together(_)
+            | HostRequest::Selling(_) => {}
         }
     }
 

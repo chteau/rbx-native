@@ -16,6 +16,7 @@ local RETRY = 10
 local serviceId = nil
 local processReceipt = nil
 local pending = {} -- receipts not granted yet
+local paid = {} -- receipts of a shop's own, by PurchaseId: never tried twice at once
 local handlers = {} -- BindReceiptHandler's: { handler, filter }
 local retrying = false
 
@@ -71,17 +72,44 @@ local function handlerFor(receipt)
 	return if kind == Enum.ReceiptType.DeveloperProduct then processReceipt else nil
 end
 
+-- What a phone's store sold is given once whatever happens in between: the
+-- receipt is marked in the same file as the DataStores, for nobody (0), since
+-- the player may be somebody else by the time it is asked again.
+local function marked(id)
+	return host.owns(0, "receipt:" .. id)
+end
+
+local function mark(id)
+	if not marked(id) then
+		host.grant(0, "receipt:" .. id)
+	end
+	paid[id] = nil
+	host.granted(id)
+	return true
+end
+
 local function grant(receipt)
+	local id = receipt.PurchaseId
+	if paid[id] and marked(id) then
+		return mark(id)
+	end
 	local handler = handlerFor(receipt)
 	if not handler then
 		return false
 	end
+	-- The handler gets a table of its own: one it changed would be asked
+	-- about something else next time.
+	receipt = table.clone(receipt)
 	local ok, decision = pcall(handler, receipt)
 	if not ok then
 		warn("ProcessReceipt failed: " .. tostring(decision))
 		return false
 	end
-	return decision == Enum.ProductPurchaseDecision.PurchaseGranted
+	local granted = decision == Enum.ProductPurchaseDecision.PurchaseGranted
+	if granted and paid[id] then
+		mark(id)
+	end
+	return granted
 end
 
 local function retry(onlyUser)
@@ -224,6 +252,24 @@ function SERVICE.PlayerOwnsBundle(_, player, bundle)
 end
 SERVICE.PlayerOwnsBundleAsync = SERVICE.PlayerOwnsBundle
 
+-- What the phone's store says of an item, for a game that sells there.
+local GOODS_WAIT = 15
+
+local function goodsOf(item, method)
+	local waited = 0
+	local goods = host.goods(item)
+	while goods == nil and waited < GOODS_WAIT do
+		waited += task.wait(0.25)
+		goods = host.goods(item)
+	end
+	if not goods then
+		fail("MarketplaceService:" .. method .. "() failed: this is not available here")
+	end
+	return goods
+end
+
+local SOLD = { GamePass = "pass:", Product = "product:" }
+
 function SERVICE.GetProductInfo(_, id, infoType)
 	id = int64(id)
 	local kind = "Asset"
@@ -239,6 +285,21 @@ function SERVICE.GetProductInfo(_, id, infoType)
 	-- A bundle's info is its AssetService details (the WebMarket golden).
 	if kind == "Bundle" then
 		return game:GetService("AssetService"):GetBundleDetailsAsync(id)
+	end
+	if SOLD[kind] and host.sells() then
+		local goods = goodsOf(SOLD[kind] .. id, "GetProductInfo")
+		return {
+			Name = goods.name,
+			Description = goods.description,
+			ProductId = id,
+			AssetId = 0,
+			IsForSale = true,
+			-- Nothing here costs Robux: the price is the store's.
+			PriceInRobux = 0,
+			StorePrice = goods.price,
+			StoreCurrency = goods.currency,
+			StoreAmount = goods.amount,
+		}
 	end
 	return host.product_info(id, kind)
 end
@@ -406,6 +467,17 @@ function SERVICE.GetSubscriptionProductInfoAsync(_, subscription)
 		fail("Unable to cast " .. typeof(subscription) .. " to string")
 	end
 	task.wait()
+	if host.sells() then
+		local goods = goodsOf("subscription:" .. subscription, "GetSubscriptionProductInfoAsync")
+		return {
+			Name = goods.name,
+			Description = goods.description,
+			DisplayPrice = goods.price,
+			IsForSale = true,
+			StoreCurrency = goods.currency,
+			StoreAmount = goods.amount,
+		}
+	end
 	fail("MarketplaceService:GetSubscriptionProductInfoAsync() failed: subscription " .. subscription .. " was not found")
 end
 
@@ -621,7 +693,8 @@ function M.finished(kind, player, id, bought, subscription)
 		host.fire(serviceId, "PromptSubscriptionPurchaseFinished", player, subscription, bought)
 	elseif kind == "Product" then
 		host.fire(serviceId, "PromptProductPurchaseFinished", user, id, bought)
-		if bought and host.server() then
+		-- A shop's receipt comes by itself, once the store was paid.
+		if bought and host.server() and not host.sells() then
 			table.insert(pending, {
 				PlayerId = user,
 				PlaceIdWherePurchased = game.PlaceId,
@@ -633,6 +706,40 @@ function M.finished(kind, player, id, bought, subscription)
 			startRetries()
 			task.spawn(retry, user)
 		end
+	end
+end
+
+-- The shop's side: a product was paid for. Said again, it is tried again,
+-- once at a time.
+function M.receipt(user, product, id)
+	if paid[id] then
+		return
+	end
+	paid[id] = true
+	deliver({
+		PlayerId = user,
+		PlaceIdWherePurchased = game.PlaceId,
+		PurchaseId = id,
+		ProductId = product,
+		CurrencyType = Enum.CurrencyType.Robux,
+		CurrencySpent = 0,
+	})
+end
+
+function M.setOwned(user, item, on)
+	if host.owns(user, item) == on then
+		return
+	end
+	if on then
+		host.grant(user, item)
+	else
+		host.revoke(user, item)
+	end
+	local subscription = string.match(item, "^subscription:(.+)$")
+	local players = game:GetService("Players")
+	local player = players:GetPlayerByUserId(user)
+	if subscription and player and host.server() then
+		host.fire(host.id(players), "UserSubscriptionStatusChanged", player, subscription)
 	end
 end
 

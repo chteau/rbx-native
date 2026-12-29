@@ -23,15 +23,19 @@ toml = "0.9"
 # by the companies and the game's scripts; as everywhere here.
 serde_json = "1"
 # Logins: checking a company's signature, Apple's signed secret and random
-# words. The versions rbx_player signs apps with.
+# words; the shop, for what Apple signed. The versions rbx_player signs apps with.
 ring = "0.17"
 base64 = "0.22"
 # The page browsers come back to after a login: reading a request, and TLS
 # where no proxy does it. Both came with rbx_net and iroh already.
 httparse = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# Asking the companies. Its own client, not rbx_net's, which is made for
-# Roblox and decides from there whether there is an internet.
+# Asking Google about a purchase. The logins and the AI have a client of their
+# own: this one is made for Roblox and decides from there whether there is an
+# internet.
+rbx_net = { path = "../rbx_net" }
+sha2 = "0.10"
+# Asking the companies.
 ureq = "3"
 # Being asked to stop, on every system; rbx_multiplayer's own runtime.
 tokio = { version = "1", features = ["rt", "signal", "macros"] }

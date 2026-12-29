@@ -135,6 +135,7 @@ fn shown(word: &Word) -> String {
         Word::Poses { at, seen, poses } => format!("{at} {seen} {}", poses.len()),
         Word::Packet(packet) => format!("{packet:?}"),
         Word::Inputs(at, inputs, predicts) => format!("{at} {inputs:?} {predicts:?}"),
+        Word::Shop(said) => said.clone(),
     }
 }
 

@@ -284,11 +284,7 @@ impl Accounts {
                 inner.step(user, json!({ "step": "Idle" }));
             }
             "LogOut" => self.log_out(inner, user),
-            "Delete" => {
-                if !inner.book.logins(user).is_empty() {
-                    self.delete(inner, user);
-                }
-            }
+            "Delete" if !inner.book.logins(user).is_empty() => self.delete(inner, user),
             _ => {}
         }
     }

@@ -3,7 +3,7 @@
 # with. The editor downloads RbxNative-<version>-player-<system> the first
 # time that system is asked for (`rbx_studio/src/app_export/players.rs`).
 #
-# Usage: player.sh <version> <system> <out dir> <file>[=<name inside>]...
+# Usage: player.sh <version> <system> <out dir> <file or folder>[=<name inside>]...
 # Run from the repository root, with PLAYER-LICENSES.html already there.
 set -euo pipefail
 
@@ -19,7 +19,12 @@ stage="$work/$name"
 mkdir "$stage"
 for file in "$@"; do
   from="${file%%=*}"
-  cp "$from" "$stage/$(basename "${file#*=}")"
+  case "$file" in
+    *=*) to="$stage/${file#*=}" ;;
+    *) to="$stage/$(basename "$file")" ;;
+  esac
+  mkdir -p "$(dirname "$to")"
+  cp -R "$from" "$to"
 done
 cp LICENSE "$stage/LICENSE.txt"
 # The export puts this one in each game's `licenses` folder.

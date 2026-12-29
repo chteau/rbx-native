@@ -32,6 +32,7 @@ struct Setup {
     claims: Claims,
     replace: bool,
     not_keys: Vec<String>,
+    stores: Stores,
 }
 
 impl Setup {
@@ -42,6 +43,7 @@ impl Setup {
             claims: Claims::default(),
             replace: false,
             not_keys: Vec::new(),
+            stores: Stores::default(),
         }
     }
 
@@ -71,6 +73,7 @@ impl Setup {
             claims: &self.claims,
             play,
             not_keys: &self.not_keys,
+            stores: &self.stores,
         })
     }
 }
@@ -380,6 +383,8 @@ fn friends_and_solo_copies_keep_everything() {
     let again = setup.export_for(&windows_program(), Target::Windows, Some(&wrong));
     assert!(matches!(again, Err(ExportError::Play(_))));
 }
+
+mod selling;
 
 #[test]
 fn a_key_in_the_place_stops_the_export_until_it_is_gone_or_fine() {

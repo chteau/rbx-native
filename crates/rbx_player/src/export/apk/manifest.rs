@@ -8,7 +8,8 @@ const PACKAGE: u32 = 0x7f;
 const ICON: u32 = PACKAGE << 24 | 1 << 16;
 /// Vulkan 1.1 is on every phone from here (Android 9).
 const MIN_SDK: u32 = 28;
-const TARGET_SDK: u32 = 35;
+/// What Google Play asks of new apps.
+const TARGET_SDK: u32 = 36;
 
 /// The attributes used, by the numbers Android knows them by. An element's
 /// have to be in this order.
@@ -33,9 +34,11 @@ enum Attr {
     Required = 0x0101_028e,
     IsGame = 0x0101_03f4,
     ExtractNativeLibs = 0x0101_04ea,
+    AppCategory = 0x0101_0545,
+    EnableOnBackInvokedCallback = 0x0101_066c,
 }
 
-const ATTRS: [(Attr, &str); 18] = [
+const ATTRS: [(Attr, &str); 20] = [
     (Attr::Theme, "theme"),
     (Attr::Label, "label"),
     (Attr::Icon, "icon"),
@@ -54,6 +57,11 @@ const ATTRS: [(Attr, &str); 18] = [
     (Attr::Required, "required"),
     (Attr::IsGame, "isGame"),
     (Attr::ExtractNativeLibs, "extractNativeLibs"),
+    (Attr::AppCategory, "appCategory"),
+    (
+        Attr::EnableOnBackInvokedCallback,
+        "enableOnBackInvokedCallback",
+    ),
 ];
 
 enum Value<'a> {
@@ -65,8 +73,8 @@ enum Value<'a> {
 }
 use Value::{Flags, Is, Number, Resource, Text};
 
-/// `network`: the game is played with others.
-pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network: bool) -> Vec<u8> {
+/// The manifest of `app`, whose library is called `library`.
+pub(super) fn manifest(app: &super::App, library: &str) -> Vec<u8> {
     /// `@android:style/Theme.NoTitleBar.Fullscreen`.
     const FULLSCREEN: u32 = 0x0103_0007;
     /// `sensorLandscape`: either way up.
@@ -74,14 +82,16 @@ pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network
     const SINGLE_TASK: u32 = 2;
     /// Everything Android would otherwise restart the app for.
     const HANDLED: u32 = 0x4000_3fff;
+    /// Games stay the way they lie, on a big screen too.
+    const GAME: u32 = 0;
     let mut xml = Xml::default();
     xml.open_with(
         "manifest",
         &[
-            (Attr::VersionCode, Number(1)),
-            (Attr::VersionName, Text("1.0")),
+            (Attr::VersionCode, Number(app.code)),
+            (Attr::VersionName, Text(app.version)),
         ],
-        &[("package", id)],
+        &[("package", app.id)],
     );
     xml.leaf(
         "uses-sdk",
@@ -90,7 +100,7 @@ pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network
             (Attr::TargetSdkVersion, Number(TARGET_SDK)),
         ],
     );
-    if network {
+    if app.network {
         for name in [
             "android.permission.INTERNET",
             // iroh moves to another network when the phone does.
@@ -107,8 +117,8 @@ pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network
             (Attr::Required, Is(false)),
         ],
     );
-    let mut application = vec![(Attr::Label, Text(title))];
-    if icon {
+    let mut application = vec![(Attr::Label, Text(app.title))];
+    if !app.icon.is_empty() {
         application.push((Attr::Icon, Resource(ICON)));
     }
     application.extend([
@@ -116,6 +126,9 @@ pub(super) fn manifest(id: &str, title: &str, library: &str, icon: bool, network
         (Attr::AllowBackup, Is(true)),
         (Attr::IsGame, Is(true)),
         (Attr::ExtractNativeLibs, Is(false)),
+        (Attr::AppCategory, Number(GAME)),
+        // Back is a key the game hears, as it was before Android 16.
+        (Attr::EnableOnBackInvokedCallback, Is(false)),
     ]);
     xml.open("application", &application);
     xml.open(
@@ -155,9 +168,7 @@ pub(super) fn resources(id: &str, path: &str) -> Vec<u8> {
     let keys = strings(&["icon".to_owned()]);
 
     let mut package = numbers(&[PACKAGE]);
-    let mut name: Vec<u16> = id.encode_utf16().take(127).collect();
-    name.resize(128, 0);
-    package.extend(name.iter().flat_map(|unit| unit.to_le_bytes()));
+    package.extend(package_name(id));
     let head = 288;
     package.extend(numbers(&[head, 0, head + types.len() as u32, 0, 0]));
     let mut contents = [types, keys].concat();
@@ -175,6 +186,13 @@ pub(super) fn resources(id: &str, path: &str) -> Vec<u8> {
     let mut table = strings(&[path.to_owned()]);
     table.extend(chunk(0x0200, &package, &contents));
     chunk(0x0002, &numbers(&[1]), &table)
+}
+
+/// A package's name, in the room a table has for it.
+pub(super) fn package_name(id: &str) -> Vec<u8> {
+    let mut name: Vec<u16> = id.encode_utf16().take(127).collect();
+    name.resize(128, 0);
+    name.iter().flat_map(|unit| unit.to_le_bytes()).collect()
 }
 
 #[derive(Default)]
@@ -266,12 +284,12 @@ impl Xml {
     }
 }
 
-fn numbers(numbers: &[u32]) -> Vec<u8> {
+pub(super) fn numbers(numbers: &[u32]) -> Vec<u8> {
     numbers.iter().flat_map(|n| n.to_le_bytes()).collect()
 }
 
 /// A piece of the file: its kind, how long its `head` and all of it are.
-fn chunk(kind: u16, head: &[u8], body: &[u8]) -> Vec<u8> {
+pub(super) fn chunk(kind: u16, head: &[u8], body: &[u8]) -> Vec<u8> {
     let head_size = 8 + head.len() as u16;
     let size = usize::from(head_size) + body.len();
     let mut out = kind.to_le_bytes().to_vec();
@@ -283,7 +301,7 @@ fn chunk(kind: u16, head: &[u8], body: &[u8]) -> Vec<u8> {
 }
 
 /// A string pool, in UTF-16.
-fn strings(strings: &[String]) -> Vec<u8> {
+pub(super) fn strings(strings: &[String]) -> Vec<u8> {
     let (mut offsets, mut data) = (Vec::new(), Vec::new());
     for text in strings {
         offsets.extend((data.len() as u32).to_le_bytes());

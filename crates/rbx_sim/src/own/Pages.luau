@@ -3,6 +3,7 @@
 local Theme = import("Theme")
 local Make = import("Make")
 local Controls = import("Controls")
+local Shop = import("Shop")
 local T, new = Theme.T, Make.new
 
 local setup = host.setup
@@ -72,6 +73,9 @@ function Pages.Settings(parent, state, extras)
 	add("CameraInverted", Controls.toggle({ Text = "Invert the camera", Value = now.CameraInverted, Changed = setting("CameraInverted") }))
 	if not setup.touch and not state.mouseLockOff then
 		add("ShiftLock", Controls.toggle({ Text = "Shift lock", Hint = "Shift keeps the camera behind you", Value = now.ShiftLock, Changed = setting("ShiftLock") }))
+	end
+	for _, row in Shop.rows() do
+		table.insert(controls, row)
 	end
 	return stack(parent, controls), function(new)
 		for name, control in watched do

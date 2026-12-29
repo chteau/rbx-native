@@ -15,6 +15,7 @@
 mod memory;
 mod prompts;
 mod shared;
+pub(crate) mod shop;
 pub(crate) mod snapshot;
 mod store;
 mod stream;
@@ -39,7 +40,7 @@ use crate::instance::LuaInstance;
 use crate::plugin::http::{self, HttpRequest};
 
 use super::pathfinding::PathRequest;
-pub use shared::{check_stores, save_stores, stores_mention};
+pub use shared::{check_stores, save_stores, settle_stores, stores_mention};
 use shared::{lock, universe, Universe};
 pub use writer::{TextAnswer, TextAsk, TextModel};
 
@@ -102,6 +103,10 @@ pub struct Services {
     pub asset_owners: Option<Arc<dyn AssetOwners>>,
     /// Who answers `TextGenerator:GenerateTextAsync`; `None` fails it.
     pub text: Option<Arc<dyn TextModel>>,
+    /// The shop of a game exported as an app, whose receipts come from
+    /// whoever talks to the phone's store; `None` for Local Run's test
+    /// purchases.
+    pub shop: Option<Arc<shop::ShopFront>>,
 }
 
 /// The users and groups whose assets `CreateEditableMeshAsync` and
@@ -474,6 +479,7 @@ impl Default for Services {
             secrets: HashMap::new(),
             asset_owners: None,
             text: None,
+            shop: None,
         }
     }
 }
@@ -503,6 +509,8 @@ pub(crate) struct Runtime {
     /// The next message number this VM hasn't delivered.
     cursor: Cell<u64>,
     prompts: RefCell<Vec<PurchasePrompt>>,
+    /// The shop's receipts the game's scripts granted.
+    granted: RefCell<Vec<String>>,
     teleports: RefCell<Vec<TeleportRequest>>,
     notices: RefCell<Vec<Notice>>,
     streaming: RefCell<Streaming>,
@@ -557,6 +565,7 @@ impl Runtime {
             universe: RefCell::new(universe),
             cursor: Cell::new(cursor),
             prompts: RefCell::default(),
+            granted: RefCell::default(),
             teleports: RefCell::default(),
             notices: RefCell::default(),
             streaming: RefCell::default(),
@@ -591,6 +600,10 @@ impl Runtime {
 
     pub(crate) fn take_prompts(&self) -> Vec<PurchasePrompt> {
         std::mem::take(&mut self.prompts.borrow_mut())
+    }
+
+    pub(crate) fn take_granted(&self) -> Vec<String> {
+        std::mem::take(&mut self.granted.borrow_mut())
     }
 
     pub(crate) fn take_teleports(&self) -> Vec<TeleportRequest> {
@@ -2120,6 +2133,7 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
 /// notices, raw properties, text measuring, the arrival and the device.
 fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
     super::encoding::add(lua, host)?;
+    shop::add(lua, runtime, host)?;
     let r = runtime.clone();
     host.set(
         "stream_request",

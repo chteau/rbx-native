@@ -2,6 +2,10 @@
 //! [`android_main`] on a thread of its own, and the game is one of the
 //! app's assets.
 
+mod native;
+
+pub(crate) use native::native;
+
 use std::ffi::CString;
 use std::io::Read;
 use std::sync::OnceLock;
@@ -47,9 +51,9 @@ fn play(app: AndroidApp) -> Result<(), String> {
     crate::desktop::play_on(events, bundle, None)
 }
 
-/// Runs `with` on the app's activity. `None` when Java had something
-/// against it, or there is nothing.
-fn on_activity<T>(
+/// Runs `with` on the app's activity. `None` when Java had something against
+/// it, or there is nothing.
+fn activity<T>(
     with: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<Option<T>>,
 ) -> Option<T> {
     let app = APP.get()?;
@@ -60,7 +64,8 @@ fn on_activity<T>(
             JObject::from_raw(app.activity_as_ptr().cast()),
         )
     };
-    let mut env = vm.attach_current_thread().ok()?;
+    // For good: the game's thread asks at every step.
+    let mut env = vm.attach_current_thread_permanently().ok()?;
     let done = env.with_local_frame(16, |env| with(env, &activity));
     if done.is_err() {
         // Left standing, it would fail whatever is called next.
@@ -69,11 +74,11 @@ fn on_activity<T>(
     done.ok().flatten()
 }
 
-/// [`on_activity`], with the system's `ClipboardManager`.
+/// Runs `with` on the system's `ClipboardManager`.
 fn clipboard<T>(
     with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
 ) -> Option<T> {
-    on_activity(|env, activity| {
+    activity(|env, activity| {
         let name = env.new_string("clipboard")?;
         let service = env.call_method(
             activity,
@@ -87,7 +92,7 @@ fn clipboard<T>(
 
 /// Shows `url` in the phone's browser. `None` when nothing does.
 pub(crate) fn browse(url: &str) -> Option<()> {
-    on_activity(|env, activity| {
+    activity(|env, activity| {
         let url = env.new_string(url)?;
         let page = env.call_static_method(
             "android/net/Uri",

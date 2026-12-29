@@ -69,4 +69,5 @@ return table.freeze({
 	Multiplayer = import("Multiplayer").api,
 	Account = Account.Account,
 	AI = Account.AI,
+	Ads = import("Ads").api,
 })

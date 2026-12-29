@@ -26,7 +26,7 @@ use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 use crate::bundle::Bundle;
-use crate::game::Start;
+use crate::game::{SellingSetup, Start};
 use crate::together::Together;
 use crate::view::{Screen as Shape, View};
 use clipboard::Clipboard;
@@ -63,6 +63,12 @@ pub(crate) fn play_on(
     let icon = icon(&bundle.meta.icon);
     let place = bundle.place().to_vec();
     let together = bundle.meta.together.clone();
+    let selling = SellingSetup {
+        shop: bundle.meta.shop.clone(),
+        ads: bundle.meta.ads.clone(),
+        kids: bundle.meta.kids,
+        native: native(),
+    };
     drop(bundle);
     let mut host = Host {
         saves: saves(&title),
@@ -70,6 +76,7 @@ pub(crate) fn play_on(
         style,
         icon,
         together,
+        selling,
         first,
         place: Some(place),
         open: None,
@@ -87,6 +94,7 @@ struct Host {
     icon: Option<Icon>,
     saves: Option<PathBuf>,
     together: Together,
+    selling: SellingSetup,
     first: Option<Ask>,
     /// The place, until the window it runs in is there.
     place: Option<Vec<u8>>,
@@ -245,6 +253,7 @@ impl Host {
                 ..Own::default()
             },
             together: self.together.clone(),
+            selling: self.selling.clone(),
             first: self.first.clone(),
             ..Start::default()
         };
@@ -416,6 +425,16 @@ impl Open {
         self.window.set_cursor_visible(true);
         self.locked = false;
     }
+}
+
+/// The phone's store and ads, where this build has them.
+fn native() -> Option<crate::native::Native> {
+    #[cfg(target_os = "android")]
+    return crate::android::native();
+    #[cfg(target_os = "ios")]
+    return crate::ios::native();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    None
 }
 
 /// What games are told they run on.

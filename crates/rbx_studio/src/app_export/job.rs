@@ -11,6 +11,7 @@ use rbx_player::report::Report;
 use rbx_player::together::{Login, Mode};
 use rbx_sim::own::Style;
 
+use super::stores::Chosen;
 use super::{gather, players, Failed, Signed, Step};
 
 pub(crate) struct Job {
@@ -37,6 +38,7 @@ pub(crate) struct App {
     pub(crate) play: Players,
     pub(crate) out: PathBuf,
     pub(crate) replace: bool,
+    pub(crate) stores: Chosen,
 }
 
 /// How the app is played with others.
@@ -159,9 +161,14 @@ fn make(
         Some(path) => std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?,
         None => Vec::new(),
     };
+    let stores = app.stores.read(app.target)?;
     let keys =
         crate::settings::default_config_dir().ok_or(t!("appexport-player-no-folder").to_owned())?;
-    let key = keys.join("android-signing-key.pem");
+    let key = match (app.stores.bundled(app.target), &app.stores.key) {
+        (true, Some(key)) => key.clone(),
+        (true, None) => keys.join(export::UPLOAD_KEY),
+        (false, _) => keys.join("android-signing-key.pem"),
+    };
     let title = clean_title(&app.title);
     said(Doing::Player);
     let player = players::fetch(app.target)?;
@@ -199,6 +206,7 @@ fn make(
         claims,
         play: Some(&play),
         not_keys,
+        stores: &stores,
     });
     match made {
         Ok((path, _)) => Ok(path),

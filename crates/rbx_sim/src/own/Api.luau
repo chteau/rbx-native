@@ -9,6 +9,7 @@ local Controls = import("Controls")
 local Signal = import("Signal")
 local Talk = import("Talk")
 local Together = import("Multiplayer")
+local Shop = import("Shop")
 
 local setup = host.setup
 
@@ -331,6 +332,7 @@ function Api.update(state)
 	Api.state = state
 	Theme.still = state.settings ~= nil and state.settings.ReducedMotion == true
 	local word = Together.update(state.together)
+	Shop.update(state.selling)
 	Hud.update(state)
 	Talk.update(state)
 	Menu.update(state)

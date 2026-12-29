@@ -97,6 +97,7 @@ The server writes this file the first time, with a note on each line. Change som
 | `[chat] words` | Words to cover, see [chat](#chat) |
 | `[accounts]` | [Logins](accounts-and-ai.md#setting-up-logins) with Google, Apple and Discord |
 | `[ai]` | [Text written by an AI](accounts-and-ai.md#ai-text), and its limits |
+| `[shop]` | For games that sell something, see [shop-and-ads.md](shop-and-ads.md#on-your-own-server) |
 | `[secrets]` | What `HttpService:GetSecret("name")` gives your server scripts |
 
 A room is what a server is on Roblox. When all rooms are full a new one opens, up to `rooms`. DataStores, MemoryStores and MessagingService are shared between rooms. `TeleportService` moves players between rooms, with their teleport data. Reserved servers work too. An export has one place in it, so a teleport to another place fails and says so.
@@ -271,7 +272,7 @@ What we can't:
 - Somebody who joins in the middle of a looping animation doesn't see it until it starts again.
 - Clips registered by a server script while the game runs (`RegisterAnimationClip`) don't reach the players.
 - A LocalScript can't start a teleport. Do it on the server.
-- Purchases are always answered "not bought".
+- Purchases only work on phones, in a game on your own servers. With friends and on computers they're always answered "not bought". See [shop-and-ads.md](shop-and-ads.md).
 - If the host leaves, nobody takes over.
 - If a server crashes, the last seconds of DataStore changes can be lost. A normal stop loses nothing.
 - Everybody needs the same export. A new version of the game means a new download for all, and the server too.

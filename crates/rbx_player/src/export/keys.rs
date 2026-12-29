@@ -165,9 +165,9 @@ fn three(text: &str, least: [usize; 3]) -> Option<&str> {
 }
 
 /// Every key in `text`: where it starts, what it is, and the key.
-fn find(text: &str) -> Vec<(usize, &'static str, &str)> {
-    let mut found: Vec<(usize, &'static str, &str)> = Vec::new();
-    let mut add = |at: usize, kind, key| {
+fn find<'a>(text: &'a str) -> Vec<(usize, &'static str, &'a str)> {
+    let mut found: Vec<(usize, &'static str, &'a str)> = Vec::new();
+    let mut add = |at: usize, kind, key: &'a str| {
         // Also one with another inside: `Bearer` and the token after it.
         let shares =
             |(from, _, there): &(usize, _, &str)| *from < at + key.len() && at < from + there.len();

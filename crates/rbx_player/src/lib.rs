@@ -10,19 +10,26 @@
 //!   takes input. Neither knows about windows, so another host can
 //!   drive them as `desktop` does.
 //! - [`together`] is how the game is played with others.
+//! - [`shop`] is what it sells through the phone's store, [`ads`] the ads it
+//!   shows there; [`native`] is the way to both.
 //! - [`kept`] is what the player set in the menu, from one run to the next.
 //! - `desktop` is the window, on phones too; `android` starts it there.
 
+pub mod ads;
 #[cfg(all(target_os = "android", feature = "desktop"))]
 mod android;
 pub mod bundle;
 pub mod command;
+pub mod der;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 pub mod export;
 pub mod game;
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(feature = "view")]
 mod kept;
+pub mod native;
 #[cfg(all(
     feature = "desktop",
     not(any(target_os = "android", target_os = "ios"))
@@ -31,6 +38,7 @@ mod pads;
 pub mod policy;
 mod profile;
 pub mod report;
+pub mod shop;
 pub mod store;
 pub mod together;
 #[cfg(feature = "view")]

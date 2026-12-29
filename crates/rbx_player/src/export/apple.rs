@@ -5,7 +5,43 @@
 //! the maker's to do: the app comes out unsigned.
 
 use super::zip::Zip;
-use super::SIDECAR;
+use super::{Version, SIDECAR};
+
+/// Where an app keeps the code it doesn't share, beside the player and in
+/// the app alike.
+pub(super) const FRAMEWORKS: &str = "Frameworks";
+
+/// The networks Google's ads may come from, which the system tells whether an
+/// ad led to an app being installed. From
+/// <https://developers.google.com/admob/ios/3p-skadnetworks>, as of January
+/// 30, 2026.
+const AD_NETWORKS: &str = include_str!("skadnetwork.txt");
+
+/// Why the player calls what Apple wants a reason for: it looks at its own
+/// files' sizes and dates (C617.1) and measures time (35F9.1). Google's
+/// frameworks say theirs themselves. See
+/// <https://developer.apple.com/documentation/bundleresources/privacy-manifest-files>.
+const PRIVACY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key><false/>
+	<key>NSPrivacyTrackingDomains</key><array/>
+	<key>NSPrivacyCollectedDataTypes</key><array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key><array><string>35F9.1</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>
+"#;
 
 /// What a Mach-O program says it runs on.
 const MACOS: u32 = 1;
@@ -54,6 +90,11 @@ pub(super) struct Names<'a> {
     pub id: &'a str,
     /// The game is played with others.
     pub network: bool,
+    pub version: &'a Version,
+    /// The app's id at AdMob, or empty for one without ads.
+    pub admob: &'a str,
+    /// Its player has the App Store's code linked in.
+    pub store: bool,
 }
 
 /// What the system shows when the game first looks for others nearby.
@@ -81,14 +122,16 @@ fn plist(names: &Names, more: &str) -> String {
 	<key>CFBundleIdentifier</key><string>{id}</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>{version}</string>
+	<key>CFBundleVersion</key><string>{code}</string>
 {more}{network}</dict>
 </plist>
 "#,
         title = escape(names.title),
         file = escape(names.file),
         id = names.id,
+        version = names.version.name,
+        code = names.version.code,
     )
 }
 
@@ -114,6 +157,13 @@ fn ios_plist(names: &Names, icon: bool) -> String {
 	</array>
 "#
         .to_owned();
+    if names.store {
+        // StoreKit 2 starts there.
+        more = more.replace("<string>14.0</string>", "<string>15.0</string>");
+    }
+    if !names.admob.is_empty() {
+        more.push_str(&ads(names.admob));
+    }
     if icon {
         more.push_str(&format!(
             "\t<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>\
@@ -121,6 +171,18 @@ fn ios_plist(names: &Names, icon: bool) -> String {
         ));
     }
     plist(names, &more)
+}
+
+/// What Google's ads look for.
+fn ads(app: &str) -> String {
+    let networks = AD_NETWORKS.split_whitespace().map(|network| {
+        format!("\t\t<dict><key>SKAdNetworkIdentifier</key><string>{network}</string></dict>\n")
+    });
+    format!(
+        "\t<key>GADApplicationIdentifier</key><string>{app}</string>\n\
+         \t<key>SKAdNetworkItems</key>\n\t<array>\n{}\t</array>\n",
+        networks.collect::<String>()
+    )
 }
 
 /// An icon's name, without the end that says which screens it is for.
@@ -133,6 +195,7 @@ pub(super) fn ipa(
     game: &[u8],
     icon: &[u8],
     licences: &[(&str, &str)],
+    frameworks: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>, String> {
     let folder = format!("Payload/{}.app", names.file);
     let mut zip = Zip::default();
@@ -141,6 +204,14 @@ pub(super) fn ipa(
     zip.add(&format!("{folder}/PkgInfo"), b"APPL????", 4)?;
     zip.add_program(&format!("{folder}/{}", names.file), player)?;
     zip.add(&format!("{folder}/{SIDECAR}"), game, 4)?;
+    zip.add(
+        &format!("{folder}/PrivacyInfo.xcprivacy"),
+        PRIVACY.as_bytes(),
+        4,
+    )?;
+    for (name, bytes) in frameworks {
+        zip.add(&format!("{folder}/{FRAMEWORKS}/{name}"), bytes, 4)?;
+    }
     if !icon.is_empty() {
         zip.add(&format!("{folder}/{ICON}@2x.png"), icon, 4)?;
         zip.add(&format!("{folder}/{ICON}@3x.png"), icon, 4)?;

@@ -12,6 +12,7 @@ mod people;
 mod random;
 mod rate;
 mod room;
+mod shop;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -33,6 +34,7 @@ use hall::Hall;
 use log::Log;
 use people::People;
 use room::Setup;
+use shop::Shop;
 
 const HELP: &str = "\
 rbxserver: runs an exported game as a server.
@@ -135,6 +137,8 @@ impl Ready {
                 stores.display()
             ));
         }
+        let saves = folder.join(&config.saves);
+        wrong.extend(shop::check(&config.shop, folder, &saves));
         let key = folder.join(SERVER_KEY);
         let identity = Identity::at(&key).map_err(|why| format!("{}: {why}", key.display()));
         match identity {
@@ -179,10 +183,20 @@ fn serve(ready: Ready) -> Result<(), String> {
     let accounts = Accounts::open(&config.accounts, &name, &folder, &saves, own_log)?;
     let key = config.ai.key(&config.secrets);
     let ai = Ai::open(&config.ai, key, &saves, Arc::clone(&log))?;
+    let shop = Shop::open(
+        &bundle.meta.shop,
+        &together.id,
+        &config.shop,
+        &folder,
+        &folder.join(&config.saves),
+        &log,
+    )?
+    .map(Arc::new);
     let setup = Arc::new(Setup {
         place: bundle.place().to_vec(),
         seats: config.seats(together),
         services: Services {
+            shop: shop.as_ref().map(|shop| shop.front()),
             universe: Some("rooms".to_owned()),
             data_file: Some(stores),
             rooms: true,
@@ -214,6 +228,7 @@ fn serve(ready: Ready) -> Result<(), String> {
             ..Own::default()
         },
         people: People { accounts, ai },
+        shop,
         log,
     });
     let say = |text: &str| setup.log.say("server", text);
@@ -268,6 +283,9 @@ fn serve(ready: Ready) -> Result<(), String> {
         if second.elapsed() >= Duration::from_secs(1) {
             second = Instant::now();
             host.list(hall.listing(&name));
+            if let Some(shop) = &setup.shop {
+                shop.tend();
+            }
             let now = host.ticket().map(|ticket| ticket.to_string());
             if let Some(now) = now.filter(|now| *now != invite) {
                 invite = now;

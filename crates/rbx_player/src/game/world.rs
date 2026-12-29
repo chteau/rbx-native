@@ -180,6 +180,7 @@ impl Home {
             services: Some(Services {
                 device: self.services.device,
                 teleports: Teleports::Nowhere,
+                shop: self.services.shop.clone(),
                 ..Services::default()
             }),
             fetcher: Some(Arc::new(Shut)),

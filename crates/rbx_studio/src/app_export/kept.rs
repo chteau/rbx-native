@@ -9,6 +9,8 @@ use rbx_player::together::{Login, Mode};
 use rbx_sim::own::Style;
 use serde::{Deserialize, Serialize};
 
+use super::stores::Chosen;
+
 const FILE: &str = "app-exports.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +27,7 @@ pub(crate) struct Kept {
     pub(crate) style: String,
     pub(crate) logins: Vec<String>,
     pub(crate) not_keys: Vec<String>,
+    pub(crate) stores: Chosen,
 }
 
 impl Kept {
@@ -90,6 +93,7 @@ fn keep_in(file: &Path, place: &Path, kept: Kept) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stores::AdsFrom;
     use super::*;
 
     #[test]
@@ -100,6 +104,10 @@ mod tests {
             let kept = Kept {
                 title: title.into(),
                 logins: vec!["Google".into(), "Friendster".into()],
+                stores: Chosen {
+                    ads: AdsFrom::File("ads.toml".into()),
+                    ..Chosen::default()
+                },
                 ..Kept::default()
             };
             kept.with(target, style, Mode::Friends)

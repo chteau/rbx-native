@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::log::Log;
 use crate::people::People;
+use crate::shop::{till::Till, Shop};
 
 /// A thread's default 2 MB is little for scripts that call deep.
 const STACK: usize = 16 << 20;
@@ -33,6 +34,8 @@ pub struct Setup {
     /// What `rbxnative` is made with for the server's scripts.
     pub own: Own,
     pub people: People,
+    /// What the game sells, if it sells anything.
+    pub shop: Option<Arc<Shop>>,
     pub log: Arc<Log>,
 }
 
@@ -163,6 +166,7 @@ fn run(
     session.set_own(me.setup.own.clone());
     session.start();
     me.say("open");
+    let mut till = Till::new(me.setup.shop.clone(), me.number);
 
     let step = Duration::from_secs_f64(1. / FRAME_HZ);
     let mut due = Instant::now();
@@ -182,6 +186,7 @@ fn run(
                     // BindToClose and PlayerRemoving first, with everybody
                     // still there.
                     session.shutdown();
+                    till.close();
                     print(me, &mut session);
                     for player in room.players() {
                         me.setup.people.went(player.user_id, me.number);
@@ -202,9 +207,11 @@ fn run(
         for (player, why) in room.after(&mut session) {
             me.gone(&player, &why);
         }
-        // Nothing can be bought here, and a script waits for the answer.
-        for prompt in session.take_prompts() {
-            session.purchase_finished(&prompt, false);
+        let here: Vec<(GuestId, i64)> = (room.players().iter())
+            .map(|player| (player.id, player.user_id))
+            .collect();
+        for line in till.step(&mut session, &here) {
+            me.say(&line);
         }
         for teleport in session.take_teleports() {
             teleported(me, &mut session, &mut room, teleport);

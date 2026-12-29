@@ -115,6 +115,37 @@ CoreGui:AddSetting({
 
 `Kind` is `Toggle` (the default), `Slider`, `Choice` (with `Options = { "Low", "High" }`) or `Button`. What you get back has `:Get()`, `:Set(value)` and `:Remove()`.
 
+## Ads
+
+`rbxnative.Ads` shows ads in a phone game that was exported with them. It's always there, for LocalScripts, and where there are no ads it just says none is available. How to set them up is in [shop-and-ads.md](shop-and-ads.md#ads).
+
+```lua
+local Ads = rbxnative.Ads
+
+button.Visible = Ads:IsAvailable("Rewarded")
+Ads.AvailableChanged:Connect(function(kind, available)
+	if kind == "Rewarded" then
+		button.Visible = available
+	end
+end)
+
+button.Activated:Connect(function()
+	if Ads:ShowRewarded() then
+		giveCoins(50)
+	end
+end)
+```
+
+| | |
+|---|---|
+| `Ads:IsAvailable(kind)` | Whether one can be shown right now. `kind` is `"Rewarded"` (the default) or `"Interstitial"` |
+| `Ads:ShowRewarded()` | Shows an ad and waits until it's closed. `true` only if the player watched it to the end |
+| `Ads:ShowInterstitial()` | Shows one between two rounds and waits. `true` if there was one. Does nothing in the first three minutes, within three minutes of another ad, or if you didn't turn these on |
+| `Ads.AvailableChanged(kind, available)` | One is ready, or not anymore |
+| `Ads.Closed(kind, shown, earned)` | The ad is gone and the game goes on |
+
+In a server game the reward is given on the word of the player's app, so keep it small.
+
 ## Notices
 
 ```lua
