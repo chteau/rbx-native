@@ -108,12 +108,6 @@ const R6: &[State] = &[
     ("cheer", &[("CheerAnim", 129423030, None)]),
 ];
 
-fn animation_url(id: u64) -> Variant {
-    Variant::Content(Content::Uri(format!(
-        "http://www.roblox.com/asset/?id={id}"
-    )))
-}
-
 /// The stock R15 `Animate` script's animation id for `state` (`idle`,
 /// `walk`, ...): its first entry, the one that plays most.
 pub fn r15_animation(state: &str) -> Option<u64> {
@@ -123,16 +117,23 @@ pub fn r15_animation(state: &str) -> Option<u64> {
         .map(|(_, id, _)| *id)
 }
 
-/// What a stock `Animate` animation is for: its state (`idle`, `walk`, ...)
-/// and whether it moves an R15 rig rather than an R6 one. `None` for an id
-/// neither script plays.
-pub fn stock_animation(id: u64) -> Option<(&'static str, bool)> {
+/// What a stock `Animate` animation is for: its state (`idle`, `walk`, ...),
+/// which of that state's variants it is, and whether it moves an R15 rig
+/// rather than an R6 one. `None` for an id neither script plays.
+pub fn stock_animation(id: u64) -> Option<(&'static str, usize, bool)> {
     let of = |rows: &'static [State], r15| {
-        rows.iter()
-            .find(|(_, entries)| entries.iter().any(|(_, theirs, _)| *theirs == id))
-            .map(|(state, _)| (*state, r15))
+        rows.iter().find_map(|(state, entries)| {
+            let variant = entries.iter().position(|(_, theirs, _)| *theirs == id)?;
+            Some((*state, variant, r15))
+        })
     };
     of(R15, true).or_else(|| of(R6, false))
+}
+
+/// Every state the stock `Animate` of a rig has and how many variants of it.
+pub fn states(r15: bool) -> impl Iterator<Item = (&'static str, usize)> {
+    let rows = if r15 { R15 } else { R6 };
+    rows.iter().map(|(state, entries)| (*state, entries.len()))
 }
 
 /// Every animation the stock `Animate` scripts (R15 and R6) play.
@@ -144,14 +145,31 @@ pub fn animation_ids() -> impl Iterator<Item = u64> {
 
 /// Adds `Animate` under `model`.
 pub fn add(dom: &mut WeakDom, model: Ref, r15: bool) {
+    add_playing(dom, model, r15, |_, _, id| {
+        format!("http://www.roblox.com/asset/?id={id}")
+    });
+}
+
+/// [`add`], playing what `content` names for a state, a variant of it and
+/// the stock id it has.
+pub fn add_playing(
+    dom: &mut WeakDom,
+    model: Ref,
+    r15: bool,
+    content: impl Fn(&str, usize, u64) -> String,
+) {
     let states = if r15 { R15 } else { R6 };
     let script = dom.new_instance("LocalScript", "Animate", Some(model));
     let _ = dom.set_property(script, "Source", Variant::String(SOURCE.into()));
     for (state, entries) in states {
         let value = dom.new_instance("StringValue", state, Some(script));
-        for (name, id, weight) in *entries {
+        for (variant, (name, id, weight)) in entries.iter().enumerate() {
             let animation = dom.new_instance("Animation", name, Some(value));
-            let _ = dom.set_property(animation, "AnimationId", animation_url(*id));
+            let _ = dom.set_property(
+                animation,
+                "AnimationId",
+                Variant::Content(Content::Uri(content(state, variant, *id))),
+            );
             if let Some(weight) = weight {
                 let number = dom.new_instance("NumberValue", "Weight", Some(animation));
                 let _ = dom.set_property(number, "Value", Variant::Float64(*weight));

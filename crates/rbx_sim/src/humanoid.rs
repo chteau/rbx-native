@@ -524,6 +524,11 @@ pub(crate) fn set(dom: &mut WeakDom, db: &ReflectionDatabase, r: Ref, name: &str
         Some((key, old)) => {
             let value = match (old, &value) {
                 (Variant::Float32(_), Variant::Float64(v)) => Variant::Float32(*v as f32),
+                // The renderer reads a part's colour as the bytes it is saved as.
+                (Variant::Color3uint8 { .. }, Variant::Color3(c)) => {
+                    let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8);
+                    Variant::Color3uint8 { r, g, b }
+                }
                 _ => value.clone(),
             };
             let key = key.to_owned();

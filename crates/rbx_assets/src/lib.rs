@@ -7,6 +7,7 @@
 //! `rbx_cloud`) plugs into.
 
 mod asset_ref;
+pub mod builtin;
 mod cache;
 mod dds;
 mod decode;

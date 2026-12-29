@@ -837,3 +837,45 @@ print("done")
         ]
     );
 }
+
+/// Writing a character's `BodyColors` paints it, whichever rig it is, and so
+/// does putting one in.
+#[test]
+fn body_colors_paint_the_parts_they_are_for() {
+    let source = r#"
+local model = Instance.new("Model")
+Instance.new("Humanoid", model)
+for _, name in { "Head", "Torso", "LeftUpperArm", "LeftHand" } do
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Parent = model
+end
+model.Parent = workspace
+local colors = Instance.new("BodyColors")
+colors.HeadColor3 = Color3.new(1, 0, 0)
+colors.Parent = model
+task.wait()
+print("head", model.Head.Color == Color3.new(1, 0, 0))
+colors.LeftArmColor3 = Color3.new(0, 1, 0)
+task.wait()
+print("arm", model.LeftUpperArm.Color == Color3.new(0, 1, 0), model.LeftHand.Color == Color3.new(0, 1, 0))
+model.Torso.Color = Color3.new(0, 0, 1)
+colors.HeadColor = BrickColor.new("Bright red")
+task.wait()
+print("rest", model.Torso.Color == Color3.new(0, 0, 1), model.Head.BrickColor.Name)
+"#;
+    let mut dom = conformance::bare_place();
+    let service = (dom.root_refs().iter().copied())
+        .find(|r| dom.get(*r).unwrap().class() == "ServerScriptService")
+        .unwrap();
+    let script = dom.new_instance("Script", "Paint", Some(service));
+    let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    let mut sim = Simulation::new(dom).unwrap();
+    sim.start();
+    sim.run_for(1.0);
+    let output = sim.take_output();
+    let lines = output.lines();
+    for line in ["head true", "arm true true", "rest true Bright red"] {
+        assert!(lines.iter().any(|l| l == line), "no {line} in {lines:#?}");
+    }
+}

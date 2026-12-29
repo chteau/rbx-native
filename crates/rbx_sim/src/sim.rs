@@ -2661,6 +2661,12 @@ impl Simulation {
                     }
                 }
                 Change::Property { referent, name } => {
+                    // One just made is painted with once it's put in.
+                    let is_new = || changes[..i].contains(&Change::Added(referent));
+                    if self.is_body_colors(referent) && !is_new() {
+                        let mut dom = self.dom.borrow_mut();
+                        crate::body_colors::paint(&mut dom, self.db, referent, Some(&name));
+                    }
                     self.property_changed(referent, &name, &changes[i + 1..])
                 }
                 Change::Added(referent) | Change::Parent { referent, .. } => {
@@ -2712,6 +2718,11 @@ impl Simulation {
         }
         self.shared.borrow_mut().placed_alone.clear();
         self.pull_together();
+    }
+
+    fn is_body_colors(&self, referent: Ref) -> bool {
+        let dom = self.dom.borrow();
+        dom.get(referent).is_some_and(|i| i.class() == "BodyColors")
     }
 
     /// The joints in `pulling` put their parts where they hold them.
@@ -2790,6 +2801,11 @@ impl Simulation {
             };
             let own = crate::accessories::held_since(&dom, self.db, referent, since);
             crate::accessories::hold(&mut dom, self.db, referent, moved.is_some() && !own);
+        }
+        // One a script put on; a character that spawns with its own came
+        // painted as it should be.
+        if moved.is_some() && !self.shared.borrow().players.client {
+            crate::body_colors::paint(&mut self.dom.borrow_mut(), self.db, referent, None);
         }
     }
 
