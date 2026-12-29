@@ -50,7 +50,7 @@ Plain blocks, a round head and a smile, so you can make it yours. It has the sta
 
 ## Our sky and materials
 
-They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. Loose ones like asphalt, grass, sand and concrete are turned from patch to patch so you don't see them repeat, like `MaterialPattern.Organic`. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
+They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. Loose ones like asphalt, grass, sand and concrete are shifted from patch to patch so you don't see them repeat, like `MaterialPattern.Organic`. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
 
 Beams, trails and particles that use one of Roblox's built-in pictures (`rbxasset://textures/particles/...`) get one of ours with the same job: a glow, a flame, smoke, sparks, a star. A name we don't know becomes a soft glow.
 

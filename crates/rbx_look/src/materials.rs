@@ -48,7 +48,7 @@ pub struct Material {
     /// than Roblox's where a short repeat would show.
     pub studs_per_tile: f32,
     metal: bool,
-    /// Drawn turned and shifted from patch to patch so no repeat shows, for
+    /// Drawn shifted from patch to patch so no repeat shows, for
     /// what nature or a paving machine laid with no pattern to keep.
     pub organic: bool,
     paint: fn(usize) -> Surface,
@@ -97,7 +97,7 @@ const fn metal(name: &'static str, studs_per_tile: f32, paint: fn(usize) -> Surf
 
 static MATERIALS: [Material; 41] = [
     organic("Asphalt", 10., built::asphalt),
-    material("Basalt", 12., stone::basalt),
+    organic("Basalt", 12., stone::basalt),
     material("Brick", 6., built::brick),
     material("Cardboard", 8., soft::cardboard),
     material("Carpet", 4., soft::carpet),
@@ -123,15 +123,15 @@ static MATERIALS: [Material; 41] = [
     metal("Metal", 8., metal::brushed),
     organic("Mud", 11., earth::mud),
     material("Pavement", 10., built::pavement),
-    material("Pebble", 7., earth::pebble),
+    organic("Pebble", 7., earth::pebble),
     organic("Plaster", 12., built::plaster),
-    material("Rock", 14., stone::rock),
+    organic("Rock", 14., stone::rock),
     material("RoofShingles", 8., built::roof_shingles),
     material("Rubber", 4., soft::rubber),
     organic("Salt", 10., earth::salt),
     organic("Sand", 10., earth::sand),
     material("Sandstone", 12., stone::sandstone),
-    material("Slate", 10., stone::slate),
+    organic("Slate", 10., stone::slate),
     organic("Snow", 12., earth::snow),
     material("Wood", 8., wood::wood),
     material("WoodPlanks", 8., wood::planks),

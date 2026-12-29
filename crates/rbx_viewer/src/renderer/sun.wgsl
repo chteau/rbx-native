@@ -25,6 +25,10 @@ struct VertexOutput {
 /// its own; and how much more a nearly white one is, which only the disc has.
 const BODY_GLOW: f32 = 0.55;
 const DISC_GLOW: f32 = 0.25;
+/// How many times more the sun glows in an `Atmosphere`, whatever its
+/// settings. Only a haze over 2 takes some of that back.
+const ATMOSPHERE_GLOW: f32 = 10.0;
+const HAZE_KEEPS: f32 = 0.57;
 
 @vertex
 fn vs_main(vertex: VertexInput) -> VertexOutput {
@@ -59,7 +63,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // without it, where red, green and blue give the same glow at every angle.
     // The blend adds, so what goes out is that less the sky already there.
     let bright = sample.rgb * sample.rgb;
-    let glow = (BODY_GLOW * sqrt(sample.rgb) + DISC_GLOW * bright * bright) * sample.a;
-    let sky = env_sample(normalize(in.direction), 0.0) * lighting.tuning.x;
+    var glow = (BODY_GLOW * sqrt(sample.rgb) + DISC_GLOW * bright * bright) * sample.a;
+    let direction = normalize(in.direction);
+    var sky = env_sample(direction, 0.0);
+    if lighting.fog_color.w > 0.5 {
+        let is_sun = dot(direction, lighting.sun_direction.xyz) > 0.0;
+        glow *= select(1.0, ATMOSPHERE_GLOW, is_sun);
+        glow *= mix(1.0, HAZE_KEEPS, saturate(lighting.atmosphere_extra.y - 2.0));
+        sky = hazed_sky(sky, direction);
+    }
+    sky *= lighting.tuning.x;
     return vec4<f32>(glow * (2.0 * sqrt(max(sky, vec3<f32>(0.0))) + glow), 1.0);
 }

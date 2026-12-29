@@ -203,6 +203,14 @@ impl Catalog {
         }
     }
 
+    /// Whether a layer is the built-in material `name` rather than a variant
+    /// standing in for it.
+    pub(crate) fn is_built_in(&self, layer: u32, name: &str) -> bool {
+        self.defs
+            .get(layer as usize)
+            .is_some_and(|def| same(def, &builtin(name, self.service.set)))
+    }
+
     /// Whether any of a layer's maps actually decoded, with `--no-materials`,
     /// or with no network, that is none of them for every layer.
     fn has_maps(&self, def: &Def) -> bool {

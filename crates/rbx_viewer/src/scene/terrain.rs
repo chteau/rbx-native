@@ -210,7 +210,11 @@ impl Terrain {
     /// arrives, see `Catalog::slot`).
     pub(crate) fn slot(&self, catalog: &Catalog, material: Material) -> Slot {
         let layer = self.slots.get(&material).map_or(0, |slot| slot.layer);
-        catalog.slot(layer)
+        let mut slot = catalog.slot(layer);
+        // Roblox's own materials never show their repeat on terrain, though
+        // they do on parts. A variant's pattern is its author's.
+        slot.organic |= Self::is_loose(material) && catalog.is_built_in(layer, material.name());
+        slot
     }
 
     /// The slot water draws with: no texture pack (Roblox's water is
@@ -243,6 +247,14 @@ impl Terrain {
             min: Vec3::from(min.map(|v| v as f32 * VOXEL_STUDS)),
             max: Vec3::from(max.map(|v| v as f32 * VOXEL_STUDS)),
         })
+    }
+
+    /// Whether `material` has no laid pattern an organic tiling would break up.
+    fn is_loose(material: Material) -> bool {
+        !matches!(
+            material,
+            Material::Brick | Material::Cobblestone | Material::Pavement | Material::WoodPlanks
+        )
     }
 
     #[cfg(test)]

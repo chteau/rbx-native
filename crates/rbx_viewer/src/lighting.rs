@@ -528,7 +528,7 @@ impl Lighting {
             }),
             // The sky itself, its bounce and its reflection are ambient light
             // too: scaled with it, they land where the real sky does.
-            sky_tint: sky::tint(sun_direction.y, read.environment_diffuse) * ambient_scale,
+            sky_tint: sky::tint(read.clock, read.environment_diffuse) * ambient_scale,
             star_fade: sky::star_fade(sun_direction.y),
             effects,
             clouds,

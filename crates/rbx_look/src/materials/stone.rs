@@ -59,6 +59,7 @@ pub(super) fn rock(side: usize) -> Surface {
     let crack = broken_cracks(side, 4, 0.07, 0.035, 14);
     let grain = fbm(side, [64, 64], 3, 0.6, 15);
     let stain = fbm(side, [4, 4], 4, 0.6, 16);
+    let mottle = fbm(side, [13, 10], 5, 0.62, 19).bent(&bend, &large, 0.04);
     let height = Field {
         side,
         values: (0..side * side)
@@ -73,11 +74,14 @@ pub(super) fn rock(side: usize) -> Surface {
         height,
         2.6,
         |i| {
+            // The faces show in the light more than in the colour: painted on,
+            // their straight edges read as paving.
             let v = 0.64
-                + 0.15 * stain.values[i]
+                + 0.05 * stain.values[i]
                 + 0.10 * grain.values[i]
-                + 0.55 * (faces.values[i] - 0.15)
-                - 0.22 * crack.values[i];
+                + 0.24 * mottle.values[i]
+                + 0.12 * (faces.values[i] - 0.15)
+                - 0.12 * crack.values[i];
             let warm = smooth(-0.1, 0.5, stain.values[i]);
             tone(v, [1. + 0.03 * warm, 1., 0.985 - 0.05 * warm])
         },
