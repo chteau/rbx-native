@@ -14,6 +14,8 @@ It uses the sign-in stored by the editor to find out which assets are yours. `--
 - `--check` only tells you what would be left out. `--strict` stops when the place needs something that has nothing in its place. `--report file.json` saves the whole list.
 - `--style classic` picks the other interface.
 - `--replace` puts it over an earlier export.
+- `--version-name 1.2.0` and `--version-code 7` are the version players see and the number the stores compare.
+- `--format aab` makes an app bundle for Google Play instead of an `.apk`. `--products`, `--test-store`, `--ads` and `--for-kids` are for selling things and showing ads. All of that is in [shop-and-ads.md](shop-and-ads.md).
 - `--offline` looks nothing up. Hand over your files with `--mine 123456=picture.png` or `--mine-dir folder`, named by asset id.
 
 ## The players
@@ -24,7 +26,7 @@ An app is a player with your game attached. Released versions of the editor down
 cargo build --release -p rbx_player
 ```
 
-The editor finds it next to itself. For other systems, put players in a folder and point `RBXNATIVE_PLAYERS` at it: `windows-x64/rbxplayer.exe`, `linux-x64/rbxplayer`, `macos-arm64/rbxplayer`, `android/*.so`, `ios-arm64/rbxplayer`. `.github/release/android-env.sh` prints what cargo needs for Android.
+The editor finds it next to itself. For other systems, put players in a folder and point `RBXNATIVE_PLAYERS` at it: `windows-x64/rbxplayer.exe`, `linux-x64/rbxplayer`, `macos-arm64/rbxplayer`, `android/*.so`, `ios-arm64/rbxplayer`. `.github/release/android-env.sh` prints what cargo needs for Android. App bundles and phone games that sell something or show ads need a bit more, see [Building the templates yourself](shop-and-ads.md#building-the-templates-yourself).
 
 ## Which assets go in
 
@@ -63,6 +65,7 @@ A game is for one player unless you say otherwise. `--play friends` lets a playe
 ## What doesn't work yet
 
 - Gamepads on a phone. On a computer, plug one in and play, also halfway through.
-- Purchases (always answered "not bought") and teleports outside of `rbxserver`.
+- Purchases on a computer and in games with friends (always answered "not bought"). On phones they're written but nobody has tried them in a real store yet, see [shop-and-ads.md](shop-and-ads.md).
+- Teleports outside of `rbxserver`.
 - Our character sounds are still missing, so walking and jumping are silent.
 - Text can wrap in another spot than on Roblox, our font isn't as wide.
