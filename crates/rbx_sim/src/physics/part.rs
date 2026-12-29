@@ -355,6 +355,20 @@ impl PartData {
         }
     }
 
+    /// What the part weighs in its body, at `density`: its Roblox mass, never
+    /// what the shape it collides as would. A mesh's pieces overlap or leave
+    /// some of its box out, and working their mass out costs more than the
+    /// rest of the part.
+    pub(super) fn body_mass(&self, density: f64) -> ColliderMassProps {
+        // The other shapes are their collider, to the last digit.
+        if density == 0.0 || !matches!(self.shape, Shape::Mesh | Shape::Operation(..)) {
+            return ColliderMassProps::Density(density);
+        }
+        let mass = self.volume() * density;
+        let (centre, inertia) = self.local_mass(mass);
+        MassProperties::with_inertia_matrix(centre, mass, inertia).into()
+    }
+
     pub(crate) fn shape_collider(&self) -> ColliderBuilder {
         let half = |v: f32| Real::from(v) / 2.0;
         let (hx, hy, hz) = (half(self.size.x), half(self.size.y), half(self.size.z));
@@ -597,5 +611,26 @@ mod tests {
         assert!((unsaid.volume() - 256.0).abs() < 1e-6);
         let expected = [[1195.0, 0.0, 0.0], [0.0, 1911.0, 0.0], [0.0, 0.0, 1195.0]];
         assert_eq!(turning(&unsaid), ([0.0; 3], expected));
+    }
+
+    /// The body it is in weighs and balances as the part says, not as the
+    /// shape it collides as.
+    #[test]
+    fn a_body_weighs_what_its_part_says() {
+        let made = union(vec3(8.0, 4.0, 8.0), 100.0);
+        let (mut bodies, mut colliders) = (RigidBodySet::new(), ColliderSet::new());
+        let body = bodies.insert(RigidBodyBuilder::dynamic());
+        let mut collider = made.shape_collider();
+        collider.mass_properties = made.body_mass(0.7);
+        colliders.insert_with_parent(collider, body, &mut bodies);
+        let body = &mut bodies[body];
+        body.recompute_mass_properties_from_colliders(&colliders);
+        assert!((body.mass() - 70.0).abs() < 1e-6, "{}", body.mass());
+        let off = body.center_of_mass() - Vector::new(1.0, 0.0, 0.0);
+        assert!(off.length() < 1e-6, "{off}");
+        let ColliderMassProps::Density(none) = made.body_mass(0.0) else {
+            panic!("a massless part has a mass");
+        };
+        assert_eq!(none, 0.0);
     }
 }
