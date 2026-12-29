@@ -58,7 +58,7 @@ libc = "0.2"
 # speech/system: each system's own voices. All in the versions already in
 # Cargo.lock.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_SpeechSynthesis", "Storage_Streams"] }
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Core", "Media_SpeechSynthesis", "Storage_Streams"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

@@ -37,6 +37,8 @@ pub(super) struct Words {
     pub text: String,
     /// `fr-FR`.
     pub language: &'static str,
+    // The others are only asked for a language: `say` lists no more.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     pub female: bool,
     /// 1 is the voice's own.
     pub speed: f32,
