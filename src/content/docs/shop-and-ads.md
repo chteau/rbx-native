@@ -224,9 +224,15 @@ Checked by our own tests, without a store:
 - Changing the name, id, icon and version in a template, and the signature of an app bundle, on templates we made up in the same formats.
 - The rules for ads.
 
+Tried on an emulated Android phone:
+
+- An app with ads: Google's consent form, saying no to it, a rewarded test ad watched to the end, and the script getting its `true`.
+- An app with a shop, on a phone without a store. Google's library starts, finds nothing, and the player is told the purchase didn't work.
+- App bundles with nothing, a shop, and a shop and ads. Google's `bundletool` takes all three.
+
 Never tried, because it needs an account, a Mac or a phone:
 
-- Any purchase, refund, subscription or ad in a real store.
+- Any purchase, refund or subscription in a real store, and any ad that isn't a test ad.
 - Uploading a build to Play Console or App Store Connect.
 - The whole iOS side. It's written from Apple's and Google's documentation, and nobody has run it.
 - What Google answers a real service account.
