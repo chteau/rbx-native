@@ -2427,24 +2427,24 @@ impl World {
         self.shifted.push(part);
     }
 
-    /// Hands the engine the offsets given since the last step, only those
-    /// that came out another. A model of anchored parts welded together is
-    /// moved by a script as one, part by part: the first one written moves
-    /// the body, which leaves the others where they stand, and each is then
-    /// put back where it was in it. The engine files a collider whose offset
-    /// it is given anew, and walks its tree of the whole world for it: 4 ms
-    /// a step in a city for a few cars driving by.
+    /// Hands the engine the offsets given since the last step, now that every
+    /// body is where it stays until it. A script drives a model of anchored
+    /// parts by writing each of them, each moved in its body on its own.
     fn apply_offsets(&mut self) {
         for part in std::mem::take(&mut self.shifted) {
             let Some(placed) = self.parts.get(&part) else {
                 continue;
             };
-            let Some(collider) = self.colliders.get(placed.collider) else {
+            let Some(body) = self.bodies.get(self.assemblies[placed.assembly].body) else {
                 continue;
             };
-            let stands = collider.position_wrt_parent();
-            if stands.is_some_and(|at| !same_offset(at, &placed.offset)) {
-                self.colliders[placed.collider].set_position_wrt_parent(placed.offset);
+            let Some(collider) = self.colliders.get_mut(placed.collider) else {
+                continue;
+            };
+            match body.is_fixed() {
+                true => collider.shift_in_parent(placed.offset, body.position()),
+                // Its mass moves with it.
+                false => collider.set_position_wrt_parent(placed.offset),
             }
         }
     }
@@ -3301,14 +3301,6 @@ impl World {
         }
         out
     }
-}
-
-/// Whether two offsets in a body are the same but for the rounding of the
-/// DOM's floats, which far from the origin is the larger part of a thousandth
-/// of a stud.
-fn same_offset(a: &Pose, b: &Pose) -> bool {
-    let turned = a.rotation.dot(b.rotation).abs().min(1.0);
-    (a.translation - b.translation).length_squared() <= 1e-6 && 1.0 - turned <= 1e-11
 }
 
 /// Whether two CFrames are the same place, to a part in ten thousand of

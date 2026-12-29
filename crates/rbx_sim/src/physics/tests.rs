@@ -259,12 +259,11 @@ fn threads_make_no_difference() {
 }
 
 // A car of anchored parts welded together, driven by a script that writes
-// every part's CFrame each frame, as `PivotTo` does: the parts stand where
-// they were in the body, and the engine is told nothing of them (one part
-// given an offset has it walk its tree of the whole world). One really moved
-// on its own does move.
+// every part's CFrame each frame, as `PivotTo` does, or as the server's come
+// in: each stands where it was written, in the body and for the queries, and
+// where the others stand doesn't change with one moved on its own.
 #[test]
-fn a_welded_model_moved_as_one_gives_the_engine_no_new_offsets() {
+fn the_parts_of_an_anchored_model_stand_where_a_script_writes_them() {
     use rbx_dom::{Variant, WeakDom};
     use rbx_lua::server::CollisionGroups;
     use rbx_reflection::ReflectionDatabase;
@@ -296,36 +295,34 @@ fn a_welded_model_moved_as_one_gives_the_engine_no_new_offsets() {
     let mut world = super::World::new(Default::default());
     world.rebuild(&dom, &db, &CollisionGroups::default());
     world.step(196.2, 1, false, &mut []);
-    let offsets = |world: &super::World| {
-        parts
-            .iter()
-            .map(|part| {
-                let collider = &world.colliders[world.parts[part].collider];
-                *collider.position_wrt_parent().unwrap()
-            })
-            .collect::<Vec<_>>()
-    };
-    let stands = |world: &super::World, i: usize| {
+    let expect = |world: &super::World, i: usize, x: f32, z: f32| {
         let collider = &world.colliders[world.parts[&parts[i]].collider];
-        cframe_of(collider.position()).position
+        let body = &world.bodies[collider.parent().unwrap()];
+        let within = *body.position() * *collider.position_wrt_parent().unwrap();
+        for stands in [cframe_of(collider.position()), cframe_of(&within)] {
+            let (dx, dz) = (stands.position.x - x, stands.position.z - z);
+            assert!(dx.abs() < 1e-3 && dz.abs() < 1e-3, "{i}: {stands:?}");
+        }
     };
-    let before = offsets(&world);
 
-    for frame in 1..20 {
-        let z = 411.9 + 0.37 * frame as f32;
+    for frame in 1..40 {
+        // The third turns away from the rest, like a wheel.
+        let z = |i: usize| 411.9 + (0.37 + f32::from(i == 2) * 0.05) * frame as f32;
         for (i, part) in parts.iter().enumerate() {
-            world.teleport(*part, &at(900.7 + 3.1 * i as f32, z));
+            let to = at(900.7 + 3.1 * i as f32, z(i));
+            match frame % 2 {
+                0 => drop(world.teleport(*part, &to)),
+                _ => world.place_alone(*part, &to),
+            }
         }
         world.step(196.2, 1, false, &mut []);
-        assert!(offsets(&world) == before, "frame {frame}");
-        let last = stands(&world, 3);
-        assert!((last.z - z).abs() < 2e-3, "{last:?} on frame {frame}");
-        assert!((last.x - 910.0).abs() < 2e-3, "{last:?} on frame {frame}");
+        for i in 0..parts.len() {
+            expect(&world, i, 900.7 + 3.1 * i as f32, z(i));
+        }
     }
 
     world.teleport(parts[2], &at(950.0, 400.0));
     world.step(196.2, 1, false, &mut []);
-    let alone = stands(&world, 2);
-    assert!((alone.x - 950.0).abs() < 1e-3 && (alone.z - 400.0).abs() < 1e-3);
-    assert!((stands(&world, 3).x - 910.0).abs() < 2e-3);
+    expect(&world, 2, 950.0, 400.0);
+    expect(&world, 3, 910.0, 411.9 + 0.37 * 39.0);
 }
