@@ -35,7 +35,7 @@ use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
 use super::rebuild::take_spare;
 use super::slots::keyed::Keyed;
-use super::slots::Roster;
+use super::slots::{Gather, Roster};
 use super::texture;
 use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
@@ -327,7 +327,9 @@ impl FileMeshes {
     /// interleaved translucent meshes can still blend in the wrong order, but
     /// each batch is one mesh with one vertex buffer, and splitting those apart
     /// would cost a draw call per instance.
-    pub(super) fn prepare(&mut self, queue: &wgpu::Queue, eye: Vec3, cull: Option<&MainCull<'_>>) {
+    ///
+    /// The caller sends `owed` before the pass that draws them.
+    pub(super) fn prepare(&mut self, owed: &mut Gather, eye: Vec3, cull: Option<&MainCull<'_>>) {
         for blended in &mut self.blended {
             blended
                 .items
@@ -346,7 +348,9 @@ impl FileMeshes {
                 .map(|(_, _, raw, _)| *raw)
                 .collect();
             blended.drawn = instances.len() as u32;
-            queue.write_buffer(&blended.instances, 0, bytemuck::cast_slice(&instances));
+            if !instances.is_empty() {
+                owed.write(&blended.instances, 0, bytemuck::cast_slice(&instances));
+            }
         }
 
         self.order.clear();

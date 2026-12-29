@@ -1113,7 +1113,8 @@ impl Renderer {
         // Both re-sort and re-upload their instances; neither may run inside the
         // render pass that reads those buffers.
         self.translucent.prepare(queue, eye, &cull);
-        self.filemesh.prepare(queue, eye, Some(&cull));
+        self.filemesh.prepare(&mut self.owed, eye, Some(&cull));
+        self.owed.send(device, queue);
         if self.terrain.collect() {
             self.shadows.terrain_changed();
         }
