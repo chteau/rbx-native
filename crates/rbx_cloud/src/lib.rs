@@ -26,6 +26,7 @@ mod experience_media;
 mod experience_settings;
 mod experiences;
 pub mod expiry;
+mod export_rights;
 mod game_icon;
 mod games;
 pub mod heartbeats;
@@ -79,6 +80,7 @@ pub use experience_settings::{
     ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, ServerFill,
 };
 pub use experiences::{Experience, Experiences, Group};
+pub use export_rights::{ExportRights, Made};
 pub use game_icon::{GameIcon, Moderation};
 pub use games::{Creator, CreatorKind, GameSummary};
 pub use inventory::{InventoryAsset, InventoryPage};

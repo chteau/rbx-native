@@ -326,7 +326,7 @@ impl Client {
     /// The user who owns a group (`groups.roblox.com/v1/groups/{id}`,
     /// anonymous); `None` for an ownerless group.
     pub fn group_owner(&self, group_id: u64) -> Result<Option<u64>, CloudError> {
-        let url = format!("https://groups.roblox.com/v1/groups/{group_id}");
+        let url = self.web_url("groups", &format!("/v1/groups/{group_id}"));
         let raw: GroupRaw = self.anonymous_json(&url)?;
         Ok(raw.owner.map(|o| o.user_id))
     }
