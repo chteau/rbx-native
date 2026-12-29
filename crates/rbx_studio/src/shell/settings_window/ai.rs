@@ -392,7 +392,7 @@ fn install_line(installed: &Result<Installed, String>) -> Div {
 }
 
 /// The tools, grouped by what a user would ask for, with how many each
-/// group holds (37 in all, as `tools/list` answers).
+/// group holds, as `tools/list` answers.
 const GROUPS: [(&str, &str, &str, usize); 10] = [
     (
         key!("settingswindow-ai-group-explore"),
@@ -422,7 +422,7 @@ const GROUPS: [(&str, &str, &str, usize); 10] = [
         key!("settingswindow-ai-group-assets"),
         "image",
         key!("settingswindow-ai-group-assets-describe"),
-        6,
+        7,
     ),
     (
         key!("settingswindow-ai-group-making"),
