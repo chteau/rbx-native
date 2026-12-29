@@ -321,6 +321,12 @@ impl Scene {
         wanted
     }
 
+    /// Whether [`Scene::resync_part`] reads nothing but `referent` itself and
+    /// what hangs off it, whatever other parts are in the scene by then.
+    pub(crate) fn stands_alone(&self, referent: Ref) -> bool {
+        (self.file_mesh_plan).stands_alone(referent, &self.resolved_file_meshes)
+    }
+
     /// The model whose skinned meshes the rig joint `referent` holds
     /// together, whose rests [`Scene::resync_joints`] then reads again.
     pub(crate) fn rig_of(

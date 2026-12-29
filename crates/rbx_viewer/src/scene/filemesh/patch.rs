@@ -52,6 +52,17 @@ impl Entry {
                 .contains_key(&super::wrap::key(self.referent))
     }
 
+    /// Whether this draws the same whatever stands around it: no skin that
+    /// binds to other parts, nothing worn on it or fitted to a body.
+    pub(super) fn stands_alone(&self, resolved: &Resolved) -> bool {
+        let skinned = |mesh: &std::sync::Arc<rbx_mesh::SkinnedMesh>| mesh.skin.is_some();
+        self.wrap.is_none()
+            && self.dressing.is_none()
+            && self.makeup.is_empty()
+            && !resolved.rigs.contains_key(&self.referent)
+            && !resolved.meshes.get(&self.mesh).is_some_and(skinned)
+    }
+
     /// Whether a fresh [`super::resolve`] would drop this entry as fully
     /// transparent, told apart from [`Entry::patched`]'s other `None`s, since
     /// an invisible instance is removed in place while the rest need a reload.

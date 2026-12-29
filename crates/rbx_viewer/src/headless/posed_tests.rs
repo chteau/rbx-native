@@ -197,6 +197,55 @@ fn what_is_on_a_posed_part_goes_with_it_whatever_changed_in_between() {
     posing.pose(&all);
 }
 
+// What a model brings is named one by one and built once, wherever in the log
+// each of it stands: a decal made ahead of the part it ends up on is painted
+// all the same.
+#[test]
+fn a_model_put_in_is_drawn_whole_in_whatever_order_its_log_names_it() {
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    part(&mut dom, "Part", workspace, 0.0);
+    dom.take_changes();
+    let headless = opened(&dom);
+    let mut posing = Posing {
+        dom,
+        headless,
+        at: 0.0,
+    };
+
+    let dom = &mut posing.dom;
+    let early = dom.new_instance("Decal", "Early", None);
+    let image = Variant::String("rbxassetid://7".into());
+    set(dom, early, "Texture", image);
+    let outer = dom.new_instance("Model", "Outer", Some(workspace));
+    let inner = dom.new_instance("Model", "Inner", Some(outer));
+    let block = part(dom, "Part", inner, 10.0);
+    let mesh = part(dom, "MeshPart", inner, 20.0);
+    let shaped = part(dom, "Part", inner, 30.0);
+    dom.new_instance("BlockMesh", "Mesh", Some(shaped));
+    for on in [block, mesh, shaped] {
+        decal(dom, on);
+        tag(dom, on);
+    }
+    dom.set_parent(early, Some(block));
+    posing.patch();
+
+    let (tags, [meshes, shapes, .., decals]) = drawn(&mut posing.headless);
+    assert_eq!(
+        [tags.len(), meshes.len(), shapes.len(), decals.len()],
+        [3, 1, 3, 4],
+        "all of it is in the picture"
+    );
+    posing.pose(&[block, mesh]);
+
+    // One model out of the other, then taken away.
+    posing.dom.set_parent(inner, Some(workspace));
+    posing.dom.remove(outer);
+    posing.patch();
+    posing.dom.remove(inner);
+    posing.patch();
+}
+
 #[test]
 fn a_part_in_a_viewport_frame_is_refused_next_to_one_that_is_not() {
     let mut dom = WeakDom::new();
