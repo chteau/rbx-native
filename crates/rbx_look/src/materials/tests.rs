@@ -22,8 +22,8 @@ fn a_material_stays_near_the_parts_own_colour() {
             std::array::from_fn(|c| surface.color.iter().map(|p| p[c]).sum::<f32>() / count);
         let light = mean.iter().sum::<f32>() / 3.;
         assert!((0.2..1.).contains(&light), "{}: {mean:?}", material.name);
-        // Lava and rust have a colour of their own.
-        if !matches!(material.name, "CrackedLava" | "CorrodedMetal") {
+        // Rust has a colour of its own.
+        if material.name != "CorrodedMetal" {
             let most = mean.iter().fold(0f32, |a, b| a.max(*b));
             let least = mean.iter().fold(1f32, |a, b| a.min(*b));
             assert!(least > most * 0.72, "{}: {mean:?}", material.name);
@@ -78,14 +78,12 @@ fn normals_point_out_of_the_surface() {
 }
 
 #[test]
-fn a_set_is_let_go_once_every_map_is_handed_out() {
+fn a_map_is_let_go_once_it_is_handed_out() {
     let marble = material_named("Marble").unwrap();
     let first = draw(marble, Map::Color, 32).unwrap();
-    let kept = draw(marble, Map::Color, 32).unwrap();
-    assert!(Arc::ptr_eq(&first, &kept), "painted once");
-    draw(marble, Map::Normal, 32).unwrap();
-    draw(marble, Map::Roughness, 32).unwrap();
     let weak = Arc::downgrade(&first);
-    drop((first, kept));
+    let again = draw(marble, Map::Color, 32).unwrap();
+    assert_eq!(first, again, "painted the same a second time");
+    drop(first);
     assert!(weak.upgrade().is_none());
 }

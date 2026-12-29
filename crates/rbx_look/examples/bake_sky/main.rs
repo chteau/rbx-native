@@ -33,8 +33,23 @@ const WHITENED: Rgb = [0.72, 0.83, 0.94];
 /// Overhead, a shade clearer than the sums give: they leave a violet cast
 /// that reads as smog once a screen shows it.
 const DEEPENED: Rgb = [0.74, 1.03, 1.06];
-/// The ground far below, under its own haze.
-const LAND: Rgb = [0.27, 0.28, 0.28];
+/// What is far below: no land but more sky, a clear blue. Half the light on
+/// a wall comes from under the horizon, so this is what keeps shade blue.
+const LAND: Rgb = [0.20, 0.54, 0.98];
+/// The whole picture's colour by height (the sine of it): the sums above are
+/// the air over a summer's day, paler than the sky games are lit for. Fitted
+/// to how bright a white wall and a white floor come out under Roblox's
+/// default sky, seen in its client, so that a place's own light settings
+/// give what its author saw.
+const GRADE: [(f32, Rgb); 5] = [
+    (0., [0.62, 1.05, 1.04]),
+    (0.12, [0.50, 0.92, 0.95]),
+    (0.35, [0.43, 0.86, 0.89]),
+    (0.7, [0.52, 0.64, 0.60]),
+    (1., [0.58, 0.60, 0.55]),
+];
+/// How much of that a cloud escapes: the sun's own white lights it.
+const CLOUD_KEEPS: f32 = 0.6;
 const QUALITY: u8 = 96;
 
 fn main() {
@@ -50,8 +65,8 @@ fn main() {
     );
     std::fs::create_dir_all(&out).expect("output directory");
     let sky = Sky::new();
-    let mut light = [0f64; 3];
-    let mut weight = 0f64;
+    let mut ground = Light::default();
+    let mut wall = Light::default();
     for panel in Side::ALL {
         // The ground is one slow slope: small and exact, `rbx_look` draws it
         // out to size.
@@ -64,14 +79,15 @@ fn main() {
         for y in (0..side).step_by(8) {
             for x in (0..side).step_by(8) {
                 let direction = panel.toward(centre(x, side), centre(y, side));
-                let share = f64::from(direction[1].max(0.));
                 let length = f64::from(1. + centre(x, side).powi(2) + centre(y, side).powi(2));
-                let share = share * each / length.powf(1.5);
-                weight += share;
+                let share = each / length.powf(1.5);
                 let at = ((y * side + x) * 3) as usize;
-                for c in 0..3 {
-                    light[c] += share * f64::from(decode(pixels[at + c]));
-                }
+                let color = [0, 1, 2].map(|c| decode(pixels[at + c]));
+                // A wall is lit from below too; its light is the mean of one
+                // facing each way round the compass.
+                let sideways = (direction[0].powi(2) + direction[2].powi(2)).sqrt();
+                ground.add(color, share * f64::from(direction[1].max(0.)));
+                wall.add(color, share * f64::from(sideways));
             }
         }
         let file = out.join(format!("{}.jpg", panel.name()));
@@ -85,7 +101,27 @@ fn main() {
     for up in [0.015, 0.1, 0.3, 0.6, 1.] {
         println!("air {up}: {:.3?}", sky.air(up));
     }
-    println!("light on open ground {:.3?}", light.map(|c| c / weight));
+    println!("light on open ground {:.3?}", ground.mean());
+    println!("light on a wall {:.3?}", wall.mean());
+}
+
+#[derive(Default)]
+struct Light {
+    sum: [f64; 3],
+    weight: f64,
+}
+
+impl Light {
+    fn add(&mut self, color: Rgb, share: f64) {
+        self.weight += share;
+        for (sum, c) in self.sum.iter_mut().zip(color) {
+            *sum += share * f64::from(c);
+        }
+    }
+
+    fn mean(&self) -> [f64; 3] {
+        self.sum.map(|sum| sum / self.weight)
+    }
 }
 
 struct Sky {
@@ -118,6 +154,7 @@ impl Sky {
         let up = direction[1];
         let horizon = self.air(0.015);
         if up < 0. {
+            let horizon = graded(horizon, 0.);
             // The land shows once a look down passes through less haze.
             let clear = 1. - (up * 4.).exp();
             return mix(horizon, LAND, clear.powf(0.8));
@@ -134,10 +171,21 @@ impl Sky {
             let seen = (-cloud.distance / HAZE).exp();
             let behind = self.air((up * 0.6).max(0.015));
             let hazed = mix(behind, shoulder(body.map(|c| c / cover)), seen);
-            color = mix(color, hazed, cover * (0.25 + 0.75 * seen));
+            let whiter = mix(graded(hazed, up), hazed, CLOUD_KEEPS * seen);
+            return mix(graded(color, up), whiter, cover * (0.25 + 0.75 * seen));
         }
-        color
+        graded(color, up)
     }
+}
+
+/// `color` as [`GRADE`] has it at height `up`.
+fn graded(color: Rgb, up: f32) -> Rgb {
+    let next = GRADE.partition_point(|(at, _)| *at <= up);
+    let (from, low) = GRADE[next.saturating_sub(1)];
+    let (to, high) = GRADE[next.min(GRADE.len() - 1)];
+    let t = (up - from) / (to - from).max(1e-6);
+    let gain = mix(low, high, t.clamp(0., 1.));
+    std::array::from_fn(|c| (color[c] * gain[c]).min(1.))
 }
 
 /// Rolls the brightest light off below white, keeping its hue.

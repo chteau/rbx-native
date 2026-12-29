@@ -297,14 +297,10 @@ pub(super) fn cracked_lava(side: usize) -> Surface {
         height,
         1.6,
         |i| {
+            // The part's own colour is the lava's, so the cracks are white.
             let glow = crack.values[i].powf(1.4);
-            let near = heat.values[i];
             let v = 0.20 + 0.09 * crust.values[i] + 0.10 * folds.values[i];
-            [
-                mix(v + 0.20 * near, 1., glow),
-                mix(v * 0.96 + 0.03 * near, 0.20 + 0.36 * glow, glow),
-                mix(v * 0.94, 0.02 + 0.06 * glow, glow),
-            ]
+            tone(mix(v + 0.10 * heat.values[i], 1., glow), [1.; 3])
         },
         |i| mix(0.9, 0.5, crack.values[i]),
     )

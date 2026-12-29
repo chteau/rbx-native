@@ -206,26 +206,27 @@ pub(super) fn asphalt(side: usize) -> Surface {
     )
 }
 
+/// Small setts in a running bond.
 pub(super) fn pavement(side: usize) -> Surface {
     let laid = lay(
         side,
         &Courses {
-            across: 4,
-            rows: 4,
+            across: 10,
+            rows: 20,
             shift: 0.5,
             studs: 10.,
             ragged: 0.012,
             seed: 241,
         },
     );
-    let slab = laid.edge.clone().map(|e| smooth(0.028, 0.075, e));
+    let slab = laid.edge.clone().map(|e| smooth(0.016, 0.045, e));
     let (up, id) = aggregate(side, 120, 245);
     let cloud = fbm(side, [4, 4], 5, 0.6, 248);
     let height = Field {
         side,
         values: (0..side * side)
             .map(|i| {
-                slab.values[i] * (0.06 + 0.012 * laid.id.values[i])
+                slab.values[i] * (0.035 + 0.012 * laid.id.values[i])
                     + 0.007 * up.values[i]
                     + 0.012 * cloud.values[i]
             })
@@ -236,7 +237,7 @@ pub(super) fn pavement(side: usize) -> Surface {
         6.,
         |i| {
             let v = 0.68
-                + 0.10 * laid.id.values[i]
+                + 0.16 * laid.id.values[i]
                 + 0.10 * cloud.values[i]
                 + 0.09 * (id.values[i] - 0.5) * up.values[i];
             tone(mix(0.36, v, slab.values[i]), [1.005, 1., 0.98])

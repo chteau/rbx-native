@@ -156,13 +156,13 @@ fn body(side: usize, light: impl Fn(f32, f32) -> [f32; 3]) -> Pixels {
     Pixels::square(side, rgba)
 }
 
-/// A small white disc in a wide soft glow that is gone by the edge.
+/// A white disc in a wide soft glow that is gone by the edge.
 fn sun() -> Pixels {
     body(256, |x, y| {
         let from = (x * x + y * y).sqrt();
-        let disc = 1. - smooth(0.13, 0.17, from);
+        let disc = 1. - smooth(0.27, 0.34, from);
         let out = (1. - from).max(0.);
-        let glow = 0.55 * (-(from / 0.17).powi(2) * 0.30).exp() + 0.42 * out.powf(2.6);
+        let glow = 0.55 * (-(from / 0.34).powi(2) * 0.45).exp() + 0.42 * out.powf(2.6);
         let light = glow * smooth(0., 0.25, out);
         [
             disc + light,

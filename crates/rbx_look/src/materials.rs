@@ -11,6 +11,7 @@ mod earth;
 mod metal;
 mod soft;
 mod stone;
+mod tone;
 mod wood;
 
 use std::sync::{Arc, Mutex, OnceLock};
@@ -189,7 +190,8 @@ impl Surface {
 type Drawn = [Option<Arc<Pixels>>; 4];
 
 fn drawn(material: &Material, side: usize) -> Drawn {
-    let surface = (material.paint)(side);
+    let mut surface = (material.paint)(side);
+    tone::set(material.name, &mut surface);
     let pixel = material.studs_per_tile / side as f32;
     [
         Some(color_map(&surface)),

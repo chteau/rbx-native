@@ -6,6 +6,8 @@
 //! cargo run -p rbx_viewer --release --example own_look -- --out DIR \
 //!     [--only sheet,sky,outdoors,indoors,terrain] [--look roblox|fallback|own] \
 //!     [--size 1600x900]
+//! cargo run -p rbx_viewer --release --example own_look -- --out DIR \
+//!     --place FILE --eye X,Y,Z --at X,Y,Z [--fov 70] [--look …] [--size …]
 //! ```
 //!
 //! `--look roblox` draws the same with Roblox's files, for this machine
@@ -52,6 +54,18 @@ fn main() {
         fidelity::write_png(&out.join(format!("{name}.png")), size, &pixels).expect("write");
         println!("{name}: {} ms", started.elapsed().as_millis());
     };
+
+    if let Some(place) = flag("--place") {
+        let point = |name: &str| {
+            let text = flag(name).unwrap_or_else(|| panic!("{name} X,Y,Z"));
+            let all: Vec<f32> = text.split(',').map(|n| n.parse().expect(name)).collect();
+            <[f32; 3]>::try_from(all).expect(name)
+        };
+        let fov = flag("--fov").map_or(70., |fov| fov.parse().expect("--fov"));
+        let dom = rbx_viewer::read_place(place.as_ref()).expect("a place");
+        write("place", &dom, point("--eye"), point("--at"), fov);
+        return;
+    }
 
     if wants("sheet") {
         let names: Vec<&str> = rbx_look::materials::all().map(|m| m.name).collect();
