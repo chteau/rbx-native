@@ -31,6 +31,7 @@ pub mod emotes;
 mod engine;
 mod explosion;
 pub mod gui;
+pub mod heap;
 pub mod humanoid;
 mod images;
 pub mod input;

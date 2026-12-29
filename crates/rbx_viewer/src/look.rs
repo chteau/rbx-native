@@ -2,6 +2,7 @@
 //! with: Roblox's own, or the ones [`rbx_look`] makes, which is all a
 //! standalone game has.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -133,6 +134,25 @@ pub(crate) fn picture(reference: &AssetRef) -> Option<Image> {
             pixels: shared.rgba.clone(),
         },
     })
+}
+
+/// Whether the texels of `reference` need not be kept once they are on the
+/// GPU, as [`again`] has them back: a standalone game's materials, which
+/// would take four megabytes a picture for as long as it runs.
+pub(crate) fn can_repaint(reference: &AssetRef) -> bool {
+    look() == Look::Own
+        && match dressed(reference.clone()) {
+            AssetRef::Native(path) => rbx_look::has(&path) && path.starts_with(rbx_look::PREFIX),
+            _ => false,
+        }
+}
+
+/// `image`, painted once more if its texels were let go of.
+pub(crate) fn again<'a>(reference: &AssetRef, image: &'a Image) -> Cow<'a, Image> {
+    match image.is_spent().then(|| picture(reference)).flatten() {
+        Some(painted) => Cow::Owned(painted),
+        None => Cow::Borrowed(image),
+    }
 }
 
 fn side() -> u32 {

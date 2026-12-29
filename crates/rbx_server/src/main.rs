@@ -55,6 +55,7 @@ const SAVE: Duration = Duration::from_secs(2);
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() -> ExitCode {
+    rbx_sim::heap::limit_arenas();
     let mut folder = None;
     let mut check = false;
     for arg in std::env::args_os().skip(1) {

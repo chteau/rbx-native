@@ -156,7 +156,6 @@ mod folder_colors;
 mod freeze;
 mod game_settings;
 mod headshot;
-mod heap;
 mod history;
 mod home;
 mod input_actions;
@@ -271,7 +270,7 @@ fn attach_parent_console() {
 }
 
 fn main() {
-    heap::limit_arenas();
+    rbx_sim::heap::limit_arenas();
     #[cfg(windows)]
     attach_parent_console();
     // Before any thread starts: Play runs Sober, a user Flatpak, and an

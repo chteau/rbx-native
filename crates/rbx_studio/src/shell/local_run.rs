@@ -1810,7 +1810,7 @@ impl Shell {
         windowed: bool,
         cx: &mut Context<Self>,
     ) {
-        crate::heap::trim_soon();
+        rbx_sim::heap::trim_soon();
         self.play.live.local.stopping = false;
         let after = self.play.live.local.after_stop.take();
         let mut carried = Vec::new();

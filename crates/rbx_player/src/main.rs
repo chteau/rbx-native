@@ -23,6 +23,7 @@ Plays an exported game, or exports a place as one.
 ";
 
 fn main() -> ExitCode {
+    rbx_sim::heap::limit_arenas();
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {

@@ -13,7 +13,6 @@ mod soft;
 mod stone;
 mod wood;
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::noise::Field;
@@ -267,44 +266,49 @@ fn grey_map(values: &Field) -> Pixels {
     Pixels::square(values.side, rgba)
 }
 
-/// `material`'s `map`, `side` pixels square. A material's maps are painted
-/// together and asked for one after the other, often from several threads at
-/// once, so the set is kept until each has been handed out.
+/// A material's maps, painted together and asked for one after the other,
+/// often from several threads at once. Each is let go of as it is handed out.
+#[derive(Default)]
+struct Set {
+    maps: Mutex<Option<Drawn>>,
+}
+
+/// How many sets wait for the rest of their maps to be asked for. Nobody may
+/// ever ask: a material's colour put on a sign, say.
+const WAITING: usize = 16;
+
+/// `material`'s `map`, `side` pixels square.
 pub fn draw(material: &'static Material, map: Map, side: u32) -> Option<Arc<Pixels>> {
-    type Waiting = HashMap<(&'static str, u32), (Arc<OnceLock<Drawn>>, u8)>;
-    static WAITING: Mutex<Option<Waiting>> = Mutex::new(None);
+    type Sets = Vec<((&'static str, u32), Arc<Set>)>;
+    static SETS: Mutex<Sets> = Mutex::new(Vec::new());
     if !material.has(map) {
         return None;
     }
     let key = (material.name, side);
-    let bit = |map: Map| 1u8 << map as u8;
-    let every: u8 = Map::ALL
-        .into_iter()
-        .filter(|&m| material.has(m))
-        .map(bit)
-        .sum();
-    let lock = || WAITING.lock().unwrap_or_else(|e| e.into_inner());
-    let mut sets = lock();
-    // Sets nobody asked the rest of, a material's colour put on a sign say.
-    if sets.as_ref().is_some_and(|sets| sets.len() > 12) {
-        *sets = None;
-    }
-    let set = sets
-        .get_or_insert_default()
-        .entry(key)
-        .or_default()
-        .0
-        .clone();
-    drop(sets);
-    let made = set.get_or_init(|| drawn(material, side as usize))[map as usize].clone();
-    let mut waiting = lock();
-    if let Some((_, given)) = waiting.get_or_insert_default().get_mut(&key) {
-        *given |= bit(map);
-        if *given == every {
-            waiting.get_or_insert_default().remove(&key);
+    let sets = || SETS.lock().unwrap_or_else(|e| e.into_inner());
+    let set = {
+        let mut sets = sets();
+        match sets.iter().find(|(of, _)| *of == key) {
+            Some((_, set)) => set.clone(),
+            None => {
+                if sets.len() >= WAITING {
+                    sets.remove(0);
+                }
+                let set = Arc::<Set>::default();
+                sets.push((key, set.clone()));
+                set
+            }
         }
+    };
+    // Held while painting: the others after this set wait for it.
+    let mut maps = set.maps.lock().unwrap_or_else(|e| e.into_inner());
+    let maps = maps.get_or_insert_with(|| drawn(material, side as usize));
+    let made = maps[map as usize].take();
+    if maps.iter().all(Option::is_none) {
+        sets().retain(|(_, other)| !Arc::ptr_eq(other, &set));
     }
-    made
+    // Asked for a second time before the rest were.
+    made.or_else(|| drawn(material, side as usize)[map as usize].take())
 }
 
 #[cfg(test)]

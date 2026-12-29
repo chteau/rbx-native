@@ -75,7 +75,7 @@ impl Worker {
                 // BindToClose and all), often well after the editor's own
                 // trim: give what it held back to the system now.
                 drop(side);
-                crate::heap::trim();
+                rbx_sim::heap::trim();
             });
         (Worker { jobs }, started)
     }

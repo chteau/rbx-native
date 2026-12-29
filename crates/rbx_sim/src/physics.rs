@@ -2144,9 +2144,10 @@ impl World {
                 ))
                 .active_collision_types(collision_types(remote, client))
                 .build();
-            let handle = self
-                .colliders
-                .insert_with_parent(collider, body, &mut self.bodies);
+            let handle = pieces::standing(|| {
+                self.colliders
+                    .insert_with_parent(collider, body, &mut self.bodies)
+            });
             self.by_collider.insert(handle, part.referent);
             self.parts.insert(
                 part.referent,

@@ -270,6 +270,8 @@ mod tests {
         let at = Pose::from_parts(Vector::new(3.0, 1.0, 2.0), Rotation::from_rotation_y(0.7));
         assert_eq!(shape.compute_aabb(&at), whole.compute_aabb(&at));
         assert_eq!(shape.ccd_thickness(), whole.ccd_thickness());
+        let spheres = [&shape, &whole].map(|shape| shape.compute_local_bounding_sphere());
+        assert_eq!(spheres[0], spheres[1]);
         assert!(!lazy.is_made());
         let ray = Ray::new(Vector::new(6.4, 5.0, 0.3), Vector::new(0.0, -1.0, 0.0));
         let hit = shape.cast_local_ray(&ray, 100.0, true);

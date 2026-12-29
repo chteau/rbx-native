@@ -20,7 +20,7 @@ use rbx_dom::Ref;
 use rbx_terrain::edit::clip::{self, Clip, Placement};
 use rbx_terrain::edit::region::StudBox;
 use rbx_terrain::smooth_grid::Encoder;
-use rbx_terrain::{Before, Cell, ChunkKey, VoxelGrid};
+use rbx_terrain::{Before, ChunkKey, VoxelGrid};
 use rbx_viewer::pick::{self, PartSurface, Ray};
 use std::collections::HashMap;
 

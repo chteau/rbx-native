@@ -2,6 +2,7 @@
 //! someone else's. And what a new one of our own is made from.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use rbx_dom::{Variant, WeakDom};
 use rbx_lua::server::{Services, Teleports, UserSettings};
@@ -139,6 +140,14 @@ pub(super) enum Place {
     Lobby(Box<WeakDom>),
 }
 
+/// When a place that has just started is likely done being read in: a small
+/// one, a big one, and one on a slow machine.
+const LOADED: [Duration; 3] = [
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+];
+
 impl Home {
     /// Runs `dom` here, with the player on the way in.
     pub fn play(&self, dom: WeakDom) -> Result<World, String> {
@@ -147,6 +156,7 @@ impl Home {
         session.act(US, Action::UserSettings(self.stay.settings.clone()));
         session.start();
         session.join_later(&self.name, self.user_id, None);
+        rbx_sim::heap::trim_after(&LOADED);
         Ok(World::Here(Box::new(session)))
     }
 

@@ -5,6 +5,7 @@
 //! goes. Until then the union is a box and how thin it is, all the engine
 //! asks of one that is far away.
 
+use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
 use rapier3d::parry::bounding_volume::{Aabb, BoundingSphere};
@@ -16,6 +17,19 @@ use rapier3d::parry::shape::{
 use rapier3d::prelude::{Pose, Real, SharedShape, Vector};
 
 use super::union::{Hull, Hulls};
+
+thread_local! {
+    static STANDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `place`, which only puts colliders in the world. The engine asks
+/// each then whether it is a mesh, and that alone makes no union.
+pub(super) fn standing<T>(place: impl FnOnce() -> T) -> T {
+    let before = STANDING.replace(true);
+    let placed = place();
+    STANDING.set(before);
+    placed
+}
 
 #[derive(Clone)]
 pub(super) struct Pieces {
@@ -131,7 +145,7 @@ impl Shape for Pieces {
     }
 
     fn compute_local_bounding_sphere(&self) -> BoundingSphere {
-        self.made().compute_local_bounding_sphere()
+        self.aabb.bounding_sphere()
     }
 
     fn clone_dyn(&self) -> Box<dyn Shape> {
@@ -151,7 +165,10 @@ impl Shape for Pieces {
     }
 
     fn as_typed_shape(&self) -> TypedShape<'_> {
-        TypedShape::Compound(self.made())
+        match self.made.get() {
+            None if STANDING.get() => TypedShape::Custom(self),
+            _ => TypedShape::Compound(self.made()),
+        }
     }
 
     fn ccd_thickness(&self) -> Real {

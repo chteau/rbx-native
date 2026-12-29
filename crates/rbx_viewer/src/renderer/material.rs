@@ -4,6 +4,7 @@
 //! Bind group 1 of every surface pipeline (see `renderer::pipeline`), so a part
 //! and a file mesh sample their material exactly the same way.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Mutex, Weak};
@@ -345,6 +346,10 @@ fn array(
                 let map = maps
                     .get(layer as usize)
                     .and_then(|maps| maps[kind.index()].as_ref());
+                let image = &*match map {
+                    Some(reference) => crate::look::again(reference, image),
+                    None => Cow::Borrowed(image),
+                };
                 let grade = match (kind, map) {
                     (MapKind::Color, Some(reference)) => crate::look::grade(reference),
                     _ => None,

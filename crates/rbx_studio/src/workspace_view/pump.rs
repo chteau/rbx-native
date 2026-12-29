@@ -604,7 +604,7 @@ fn run(
     viewer.set_bgra_frames(true);
     // The place is read and its scene built: what that took to get there
     // is free now.
-    crate::heap::trim_soon();
+    rbx_sim::heap::trim_soon();
     let mut handed = handed::Handed::default();
     let mut size = (0, 0);
     let mut visible = true;
@@ -1144,7 +1144,7 @@ fn parked(
     resting.store(true, Ordering::Relaxed);
     // A parked scene is hundreds of megabytes nobody will ask for until it
     // is rebuilt.
-    crate::heap::trim();
+    rbx_sim::heap::trim();
     let mut held = Vec::new();
     loop {
         match commands.recv().ok()? {
