@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use rbx_player::bundle::{self, Bundle};
 use rbx_player::export::{self, Request, Target, SIDECAR};
 use rbx_player::policy::Claims;
+use rbx_player::Look;
 
 const USAGE: &str = "\
 Plays an exported game, or exports a place as one.
@@ -23,6 +24,9 @@ Plays an exported game, or exports a place as one.
                                        library, or a folder of them
       --title <text>                   the window's title (default: the file's name)
       --icon <png>                     the window's icon
+      --look <rbxnative|classic>       the character and motions players get where
+                                       the place has none of its own: RbxNative's
+                                       (default), or plain blocks
       --id <com.you.game>              what the system knows the app by; keep it
                                        the same for updates
       --key <file>                     the key Android apps are signed with, made
@@ -96,6 +100,7 @@ struct Options {
     icon: Option<PathBuf>,
     id: Option<String>,
     key: Option<PathBuf>,
+    look: Look,
     mine: Vec<(u64, PathBuf)>,
     report: Option<PathBuf>,
     check: bool,
@@ -118,6 +123,7 @@ impl Options {
                 "--title" => options.title = Some(value()?),
                 "--id" => options.id = Some(value()?),
                 "--key" => options.key = Some(value()?.into()),
+                "--look" => options.look = value()?.parse()?,
                 "--icon" => options.icon = Some(value()?.into()),
                 "--mine" => {
                     let given = value()?;
@@ -165,7 +171,7 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
     for (id, file) in &options.mine {
         claims.confirm(*id, read(file)?);
     }
-    let checked = export::check(&place, &claims).map_err(|err| err.to_string())?;
+    let checked = export::check(&place, &claims, options.look).map_err(|err| err.to_string())?;
     print!("{checked}");
     if let Some(path) = &options.report {
         std::fs::write(path, format!("{:#}\n", checked.to_json()))
@@ -205,6 +211,7 @@ fn export(options: Options, program: &Path) -> Result<(), String> {
         title: &title,
         icon: icon.as_deref().unwrap_or_default(),
         claims: &claims,
+        look: options.look,
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
@@ -235,11 +242,19 @@ mod tests {
     }
 
     #[test]
+    fn a_game_gets_our_look_unless_told_otherwise() {
+        assert_eq!(parse(&["p.rbxl"]).unwrap().look, Look::RbxNative);
+        let options = parse(&["p.rbxl", "--look", "classic"]).unwrap();
+        assert_eq!(options.look, Look::Classic);
+    }
+
+    #[test]
     fn mistakes_are_named() {
         assert!(parse(&[]).is_err());
         assert!(parse(&["p.rbxl", "--out"]).is_err());
         assert!(parse(&["p.rbxl", "--nope"]).is_err());
         assert!(parse(&["p.rbxl", "--target", "amiga"]).is_err());
+        assert!(parse(&["p.rbxl", "--look", "roblox"]).is_err());
         assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
     }
 }

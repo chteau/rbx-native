@@ -53,6 +53,7 @@ impl Setup {
             id: None,
             key: &self.dir.path().join("key.pem"),
             claims: &self.claims,
+            look: Look::default(),
         })
     }
 }
@@ -145,7 +146,7 @@ fn a_program_with_no_known_header_is_left_alone() {
 #[test]
 fn an_icon_reads_whatever_its_colours() {
     let face = rbx_assets::AssetRef::Native("textures/face.png".into());
-    let png = replace::bytes(&face).unwrap();
+    let png = replace::bytes(&face, Look::default()).unwrap();
     let (rgba, width, height) = read_icon(&png).unwrap();
     assert_eq!(rgba.len(), (width * height * 4) as usize);
     assert!(read_icon(b"not a picture").is_err());

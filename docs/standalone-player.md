@@ -27,7 +27,7 @@ Add `--target windows --player path/to/rbxplayer.exe` to make a Windows game on 
 
 Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox. So the export only packs what you hand it.
 
-- **Ours:** Manrope and JetBrains Mono, both under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
+- **Ours:** the character, its face and its animations, made for RbxNative and MIT like the rest of it. Also Manrope and JetBrains Mono, both under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
 - **Yours:** files you give with `--mine 123456=picture.png`, or `--mine-dir folder` with files named by their asset id. Only do that for things you made or are allowed to give away. An asset id in your place proves nothing, so ids alone are never packed.
 - **Blocked:** everything else. That's all `rbxasset://` files, Roblox's materials, sky, sounds, animations and fonts, and any asset nobody said was theirs. The report lists each one and what uses it.
 
@@ -41,13 +41,22 @@ A game that runs only sees the files packed with it. It never opens a Roblox or 
 | --- | --- |
 | Material textures | A plain surface in the part's color |
 | Default sky, sun and moon | A gradient, drawn by code |
-| Default character | Plain blocks with a simple face |
-| Walk, run, jump, climb, swim, sit, tool | Simple swinging arms and legs, made by code |
+| Default character | RbxNative's own, R15 or R6 like the place asks, with a face that blinks |
+| Walk, run, jump, fall, climb, swim, sit, tool | RbxNative's own animations |
+| Wave, point, cheer, laugh and the three dances | RbxNative's own animations |
 | Fonts | Manrope, or JetBrains Mono for code |
 | Default particles, spawn pad, scroll bars | Simple shapes, drawn by code |
 | Default sounds | Silence |
 
-These still need a real free replacement: material textures (terrain too), character sounds, emotes and moods, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
+These still need a real free replacement: material textures (terrain too), character sounds, the round head mesh, the images on touch controls, and fonts that take as much room as Roblox's. Until then, text can wrap in another spot than on Roblox.
+
+### The character
+
+It has the standard part, joint and attachment names and sizes, so scripts, tools, hats and animations made for R15 or R6 work on it. Each part's `Color` changes its skin or clothes, and so does `BodyColors`.
+
+- A place with its own `StarterCharacter` or its own `Animate` script keeps them.
+- `--look classic` gives players plain blocks with simple animations instead.
+- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The meshes are at `rbxasset://rbxnative/character/Head.mesh` and so on, and their picture is `Character.png` next to them. On Roblox itself those paths lead nowhere.
 
 ## What works
 

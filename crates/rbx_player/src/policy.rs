@@ -20,7 +20,7 @@ use rbx_reflection::ReflectionDatabase;
 use rbx_sim::character::animate;
 
 use crate::report::{Entry, Report, Users};
-use rbx_own as replace;
+use rbx_own::{self as replace, Look};
 
 pub use rbx_own::OWN_PREFIX;
 
@@ -102,7 +102,7 @@ pub fn may_be_packed(reference: &AssetRef) -> bool {
 
 pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
     match reference {
-        AssetRef::Native(path) if is_own(path) => Verdict::Ours(replace::OWN_LICENCE),
+        AssetRef::Native(path) if is_own(path) => Verdict::Ours(replace::own_licence(path)),
         AssetRef::Thumb(_) => Verdict::Blocked(Reason::RobloxWeb),
         _ if is_roblox(reference) => Verdict::Blocked(Reason::Roblox),
         AssetRef::Id(id) if claims.files.contains_key(id) => Verdict::Yours,
@@ -120,8 +120,9 @@ pub struct Sorted {
 }
 
 /// Sorts every asset `dom` needs: what its instances and scripts name, what
-/// the files claimed lead to, and what the engine reaches for on its own.
-pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
+/// the files claimed lead to, and what the engine reaches for on its own. The
+/// `look` says whose character and motions stand in for Roblox's.
+pub fn sort(dom: &WeakDom, claims: &Claims, look: Look) -> Sorted {
     let mut users: BTreeMap<AssetRef, Users> = BTreeMap::new();
     let mut materials: BTreeMap<&'static str, Users> = BTreeMap::new();
     let mut sky = BTreeMap::new();
@@ -148,7 +149,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
             materials.entry(name).or_default().add(&path);
         }
     });
-    for (reference, why) in engine_needs() {
+    for (reference, why) in engine_needs(look) {
         users.entry(reference).or_default().name(why);
     }
 
@@ -186,7 +187,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
             }
             .as_ref()
             .or(Some(&reference))
-            .and_then(replace::describe),
+            .and_then(|reference| replace::describe(reference, look)),
             users,
         });
     }
@@ -255,15 +256,17 @@ fn builtin_material(value: Option<&Variant>) -> Option<&'static str> {
 }
 
 /// What a run loads whatever the place says, and who asks for it.
-fn engine_needs() -> Vec<(AssetRef, &'static str)> {
+fn engine_needs(look: Look) -> Vec<(AssetRef, &'static str)> {
     let mut needs: Vec<(AssetRef, &'static str)> = rbx_sim::offline_pack::engine_seeds()
         .into_iter()
         .map(|reference| (reference, "every character"))
         .collect();
-    needs.push((
-        AssetRef::Native("textures/face.png".into()),
-        "the default character",
-    ));
+    if look == Look::Classic {
+        needs.push((
+            AssetRef::Native("textures/face.png".into()),
+            "the default character",
+        ));
+    }
     // A place with a sky of its own too: one with a panel left out shows this
     // one whole.
     needs.extend(
