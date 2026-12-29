@@ -8,6 +8,8 @@ local Theme = import("Theme")
 local Make = import("Make")
 local Pages = import("Pages")
 local Play = import("Play")
+local Account = import("Account")
+local AccountPage = import("AccountPage")
 local Together = import("Multiplayer")
 local T, new = Theme.T, Make.new
 local Signal = import("Signal")
@@ -55,7 +57,7 @@ local function pageList()
 	local list = {}
 	local function add(name, icon, order, build)
 		if not Menu.off[name] then
-			table.insert(list, { name = name, icon = icon, order = order, build = build, own = Pages[name] == build or build == Play })
+			table.insert(list, { name = name, icon = icon, order = order, build = build, own = Pages[name] == build or build == Play or build == AccountPage })
 		end
 	end
 	if Together.on then
@@ -67,6 +69,9 @@ local function pageList()
 	add("Settings", "gear", 20, Pages.Settings)
 	if #(Menu.state.emotes or {}) > 0 then
 		add("Emotes", "emote", 30, Pages.Emotes)
+	end
+	if Account.on() then
+		add("Account", "check", 35, AccountPage)
 	end
 	add("Controls", "keys", 40, Pages.Controls)
 	for _, page in Menu.pages do

@@ -47,10 +47,10 @@ fn play(app: AndroidApp) -> Result<(), String> {
     crate::desktop::play_on(events, bundle, None)
 }
 
-/// Runs `with` on the system's `ClipboardManager`. `None` when Java had
-/// something against it, or there is nothing.
-fn clipboard<T>(
-    with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
+/// Runs `with` on the app's activity. `None` when Java had something
+/// against it, or there is nothing.
+fn on_activity<T>(
+    with: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<Option<T>>,
 ) -> Option<T> {
     let app = APP.get()?;
     // SAFETY: both pointers are the running app's own, and outlive it.
@@ -61,21 +61,54 @@ fn clipboard<T>(
         )
     };
     let mut env = vm.attach_current_thread().ok()?;
-    let done = env.with_local_frame(16, |env| {
-        let name = env.new_string("clipboard")?;
-        let service = env.call_method(
-            &activity,
-            "getSystemService",
-            "(Ljava/lang/String;)Ljava/lang/Object;",
-            &[JValue::Object(&name)],
-        )?;
-        with(env, &activity, &service.l()?)
-    });
+    let done = env.with_local_frame(16, |env| with(env, &activity));
     if done.is_err() {
         // Left standing, it would fail whatever is called next.
         let _ = env.exception_clear();
     }
     done.ok().flatten()
+}
+
+/// [`on_activity`], with the system's `ClipboardManager`.
+fn clipboard<T>(
+    with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
+) -> Option<T> {
+    on_activity(|env, activity| {
+        let name = env.new_string("clipboard")?;
+        let service = env.call_method(
+            activity,
+            "getSystemService",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            &[JValue::Object(&name)],
+        )?;
+        with(env, activity, &service.l()?)
+    })
+}
+
+/// Shows `url` in the phone's browser. `None` when nothing does.
+pub(crate) fn browse(url: &str) -> Option<()> {
+    on_activity(|env, activity| {
+        let url = env.new_string(url)?;
+        let page = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&url)],
+        )?;
+        let view = env.new_string("android.intent.action.VIEW")?;
+        let intent = env.new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;Landroid/net/Uri;)V",
+            &[JValue::Object(&view), JValue::Object(&page.l()?)],
+        )?;
+        env.call_method(
+            activity,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(Some(()))
+    })
 }
 
 pub(crate) fn copy(text: &str) {

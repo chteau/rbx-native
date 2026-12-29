@@ -120,6 +120,11 @@ impl Peer {
         }
     }
 
+    /// All of the key the other end proved to have.
+    pub(crate) fn key(&self) -> &PublicKey {
+        &self.key
+    }
+
     /// Who the other end proved to be.
     pub fn user_id(&self) -> i64 {
         crate::user_id(&self.key)

@@ -2,6 +2,7 @@
 //! game's picture and sound out. Everything a phone host does differently is
 //! in here; the game itself is [`crate::view`]'s.
 
+mod browser;
 mod clipboard;
 mod fingers;
 mod keys;
@@ -199,6 +200,9 @@ impl ApplicationHandler for Host {
         if open.view.take_pasting() {
             open.view.join(open.clipboard.read().unwrap_or_default());
         }
+        if let Some(url) = open.view.take_opened() {
+            browser::show(&url);
+        }
         if let Some(on) = open.view.take_fullscreen() {
             open.fill_screen(on);
         }
@@ -237,6 +241,7 @@ impl Host {
                 platform: platform().into(),
                 windowed: !cfg!(any(target_os = "android", target_os = "ios")),
                 clipboard: clipboard::HERE,
+                logins: self.together.login_names(),
                 ..Own::default()
             },
             together: self.together.clone(),

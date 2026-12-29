@@ -108,6 +108,11 @@ function Together.update(now)
 		return nil
 	end
 	local before = Together.now
+	-- On a server a login decides who they are, not this device alone.
+	local player = game:GetService("Players").LocalPlayer
+	if now.state == "Playing" and player then
+		now.userId = player.UserId
+	end
 	Together.now = now
 	-- Blocking mutes, and no longer blocking unmutes; muting alone is left.
 	local listed = {}
