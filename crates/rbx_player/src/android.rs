@@ -4,7 +4,10 @@
 
 use std::ffi::CString;
 use std::io::Read;
+use std::sync::OnceLock;
 
+use jni::objects::{JObject, JString, JValue};
+use jni::{JNIEnv, JavaVM};
 use winit::event_loop::EventLoop;
 use winit::platform::android::activity::AndroidApp;
 use winit::platform::android::EventLoopBuilderExtAndroid;
@@ -12,9 +15,13 @@ use winit::platform::android::EventLoopBuilderExtAndroid;
 use crate::bundle::Bundle;
 use crate::export::SIDECAR;
 
+/// The app, for what Android only does in Java.
+static APP: OnceLock<AndroidApp> = OnceLock::new();
+
 #[no_mangle]
 fn android_main(app: AndroidApp) {
     log_output();
+    let _ = APP.set(app.clone());
     if let Err(why) = play(app) {
         eprintln!("{why}");
     }
@@ -37,7 +44,96 @@ fn play(app: AndroidApp) -> Result<(), String> {
         .with_android_app(app)
         .build()
         .map_err(|err| format!("could not open a window: {err}"))?;
-    crate::desktop::play_on(events, bundle)
+    crate::desktop::play_on(events, bundle, None)
+}
+
+/// Runs `with` on the system's `ClipboardManager`. `None` when Java had
+/// something against it, or there is nothing.
+fn clipboard<T>(
+    with: impl FnOnce(&mut JNIEnv, &JObject, &JObject) -> jni::errors::Result<Option<T>>,
+) -> Option<T> {
+    let app = APP.get()?;
+    // SAFETY: both pointers are the running app's own, and outlive it.
+    let (vm, activity) = unsafe {
+        (
+            JavaVM::from_raw(app.vm_as_ptr().cast()).ok()?,
+            JObject::from_raw(app.activity_as_ptr().cast()),
+        )
+    };
+    let mut env = vm.attach_current_thread().ok()?;
+    let done = env.with_local_frame(16, |env| {
+        let name = env.new_string("clipboard")?;
+        let service = env.call_method(
+            &activity,
+            "getSystemService",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            &[JValue::Object(&name)],
+        )?;
+        with(env, &activity, &service.l()?)
+    });
+    if done.is_err() {
+        // Left standing, it would fail whatever is called next.
+        let _ = env.exception_clear();
+    }
+    done.ok().flatten()
+}
+
+pub(crate) fn copy(text: &str) {
+    clipboard(|env, _, manager| {
+        let text = env.new_string(text)?;
+        let label = env.new_string("Invite")?;
+        let clip = env.call_static_method(
+            "android/content/ClipData",
+            "newPlainText",
+            "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+            &[JValue::Object(&label), JValue::Object(&text)],
+        )?;
+        env.call_method(
+            manager,
+            "setPrimaryClip",
+            "(Landroid/content/ClipData;)V",
+            &[JValue::Object(&clip.l()?)],
+        )?;
+        Ok(Some(()))
+    });
+}
+
+pub(crate) fn paste() -> Option<String> {
+    clipboard(|env, activity, manager| {
+        let clip = env
+            .call_method(
+                manager,
+                "getPrimaryClip",
+                "()Landroid/content/ClipData;",
+                &[],
+            )?
+            .l()?;
+        if clip.is_null() {
+            return Ok(None);
+        }
+        let item = env
+            .call_method(
+                &clip,
+                "getItemAt",
+                "(I)Landroid/content/ClipData$Item;",
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        let text = env
+            .call_method(
+                &item,
+                "coerceToText",
+                "(Landroid/content/Context;)Ljava/lang/CharSequence;",
+                &[JValue::Object(activity)],
+            )?
+            .l()?;
+        let text = env
+            .call_method(&text, "toString", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let text = JString::from(text);
+        let text: String = env.get_string(&text)?.into();
+        Ok(Some(text))
+    })
 }
 
 /// Sends what the game and the engine print to the system's log: an app's

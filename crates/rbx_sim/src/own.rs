@@ -27,6 +27,11 @@ pub(crate) const SOURCES: rbx_lua::server::Sources = &[
     ("Hud", include_str!("own/Hud.luau")),
     ("Tools", include_str!("own/Tools.luau")),
     ("Notices", include_str!("own/Notices.luau")),
+    ("Multiplayer", include_str!("own/Multiplayer.luau")),
+    ("Play", include_str!("own/Play.luau")),
+    ("Talk", include_str!("own/Talk.luau")),
+    ("Phrases", include_str!("own/Phrases.luau")),
+    ("Room", include_str!("own/Room.luau")),
 ];
 
 /// Which of the two styles the interface opens in. A game may change it.
@@ -65,9 +70,18 @@ pub struct Own {
     pub touch: bool,
     /// The window can go full screen.
     pub windowed: bool,
+    /// The host does [`HostRequest::Copy`] and [`HostRequest::Paste`].
+    pub clipboard: bool,
     pub style: Style,
     /// What the interface asked to keep last time (`Save`).
     pub kept: Value,
+    /// How the game is played with others: `Friends` or `Server`, empty for
+    /// one player. Then players talk by the chat rule, and there is a page
+    /// to play together.
+    pub mode: &'static str,
+    /// Words nobody gets to read in the chat, on the machine that has the
+    /// say; with any, the players may write their own text.
+    pub words: Vec<String>,
 }
 
 impl Own {
@@ -80,7 +94,10 @@ impl Own {
             "touch": self.touch,
             "windowed": self.windowed,
             "style": self.style.name(),
+            "clipboard": self.clipboard,
             "kept": self.kept,
+            "mode": if self.mode.is_empty() { "Solo" } else { self.mode },
+            "words": self.words,
         })
     }
 }
@@ -94,6 +111,30 @@ pub enum HostRequest {
     Settings(UserSettings),
     /// Keep this for the next start's [`Own::kept`].
     Save(Value),
+    /// Put this text on the clipboard.
+    Copy(String),
+    /// Join with the invite on the clipboard.
+    Paste,
+    Together(Together),
+}
+
+/// What the player asked for on the page to play together.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Together {
+    /// Open this game to others.
+    Host,
+    /// Go to the game this invite or address is for.
+    Join(String),
+    /// Close the game to others, or leave someone else's.
+    Leave,
+    /// See which games there are, for the next few seconds.
+    Look,
+    /// The name others see.
+    Name(String),
+    /// Nothing of this player any more, or again.
+    Block { user: i64, name: String, on: bool },
+    /// Send this player away: the host's word.
+    Remove(i64),
 }
 
 /// The interface of one running client.
@@ -101,6 +142,8 @@ pub enum HostRequest {
 pub(crate) struct Running {
     /// The state it last heard.
     told: Value,
+    /// See [`crate::Simulation::set_together`].
+    pub(crate) together: Value,
     pub(crate) asked: Vec<HostRequest>,
 }
 
@@ -194,6 +237,11 @@ pub(crate) enum Do {
     Settings(UserSettings),
 }
 
+/// No invite, name or address is near as long.
+fn cut(text: &str) -> String {
+    text.chars().take(2000).collect()
+}
+
 /// Sorts `request` into what is done here and what the host has to do.
 pub(crate) fn sort(
     request: &CoreRequest,
@@ -201,7 +249,42 @@ pub(crate) fn sort(
     asked: &mut Vec<HostRequest>,
 ) -> Do {
     let value = &request.value;
+    let text = |value: &Value| value.as_str().map(cut);
+    let mut together = |ask: Together| asked.push(HostRequest::Together(ask));
     match request.name.as_str() {
+        "Host" => together(Together::Host),
+        "Together" => together(Together::Leave),
+        "Look" => together(Together::Look),
+        "Join" => {
+            if let Some(text) = text(value) {
+                together(Together::Join(text));
+            }
+        }
+        "Name" => {
+            if let Some(text) = text(value) {
+                together(Together::Name(text));
+            }
+        }
+        "Block" => {
+            if let Some(user) = value["user"].as_f64() {
+                together(Together::Block {
+                    user: user as i64,
+                    name: text(&value["name"]).unwrap_or_default(),
+                    on: value["on"].as_bool().unwrap_or(true),
+                });
+            }
+        }
+        "Remove" => {
+            if let Some(user) = value.as_f64() {
+                together(Together::Remove(user as i64));
+            }
+        }
+        "Copy" => {
+            if let Some(text) = text(value) {
+                asked.push(HostRequest::Copy(text));
+            }
+        }
+        "Paste" => asked.push(HostRequest::Paste),
         "Leave" => asked.push(HostRequest::Leave),
         "Save" => asked.push(HostRequest::Save(value.clone())),
         "Menu" => return Do::Menu(value.as_bool().unwrap_or(false)),

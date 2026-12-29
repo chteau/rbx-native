@@ -1,7 +1,7 @@
 //! Our own interface over a running game, and the `rbxnative` API.
 
 use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_sim::own::{HostRequest, Own, Style};
+use rbx_sim::own::{HostRequest, Own, Style, Together};
 use rbx_sim::{conformance, Input, Peer, Session};
 
 fn service(dom: &WeakDom, class: &str) -> Ref {
@@ -204,4 +204,101 @@ fn a_session_without_it_has_no_rbxnative() {
     let mut session = Session::new(dom).unwrap();
     session.start();
     assert!(run(&mut session, 30).iter().any(|l| l == "own false"));
+}
+
+fn friends(style: Style, server: &str, client: &str, words: &[&str]) -> Session {
+    let mut dom = conformance::bare_place();
+    let mut add = |parent: Ref, class: &str, source: &str| {
+        let script = dom.new_instance(class, class, Some(parent));
+        let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    };
+    let scripts = service(&conformance::bare_place(), "ServerScriptService");
+    let player = service(&conformance::bare_place(), "StarterPlayer");
+    let folder = conformance::bare_place().get(player).unwrap().children()[0];
+    add(scripts, "Script", server);
+    add(folder, "LocalScript", client);
+    dom.take_changes();
+    let mut session = Session::new(dom).expect("the place runs");
+    session.set_own(Own {
+        mode: "Friends",
+        clipboard: true,
+        words: words.iter().map(|word| (*word).to_owned()).collect(),
+        ..own(style)
+    });
+    session.start();
+    session.join("Player1", -1, None).expect("joins");
+    let sim = session.sim_mut(Peer::Client(0)).unwrap();
+    sim.set_viewport([1280., 720.]);
+    session
+}
+
+fn tell(session: &mut Session, state: serde_json::Value) {
+    let sim = session.sim_mut(Peer::Client(0)).unwrap();
+    sim.set_together(state);
+}
+
+#[test]
+fn the_page_to_play_together_shows_what_there_is_and_asks_the_host() {
+    for style in [Style::RbxNative, Style::Classic] {
+        let mut session = friends(
+            style,
+            "",
+            "rbxnative.Multiplayer.Changed:Connect(function(state) print('now', state) end)
+            task.wait(0.5)
+            rbxnative.CoreGui:OpenMenu('Play together')
+            print(rbxnative.Multiplayer:GetMode(), rbxnative.Multiplayer:GetState())",
+            &[],
+        );
+        let alone = serde_json::json!({
+            "state": "Alone", "seats": 4, "name": "Ana", "userId": -1, "servers": [],
+            "blocked": [{ "userId": 9, "name": "Bo" }],
+            "nearby": [{ "name": "Cy's game", "players": 1, "seats": 4, "code": "play1x" }],
+        });
+        tell(&mut session, alone);
+        let lines = run(&mut session, 90);
+        clean(&lines);
+        assert!(lines.iter().any(|l| l == "Friends Alone"), "{lines:?}");
+        for name in ["Let friends in", "Join with an invite", "Cy's game", "Bo"] {
+            assert!(there(&mut session, name), "{name}");
+        }
+        let looked = HostRequest::Together(Together::Look);
+        assert!(asked(&mut session).contains(&looked));
+
+        let hosting = serde_json::json!({
+            "state": "Hosting", "seats": 4, "invite": "play1y", "name": "Ana",
+            "userId": -1, "nearby": [], "servers": [], "blocked": [],
+        });
+        tell(&mut session, hosting);
+        let lines = run(&mut session, 60);
+        clean(&lines);
+        assert!(lines.iter().any(|l| l == "now Hosting"), "{lines:?}");
+        assert!(there(&mut session, "Copy the invite"));
+        assert!(!there(&mut session, "Let friends in"));
+        assert!(there(&mut session, "TalkButton"));
+    }
+}
+
+/// Text goes nowhere until something looks at it, phrases always do.
+#[test]
+fn others_read_text_only_through_a_filter() {
+    let client = "local chat = game:GetService('TextChatService')
+        chat.MessageReceived:Connect(function(m) print('got', m.Text) end)
+        local general = chat:WaitForChild('TextChannels'):WaitForChild('RBXGeneral')
+        task.wait(0.5)
+        general:SendAsync('a Darn darning day')";
+    let got = |server: &str, words: &[&str]| {
+        let lines = run(&mut friends(Style::RbxNative, server, client, words), 240);
+        clean(&lines);
+        let mut said = lines.iter().filter_map(|l| l.strip_prefix("got "));
+        said.next().map(str::to_owned)
+    };
+    assert_eq!(got("", &[]), None);
+    let listed = got("", &["darn"]);
+    assert_eq!(listed.as_deref(), Some("a #### darning day"));
+    let filter = "rbxnative.Chat:SetFilter(function(text, player)
+        return string.upper(text) .. ' ' .. player.UserId
+    end)";
+    assert_eq!(got(filter, &[]).as_deref(), Some("A DARN DARNING DAY -1"));
+    let broken = "rbxnative.Chat:SetFilter(function() return nil end)";
+    assert_eq!(got(broken, &["darn"]), None);
 }

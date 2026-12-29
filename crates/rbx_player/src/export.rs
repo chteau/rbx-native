@@ -11,11 +11,15 @@ use std::path::{Path, PathBuf};
 
 pub mod apk;
 mod apple;
+mod play;
 mod zip;
+
+pub use play::{server_bundle, Play, SERVER_KEY};
 
 use crate::bundle::{self, BundleError, Meta};
 use crate::policy::{self, Claims};
 use crate::report::Report;
+use crate::together::Mode;
 use rbx_own as replace;
 use rbx_sim::own::Style;
 
@@ -102,6 +106,8 @@ pub enum ExportError {
     Id(String),
     #[error("{} is already there", .0.display())]
     Exists(PathBuf),
+    #[error("the game can't be played together: {0}")]
+    Play(String),
     #[error(transparent)]
     Bundle(#[from] BundleError),
     #[error("could not write {}: {source}", .path.display())]
@@ -140,6 +146,8 @@ pub struct Request<'a> {
     pub replace: bool,
     /// The assets the user handed over as theirs.
     pub claims: &'a Claims,
+    /// `None` for a game for one player.
+    pub play: Option<&'a Play<'a>>,
 }
 
 /// Sorts the place's assets without writing anything: what an export would
@@ -153,9 +161,11 @@ fn sorted(place: &[u8], claims: &Claims) -> Result<policy::Sorted, ExportError> 
     Ok(policy::sort(&dom, claims))
 }
 
-/// Writes the app and says where it is. What was left out of it is in the
-/// report. Nothing already in the folder is overwritten, except an earlier
-/// export when [`Request::replace`] says so.
+/// Writes the app and says where it is; a game played on servers gets its
+/// server's folder beside it (`<name> server`). What was left out of it is in
+/// the report. Nothing already in the folder is overwritten, except an
+/// earlier export when [`Request::replace`] says so. A server's saves and
+/// settings always stay.
 pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let sorted = sorted(request.place, request.claims)?;
     if !request.icon.is_empty() {
@@ -163,19 +173,27 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     }
     let mut players = players(request)?;
     let title = bundle::clean_title(request.title);
-    let meta = Meta {
-        title: title.clone(),
-        icon: request.icon.to_vec(),
-        style: request.style,
-    };
-    let game = bundle::write(&meta, request.place, &sorted.packed)?;
-
     let name = file_name(&title);
     let id = match request.id {
         Some(id) if is_app_id(id) => id.to_owned(),
         Some(id) => return Err(ExportError::Id(id.to_owned())),
         None => app_id(&title),
     };
+    let together = match request.play {
+        Some(play) => play.together(&id, request.place)?,
+        None => Default::default(),
+    };
+    let network = together.mode != Mode::Solo;
+    let server =
+        (together.mode == Mode::Server).then(|| request.out.join(format!("{name} server")));
+    let meta = Meta {
+        title: title.clone(),
+        icon: request.icon.to_vec(),
+        style: request.style,
+        together,
+    };
+    let bundles = play::bundles(&meta, request.place, &sorted.packed)?;
+    let game = bundles.game;
     let app = match request.target {
         Target::Android => request.out.join(&name).join(format!("{name}.apk")),
         Target::Linux => request.out.join(&name).join(&name),
@@ -190,6 +208,11 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     if folder.exists() && !request.replace {
         return Err(ExportError::Exists(folder.to_owned()));
     }
+    if let Some(server) = server.as_ref().filter(|server| server.exists()) {
+        if !request.replace || !server.join(SIDECAR).is_file() {
+            return Err(ExportError::Exists(server.clone()));
+        }
+    }
     let mut texts = vec![(OWN_LICENCE, LICENCE)];
     texts.extend(replace::FONT_LICENCES);
     let libraries = libraries(request.player);
@@ -198,6 +221,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
         title: &title,
         file: &name,
         id: &id,
+        network,
     };
     clear_earlier(folder, &app)?;
     let licences = match request.target {
@@ -209,6 +233,7 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
                 icon: request.icon,
                 players: &players,
                 game: &game,
+                network,
                 licences: &texts,
             };
             let packed = apk::write(&packed, &key).map_err(ExportError::App)?;
@@ -243,6 +268,9 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     }
     if request.target == Target::MacOs {
         apple::seal(&app);
+    }
+    if let (Some(folder), Some(game), Some(play)) = (server, bundles.server, request.play) {
+        play.save_server(&folder, &game)?;
     }
     Ok((app, sorted.report))
 }

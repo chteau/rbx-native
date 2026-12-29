@@ -22,6 +22,8 @@ pub struct App<'a> {
     /// Player libraries, one per kind of processor.
     pub players: &'a [Vec<u8>],
     pub game: &'a [u8],
+    /// The game is played with others: it may use the network.
+    pub network: bool,
     /// Files' names and texts.
     pub licences: &'a [(&'a str, &'a str)],
 }
@@ -45,7 +47,7 @@ pub fn abi(program: &[u8]) -> Option<&'static str> {
 
 pub fn write(app: &App, key: &Key) -> Result<Vec<u8>, String> {
     let icon = !app.icon.is_empty();
-    let manifest = manifest::manifest(app.id, app.title, LIBRARY, icon);
+    let manifest = manifest::manifest(app.id, app.title, LIBRARY, icon, app.network);
     let mut zip = super::zip::Zip::default();
     zip.add("AndroidManifest.xml", &manifest, 4)?;
     if icon {

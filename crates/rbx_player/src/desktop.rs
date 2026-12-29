@@ -2,6 +2,7 @@
 //! game's picture and sound out. Everything a phone host does differently is
 //! in here; the game itself is [`crate::view`]'s.
 
+mod clipboard;
 mod fingers;
 mod keys;
 mod screen;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rbx_lua::server::Device;
-use rbx_sim::own::{Own, Style};
+use rbx_sim::own::{Own, Style, Together as Ask};
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -25,7 +26,9 @@ use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 use crate::bundle::Bundle;
 use crate::game::Start;
+use crate::together::Together;
 use crate::view::{Screen as Shape, View};
+use clipboard::Clipboard;
 use fingers::Fingers;
 use keys::Held;
 use screen::Screen;
@@ -37,15 +40,20 @@ const POLL: Duration = Duration::from_millis(2);
 /// Pixels a trackpad scrolls for what a wheel calls one notch.
 const PIXELS_PER_NOTCH: f64 = 20.;
 
-/// Plays `bundle` in a window until it is closed. Shuts the process off from
-/// the network and the machine's Roblox files first, for good.
-pub fn play(bundle: Bundle) -> Result<(), String> {
+/// Plays `bundle` in a window until it is closed, doing `first` first (see
+/// [`Start::first`]). Shuts the process off from the network and the
+/// machine's Roblox files before that, for good.
+pub fn play(bundle: Bundle, first: Option<Ask>) -> Result<(), String> {
     let events = EventLoop::new().map_err(|err| format!("could not open a window: {err}"))?;
-    play_on(events, bundle)
+    play_on(events, bundle, first)
 }
 
 /// [`play`] with the system's events coming from `events`.
-pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), String> {
+pub(crate) fn play_on(
+    events: EventLoop<()>,
+    bundle: Bundle,
+    first: Option<Ask>,
+) -> Result<(), String> {
     if !crate::store::close_off(&bundle) {
         return Err("another game already ran in this process".into());
     }
@@ -53,12 +61,15 @@ pub(crate) fn play_on(events: EventLoop<()>, bundle: Bundle) -> Result<(), Strin
     let style = bundle.meta.style;
     let icon = icon(&bundle.meta.icon);
     let place = bundle.place().to_vec();
+    let together = bundle.meta.together.clone();
     drop(bundle);
     let mut host = Host {
         saves: saves(&title),
         title,
         style,
         icon,
+        together,
+        first,
         place: Some(place),
         open: None,
         error: None,
@@ -74,6 +85,8 @@ struct Host {
     style: Style,
     icon: Option<Icon>,
     saves: Option<PathBuf>,
+    together: Together,
+    first: Option<Ask>,
     /// The place, until the window it runs in is there.
     place: Option<Vec<u8>>,
     open: Option<Open>,
@@ -93,6 +106,7 @@ struct Open {
     cursor: [f32; 2],
     /// Whether the cursor is held in place for the game.
     locked: bool,
+    clipboard: Clipboard,
     _sound: sound::Output,
 }
 
@@ -179,6 +193,12 @@ impl ApplicationHandler for Host {
         if open.view.left() {
             return events.exit();
         }
+        if let Some(text) = open.view.take_copied() {
+            open.clipboard.write(text);
+        }
+        if open.view.take_pasting() {
+            open.view.join(open.clipboard.read().unwrap_or_default());
+        }
         if let Some(on) = open.view.take_fullscreen() {
             open.fill_screen(on);
         }
@@ -216,8 +236,11 @@ impl Host {
                 version: env!("CARGO_PKG_VERSION").into(),
                 platform: platform().into(),
                 windowed: !cfg!(any(target_os = "android", target_os = "ios")),
+                clipboard: clipboard::HERE,
                 ..Own::default()
             },
+            together: self.together.clone(),
+            first: self.first.clone(),
             ..Start::default()
         };
         let view = View::start(place, start, shape(&window))?;
@@ -232,6 +255,7 @@ impl Host {
             pads: Default::default(),
             cursor: [0.; 2],
             locked: false,
+            clipboard: Clipboard::default(),
         })
     }
 

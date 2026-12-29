@@ -56,9 +56,13 @@ A place can use them on purpose, in the editor too:
 
 In the editor and in Local Run you still see Roblox's sky and materials. Ours only fill in when Roblox's can't be had, for example offline with nothing downloaded yet.
 
+## Playing with others
+
+A game is for one player unless you say otherwise. `--play friends` lets a player open their game to friends, `--play server` is for servers you run yourself. Both are in [multiplayer.md](multiplayer.md).
+
 ## What doesn't work yet
 
 - Gamepads on a phone. On a computer, plug one in and play, also halfway through.
-- Purchases (always answered "not bought") and teleports.
+- Purchases (always answered "not bought") and teleports outside of `rbxserver`.
 - Our character sounds are still missing, so walking and jumping are silent.
 - Text can wrap in another spot than on Roblox, our font isn't as wide.

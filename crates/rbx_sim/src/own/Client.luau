@@ -6,18 +6,24 @@ local Theme = import("Theme")
 local Api = import("Api")
 local Hud = import("Hud")
 local Menu = import("Menu")
+local Talk = import("Talk")
 
 Theme.style = host.setup.style
 Api.rebuild()
 
 Menu.Opened:Connect(function()
 	Hud.dim(Theme.style ~= "Classic")
+	Talk.dim(true)
 end)
 Menu.Closed:Connect(function()
 	Hud.dim(false)
+	Talk.dim(false)
 end)
 
 host.onState(Api.update)
+Talk.start(function()
+	Talk.update(Api.state)
+end)
 
 -- Escape lets go of a text box before it opens anything.
 local letGo = false
@@ -43,6 +49,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		if UserInputService:GetFocusedTextBox() == nil then
 			Menu.key(name)
 		end
+	elseif not processed and Talk.key(name) then
+		return
 	elseif name == "Tab" and not processed then
 		Hud.folded = not Hud.folded
 		Hud.update(Api.state)
@@ -53,4 +61,5 @@ return table.freeze({
 	version = host.setup.version,
 	App = import("App")(true),
 	CoreGui = Api.CoreGui,
+	Multiplayer = import("Multiplayer").api,
 })

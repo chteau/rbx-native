@@ -1,0 +1,269 @@
+//! `server.toml`: what whoever runs the server decides.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rbx_multiplayer::Relay;
+use rbx_player::together::{Together, MOST_SEATS};
+use serde::Deserialize;
+
+pub const FILE: &str = "server.toml";
+const MOST_ROOMS: u16 = 64;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    pub name: String,
+    pub port: u16,
+    pub players: Option<u16>,
+    pub rooms: u16,
+    pub saves: PathBuf,
+    pub logs: PathBuf,
+    pub addresses: Vec<String>,
+    pub local_network: bool,
+    pub per_address: u16,
+    pub relay: bool,
+    pub relays: Vec<String>,
+    pub banned: Vec<i64>,
+    pub chat: Chat,
+    pub secrets: BTreeMap<String, Secret>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Chat {
+    pub words: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Secret {
+    Anywhere(String),
+    For { value: String, domain: String },
+}
+
+// Never its value, wherever a config is printed.
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            name: String::new(),
+            port: 7777,
+            players: None,
+            rooms: 4,
+            saves: "saves".into(),
+            logs: "logs".into(),
+            addresses: Vec::new(),
+            local_network: true,
+            per_address: 8,
+            relay: false,
+            relays: Vec::new(),
+            banned: Vec::new(),
+            chat: Chat::default(),
+            secrets: BTreeMap::new(),
+        }
+    }
+}
+
+/// The file a new server starts with.
+pub fn written(title: &str) -> String {
+    let name = toml::Value::String(title.to_owned());
+    format!(
+        r#"# How this server runs. Change something, then start the server again.
+# A line that starts with # is only a note.
+
+# The name players see in their list.
+name = {name}
+
+# The port players come in by. Open it (UDP) in your firewall and router.
+port = 7777
+
+# How many players fit in one room. Without this line it's the number the
+# game was exported with.
+# players = 12
+
+# How many rooms may run at once. A new one opens when the others are full,
+# and closes a minute after its last player left. Each one is a whole copy of
+# the game: count on a processor core and some memory for each.
+rooms = 4
+
+# Where the game's DataStores are kept. Back this folder up.
+saves = "saves"
+logs = "logs"
+
+# The addresses players know this server by, for the invite it prints.
+# addresses = ["play.example.com:7777"]
+
+# Shows the server to players on the same network.
+local_network = true
+
+# Players from one internet address at once (a family, a classroom).
+per_address = 8
+
+# A relay helps players who can't reach this server straight away. If the
+# port above is open you don't need one. It has to be a relay you run:
+# docs/multiplayer.md says how. Without relays here, the ones the game was
+# exported with are used.
+relay = false
+# relays = ["https://relay.example.com"]
+
+# Players who can't come in, by the number the log shows next to their name.
+banned = []
+
+# Players always have ready-made phrases to say. Writing their own text is
+# off until something looks at it first: a filter in the game's scripts
+# (rbxnative.Chat:SetFilter), or the words you list here, which are covered
+# with ###. A list alone misses a lot, so look in on your players.
+[chat]
+# words = ["badword", "worse word"]
+
+# What your server scripts get from HttpService:GetSecret("name"). Players
+# never see these. With a domain, a secret only goes to that website.
+[secrets]
+# api_key = "write it here"
+# shop_key = {{ value = "write it here", domain = "api.example.com" }}
+"#
+    )
+}
+
+impl Config {
+    /// Reads `text`, with an error that never repeats the file: it may have
+    /// secrets in it.
+    pub fn parse(text: &str) -> Result<Config, String> {
+        toml::from_str(text).map_err(|error| {
+            let line = error.span().and_then(|span| text.get(..span.start));
+            let line = line.map_or(1, |before| before.matches('\n').count() + 1);
+            // Unknown names are listed in the message, values can be too.
+            let why = match error.message() {
+                why if why.starts_with("unknown field") => why.to_owned(),
+                why if why.starts_with("duplicate") => why.to_owned(),
+                _ => "this isn't written the way it should be".to_owned(),
+            };
+            format!("{FILE}, line {line}: {why}")
+        })
+    }
+
+    /// The one in `folder`, made there the first time.
+    pub fn read(folder: &Path, title: &str) -> Result<Config, String> {
+        let path = folder.join(FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let text = written(title);
+                std::fs::write(&path, &text)
+                    .map_err(|why| format!("{} can't be written: {why}", path.display()))?;
+                text
+            }
+            Err(why) => return Err(format!("{} can't be read: {why}", path.display())),
+        };
+        Config::parse(&text)
+    }
+
+    /// What's wrong with it, all at once.
+    pub fn check(&self, together: &Together) -> Vec<String> {
+        let mut wrong = Vec::new();
+        if let Some(seats) = self.players.filter(|n| !(1..=MOST_SEATS).contains(n)) {
+            wrong.push(format!(
+                "players is {seats}: it goes from 1 to {MOST_SEATS}"
+            ));
+        }
+        if !(1..=MOST_ROOMS).contains(&self.rooms) {
+            wrong.push(format!(
+                "rooms is {}: it goes from 1 to {MOST_ROOMS}",
+                self.rooms
+            ));
+        }
+        if self.per_address == 0 {
+            wrong.push("per_address is 0: nobody could come in".to_owned());
+        }
+        for address in &self.addresses {
+            let port = address
+                .rsplit_once(':')
+                .map(|(_, port)| port.parse::<u16>());
+            if !matches!(port, Some(Ok(_))) {
+                wrong.push(format!(
+                    "{address} in addresses needs its port, like play.example.com:7777"
+                ));
+            }
+        }
+        for relay in self.relays.iter().filter(|r| !r.starts_with("https://")) {
+            wrong.push(format!("{relay} in relays has to start with https://"));
+        }
+        if self.relay && self.relays.is_empty() && together.relays.is_empty() {
+            wrong.push("relay is on, but there is no address in relays".to_owned());
+        }
+        wrong
+    }
+
+    pub fn seats(&self, together: &Together) -> usize {
+        usize::from(self.players.unwrap_or(together.seats).max(1))
+    }
+
+    pub fn relay(&self, together: &Together) -> Relay {
+        match (self.relay, self.relays.is_empty()) {
+            (false, _) => Relay::None,
+            (true, true) => Relay::Own(together.relays.clone()),
+            (true, false) => Relay::Own(self.relays.clone()),
+        }
+    }
+
+    /// As `HttpService:GetSecret` takes them: value and domain.
+    pub fn secrets(&self) -> std::collections::HashMap<String, (String, String)> {
+        let pair = |secret: &Secret| match secret {
+            Secret::Anywhere(value) => (value.clone(), "*".to_owned()),
+            Secret::For { value, domain } => (value.clone(), domain.clone()),
+        };
+        let all = self.secrets.iter();
+        all.map(|(name, secret)| (name.clone(), pair(secret)))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_it_writes_is_one_it_reads_with_nothing_wrong() {
+        let config = Config::parse(&written("The \"Best\" Game")).unwrap();
+        assert_eq!(config.name, "The \"Best\" Game");
+        assert_eq!((config.port, config.rooms), (7777, 4));
+        assert_eq!(config.check(&Together::default()), Vec::<String>::new());
+        // The examples in it are right too.
+        let on = |line: &str| match line.strip_prefix("# ") {
+            Some(rest) if rest.contains(" = ") && !rest.contains(". ") => rest.to_owned(),
+            _ => line.to_owned(),
+        };
+        let text: Vec<String> = written("Game").lines().map(on).collect();
+        let config = Config::parse(&text.join("\n")).unwrap();
+        assert_eq!(config.players, Some(12));
+        assert_eq!(config.relays.len(), 1);
+        assert_eq!(config.chat.words.len(), 2);
+        let secrets = config.secrets();
+        assert_eq!(secrets["api_key"].1, "*");
+        assert_eq!(secrets["shop_key"].1, "api.example.com");
+    }
+
+    #[test]
+    fn mistakes_are_found_without_giving_secrets_away() {
+        let typo = Config::parse("name = \"a\"\nprot = 1\n").unwrap_err();
+        assert!(typo.contains("line 2") && typo.contains("prot"), "{typo}");
+        for text in [
+            "[secrets]\nkey = { value = \"hunter2\" }\n",
+            "[secrets]\nkey = \"hunter2\n",
+            "[secrets]\nkey = hunter2\n",
+        ] {
+            let why = Config::parse(text).unwrap_err();
+            assert!(!why.contains("hunter2"), "{why}");
+        }
+        let config = Config::parse(
+            "players = 0\nrooms = 900\nrelay = true\naddresses = [\"example.com\"]\n",
+        );
+        assert_eq!(config.unwrap().check(&Together::default()).len(), 4);
+    }
+}

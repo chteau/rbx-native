@@ -25,6 +25,8 @@ use sha2::{Digest, Sha256};
 
 use rbx_sim::own::Style;
 
+use crate::together::Together;
+
 const START: &[u8; 8] = b"RBXNGAME";
 const END: &[u8; 8] = b"RBXNGEND";
 /// Goes up when an older player could no longer read what is written.
@@ -67,6 +69,8 @@ pub struct Meta {
     pub icon: Vec<u8>,
     /// The style the game's interface opens in.
     pub style: Style,
+    /// Alone, with friends, or on a server.
+    pub together: Together,
 }
 
 /// A bundle that passed every check, still in the bytes it came in.
@@ -83,7 +87,12 @@ pub fn write(
     place: &[u8],
     assets: &[(AssetRef, Vec<u8>)],
 ) -> Result<Vec<u8>, BundleError> {
-    let json = json!({ "title": clean_title(&meta.title), "style": meta.style.name() }).to_string();
+    let json = json!({
+        "title": clean_title(&meta.title),
+        "style": meta.style.name(),
+        "together": meta.together.to_json(),
+    })
+    .to_string();
     if json.len() > MAX_META {
         return Err(BundleError::Invalid("the description is too long"));
     }
@@ -291,6 +300,7 @@ impl Bundle {
                 .and_then(Style::parse)
                 .unwrap_or_default(),
             icon,
+            together: Together::from_json(&meta["together"]),
         };
         Ok(Bundle {
             meta,

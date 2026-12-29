@@ -27,6 +27,11 @@ pub(crate) struct Data {
     serial: u64,
     #[serde(skip)]
     file: Option<PathBuf>,
+    /// Written when `unsaved` is asked, not on every change.
+    #[serde(skip)]
+    later: bool,
+    #[serde(skip)]
+    changed: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -47,6 +52,9 @@ pub(crate) struct Version {
     /// JSON arrays/objects as the Luau side encoded them.
     pub users: String,
     pub meta: String,
+    /// When the key was made, once the versions before this one are gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made: Option<i64>,
 }
 
 /// A key's current state, as `GetAsync` and friends report it.
@@ -58,29 +66,52 @@ pub(crate) struct Entry {
 
 impl Data {
     /// The store kept in `file`, empty when there is none yet or it can't
-    /// be read; written back there after every change.
-    pub fn open(file: Option<PathBuf>) -> Data {
-        let mut data: Data = file
-            .as_deref()
-            .and_then(|f| std::fs::read(f).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+    /// be read (what is there is then kept beside it, as `.damaged`);
+    /// written back there after every change, or with `later` when
+    /// [`Data::unsaved`] is written by whoever asked.
+    pub fn open(file: Option<PathBuf>, later: bool) -> Data {
+        let bytes = file.as_deref().and_then(|f| std::fs::read(f).ok());
+        let mut data = Data::default();
+        if let (Some(file), Some(bytes)) = (&file, bytes) {
+            match serde_json::from_slice(&bytes) {
+                Ok(read) => data = read,
+                Err(_) => {
+                    let _ = std::fs::copy(file, file.with_extension("damaged"));
+                }
+            }
+        }
         data.file = file;
+        data.later = later;
         data
     }
 
-    fn save(&self) {
+    pub fn readable(bytes: &[u8]) -> Result<(), String> {
+        let read = serde_json::from_slice::<Data>(bytes);
+        read.map(|_| ()).map_err(|error| error.to_string())
+    }
+
+    /// The file's new contents, when something changed since the last time
+    /// this was asked.
+    pub fn unsaved(&mut self) -> Option<Vec<u8>> {
+        let changed = std::mem::take(&mut self.changed);
+        changed.then(|| serde_json::to_vec(self).ok()).flatten()
+    }
+
+    /// What [`Data::unsaved`] gave could not be written.
+    pub fn keep_unsaved(&mut self) {
+        self.changed = true;
+    }
+
+    fn save(&mut self) {
+        if self.later {
+            self.changed = true;
+            return;
+        }
         let Some(file) = &self.file else { return };
         let Ok(text) = serde_json::to_vec(self) else {
             return;
         };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let partial = file.with_extension("partial");
-        if std::fs::write(&partial, text).is_ok() {
-            let _ = std::fs::rename(&partial, file);
-        }
+        let _ = write_whole(file, &text, false);
     }
 
     /// Takes `kept`'s stores and purchases, keeping this store's own file,
@@ -161,6 +192,9 @@ impl Data {
         let versions = store.keys.entry(key.to_owned()).or_default();
         // Two writes in the same millisecond still go in order.
         let created = versions.last().map_or(now, |v| v.created.max(now));
+        if self.later {
+            prune(versions, now);
+        }
         versions.push(Version {
             id,
             created,
@@ -168,6 +202,7 @@ impl Data {
             value,
             users,
             meta,
+            made: None,
         });
         let entry = Entry {
             version: versions.last().cloned().expect("just pushed"),
@@ -292,6 +327,49 @@ impl Data {
     }
 }
 
+/// Writes `file` in one go: whoever reads it, and whatever happens
+/// meanwhile, it is the old one or the new one. `sync` also waits for the
+/// disk to have it.
+pub(super) fn write_whole(file: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let partial = file.with_extension("partial");
+    let mut out = std::fs::File::create(&partial)?;
+    std::io::Write::write_all(&mut out, bytes)?;
+    if sync {
+        out.sync_all()?;
+    }
+    drop(out);
+    std::fs::rename(&partial, file)
+}
+
+/// Before a write: Roblox keeps one version for each hour a key was
+/// written in, for 30 days after another took its place.
+fn prune(versions: &mut Vec<Version>, now: i64) {
+    const HOUR: i64 = 3_600_000;
+    const KEPT: i64 = 30 * 24 * HOUR;
+    let hour = |v: &Version| v.created.div_euclid(HOUR);
+    let last = versions
+        .last()
+        .is_some_and(|v| hour(v) == now.div_euclid(HOUR));
+    // A key that was deleted keeps the mark of it: `since_deleted` looks
+    // for it to tell when the key was made.
+    if last && versions.last().is_some_and(|v| !v.deleted) && versions.len() > 1 {
+        versions.pop();
+    }
+    let kept = |i: usize, all: &[Version]| match all.get(i + 1) {
+        Some(next) => now - next.created <= KEPT,
+        None => true,
+    };
+    let from = (0..versions.len()).find(|&i| kept(i, versions));
+    let from = from.unwrap_or(0);
+    if from > 0 && !versions[from].deleted && !versions[from - 1].deleted {
+        versions[from].made = Some(since_deleted(&versions[..=from]));
+    }
+    versions.drain(..from);
+}
+
 /// When the run of versions ending the slice started: the first version
 /// after the last deletion before the end.
 fn since_deleted(versions: &[Version]) -> i64 {
@@ -300,7 +378,9 @@ fn since_deleted(versions: &[Version]) -> i64 {
         .iter()
         .rposition(|v| v.deleted)
         .map_or(0, |i| i + 1);
-    versions.get(start).map_or(0, |v| v.created)
+    versions
+        .get(start)
+        .map_or(0, |v| v.made.unwrap_or(v.created))
 }
 
 pub(crate) fn bucket(ordered: bool, name: &str, scope: &str) -> String {
@@ -317,7 +397,7 @@ mod tests {
         let file = dir.join("place.json");
         let b = bucket(false, "Coins", "global");
         {
-            let mut data = Data::open(Some(file.clone()));
+            let mut data = Data::open(Some(file.clone()), false);
             let first = data.put(&b, "k", Some("1".into()), "[]".into(), "{}".into(), 1000);
             data.put(&b, "k", Some("2".into()), "[]".into(), "{}".into(), 2000);
             assert_eq!(
@@ -344,7 +424,7 @@ mod tests {
             data.put(&b, "gone", None, "[]".into(), "{}".into(), 3000);
             data.grant(5, "pass:7");
         }
-        let data = Data::open(Some(file));
+        let data = Data::open(Some(file), false);
         assert_eq!(data.keys("Coins", Some("global"), "", false), vec!["k"]);
         assert_eq!(
             data.keys("Coins", None, "glo", true),
@@ -354,5 +434,24 @@ mod tests {
         assert!(data.owns(5, "pass:7"));
         assert_eq!(data.stores("Co").len(), 1);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_long_running_server_keeps_a_version_an_hour_for_a_month() {
+        let mut data = Data::open(None, true);
+        let b = bucket(false, "Coins", "global");
+        let minute = 60_000;
+        let mut put = |at: i64| {
+            data.put(&b, "k", Some("1".into()), "[]".into(), "{}".into(), at);
+            data.versions(&b, "k").len()
+        };
+        // Autosaves, every minute for two hours.
+        for at in 0..119 {
+            put(at * minute);
+        }
+        assert_eq!(put(119 * minute), 3, "the first, and one for each hour");
+        assert_eq!(put(40 * 24 * 60 * minute), 2);
+        assert_eq!(data.get(&b, "k").unwrap().created, 0, "made on day one");
+        assert!(data.unsaved().is_some() && data.unsaved().is_none());
     }
 }

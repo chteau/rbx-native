@@ -5,6 +5,7 @@ fn meta() -> Meta {
         style: Style::Classic,
         title: "Tower".into(),
         icon: vec![1, 2, 3],
+        together: crate::together::tests::sample(),
     }
 }
 

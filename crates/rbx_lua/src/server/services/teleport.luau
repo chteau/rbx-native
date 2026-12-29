@@ -7,7 +7,8 @@
 -- GetArrivingTeleportGui, Player:GetJoinData). Anywhere else fires
 -- TeleportInitFailed with Enum.TeleportResult.Failure, as a refused
 -- teleport does. Reserved servers are codes this run made; a teleport to
--- one is a reload like any other.
+-- one is a reload like any other. In a server program a teleport moves the
+-- players to another room instead, and in any other exported game it fails.
 local host = ...
 
 local M = {}
@@ -15,7 +16,20 @@ local M = {}
 local teleportGui = nil
 local options = {} -- TeleportOptions id -> its TeleportData
 local settings = {}
-local reserved = {} -- access code -> place id
+-- access code -> { place, id }. The rooms of a server program have theirs
+-- in common, over a restart too: codes don't expire.
+local reserved = {}
+local RESERVED = "reserved servers"
+local NEVER = 1e10
+
+local function reservedAt(code)
+	if reserved[code] or not host.memory_shared() then
+		return reserved[code]
+	end
+	local kept = host.memory("map_get", RESERVED, code)
+	return kept and host.decode(kept.value)
+end
+
 local serviceId = nil
 
 local function fail(message)
@@ -78,18 +92,17 @@ end
 
 -- Starts the teleport of `players` to `placeId`, or fails it.
 local function go(placeId, players, data, code, gui, teleportOptions)
-	if placeId ~= game.PlaceId and not host.teleport_ok(placeId) then
-		failed(
-			players,
-			placeId,
-			"Local Run can only teleport into this place or a place file mapped to place "
-				.. placeId
-				.. " in its Local Run settings",
-			teleportOptions
-		)
+	local refused = host.teleport_refused(placeId)
+	if refused then
+		failed(players, placeId, refused, teleportOptions)
 		return false
 	end
-	host.teleport(placeId, players, encode(data), code, gui or teleportGui)
+	-- A room is known by its server id: the code is for scripts to keep.
+	local target = code
+	if code and host.memory_shared() then
+		target = reservedAt(code).id
+	end
+	host.teleport(placeId, players, encode(data), target, gui or teleportGui)
 	return true
 end
 
@@ -132,7 +145,7 @@ function SERVICE.TeleportAsync(self, placeId, players, teleportOptions)
 			given = teleportOptions.ReservedServerAccessCode
 		end
 		if given ~= "" then
-			if not reserved[given] then
+			if not reservedAt(given) then
 				fail("TeleportService:TeleportAsync(): invalid reserved server access code")
 			end
 			code = given
@@ -145,7 +158,7 @@ function SERVICE.TeleportAsync(self, placeId, players, teleportOptions)
 	local result, resultId = host.new("TeleportAsyncResult", "TeleportAsyncResult")
 	if code then
 		host.set_raw(resultId, "ReservedServerAccessCode", code)
-		host.set_raw(resultId, "PrivateServerId", reserved[code].id)
+		host.set_raw(resultId, "PrivateServerId", reservedAt(code).id)
 	end
 	return result
 end
@@ -200,7 +213,7 @@ function SERVICE.TeleportToPrivateServer(self, placeId, code, players, _spawnNam
 		fail("Unable to cast " .. typeName(code) .. " to string")
 	end
 	players = playerList(players, "TeleportService:TeleportToPrivateServer()")
-	if not reserved[code] then
+	if not reservedAt(code) then
 		failed(players, placeId, "Invalid reserved server access code", nil)
 		return
 	end
@@ -224,6 +237,9 @@ function SERVICE.ReserveServer(self, placeId)
 	local code = string.gsub(host.guid() .. host.guid(), "-", "")
 	local id = host.guid()
 	reserved[code] = { place = placeId, id = id }
+	if host.memory_shared() then
+		host.memory("map_set", RESERVED, code, host.encode(reserved[code]), NEVER)
+	end
 	return code, id
 end
 

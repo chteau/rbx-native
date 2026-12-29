@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rbx_assets::{AssetCache, AssetResolver, NativeContent};
 use rbx_dom::{CFrameData, Ref, WeakDom};
 use rbx_sim::mix::Mix;
-use rbx_sim::own::{HostRequest, Own};
+use rbx_sim::own::{HostRequest, Own, Together as Ask};
 use rbx_sim::replay::Action;
 use rbx_sim::{shown, Input, MouseBehavior};
 use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets, WindowGpu};
@@ -61,6 +61,9 @@ pub struct View {
     /// The player's settings, and what the game's own menu entries keep.
     kept: Kept,
     left: bool,
+    /// Text for the clipboard, and that what is on it is wanted.
+    copied: Option<String>,
+    pasting: bool,
     /// The window is to fill the screen, or not to any more.
     fullscreen: Option<bool>,
     mouse: MouseBehavior,
@@ -114,6 +117,8 @@ impl View {
             fullscreen: kept.settings.fullscreen.then_some(true),
             kept,
             left: false,
+            copied: None,
+            pasting: false,
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
             settled,
@@ -139,6 +144,23 @@ impl View {
         self.left
     }
 
+    /// Text the player wants on the clipboard.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
+    /// Whether the player just asked to join with what is on the clipboard:
+    /// the host reads it then, and only then, and gives it to
+    /// [`View::join`].
+    pub fn take_pasting(&mut self) -> bool {
+        std::mem::take(&mut self.pasting)
+    }
+
+    /// Goes to the game `invite` is for. The menu says so when it is none.
+    pub fn join(&self, invite: String) {
+        self.game.together(Ask::Join(invite));
+    }
+
     /// Whether the window should fill the screen, when that changed.
     pub fn take_fullscreen(&mut self) -> Option<bool> {
         self.fullscreen.take()
@@ -158,6 +180,10 @@ impl View {
         match request {
             HostRequest::Leave => self.left = true,
             HostRequest::Fullscreen(on) => self.fullscreen = Some(on),
+            HostRequest::Copy(text) => self.copied = Some(text),
+            HostRequest::Paste => self.pasting = true,
+            // The game's thread did it already.
+            HostRequest::Together(_) => {}
             HostRequest::Settings(settings) => {
                 if let Ok(mut mix) = self.mix.lock() {
                     mix.volume = settings.master_volume;

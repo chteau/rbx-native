@@ -12,7 +12,9 @@
 //! requests made off the script thread, and the purchase prompts handed to
 //! the editor.
 
+mod memory;
 mod prompts;
+mod shared;
 pub(crate) mod snapshot;
 mod store;
 mod stream;
@@ -22,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mlua::{AnyUserData, Function, IntoLua, Lua, MultiValue, Result, Table, Value};
 use rbx_dom::{Ref, Variant};
@@ -36,6 +38,8 @@ use crate::instance::LuaInstance;
 use crate::plugin::http::{self, HttpRequest};
 
 use super::pathfinding::PathRequest;
+pub use shared::{check_stores, save_stores};
+use shared::{lock, universe, Universe};
 
 type PathArgs = (f64, f64, f64, f64, f64, f64, f64, bool, f64, Table);
 
@@ -48,6 +52,11 @@ pub struct Services {
     /// The place's DataStores on disk (a JSON file); `None` for memory
     /// only, empty every run.
     pub data_file: Option<PathBuf>,
+    /// This is one of several rooms in a server program that runs for
+    /// months: MemoryStores are shared like DataStores, both are written by
+    /// [`save_stores`] instead of on every change, and old versions go as
+    /// they do on Roblox.
+    pub rooms: bool,
     /// Studio's "Enable Studio Access to API Services": DataStore calls
     /// fail as Studio's do when it's off.
     pub api_access: bool,
@@ -56,6 +65,9 @@ pub struct Services {
     /// Places a teleport reloads into besides the running place itself
     /// (local files the editor maps to place ids).
     pub teleport_places: Vec<i64>,
+    pub teleports: Teleports,
+    /// `game.JobId` and `game.PrivateServerId`, for a room of a server.
+    pub job: (String, String),
     /// What each player arrived with from the teleport that started this
     /// run, by user id.
     pub arrivals: HashMap<i64, Arrival>,
@@ -191,6 +203,39 @@ pub trait LiveData: Send + Sync + std::fmt::Debug {
     /// queues and messages then stay local altogether.
     fn read_only(&self) -> bool {
         false
+    }
+}
+
+/// Where a run's teleports can go, besides [`Services::teleport_places`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Teleports {
+    /// Back into the running place: the editor starts it again.
+    #[default]
+    LocalRun,
+    /// Into another room of the server program, which has the one place.
+    Rooms,
+    /// Nowhere: an exported game outside a server.
+    Nowhere,
+}
+
+impl Teleports {
+    /// Why there's no going to `place` from the place `here`.
+    fn refuse(self, place: i64, here: i64) -> Option<String> {
+        match self {
+            Teleports::LocalRun if place == here => None,
+            Teleports::LocalRun => Some(format!(
+                "Local Run can only teleport into this place or a place file mapped to place \
+                 {place} in its Local Run settings"
+            )),
+            Teleports::Rooms if place == here => None,
+            Teleports::Rooms => Some(format!(
+                "Place {place} isn't on this server: it runs one place, and teleports move \
+                 players between the rooms of that one"
+            )),
+            Teleports::Nowhere => Some(
+                "An exported game only teleports players when it runs on its own server".to_owned(),
+            ),
+        }
     }
 }
 
@@ -408,9 +453,12 @@ impl Default for Services {
         Services {
             universe: None,
             data_file: None,
+            rooms: false,
             api_access: true,
             cache_dir: None,
             teleport_places: Vec::new(),
+            teleports: Teleports::default(),
+            job: Default::default(),
             arrivals: HashMap::new(),
             device: Device::default(),
             place_id: 0,
@@ -438,51 +486,8 @@ pub struct PurchasePrompt {
     pub subscription: String,
 }
 
-/// What every server of one universe shares.
-struct Universe {
-    data: Mutex<store::Data>,
-    bus: Mutex<Bus>,
-}
-
-#[derive(Default)]
-struct Bus {
-    next: u64,
-    messages: Vec<(u64, String, String, f64)>,
-}
-
 /// Messages kept for servers that haven't polled yet.
 const BUS_KEEP: usize = 1024;
-
-static UNIVERSES: LazyLock<Mutex<HashMap<String, Weak<Universe>>>> = LazyLock::new(Mutex::default);
-
-fn universe(config: &Services) -> Arc<Universe> {
-    let fresh = || {
-        Arc::new(Universe {
-            data: Mutex::new(store::Data::open(config.data_file.clone())),
-            bus: Mutex::default(),
-        })
-    };
-    let Some(key) = &config.universe else {
-        return fresh();
-    };
-    let mut all = UNIVERSES.lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|_, u| u.strong_count() > 0);
-    if let Some(found) = all.get(key).and_then(Weak::upgrade) {
-        let same_file = found
-            .data
-            .lock()
-            .map(|d| d.file().map(PathBuf::from))
-            .ok()
-            .flatten()
-            == config.data_file;
-        if same_file {
-            return found;
-        }
-    }
-    let made = fresh();
-    all.insert(key.clone(), Arc::downgrade(&made));
-    made
-}
 
 type Finished = Arc<Mutex<Vec<(AwaitId, std::result::Result<serde_json::Value, String>)>>>;
 
@@ -508,6 +513,8 @@ pub(crate) struct Runtime {
     remotes: super::remote::Shared,
     /// The round trip to the server, seconds (`Player:GetNetworkPing()`).
     pub(crate) ping: Cell<f64>,
+    /// The same per player, for those on machines of their own.
+    pub(crate) pings: RefCell<HashMap<Ref, f64>>,
     /// The player's own settings (`UserSettings()`).
     pub(crate) user: RefCell<UserSettings>,
 }
@@ -556,6 +563,7 @@ impl Runtime {
             requests: RefCell::default(),
             remotes,
             ping: Cell::new(0.0),
+            pings: RefCell::default(),
             user: RefCell::default(),
         })
     }
@@ -566,6 +574,14 @@ impl Runtime {
             .set(universe.bus.lock().map(|b| b.next).unwrap_or(0));
         *self.universe.borrow_mut() = universe;
         *self.config.borrow_mut() = config;
+    }
+
+    pub(crate) fn arrives(&self, user: i64, arrival: Option<Arrival>) {
+        let arrivals = &mut self.config.borrow_mut().arrivals;
+        match arrival {
+            Some(arrival) => arrivals.insert(user, arrival),
+            None => arrivals.remove(&user),
+        };
     }
 
     pub(crate) fn take_prompts(&self) -> Vec<PurchasePrompt> {
@@ -609,6 +625,10 @@ impl Runtime {
     pub(crate) fn place(&self) -> (i64, i64) {
         let config = self.config.borrow();
         (config.place_id, config.game_id)
+    }
+
+    pub(crate) fn job(&self) -> (String, String) {
+        self.config.borrow().job.clone()
     }
 
     pub(crate) fn device(&self) -> Device {
@@ -1176,6 +1196,16 @@ pub(crate) fn play_emote(
         .call::<()>((humanoid, name))
 }
 
+fn json_args(args: &MultiValue) -> Result<Vec<serde_json::Value>> {
+    args.iter()
+        .map(|value| match value {
+            Value::Nil => Ok(serde_json::Value::Null),
+            other => serde_json::from_str(&json::encode(other)?)
+                .map_err(|e| mlua::Error::runtime(e.to_string())),
+        })
+        .collect()
+}
+
 fn entry_table(lua: &Lua, entry: Option<store::Entry>) -> Result<Value> {
     let Some(entry) = entry else {
         return Ok(Value::Nil);
@@ -1371,14 +1401,7 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
     )?;
     let r = runtime.clone();
     let live = lua.create_function(move |lua, (op, args): (String, MultiValue)| {
-        let args = args
-            .iter()
-            .map(|value| match value {
-                Value::Nil => Ok(serde_json::Value::Null),
-                other => serde_json::from_str(&json::encode(other)?)
-                    .map_err(|e| mlua::Error::runtime(e.to_string())),
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let args = json_args(&args)?;
         let store = r.config.borrow().live.clone();
         Ok(in_background(lua, &r, move || match store {
             Some(store) => store.call(&op, &args),
@@ -1386,6 +1409,10 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
         }))
     })?;
     host.set("ds_live", checked(lua, scheduler::yielding(lua, live)?)?)?;
+    host.set(
+        "chat_rule",
+        lua.create_function(|lua, ()| super::own::chat_rule(lua))?,
+    )?;
     host.set(
         "orthographic",
         lua.create_function(|_, ()| {
@@ -1516,6 +1543,44 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
                 entry_table(lua, Some(entry))
             },
         )?,
+    )?;
+    let r = runtime.clone();
+    // A write only if the key is still at the version read (nil for none):
+    // another room may have been there since.
+    host.set(
+        "ds_swap",
+        lua.create_function(
+            move |lua,
+                  (bucket, key, value, users, meta, read): (
+                String,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+            )| {
+                let entry = r.data(|d| {
+                    let now = d.get(&bucket, &key).map(|entry| entry.version.id);
+                    (now == read)
+                        .then(|| d.put(&bucket, &key, Some(value), users, meta, now_ms(lua)))
+                });
+                entry_table(lua, entry)
+            },
+        )?,
+    )?;
+    let r = runtime.clone();
+    host.set(
+        "memory_shared",
+        lua.create_function(move |_, ()| Ok(r.config.borrow().rooms))?,
+    )?;
+    let r = runtime.clone();
+    host.set(
+        "memory",
+        lua.create_function(move |lua, (op, args): (String, MultiValue)| {
+            let universe = r.universe.borrow().clone();
+            let answer = lock(&universe.memory).call(&op, &json_args(&args)?);
+            json::from_json(lua, &answer.map_err(mlua::Error::runtime)?)
+        })?,
     )?;
     let r = runtime.clone();
     host.set(
@@ -1907,7 +1972,11 @@ fn host(lua: &Lua, runtime: &Rc<Runtime>) -> Result<Table> {
         "network_ping",
         lua.create_function({
             let r = runtime.clone();
-            move |_, ()| Ok(r.ping.get())
+            move |_, player: AnyUserData| {
+                let player = player.borrow::<LuaInstance>()?.referent();
+                let own = r.pings.borrow().get(&player).copied();
+                Ok(own.unwrap_or_else(|| r.ping.get()))
+            }
         })?,
     )?;
     host.set(
@@ -2097,9 +2166,13 @@ fn host_more(lua: &Lua, runtime: &Rc<Runtime>, host: &Table) -> Result<()> {
     )?;
     let r = runtime.clone();
     host.set(
-        "teleport_ok",
+        "teleport_refused",
         lua.create_function(move |_, place: i64| {
-            Ok(r.config.borrow().teleport_places.contains(&place))
+            let config = r.config.borrow();
+            Ok(match config.teleport_places.contains(&place) {
+                true => None,
+                false => config.teleports.refuse(place, config.place_id),
+            })
         })?,
     )?;
     let r = runtime.clone();

@@ -330,4 +330,58 @@ function Controls.button(options)
 	return control
 end
 
+-- A line to write in: `Entered(text)` on Enter, or on letting go of it with
+-- `Keep`. { Text, Hint, Value, Placeholder, Most, Keep, Entered }
+function Controls.field(options)
+	local frame, look, focus = row(options)
+	local classic = Theme.style == "Classic"
+	local box = new("TextBox", {
+		Name = "Write",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, if classic then -14 else -16, 0.5, 0),
+		Size = UDim2.new(0.45, 0, 0, if classic then 38 else 32),
+		BackgroundColor3 = T.Line,
+		BackgroundTransparency = 0.92,
+		Text = options.Value or "",
+		PlaceholderText = options.Placeholder or "",
+		PlaceholderColor3 = T.Muted,
+		TextSize = 15,
+		TextColor3 = T.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		FontFace = T.Weight(Enum.FontWeight.Medium),
+		ClearTextOnFocus = false,
+		ClipsDescendants = true,
+		Parent = frame,
+	}, { Make.corner(0.7), Make.pad(12, 0) })
+	local line = Make.line(1, 1.5)
+	Theme.set(line, "Color", T.Accent)
+	line.Parent = box
+	local control = { Frame = frame, focus = focus, adjust = function() end }
+	function control.set(to)
+		if not box:IsFocused() then
+			box.Text = to or ""
+		end
+	end
+	function control.activate()
+		box:CaptureFocus()
+	end
+	box.Focused:Connect(function()
+		Theme.tween(line, 0.15, { Transparency = 0 })
+	end)
+	box.FocusLost:Connect(function(entered)
+		Theme.tween(line, 0.15, { Transparency = 1 })
+		local text = string.match(box.Text, "^%s*(.-)%s*$")
+		if options.Most and utf8.len(text) and utf8.len(text) > options.Most then
+			text = string.sub(text, 1, utf8.offset(text, options.Most + 1) - 1)
+		end
+		box.Text = text
+		if (entered or options.Keep) and text ~= "" then
+			options.Entered(text)
+		end
+	end)
+	Make.states(frame, look, control.activate)
+	return control
+end
+
 return Controls

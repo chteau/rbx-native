@@ -2,21 +2,29 @@
 //! in, and what changed comes out sixty times a second. Knows nothing of
 //! windows or drawing.
 
+mod net;
+mod world;
+
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rbx_dom::{CFrameData, Change, Ref, Snapshot, Variant, WeakDom};
-use rbx_lua::server::{Device, Services, UserSettings};
+use rbx_lua::server::{Device, Services, Teleports, UserSettings};
 use rbx_sim::audio::Voice;
-use rbx_sim::own::{HostRequest, Own};
+use rbx_sim::own::{HostRequest, Own, Together as Ask};
 use rbx_sim::replay::Action;
-use rbx_sim::{shown, Burst, Input, MouseBehavior, Peer, Session, FRAME_HZ};
+use rbx_sim::{shown, Burst, Input, MouseBehavior, Session, Shelf, FRAME_HZ};
 
 use crate::store::Shut;
+use crate::together::{Mode, Together};
+use net::Net;
+use world::{Home, Stay, World};
 
-/// The one player: the name everyone gets, and an id no account has.
+/// The player of a game for one: the name everyone gets, and an id no
+/// account has.
 const PLAYER_NAME: &str = "Player";
 const PLAYER_ID: i64 = -1;
 /// Steps the game may owe its clock before it lets the time go, so a slow
@@ -28,7 +36,6 @@ const MOST_OWED: u32 = 4;
 pub(crate) const MOST_AHEAD: usize = 8;
 /// A thread's default 2 MB is little for scripts that call deep.
 const STACK: usize = 16 << 20;
-const US: Peer = Peer::Client(0);
 
 /// How a game is started.
 #[derive(Debug, Clone, Default)]
@@ -41,6 +48,12 @@ pub struct Start {
     pub own: Own,
     /// What the player set last time.
     pub settings: UserSettings,
+    /// How the game is played with others: the bundle's own word.
+    pub together: Together,
+    /// What to do first in a game that is: open it to friends, or go to one
+    /// ([`Ask::Join`]). Without, it starts where a player finds it, alone or
+    /// on the way to the first of its servers.
+    pub first: Option<Ask>,
 }
 
 /// What a step changed, for whoever shows it.
@@ -57,6 +70,9 @@ pub struct Frame {
     pub gui_bursts: Vec<(Ref, Option<u32>)>,
     pub voices: Vec<Voice>,
     pub audio: Vec<[f32; 2]>,
+    /// Where the game stands with others, whenever that changed: what the
+    /// menu's page shows (`rbx_sim/src/own/Multiplayer.luau` has its parts).
+    pub together: Option<serde_json::Value>,
     /// What the player asked for in the menu that is not the game's to do.
     pub asked: Vec<HostRequest>,
     /// What scripts printed.
@@ -67,6 +83,7 @@ pub struct Frame {
 
 enum Job {
     Act(Action),
+    Together(Ask),
     Pause(bool),
     Stop,
 }
@@ -89,11 +106,8 @@ impl Game {
             .name("game".into())
             .stack_size(STACK)
             .spawn(move || {
-                let ended = match open(&place, start) {
-                    Ok(session) => {
-                        drop(place);
-                        run(session, &orders, &send)
-                    }
+                let ended = match open(place, start) {
+                    Ok(running) => run(running, &orders, &send),
                     Err(why) => Some(why),
                 };
                 if ended.is_some() {
@@ -127,6 +141,12 @@ impl Game {
         let _ = self.jobs.send(Job::Pause(paused));
     }
 
+    /// Does what the menu's page to play together does. Nothing in a game
+    /// for one player.
+    pub fn together(&self, ask: Ask) {
+        let _ = self.jobs.send(Job::Together(ask));
+    }
+
     /// The next step's frame, if one is ready.
     pub fn frame(&self) -> Option<Frame> {
         self.frames.as_ref()?.try_recv().ok()
@@ -149,26 +169,23 @@ impl Drop for Game {
     }
 }
 
-fn open(place: &[u8], start: Start) -> Result<Session, String> {
-    let dom = rbx_sim::load::parse_place(place)
-        .map_err(|why| format!("the game's place can't be read: {why}"))?;
-    let character = rbx_own::character(plays_r15(&dom));
-    let mut session = Session::new(dom)?;
+/// A place's file as it runs.
+pub fn read_place(place: &[u8]) -> Result<WeakDom, String> {
+    rbx_sim::load::parse_place(place)
+        .map_err(|why| format!("the game's place can't be read: {why}"))
+}
+
+/// A session of `place` as an app plays it, with what this process was
+/// closed off with for assets, everybody in our own character. Nobody is in it, and it isn't started.
+pub fn session(place: WeakDom, services: Services) -> Result<Session, String> {
+    let character = rbx_own::character(plays_r15(&place));
+    let mut session = Session::new(place)?;
+    session.set_character(character);
     session.set_wall_clock(true);
     session.set_fetcher(Arc::new(Shut));
-    session.set_services(Services {
-        device: start.device,
-        data_file: start.saves,
-        // One store for the server and the client, not one each.
-        universe: Some("game".into()),
-        ..Services::default()
-    });
-    session.set_own(start.own);
-    session.act(US, Action::UserSettings(start.settings));
+    session.set_services(services);
     session.outside_studio();
     session.warm_storages();
-    session.start();
-    session.join_later(PLAYER_NAME, PLAYER_ID, Some(character));
     Ok(session)
 }
 
@@ -182,14 +199,71 @@ fn plays_r15(dom: &WeakDom) -> bool {
     !matches!(kind, Some(Variant::Enum(R6)))
 }
 
-/// Steps `session` until it is told to stop, or ends by itself with a reason.
-fn run(mut session: Session, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> Option<String> {
+/// What a game runs on: the world its player is in, what makes a new one,
+/// and what goes on between it and others.
+struct Running {
+    world: World,
+    home: Home,
+    net: Option<Net>,
+}
+
+fn open(place: Vec<u8>, start: Start) -> Result<Running, String> {
+    let together = start.together;
+    let own = Own {
+        mode: match together.mode {
+            Mode::Solo => "",
+            mode => mode.name(),
+        },
+        ..start.own
+    };
+    let services = Services {
+        device: start.device,
+        data_file: start.saves.clone(),
+        // One store for the server and the client, not one each.
+        universe: Some("game".into()),
+        teleports: Teleports::Nowhere,
+        ..Services::default()
+    };
+    let mut home = Home {
+        services,
+        own,
+        stay: Stay::new(start.settings),
+        name: PLAYER_NAME.into(),
+        user_id: PLAYER_ID,
+        place: None,
+    };
+    let dom = read_place(&place)?;
+    if together.mode == Mode::Solo {
+        return Ok(Running {
+            world: home.play(dom)?,
+            home,
+            net: None,
+        });
+    }
+    let folder = start.saves.as_deref().and_then(Path::parent);
+    let mut net = Net::new(together, folder, Shelf::of(&dom), &mut home);
+    let world = home.open(dom, place, net.mode())?;
+    if let Some(first) = start.first.or_else(|| net.first()) {
+        net.asked(first, &mut home);
+    }
+    Ok(Running {
+        world,
+        home,
+        net: Some(net),
+    })
+}
+
+/// Steps the game until it is told to stop, or ends by itself with a reason.
+fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> Option<String> {
+    let Running {
+        mut world,
+        mut home,
+        mut net,
+    } = running;
     let step = Duration::from_secs_f64(1. / FRAME_HZ);
     let mut due = Instant::now();
     let mut paused = false;
     let mut joined = false;
-    // What the host said before the player was there to hear it.
-    let mut early = Vec::new();
     loop {
         loop {
             let job = match paused {
@@ -197,63 +271,110 @@ fn run(mut session: Session, orders: &Receiver<Job>, frames: &SyncSender<Frame>)
                 false => orders.recv_timeout(due.saturating_duration_since(Instant::now())),
             };
             match job {
-                Ok(Job::Act(action)) if joined => session.act(US, action),
                 // Keys pressed while loading aren't meant for the game.
-                Ok(Job::Act(Action::Input(_))) => {}
-                Ok(Job::Act(action)) => early.push(action),
+                Ok(Job::Act(Action::Input(_))) if !joined => {}
+                Ok(Job::Act(action)) => {
+                    home.stay.note(&action);
+                    if joined {
+                        world.act(action);
+                    }
+                }
+                Ok(Job::Together(ask)) => {
+                    if let Some(net) = &mut net {
+                        net.asked(ask, &mut home);
+                    }
+                }
                 Ok(Job::Pause(now)) => {
                     paused = now;
                     due = Instant::now();
                 }
                 Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                    session.shutdown();
+                    end(world, net);
                     return None;
                 }
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }
-        session.step();
+        match &mut net {
+            None => world.step(),
+            Some(net) => match net.step(&mut world, &mut home) {
+                Ok(None) => {}
+                Ok(Some(next)) => {
+                    world = next;
+                    joined = false;
+                }
+                Err(why) => return Some(why),
+            },
+        }
         due += step;
         if due.elapsed() > step * MOST_OWED {
             due = Instant::now();
         }
 
         let mut frame = Frame::default();
-        if !joined && !session.joining() {
-            if let Some(why) = session.take_join_failures().into_iter().next() {
+        if !joined && world.ready() {
+            if let Some(why) = world.take_failure() {
+                end(world, net);
                 return Some(why);
             }
             joined = true;
-            for action in early.drain(..) {
-                session.act(US, action);
-            }
-            if let Some(sim) = session.sim_mut(US) {
+            home.stay.apply(|action| world.act(action));
+            if let Some(sim) = world.sim_mut() {
                 sim.watch_view_changes();
                 frame.world = Some(sim.dom().clone());
             }
+            if let Some(net) = &mut net {
+                net.tell_again();
+            }
         }
-        // Nothing can be bought here, and a script waits for the answer.
-        for prompt in session.take_prompts() {
-            session.purchase_finished(&prompt, false);
+        if let World::Here(session) = &mut world {
+            // Nothing can be bought here, and a script waits for the answer.
+            for prompt in session.take_prompts() {
+                session.purchase_finished(&prompt, false);
+            }
         }
-        for (_, output) in session.take_output() {
-            frame.output.extend(output.lines().iter().cloned());
-        }
+        frame.output = world.take_output();
         if joined {
-            match session.sim_mut(US) {
+            if let Some(net) = &mut net {
+                frame.together = net.tell(&mut world);
+            }
+            match world.sim_mut() {
                 Some(sim) => read(sim, &mut frame),
                 None => {
-                    let why = session.kicked.pop().map(|(_, message)| message);
+                    let why = world.take_kicked();
                     let _ = frames.send(frame);
-                    session.shutdown();
+                    end(world, net);
                     return Some(why.unwrap_or_else(|| "the game ended".to_owned()));
                 }
             }
+            for request in std::mem::take(&mut frame.asked) {
+                match request {
+                    HostRequest::Together(ask) => {
+                        if let Some(net) = &mut net {
+                            net.asked(ask, &mut home);
+                        }
+                        continue;
+                    }
+                    // The next world starts from them too.
+                    HostRequest::Save(ref own) => home.own.kept = own.clone(),
+                    HostRequest::Settings(ref settings) => home.stay.settings = settings.clone(),
+                    _ => {}
+                }
+                frame.asked.push(request);
+            }
         }
         if frames.send(frame).is_err() {
-            session.shutdown();
+            end(world, net);
             return None;
         }
+    }
+}
+
+/// Lets scripts save, then tells whoever else plays.
+fn end(mut world: World, net: Option<Net>) {
+    world.shutdown();
+    if let Some(net) = net {
+        net.end(&world);
     }
 }
 
@@ -287,77 +408,4 @@ fn burst((emitter, burst): (Ref, Burst)) -> (Ref, Option<u32>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use rbx_dom::Variant;
-
-    use super::*;
-
-    /// Frames until `done` says so, or a minute passed.
-    fn wait(game: &Game, mut done: impl FnMut(Frame) -> bool) -> bool {
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(60) {
-            while let Some(frame) = game.frame() {
-                if done(frame) {
-                    return true;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
-    }
-
-    #[test]
-    fn a_place_starts_and_its_player_joins() {
-        let mut dom = rbx_sim::conformance::bare_place();
-        let mut services = dom.root_refs().iter().copied();
-        let scripts = services
-            .find(|&s| dom.get(s).unwrap().class() == "ServerScriptService")
-            .unwrap();
-        let script = dom.new_instance("Script", "Hello", Some(scripts));
-        let source = "game.Players.PlayerAdded:Connect(function(p) print('hello', p.Name) end)";
-        dom.set_property(script, "Source", Variant::String(source.into()))
-            .unwrap();
-        let place = rbx_binary::serialize(&dom).unwrap();
-
-        let game = Game::start(place, Start::default()).unwrap();
-        let (mut joined, mut greeted) = (false, false);
-        assert!(wait(&game, |frame| {
-            assert_eq!(frame.ended, None);
-            joined |= frame.world.is_some();
-            greeted |= frame.output.iter().any(|l| l.contains("hello Player"));
-            joined && greeted
-        }));
-    }
-
-    // A window that is slow, or hidden, takes nothing for a while. The game
-    // waits for it, and closing it then doesn't leave both waiting.
-    #[test]
-    fn a_game_nobody_shows_waits_and_still_stops() {
-        let place = rbx_binary::serialize(&rbx_sim::conformance::bare_place()).unwrap();
-        let game = Game::start(place, Start::default()).unwrap();
-        assert!(wait(&game, |frame| frame.world.is_some()));
-        std::thread::sleep(Duration::from_secs(1));
-        let mut ahead = 0;
-        while game.frame().is_some() {
-            ahead += 1;
-        }
-        // One more comes in for the first that is taken.
-        assert!((1..=MOST_AHEAD + 2).contains(&ahead), "{ahead} steps ahead");
-
-        std::thread::sleep(Duration::from_millis(500));
-        let (done, stopped) = mpsc::channel();
-        std::thread::spawn(move || {
-            drop(game);
-            let _ = done.send(());
-        });
-        assert!(stopped.recv_timeout(Duration::from_secs(20)).is_ok());
-    }
-
-    #[test]
-    fn a_place_that_cant_be_read_ends_with_the_reason() {
-        let game = Game::start(b"<roblox!nonsense".to_vec(), Start::default()).unwrap();
-        assert!(wait(&game, |frame| frame
-            .ended
-            .is_some_and(|why| why.contains("can't be read"))));
-    }
-}
+mod tests;

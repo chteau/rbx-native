@@ -73,9 +73,11 @@ return function(frame)
 		table.insert(entries, item)
 	end
 	local buttons = frame.actions()
-	table.insert(buttons, { text = "Resume", key = "Esc", act = function()
-		Menu.close()
-	end })
+	if not Menu.stay then
+		table.insert(buttons, { text = "Resume", key = "Esc", act = function()
+			Menu.close()
+		end })
+	end
 	for at, action in buttons do
 		local item = { focused = false, state = "Idle" }
 		local gap = 10

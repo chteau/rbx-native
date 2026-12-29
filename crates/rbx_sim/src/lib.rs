@@ -74,5 +74,8 @@ pub use input::{Input, MouseBehavior, Phase, Sensor};
 pub use players::{joints_upgraded, Avatars};
 pub use rbx_lua::{LineKind, Output};
 pub use session::snapshot::{Restored, Snapshot};
+pub use session::{
+    keep_for_clients, Guest, GuestDropped, GuestId, GuestSetup, Limits, Parcel, Shelf, WIRE_VERSION,
+};
 pub use session::{Peer, Session, Teleport, JOIN_AFTER};
 pub use sim::{asset_source, Pacing, Role, Simulation, FRAME_HZ};

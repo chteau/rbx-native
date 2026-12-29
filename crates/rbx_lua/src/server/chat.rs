@@ -104,6 +104,14 @@ fn host(lua: &Lua, chat: &Chat) -> Result<Table> {
             },
         )?,
     )?;
+    host.set(
+        "rule",
+        lua.create_function(|lua, ()| super::own::chat_rule(lua))?,
+    )?;
+    host.set(
+        "muted",
+        lua.create_function(|lua, user: i64| super::own::muted(lua, user))?,
+    )?;
     let outbox = chat.remotes.clone();
     host.set(
         "send",

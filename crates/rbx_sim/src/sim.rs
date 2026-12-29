@@ -786,6 +786,14 @@ impl Simulation {
             .unwrap_or_default()
     }
 
+    /// Where the game stands with others, for our interface: what
+    /// `own/Multiplayer.luau` reads.
+    pub fn set_together(&mut self, together: serde_json::Value) {
+        if let Some(own) = &mut self.own {
+            own.together = together;
+        }
+    }
+
     /// Our interface's part of a frame: what it asked for is done, then it
     /// hears what is new.
     fn own_frame(&mut self) {
@@ -816,6 +824,9 @@ impl Simulation {
         }
         let core = self.core_parts(false);
         let mut state = crate::own::state(&core, &self.vm.user_settings());
+        if !own.together.is_null() {
+            state["together"] = own.together.clone();
+        }
         let news = own.tell(&state);
         let notices: Vec<_> = core
             .notifications
@@ -2605,9 +2616,14 @@ impl Simulation {
     /// writes and queries know the server's groups.
     pub fn sync_collision_groups(&mut self, server: &Simulation) {
         let theirs = server.vm.collision_groups();
+        self.set_collision_groups(&theirs.borrow());
+    }
+
+    /// The server's collision groups, here too.
+    pub(crate) fn set_collision_groups(&mut self, groups: &rbx_lua::server::CollisionGroups) {
         let mine = self.vm.collision_groups();
-        if *mine.borrow() != *theirs.borrow() {
-            *mine.borrow_mut() = theirs.borrow().clone();
+        if *mine.borrow() != *groups {
+            *mine.borrow_mut() = groups.clone();
             self.dirty = true;
         }
     }

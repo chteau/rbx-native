@@ -4,8 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::export::{self, Request, Target};
+use crate::export::{self, Play, Request, Target};
 use crate::policy::Claims;
+use crate::together::Mode;
 use rbx_sim::own::Style;
 
 /// What `export` takes, for a usage text.
@@ -21,6 +22,16 @@ pub const OPTIONS: &str = "      --target <linux|windows|macos|android|ios>
       --key <file>                     the key Android apps are signed with, made
                                        if missing. Keep it: phones refuse an
                                        update signed with another one
+      --play <solo|friends|server>     alone (default), with friends in one
+                                       player's own game, or on your servers
+      --seats <n>                      players at once (default: 8)
+      --server <[name=]address:port>   a server in the players' menu; again for
+                                       more
+      --server-program <file>          rbxserver, to put with the server's files
+      --server-key <file>              the server's key, made if missing. Keep it:
+                                       players' copies look for that one
+      --relay <https://address>        a relay of yours, for players who can't
+                                       be reached straight away
       --mine <id>=<file>               the file of asset <id>. Give it only for
                                        what you made or may give away: it goes
                                        in the game on your word
@@ -62,6 +73,12 @@ struct Options {
     icon: Option<PathBuf>,
     id: Option<String>,
     key: Option<PathBuf>,
+    play: Mode,
+    seats: Option<u16>,
+    servers: Vec<String>,
+    relays: Vec<String>,
+    server_program: Option<PathBuf>,
+    server_key: Option<PathBuf>,
     mine: Vec<(u64, PathBuf)>,
     report: Option<PathBuf>,
     check: bool,
@@ -89,6 +106,18 @@ impl Options {
                 "--title" => options.title = Some(value()?),
                 "--id" => options.id = Some(value()?),
                 "--key" => options.key = Some(value()?.into()),
+                "--play" => {
+                    let name = value()?;
+                    options.play = Mode::parse(&name).ok_or(format!("no such way: {name}"))?;
+                }
+                "--seats" => {
+                    let seats = value()?.parse();
+                    options.seats = Some(seats.map_err(|_| "--seats takes a number")?);
+                }
+                "--server" => options.servers.push(value()?),
+                "--relay" => options.relays.push(value()?),
+                "--server-program" => options.server_program = Some(value()?.into()),
+                "--server-key" => options.server_key = Some(value()?.into()),
                 "--icon" => options.icon = Some(value()?.into()),
                 "--mine" => {
                     let given = value()?;
@@ -177,10 +206,24 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
     let icon = options.icon.as_deref().map(read).transpose()?;
     let key = match options.key {
         Some(key) => key,
-        None => host
-            .keys
+        None => (host.keys.as_ref())
             .ok_or("say where the signing key goes with --key <file>")?
             .join("android-signing-key.pem"),
+    };
+    let server_key = match options.server_key {
+        Some(key) => key,
+        None => (host.keys.as_ref())
+            .ok_or("say where the server's key goes with --server-key <file>")?
+            .join("servers")
+            .join(format!("{}.key", export::file_name(&title))),
+    };
+    let play = Play {
+        mode: options.play,
+        seats: options.seats.unwrap_or(8),
+        servers: &options.servers,
+        relays: &options.relays,
+        program: options.server_program.as_deref(),
+        key: &server_key,
     };
     let target = options.target.unwrap_or_else(Target::here);
     let player = options.player.or(host.player);
@@ -201,11 +244,16 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
         style: options.style,
         replace: options.replace,
         claims: &claims,
+        play: Some(&play),
     })
     .map_err(|err| err.to_string())?;
     println!("\nWrote {}", app.display());
     if target == Target::Android {
         println!("Signed with {}. Keep that file.", key.display());
+    }
+    if options.play == Mode::Server {
+        println!("The server's files are in a folder beside it. Run rbxserver there.");
+        println!("Its key is {}. Keep that file.", server_key.display());
     }
     if target == Target::Ios {
         println!("It isn't signed. A phone takes it once you sign it with your Apple account.");
@@ -237,5 +285,7 @@ mod tests {
         assert!(parse(&["p.rbxl", "--nope"]).is_err());
         assert!(parse(&["p.rbxl", "--target", "amiga"]).is_err());
         assert!(parse(&["p.rbxl", "q.rbxl"]).is_err());
+        assert!(parse(&["p.rbxl", "--play", "chess"]).is_err());
+        assert!(parse(&["p.rbxl", "--seats", "many"]).is_err());
     }
 }
