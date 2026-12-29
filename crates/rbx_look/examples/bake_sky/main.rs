@@ -41,11 +41,16 @@ const LAND: Rgb = [0.20, 0.54, 0.98];
 /// to how bright a white wall and a white floor come out under Roblox's
 /// default sky, seen in its client, so that a place's own light settings
 /// give what its author saw.
-const GRADE: [(f32, Rgb); 5] = [
-    (0., [0.62, 1.05, 1.04]),
-    (0.12, [0.50, 0.92, 0.95]),
-    (0.35, [0.43, 0.86, 0.89]),
-    (0.7, [0.52, 0.64, 0.60]),
+const GRADE: [(f32, Rgb); 10] = [
+    (0., [0.48, 0.86, 0.89]),
+    (0.05, [0.41, 0.79, 0.85]),
+    (0.1, [0.41, 0.79, 0.84]),
+    (0.15, [0.46, 0.82, 0.87]),
+    (0.22, [0.54, 0.87, 0.87]),
+    (0.3, [0.62, 0.90, 0.89]),
+    (0.38, [0.64, 0.91, 0.88]),
+    (0.46, [0.74, 0.91, 0.85]),
+    (0.71, [0.95, 0.95, 0.78]),
     (1., [0.58, 0.60, 0.55]),
 ];
 /// How much of that a cloud escapes: the sun's own white lights it.
