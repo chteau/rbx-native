@@ -2,6 +2,7 @@
 //! game's picture and sound out. Everything a phone host does differently is
 //! in here; the game itself is [`crate::view`]'s.
 
+mod fingers;
 mod keys;
 mod screen;
 mod sound;
@@ -10,11 +11,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rbx_sim::{Input, MouseBehavior};
+use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{
-    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
+    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -23,6 +24,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 use crate::bundle::Bundle;
 use crate::game::Start;
 use crate::view::{Screen as Shape, View};
+use fingers::Fingers;
 use keys::Held;
 use screen::Screen;
 
@@ -74,6 +76,7 @@ struct Open {
     screen: Screen,
     view: View,
     held: Held,
+    fingers: Fingers,
     /// Where the cursor is, in points.
     cursor: [f32; 2],
     /// Whether the cursor is held in place for the game.
@@ -168,7 +171,7 @@ impl Host {
         let screen = Screen::open(window.clone())?;
         let start = Start {
             saves: self.saves.clone(),
-            ..Start::default()
+            device: device(),
         };
         let view = View::start(place, start, shape(&window))?;
         Ok(Open {
@@ -177,6 +180,7 @@ impl Host {
             screen,
             view,
             held: Held::default(),
+            fingers: Fingers::default(),
             cursor: [0.; 2],
             locked: false,
         })
@@ -256,6 +260,22 @@ impl Open {
                     delta,
                 });
             }
+            WindowEvent::Touch(touch) => {
+                let scale = self.window.scale_factor();
+                let phase = match touch.phase {
+                    TouchPhase::Started => Phase::Began,
+                    TouchPhase::Moved => Phase::Moved,
+                    TouchPhase::Ended | TouchPhase::Cancelled => Phase::Ended,
+                };
+                if let Some(id) = self.fingers.id(touch.id, phase) {
+                    let at = touch.location;
+                    self.view.input(Input::Touch {
+                        id,
+                        position: [(at.x / scale) as f32, (at.y / scale) as f32],
+                        phase,
+                    });
+                }
+            }
             WindowEvent::Focused(false) => {
                 for input in self.held.let_go() {
                     self.view.input(input);
@@ -306,6 +326,18 @@ impl Open {
         let _ = self.window.set_cursor_grab(CursorGrabMode::None);
         self.window.set_cursor_visible(true);
         self.locked = false;
+    }
+}
+
+/// What there is to play with: fingers on a phone, a keyboard and a mouse
+/// anywhere else.
+fn device() -> Device {
+    let phone = cfg!(any(target_os = "android", target_os = "ios"));
+    Device {
+        touch: phone,
+        keyboard: !phone,
+        mouse: !phone,
+        gamepad: false,
     }
 }
 
