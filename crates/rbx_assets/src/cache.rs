@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::CacheError;
-use crate::{beside, sealed, AssetRef};
+use crate::{beside, builtin, sealed, AssetRef};
 
 /// A directory-backed cache keyed by numeric asset id (`ids/<id>`) or by
 /// native content path (`native/<relative path>`).
@@ -74,7 +74,7 @@ impl AssetCache {
         if let Some(store) = sealed::store() {
             return store.get(&AssetRef::Native(relative_path.to_string()));
         }
-        if let Some(bytes) = beside::file(relative_path) {
+        if let Some(bytes) = beside::file(relative_path).or_else(|| builtin::file(relative_path)) {
             return Some(bytes);
         }
         let path = self.native_path(relative_path);
@@ -111,7 +111,8 @@ impl AssetCache {
         if let Some(store) = sealed::store() {
             return store.get(reference).is_some();
         }
-        if matches!(reference, AssetRef::Native(path) if beside::has(path)) {
+        if matches!(reference, AssetRef::Native(path) if beside::has(path) || builtin::file(path).is_some())
+        {
             return true;
         }
         self.entry_of(reference)

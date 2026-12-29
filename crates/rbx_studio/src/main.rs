@@ -313,6 +313,8 @@ fn main() {
     }
     // Before any other thread, so every panic and stderr line is caught.
     crash_log::init();
+    // RbxNative's own character and motions, for a place that names them.
+    rbx_own::serve();
     // Before anything can ask whether a beta feature is on.
     beta::init();
     // Loaded once, up front: the CLI's `--quality` still wins when given (see

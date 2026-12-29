@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rbx_dom::{CFrameData, Change, Ref, Snapshot, WeakDom};
+use rbx_dom::{CFrameData, Change, Ref, Snapshot, Variant, WeakDom};
 use rbx_lua::server::{Device, Services, UserSettings};
 use rbx_sim::audio::Voice;
 use rbx_sim::own::{HostRequest, Own};
@@ -152,6 +152,7 @@ impl Drop for Game {
 fn open(place: &[u8], start: Start) -> Result<Session, String> {
     let dom = rbx_sim::load::parse_place(place)
         .map_err(|why| format!("the game's place can't be read: {why}"))?;
+    let character = rbx_own::character(plays_r15(&dom));
     let mut session = Session::new(dom)?;
     session.set_wall_clock(true);
     session.set_fetcher(Arc::new(Shut));
@@ -167,8 +168,18 @@ fn open(place: &[u8], start: Start) -> Result<Session, String> {
     session.outside_studio();
     session.warm_storages();
     session.start();
-    session.join_later(PLAYER_NAME, PLAYER_ID, None);
+    session.join_later(PLAYER_NAME, PLAYER_ID, Some(character));
     Ok(session)
+}
+
+/// Whether the place wants R15 characters: any but one set to R6 does,
+/// player's choice being everyone's R15 one here.
+fn plays_r15(dom: &WeakDom) -> bool {
+    const R6: u32 = 0;
+    let mut roots = dom.root_refs().iter().filter_map(|r| dom.get(*r));
+    let settings = roots.find(|i| i.class() == "StarterPlayer");
+    let kind = settings.and_then(|i| i.properties().get("GameSettingsAvatar"));
+    !matches!(kind, Some(Variant::Enum(R6)))
 }
 
 /// Steps `session` until it is told to stop, or ends by itself with a reason.

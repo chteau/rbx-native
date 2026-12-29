@@ -52,6 +52,8 @@ rbx_materials = { path = "../rbx_materials" }
 rbx_sim = { path = "../rbx_sim" }
 # Making an app of a place. Without its window: the editor never plays one.
 rbx_player = { path = "../rbx_player", default-features = false }
+# RbxNative's own character and motions, at rbxasset://rbxnative/.
+rbx_own = { path = "../rbx_own" }
 # Play/Test without Studio: probe, channel, tunnel, launcher, embedding.
 rbx_play = { path = "../rbx_play" }
 # The Security Audit dock runs the whole-place remote/script audit.

@@ -299,10 +299,10 @@ fn engine_needs() -> Vec<(AssetRef, &'static str)> {
         .into_iter()
         .map(|reference| (reference, "every character"))
         .collect();
-    needs.push((
-        AssetRef::Native("textures/face.png".into()),
-        "the default character",
-    ));
+    needs.extend(replace::CHARACTER_FILES.map(|path| {
+        let file = AssetRef::Native(path.into());
+        (file, "the default character")
+    }));
     // A place with a sky of its own too: one with a panel left out shows this
     // one whole.
     needs.extend(

@@ -8,6 +8,7 @@
 
 mod asset_ref;
 pub mod beside;
+pub mod builtin;
 mod cache;
 mod dds;
 mod decode;

@@ -109,13 +109,21 @@ fn what_the_engine_loads_by_itself_is_listed_too() {
     assert!(material.replacement.is_some());
     entry(&sorted, "rbxasset://sky/sky512_up.tex");
     entry(&sorted, "rbxasset://textures/face.png");
+    let walk = animate::r15_animation("walk").unwrap();
+    let walk = entry(&sorted, &format!("rbxassetid://{walk}"));
+    assert_eq!(walk.replacement, Some("RbxNative's own motion"));
 }
 
 #[test]
 fn our_own_files_are_ours() {
-    let name = "rbxasset://rbxnative/fonts/Manrope.json";
-    let sorted = sort(&place(name), &Claims::default());
-    assert!(matches!(entry(&sorted, name).verdict, Verdict::Ours(_)));
+    for (name, licence) in [
+        ("fonts/Manrope.json", "SIL Open Font License 1.1"),
+        ("animations/r15/walk.rbxm", "MIT License"),
+    ] {
+        let name = format!("rbxasset://rbxnative/{name}");
+        let sorted = sort(&place(&name), &Claims::default());
+        assert_eq!(entry(&sorted, &name).verdict, Verdict::Ours(licence));
+    }
 }
 
 #[test]

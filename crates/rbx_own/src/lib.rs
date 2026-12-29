@@ -1,11 +1,15 @@
 //! What the player shows and plays where Roblox's client has a file of its
-//! own: images drawn in code, motions worked out in code, and the fonts the
+//! own: a character and its motions, images drawn in code, and the fonts the
 //! editor already ships. None of it is copied from Roblox's files or meant
-//! to pass for them; it only keeps a game readable.
+//! to pass for them.
 
+mod character;
 mod icons;
 mod images;
 mod motion;
+
+pub use character::character;
+pub use motion::clip;
 
 use rbx_assets::AssetRef;
 use rbx_sim::character::animate;
@@ -14,6 +18,10 @@ use rbx_sim::character::animate;
 /// outright (`rbxasset://rbxnative/fonts/Manrope.json`).
 pub const OWN_PREFIX: &str = "rbxnative/";
 
+/// The licence of the fonts, the only files here somebody else made.
+const FONT_LICENCE: &str = "SIL Open Font License 1.1";
+/// The licence of everything else, which RbxNative made.
+const OWN_LICENCE: &str = "MIT License";
 /// What a part wearing one of Roblox's materials is drawn with, see
 /// `rbx_look`.
 pub const MATERIAL: &str = "RbxNative's own material of that name";
@@ -29,6 +37,11 @@ pub const SKY_FILES: [&str; 8] = [
     "sky/sun.jpg",
     "sky/moon.jpg",
 ];
+
+/// What a `SpecialMesh` of type Head is drawn with.
+const HEAD: &str = "avatar/heads/head.mesh";
+/// The files of Roblox's the default character would load.
+pub const CHARACTER_FILES: [&str; 2] = [HEAD, "textures/face.png"];
 
 /// Folders holding only sounds: a file missing there is silence, which a
 /// game survives.
@@ -79,29 +92,35 @@ static MONO: [FontFile; 2] = [
 /// have none there.
 pub fn own_licence(path: &str) -> Option<&'static str> {
     let name = path.strip_prefix(OWN_PREFIX)?;
-    if name.starts_with("icons/") {
-        return own_file(path).map(|_| "MIT License");
+    if font(name).is_some() {
+        return Some(FONT_LICENCE);
     }
-    match name.strip_prefix("fonts/") {
-        Some(font) => font_file(font).map(|_| "SIL Open Font License 1.1"),
-        None => rbx_look::has(name).then_some("MIT License"),
-    }
+    (rbx_look::has(name) || file(path).is_some()).then_some(OWN_LICENCE)
 }
 
 /// One of our own files, by its path under `rbxasset://`. A material is
 /// painted on the spot: ask [`own_licence`] whether there is one.
 pub fn own_file(path: &str) -> Option<Vec<u8>> {
-    let name = path.strip_prefix(OWN_PREFIX)?;
-    if let Some(icon) = name.strip_prefix("icons/") {
-        return icons::png(icon.strip_suffix(".png")?);
-    }
-    match name.strip_prefix("fonts/") {
-        Some(font) => font_file(font),
-        None => images::look(path),
-    }
+    file(path).or_else(|| images::look(path))
 }
 
-fn font_file(name: &str) -> Option<Vec<u8>> {
+/// Makes our own files answer in this process wherever `rbxasset://` is
+/// read, so a place in the editor can name them too. Not the sky and the
+/// materials: the renderer paints those itself.
+pub fn serve() {
+    rbx_assets::builtin::serve(file);
+}
+
+fn file(path: &str) -> Option<Vec<u8>> {
+    let path = path.strip_prefix(OWN_PREFIX)?;
+    font(path)
+        .or_else(|| icons::png(path.strip_prefix("icons/")?.strip_suffix(".png")?))
+        .or_else(|| character::file(path))
+        .or_else(|| motion::file(path))
+}
+
+fn font(path: &str) -> Option<Vec<u8>> {
+    let name = path.strip_prefix("fonts/")?;
     match name {
         "Manrope.json" => Some(family("Manrope", &MANROPE)),
         "JetBrainsMono.json" => Some(family("JetBrains Mono", &MONO)),
@@ -162,14 +181,16 @@ pub fn describe(reference: &AssetRef) -> Option<&'static str> {
                     true => "JetBrains Mono",
                     false => "Manrope",
                 })
+            } else if path == HEAD {
+                Some("a round head made in code")
             } else {
                 images::describe(&path)
             }
         }
         AssetRef::Id(id) if rbx_materials::is_builtin_map(*id) => Some(MATERIAL),
         AssetRef::Id(id) => {
-            let (state, r15) = animate::stock_animation(*id)?;
-            motion::clip(state, r15).map(|_| "a simple motion made in code")
+            let (state, variant, r15) = animate::stock_animation(*id)?;
+            motion::clip(state, variant, r15).map(|_| "RbxNative's own motion")
         }
         AssetRef::Thumb(_) | AssetRef::Empty => None,
     }
@@ -191,6 +212,9 @@ pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
                     false => family("Manrope", &MANROPE),
                 });
             }
+            if path == HEAD {
+                return Some(character::head_mesh());
+            }
             images::file(&path)
         }
         AssetRef::Id(id) if rbx_materials::is_builtin_map(*id) => {
@@ -199,8 +223,8 @@ pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
             images::look(&rbx_look::materials::material_named(name)?.path(map))
         }
         AssetRef::Id(id) => {
-            let (state, r15) = animate::stock_animation(*id)?;
-            motion::model(state, r15)
+            let (state, variant, r15) = animate::stock_animation(*id)?;
+            motion::model(state, variant, r15)
         }
         AssetRef::Thumb(_) | AssetRef::Empty => None,
     }
@@ -249,12 +273,11 @@ mod tests {
     }
 
     #[test]
-    fn the_basic_motions_have_a_stand_in_and_emotes_do_not() {
-        let id = animate::r15_animation("walk").unwrap();
-        assert!(bytes(&AssetRef::Id(id)).is_some());
-        assert!(describe(&AssetRef::Id(id)).is_some());
-        let dance = animate::r15_animation("dance").unwrap();
-        assert_eq!(describe(&AssetRef::Id(dance)), None);
+    fn every_stock_motion_has_a_stand_in() {
+        for id in animate::animation_ids().map(AssetRef::Id) {
+            assert!(bytes(&id).is_some(), "{id:?}");
+            assert!(describe(&id).is_some());
+        }
     }
 
     #[test]
@@ -288,6 +311,9 @@ mod tests {
                 Some("SIL Open Font License 1.1"),
             ),
             ("rbxnative/sky/up", Some("MIT License")),
+            ("rbxnative/animations/r15/walk.rbxm", Some("MIT License")),
+            ("rbxnative/animations/r15/fly.rbxm", None),
+            ("rbxnative/character/UpperArm.mesh", Some("MIT License")),
             ("rbxnative/materials/grass/normal", Some("MIT License")),
             ("rbxnative/materials/grass/other", None),
             ("rbxnative/materials/plastic/color", None),

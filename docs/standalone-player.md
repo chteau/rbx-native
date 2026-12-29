@@ -38,6 +38,13 @@ A file you hand over for an id we know is Roblox's is refused too. What's saved 
 
 A game that runs only sees the files packed with it. It never opens a Roblox or Studio install, never downloads anything, never calls Roblox, and never reads your keys or your sign-in.
 
+## Our character
+
+Plain blocks, a round head and a smile, so you can make it yours. It has the standard part, joint and attachment names and sizes, so scripts, tools, clothes, hats and animations made for R15 or R6 work on it. Color it with each part's `Color` or with `BodyColors`, dress it with a `Shirt` and `Pants`, and swap the smile with the `face` decal in its head.
+
+- A place with its own `StarterCharacter` or its own `Animate` script keeps them.
+- A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The R15 limbs are at `rbxasset://rbxnative/character/UpperArm.mesh` and so on, one file for left and right. On Roblox itself those paths lead nowhere.
+
 ## Our sky and materials
 
 They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
