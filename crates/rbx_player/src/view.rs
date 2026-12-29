@@ -62,6 +62,8 @@ pub struct View {
     left: bool,
     mouse: MouseBehavior,
     quality: FrameRateManager,
+    /// Where the level it settles on is kept for the next time.
+    settled: Option<PathBuf>,
     mix: Arc<Mutex<Mix>>,
     /// When [`View::tick`] and [`View::draw`] last ran.
     ticked: Instant,
@@ -92,6 +94,8 @@ impl View {
         rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
         rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
         let touch = start.device.touch;
+        let settled = start.saves.as_ref();
+        let settled = settled.map(|saves| saves.with_file_name("quality"));
         let game = Game::start(place, start)?;
         let bounds = Bounds {
             size: screen.points(),
@@ -112,6 +116,7 @@ impl View {
             left: false,
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
+            settled,
             mix: Arc::new(Mutex::new(mix)),
             ticked: Instant::now(),
             drawn: Instant::now(),
@@ -268,12 +273,19 @@ impl View {
         let cache = AssetCache::new(None).map_err(|err| err.to_string())?;
         let native = NativeContent::new(PathBuf::new());
         let resolver = AssetResolver::new(cache, Box::new(Shut), native);
-        let picture = Headless::from_dom_in_window(&world, resolver, gpu)?;
+        let mut picture = Headless::from_dom_in_window(&world, resolver, gpu)?;
         let timing = wgpu::Features::TIMESTAMP_QUERY;
         self.times_gpu = gpu.device.features().contains(timing);
         if let Some(why) = picture.unavailable() {
             return Err(format!("no graphics card here can draw the game: {why}"));
         }
+        let kept = self.settled.as_ref().and_then(|at| {
+            let level = std::fs::read_to_string(at).ok()?;
+            level.trim().parse().ok()
+        });
+        let level = kept.unwrap_or_else(|| picture.opening_level());
+        self.quality = FrameRateManager::starting(TARGET_HZ, level);
+        picture.set_quality(QualityLevel::Level(self.quality.level()));
         self.world = world;
         self.overlay.forget();
         self.picture = Some(picture);
@@ -340,6 +352,11 @@ impl View {
         }
         if let Some(level) = self.quality.changed() {
             picture.set_quality(QualityLevel::Level(level));
+            if let Some(at) = &self.settled {
+                // Only the next start's first seconds hang on it.
+                let _ = at.parent().map(std::fs::create_dir_all);
+                let _ = std::fs::write(at, level.to_string());
+            }
         }
         self.stale = false;
         self.moving = true;
