@@ -10,6 +10,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use rbx_assets::AssetRef;
 
+use super::cull::{bridged, MainCull, Sphere, EVERYWHERE};
 use super::geometry::Meshes;
 use super::lean;
 use super::mesh::Vertex;
@@ -19,7 +20,7 @@ use super::slots::Roster;
 use super::texture::{self, Pending};
 use crate::assets::Image;
 use crate::quality::QualityProfile;
-use crate::scene::{Resolved, ShapeKind};
+use crate::scene::{of_transform, Resolved, ShapeKind};
 use crate::textures::{FaceId, FaceInstance, Group};
 use meshes::DecalMeshes;
 
@@ -188,7 +189,22 @@ impl Shape {
 /// One pass's batches, keyed by (image slot, shape), the same key a
 /// [`DecalRaw`] instance is grouped by in [`add_batches`], with the
 /// referent index [`Textured::sync`] moves a single edited instance through.
-type Batches = Keyed<(usize, Shape), (), DecalRaw, (), FaceId>;
+type Batches = Keyed<(usize, Shape), (), DecalRaw, Sphere, FaceId>;
+
+/// Where `face` can draw. A unit shape fills no more than its part's box; a
+/// real mesh is only known by its key here, so it is never culled.
+fn sphere(face: &FaceInstance) -> Sphere {
+    if face.mesh.is_some() {
+        return EVERYWHERE;
+    }
+    let extent = of_transform(face.model);
+    let (center, radius) = (extent.center(), extent.radius());
+    if center.is_finite() && radius.is_finite() {
+        (center, radius)
+    } else {
+        EVERYWHERE
+    }
+}
 
 /// Both textured passes and the GPU state they draw from.
 pub(super) struct Textured {
@@ -398,15 +414,13 @@ impl Textured {
         }
 
         let key = (image, Shape::of(face));
-        let raw = DecalRaw::new(face);
+        let wanted = Some((key, DecalRaw::new(face), sphere(face)));
         if face.alpha >= 1.0 && !self.image_alpha[image] {
             self.blended.remove(face.id());
-            self.opaque
-                .sync(device, face.id(), Some((key, raw, ())), |_| Some(()))
+            self.opaque.sync(device, face.id(), wanted, |_| Some(()))
         } else {
             self.opaque.remove(face.id());
-            self.blended
-                .sync(device, face.id(), Some((key, raw, ())), |_| Some(()))
+            self.blended.sync(device, face.id(), wanted, |_| Some(()))
         }
     }
 
@@ -419,8 +433,8 @@ impl Textured {
     /// which leaves it in the batch it is in. `false` where it is in none:
     /// its image never came, or was not asked for yet.
     pub(super) fn moved(&mut self, face: &FaceInstance) -> bool {
-        let raw = DecalRaw::new(face);
-        self.opaque.rewrite(face.id(), raw, ()) || self.blended.rewrite(face.id(), raw, ())
+        let (raw, sphere) = (DecalRaw::new(face), sphere(face));
+        self.opaque.rewrite(face.id(), raw, sphere) || self.blended.rewrite(face.id(), raw, sphere)
     }
 
     /// Makes room for an image no face was drawn with yet, so
@@ -523,20 +537,44 @@ impl Textured {
 
     /// Draws the opaque face instances; call before anything translucent in the
     /// frame.
-    pub(super) fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>, meshes: &Meshes) {
-        self.draw(pass, meshes, &self.opaque_pipeline, &self.opaque);
+    pub(super) fn draw_opaque(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        meshes: &Meshes,
+        cull: &MainCull<'_>,
+    ) {
+        self.draw(pass, meshes, cull, &self.opaque_pipeline, &self.opaque);
+    }
+
+    /// Whether [`Textured::draw_blended`] would draw anything.
+    pub(super) fn blends_in_view(&self, cull: &MainCull<'_>) -> bool {
+        self.blended.groups().iter().any(|group| {
+            let runs = group
+                .slots
+                .visible_runs(|at, radius| cull.in_view(at, radius));
+            !runs.is_empty()
+        })
     }
 
     /// Draws the translucent face instances with the depth buffer read-only, so
     /// they blend over whatever is already there in whichever order they come.
-    pub(super) fn draw_blended(&self, pass: &mut wgpu::RenderPass<'_>, meshes: &Meshes) {
-        self.draw(pass, meshes, &self.blended_pipeline, &self.blended);
+    pub(super) fn draw_blended(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        meshes: &Meshes,
+        cull: &MainCull<'_>,
+    ) {
+        self.draw(pass, meshes, cull, &self.blended_pipeline, &self.blended);
     }
 
+    /// Only what is in view: a place has a batch for every image on every
+    /// shape it is on, and each is a bind group and a draw. Not by the render
+    /// distance, which decals have never kept to.
     fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         meshes: &Meshes,
+        cull: &MainCull<'_>,
         pipeline: &wgpu::RenderPipeline,
         batches: &Batches,
     ) {
@@ -546,8 +584,10 @@ impl Textured {
 
         pass.set_pipeline(pipeline);
         for group in batches.groups() {
-            let count = group.slots.count();
-            if count == 0 {
+            let runs = group
+                .slots
+                .visible_runs(|at, radius| cull.in_view(at, radius));
+            if runs.is_empty() {
                 continue;
             }
             let (image, shape) = group.key;
@@ -556,12 +596,12 @@ impl Textured {
             match shape {
                 Shape::Unit(kind) => {
                     if let Some(mesh) = meshes.get(kind) {
-                        mesh.draw(pass, count);
+                        mesh.draw_runs(pass, bridged(runs, mesh.index_count(), |_| true));
                     }
                 }
                 Shape::Mesh(key) => {
                     if let Some(mesh) = self.meshes.get(key) {
-                        mesh.draw(pass, count);
+                        mesh.draw(pass, group.slots.count());
                     }
                 }
             }
@@ -576,12 +616,15 @@ fn has_instances(batches: &Batches) -> bool {
     batches.groups().iter().any(|group| group.slots.count() > 0)
 }
 
+/// A face as its batch takes it, with where it can draw.
+type Placed = (FaceId, DecalRaw, Sphere);
+
 /// Splits the face instances sharing one image into one batch per shape kind,
 /// since each kind is a different mesh to instance.
 fn add_batches(device: &wgpu::Device, batches: &mut Batches, image: usize, faces: &[FaceInstance]) {
-    let mut grouped: Vec<(Shape, Vec<(FaceId, DecalRaw)>)> = Vec::new();
+    let mut grouped: Vec<(Shape, Vec<Placed>)> = Vec::new();
     for face in faces {
-        let entry = (face.id(), DecalRaw::new(face));
+        let entry = (face.id(), DecalRaw::new(face), sphere(face));
         let shape = Shape::of(face);
         match grouped.iter_mut().find(|(known, _)| *known == shape) {
             Some((_, instances)) => instances.push(entry),
@@ -590,12 +633,7 @@ fn add_batches(device: &wgpu::Device, batches: &mut Batches, image: usize, faces
     }
 
     for (kind, instances) in grouped {
-        let roster = Roster::from_iter(
-            instances
-                .into_iter()
-                .map(|(referent, raw)| (referent, raw, ())),
-        );
-        batches.add_group(device, (image, kind), (), roster);
+        batches.add_group(device, (image, kind), (), Roster::from_iter(instances));
     }
 }
 

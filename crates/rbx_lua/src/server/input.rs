@@ -101,7 +101,13 @@ pub(super) fn member(
             "TouchEnabled" => Some(device.touch),
             "KeyboardEnabled" => Some(device.keyboard),
             "MouseEnabled" => Some(device.mouse),
-            "GamepadEnabled" => Some(device.gamepad),
+            // One plugged in later counts as well.
+            "GamepadEnabled" => Some(
+                device.gamepad
+                    || module(lua)?
+                        .get::<Function>("anyGamepad")?
+                        .call::<bool>(())?,
+            ),
             _ => None,
         };
         if let Some(on) = enabled {

@@ -30,10 +30,7 @@ mod ios;
 #[cfg(feature = "view")]
 mod kept;
 pub mod native;
-#[cfg(all(
-    feature = "desktop",
-    not(any(target_os = "android", target_os = "ios"))
-))]
+#[cfg(feature = "desktop")]
 mod pads;
 pub mod policy;
 mod profile;

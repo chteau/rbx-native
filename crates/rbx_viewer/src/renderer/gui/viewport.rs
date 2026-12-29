@@ -35,6 +35,7 @@ use crate::renderer::geometry::Meshes;
 use crate::renderer::lighting::LightingRaw;
 use crate::renderer::pipeline::{self, Bindings, Frame, Shared, Target, DEPTH_FORMAT};
 use crate::renderer::shadow::{Fit, Lamp};
+use crate::renderer::slots::Gather;
 use crate::scene::{
     linear_to_srgb, srgb_to_linear, GuiElement, GuiImageScale, GuiViewCamera, GuiViewport, Painted,
     Part, Resolved,
@@ -266,7 +267,9 @@ impl Viewports {
         );
 
         self.filemesh.rebuild(device, queue, &viewport.resolved());
-        self.filemesh.prepare(queue, eye, None);
+        let mut owed = Gather::default();
+        self.filemesh.prepare(&mut owed, eye, None);
+        owed.send(device, queue);
         let (instances, runs) = batch(parts, eye);
         for run in &runs {
             self.meshes.ensure(device, run.kind);

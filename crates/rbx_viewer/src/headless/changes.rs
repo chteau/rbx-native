@@ -22,6 +22,7 @@ use super::join::{undress, Dressing, Painter};
 use super::Headless;
 use crate::capture::Offscreen;
 use crate::changes::{fold, holds_gui, Applied, Known, Rebuild, Role, Roles, Touched};
+use crate::hash::FastSet;
 use crate::load::{Loaded, Resident, Toggles};
 use crate::scene::{descendants_of, Bounds, PartSync};
 use crate::textures;
@@ -87,6 +88,8 @@ impl Headless {
             dressing: &mut self.dressing,
             pending: Pending::default(),
             above: None,
+            framed: None,
+            walked: FastSet::default(),
         }
     }
 
@@ -150,6 +153,10 @@ struct Patcher<'a> {
     pending: Pending,
     /// What `posed::Patcher::above` last answered, and for which parent.
     above: Option<(Option<Ref>, bool)>,
+    /// What [`Patcher::frame_above`] last answered, and for which instance.
+    framed: Option<(Ref, Option<Ref>)>,
+    /// Everything the walk of a structural change has presented.
+    walked: FastSet<Ref>,
 }
 
 impl Patcher<'_> {
@@ -176,7 +183,7 @@ impl Patcher<'_> {
         if let Some(frame) = parents
             .into_iter()
             .flatten()
-            .find_map(|parent| viewport_frame(dom, self.database, parent))
+            .find_map(|parent| self.frame_above(parent))
         {
             // A game animating what a frame shows only moves its parts and
             // writes its joints and humanoids: the parts are put where they
@@ -221,6 +228,11 @@ impl Patcher<'_> {
         if !touched.structural {
             return self.present(referent, true);
         }
+        // A model put in names everything in it, so what is deep in one is
+        // come across once for each of its levels. Walked before its own
+        // turn, it was walked from something it sits under: all of it is in
+        // place, read off this very DOM.
+        let again = touched.old_parent.is_none() && self.walked.contains(&referent);
         if let Some(old) = touched.old_parent {
             self.left(old, referent)?;
         }
@@ -230,9 +242,43 @@ impl Patcher<'_> {
         // children again.
         let subtree: Vec<Ref> = descendants_of(dom, referent).collect();
         for instance in subtree {
+            if again && self.stands(instance) {
+                continue;
+            }
             self.present(instance, false)?;
+            self.walked.insert(instance);
         }
         Ok(())
+    }
+
+    /// Whether an instance already presented would come out the same again:
+    /// a part that draws by itself, or what is painted on one or shapes it.
+    /// The rest is cheap, or may read what came after it (a joint finds its
+    /// rig once the skinned parts are in).
+    fn stands(&self, referent: Ref) -> bool {
+        let role = |referent: Ref| self.roles.get(referent).map(|known| known.role);
+        let part = match role(referent) {
+            Some(Role::Part) => Some(referent),
+            Some(Role::Face | Role::MeshChild | Role::Appearance) => self.dom.parent(referent),
+            _ => None,
+        };
+        part.is_some_and(|part| {
+            role(part) == Some(Role::Part) && self.loaded.scene().stands_alone(part)
+        })
+    }
+
+    /// The `ViewportFrame` that `referent` is or sits under. The parts of a
+    /// model come one after the other and ask about the same parent, so the
+    /// last answer is kept: nothing moves in the tree during a batch.
+    fn frame_above(&mut self, referent: Ref) -> Option<Ref> {
+        if let Some((held, frame)) = self.framed {
+            if held == referent {
+                return frame;
+            }
+        }
+        let frame = viewport_frame(self.dom, referent);
+        self.framed = Some((referent, frame));
+        frame
     }
 
     /// The part a `SpecialMesh` or `SurfaceAppearance` was just taken away
@@ -880,11 +926,12 @@ struct MovedFaces {
     cuts: Vec<(AssetRef, textures::FaceInstance)>,
 }
 
-/// Whether `referent` is a `ViewportFrame` or sits somewhere under one.
-fn viewport_frame(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref) -> Option<Ref> {
+/// The `ViewportFrame` that `referent` is or sits somewhere under. By name, as
+/// `posed::framed` has it.
+fn viewport_frame(dom: &WeakDom, referent: Ref) -> Option<Ref> {
     let mut current = Some(referent);
     while let Some(at) = current {
-        if database.is_subclass_of(dom.get(at)?.class(), "ViewportFrame") {
+        if dom.get(at)?.class() == "ViewportFrame" {
             return Some(at);
         }
         current = dom.parent(at);

@@ -910,3 +910,63 @@ end)
     assert!(risen[2] > before[2] + 3.0, "{before:?} {risen:?}");
     session.input(0, touch(3, at[0], at[1], Phase::Ended));
 }
+
+/// A gamepad on a phone takes the touch controls off the screen for as long
+/// as it's played with.
+#[test]
+fn a_phones_gamepad_takes_over_from_the_fingers() {
+    let source = r#"
+local UIS = game:GetService("UserInputService")
+local player = game:GetService("Players").LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+script.Parent.Button.Visible = false
+local sticks = player.PlayerGui:WaitForChild("TouchGui")
+game:GetService("ContextActionService"):BindAction("Go", function() end, true, Enum.KeyCode.E)
+local buttons = player.PlayerGui:WaitForChild("ContextActionGui")
+game:GetService("RunService").Heartbeat:Connect(function()
+	print("s", sticks.Enabled, buttons.Enabled, UIS.GamepadEnabled, humanoid.MoveDirection.Magnitude > 0.9)
+end)
+"#;
+    let mut session = Session::new(place(source)).expect("the place runs");
+    session.set_services(rbx_lua::server::Services {
+        device: rbx_lua::server::Device {
+            touch: true,
+            keyboard: false,
+            mouse: false,
+            gamepad: false,
+        },
+        ..Default::default()
+    });
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let mut now = |inputs: Vec<Input>| -> String {
+        for input in inputs {
+            session.input(0, input);
+        }
+        session.run_for(0.3);
+        let lines = output(&mut session);
+        let last = lines.iter().rev().find_map(|l| l.strip_prefix("s "));
+        last.unwrap_or_else(|| panic!("{lines:?}")).to_owned()
+    };
+    let pad = |connected| Input::Gamepad { pad: 1, connected };
+    let stick = |y| Input::GamepadAxis {
+        pad: 1,
+        code: "Thumbstick1".into(),
+        position: [0.0, y, 0.0],
+    };
+    let finger = |phase| touch(0, 500.0, 200.0, phase);
+
+    assert_eq!(now(vec![]), "true true false false");
+    // Only plugged in, it isn't played with yet.
+    assert_eq!(now(vec![pad(true)]), "true true true false");
+    assert_eq!(now(vec![stick(1.0)]), "false false true true");
+    assert_eq!(now(vec![stick(0.0)]), "false false true false");
+    assert_eq!(now(vec![finger(Phase::Began)]), "true true true false");
+    assert_eq!(now(vec![finger(Phase::Ended)]), "true true true false");
+    assert_eq!(now(vec![stick(1.0)]), "false false true true");
+    // One that goes away in the middle leaves the fingers something to
+    // play with.
+    assert_eq!(now(vec![stick(0.0), pad(false)]), "true true false false");
+}

@@ -4,7 +4,7 @@
 //! two styles. A session has it when the host asks ([`crate::Session::set_own`]):
 //! exported games always, the editor's Local Run when the user picks it.
 
-use rbx_lua::server::{CoreRequest, UserSettings};
+use rbx_lua::server::{CoreName, CoreRequest, UserSettings};
 use serde_json::{json, Value};
 
 use crate::gui::CoreGui;
@@ -26,6 +26,7 @@ pub(crate) const SOURCES: rbx_lua::server::Sources = &[
     ("Pages", include_str!("own/Pages.luau")),
     ("Hud", include_str!("own/Hud.luau")),
     ("Tools", include_str!("own/Tools.luau")),
+    ("Names", include_str!("own/Names.luau")),
     ("Notices", include_str!("own/Notices.luau")),
     ("Multiplayer", include_str!("own/Multiplayer.luau")),
     ("Ads", include_str!("own/Ads.luau")),
@@ -173,7 +174,10 @@ pub enum Together {
 #[derive(Default)]
 pub(crate) struct Running {
     /// The state it last heard.
-    told: Value,
+    pub(crate) told: Value,
+    /// Whether it draws the names over heads, and the ones it last heard.
+    pub(crate) names: bool,
+    pub(crate) told_names: Vec<CoreName>,
     /// See [`crate::Simulation::set_together`].
     pub(crate) together: Value,
     /// See [`crate::Simulation::set_selling`].

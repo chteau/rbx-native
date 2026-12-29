@@ -50,7 +50,7 @@ use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub(crate) use apart::is_no_collision;
-pub use character::{Drive, DriveMode, Floor, SwimDrive};
+pub use character::{Drive, DriveMode, Floor, SwimDrive, FLOOR_REACH};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
 use part::{Joint, PartData};
@@ -1422,12 +1422,32 @@ impl World {
         }
     }
 
+    /// The anchored parts scripts moved since the last step, where they are
+    /// now: colliders follow their bodies in the step, and a character
+    /// looks for its floor before that (HumanoidPlatform `_passenger`: off
+    /// the lift the very frame its edge passes).
+    fn ready_moved(&mut self) {
+        for &handle in self.moved_anchored.keys() {
+            let Some(collider) = self.colliders.get_mut(handle) else {
+                continue;
+            };
+            let body = collider.parent().and_then(|body| self.bodies.get(body));
+            let (Some(body), Some(offset)) = (body, collider.position_wrt_parent()) else {
+                continue;
+            };
+            collider.set_position(*body.position() * offset);
+            let aabb = collider.compute_aabb();
+            self.broad.set_aabb(&self.params, handle, aabb);
+        }
+    }
+
     /// Before anything asks this world what is under a character that looks
     /// up to `sight` below its root: the terrain there, wherever scripts or
     /// replication put it since the last step.
     pub(crate) fn ready_terrain(&mut self, sight: Real) {
         self.terrain.sight = sight;
         self.reach_terrain(false);
+        self.ready_moved();
     }
 
     /// Lifts every free body with a part's centre inside terrain onto its
@@ -3303,17 +3323,16 @@ impl World {
     }
 }
 
-/// Whether two CFrames are the same place, to a part in ten thousand of
-/// the larger coordinate (rounding between the DOM's floats and physics').
+/// Whether two CFrames are the same place, to the rounding between the
+/// DOM's floats and physics': a thousandth of a stud, a few float steps far
+/// from the origin. Any more and a lift a script moves a little each frame
+/// stands still there, then jumps.
 pub(crate) fn same_place(a: &CFrameData, b: &CFrameData) -> bool {
-    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
+    let near = |a: f32, b: f32| (a - b).abs() <= (1e-6 * a.abs()).max(1e-3);
     near(a.position.x, b.position.x)
         && near(a.position.y, b.position.y)
         && near(a.position.z, b.position.z)
-        && a.rotation
-            .iter()
-            .zip(&b.rotation)
-            .all(|(a, b)| near(*a, *b))
+        && (a.rotation.iter().zip(&b.rotation)).all(|(a, b)| (a - b).abs() <= 1e-4)
 }
 
 /// The names each part class stores its assembly's velocities under,

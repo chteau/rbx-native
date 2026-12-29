@@ -243,6 +243,12 @@ impl Entry {
 }
 
 impl Plan {
+    /// Whether `referent` draws through no mesh, or through one that
+    /// [`Entry::stands_alone`].
+    pub(super) fn stands_alone(&self, referent: Ref, resolved: &Resolved) -> bool {
+        (self.entries.of(referent)).is_none_or(|entry| entry.stands_alone(resolved))
+    }
+
     /// Marks every mesh part in `models` for re-binding.
     pub(crate) fn rebind_models(&mut self, models: &[Ref]) {
         if models.is_empty() {

@@ -649,7 +649,7 @@ local STICK_REST = 6
 local PHONE_HEIGHT = 500
 
 local touchGui = nil
-local fingers = { move = nil, from = Vector2.zero, look = {} }
+local fingers = { move = nil, from = Vector2.zero, look = {}, jump = false }
 
 local function flat(input)
 	return Vector2.new(input.Position.X, input.Position.Y)
@@ -699,6 +699,7 @@ local function letGoOfStick()
 end
 
 local function letGoOfJump()
+	fingers.jump = false
 	held.jump = false
 	local h = humanoid()
 	if h then
@@ -750,6 +751,7 @@ local function buildTouchGui()
 	end
 	jump.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch and Controls.enabled then
+			fingers.jump = true
 			held.jump = true
 			jump.BackgroundTransparency = 0.4
 		end
@@ -757,7 +759,11 @@ local function buildTouchGui()
 	jump.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			jump.BackgroundTransparency = 0.7
-			letGoOfJump()
+			-- Not when the controls went away under the finger: whatever jumps
+			-- since then isn't its doing.
+			if fingers.jump then
+				letGoOfJump()
+			end
 		end
 	end)
 	placeJump(gui, jump)
@@ -768,10 +774,12 @@ local function buildTouchGui()
 	return gui
 end
 
--- Up while the player plays by touch and the controls are on.
+-- Up while the player plays by touch and the controls are on. A phone has no
+-- keyboard to be playing with, but it can have a gamepad.
 syncTouchGui = function()
 	local last = UserInputService:GetLastInputType()
 	local byTouch = UserInputService.TouchEnabled
+		and not UserInputService:GetGamepadConnected(last)
 		and (last == Enum.UserInputType.Touch or not UserInputService.KeyboardEnabled)
 	if byTouch and not touchGui then
 		touchGui = buildTouchGui()
@@ -780,6 +788,9 @@ syncTouchGui = function()
 		touchGui.Enabled = byTouch and Controls.enabled and GuiService.TouchControlsEnabled
 		if not touchGui.Enabled then
 			letGoOfStick()
+			if fingers.jump then
+				letGoOfJump()
+			end
 		end
 	end
 end
@@ -849,6 +860,9 @@ UserInputService.TouchEnded:Connect(function(input)
 end)
 
 UserInputService.LastInputTypeChanged:Connect(function()
+	syncTouchGui()
+end)
+UserInputService.GamepadDisconnected:Connect(function()
 	syncTouchGui()
 end)
 GuiService:GetPropertyChangedSignal("TouchControlsEnabled"):Connect(function()

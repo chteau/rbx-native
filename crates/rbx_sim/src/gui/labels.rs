@@ -51,8 +51,8 @@ fn humanoid_of(dom: &WeakDom, model: Ref) -> Option<Ref> {
         .find(|c| dom.get(*c).is_some_and(|i| i.class() == "Humanoid"))
 }
 
-/// A Humanoid, its model and its head's top centre.
-type Subject = (Ref, Ref, [f32; 3]);
+/// A Humanoid, its model, its head and that one's top centre.
+type Subject = (Ref, Ref, Ref, [f32; 3]);
 
 /// The Humanoids of `humanoids` under `root`, outside any other Humanoid,
 /// each with its model and its head (top centre), in tree order. Taken
@@ -101,7 +101,7 @@ fn subjects(
                 cf.position.y + size[1] as f32 / 2.0,
                 cf.position.z,
             ];
-            Some((path, (humanoid, model, top)))
+            Some((path, (humanoid, model, head, top)))
         })
         .collect();
     found.sort_by(|a, b| a.0.cmp(&b.0));
@@ -120,8 +120,8 @@ fn descendants(dom: &WeakDom, root: Ref, out: &mut HashSet<Ref>) {
 }
 
 /// The labels `player` sees from `camera`, over `humanoids` (every Humanoid
-/// in `dom`, or more). `blocked(from, to, ignore)` says whether a part not
-/// in `ignore` is in the way.
+/// in `dom`, or more), each with the head it is over. `blocked(from, to,
+/// ignore)` says whether a part not in `ignore` is in the way.
 pub fn name_labels(
     dom: &WeakDom,
     db: &ReflectionDatabase,
@@ -129,7 +129,7 @@ pub fn name_labels(
     player: Ref,
     camera: [f32; 3],
     blocked: &dyn Fn([f32; 3], [f32; 3], HashSet<Ref>) -> bool,
-) -> Vec<NameLabel> {
+) -> Vec<(Ref, NameLabel)> {
     let Some(workspace) = dom
         .root_refs()
         .iter()
@@ -144,7 +144,7 @@ pub fn name_labels(
     let my_team = team(dom, Some(player));
     let found = subjects(dom, db, workspace, humanoids);
     let mut labels = Vec::new();
-    for (humanoid, model, top) in found {
+    for (humanoid, model, head, top) in found {
         if Some(model) == own {
             continue;
         }
@@ -200,12 +200,13 @@ pub fn name_labels(
                 .map(|m| m.name().to_owned())
                 .unwrap_or_default(),
         };
-        labels.push(NameLabel {
+        let label = NameLabel {
             text: if show_name { display } else { String::new() },
             at,
             health: show_health.then(|| (health / max.max(1e-9)).clamp(0.0, 1.0) as f32),
             player: owner.is_some(),
-        });
+        };
+        labels.push((head, label));
     }
     labels
 }
@@ -264,6 +265,9 @@ mod tests {
     fn labels(dom: &WeakDom, player: Ref, camera: [f32; 3]) -> Vec<NameLabel> {
         let db = ReflectionDatabase::shared();
         name_labels(dom, db, every(dom), player, camera, &|_, _, _| false)
+            .into_iter()
+            .map(|(_, label)| label)
+            .collect()
     }
 
     #[test]
@@ -289,8 +293,9 @@ mod tests {
         let got = name_labels(&dom, db, shuffled, player, [0.0, 5.0, 0.0], &|_, _, _| {
             false
         });
-        let names: Vec<&str> = got.iter().map(|l| l.text.as_str()).collect();
+        let names: Vec<&str> = got.iter().map(|(_, l)| l.text.as_str()).collect();
         assert_eq!(names, ["Rig", "Second"]);
+        assert_eq!(dom.parent(got[0].0), Some(rig));
     }
 
     #[test]

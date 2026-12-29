@@ -1113,7 +1113,8 @@ impl Renderer {
         // Both re-sort and re-upload their instances; neither may run inside the
         // render pass that reads those buffers.
         self.translucent.prepare(queue, eye, &cull);
-        self.filemesh.prepare(queue, eye, Some(&cull));
+        self.filemesh.prepare(&mut self.owed, eye, Some(&cull));
+        self.owed.send(device, queue);
         if self.terrain.collect() {
             self.shadows.terrain_changed();
         }
@@ -1199,7 +1200,7 @@ impl Renderer {
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "translucent");
         }
-        self.overlay_pass(&mut encoder, targets);
+        self.overlay_pass(&mut encoder, targets, &cull);
         if let Some(times) = &mut self.times {
             times.mark(&mut encoder, "overlay");
         }

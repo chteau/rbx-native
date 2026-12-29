@@ -21,7 +21,7 @@ use crate::scene::{of_box, Resolved, ResolvedInstance};
 pub(super) type Sphere = (Vec3, f32);
 
 /// A sphere no test ever culls: for what may be anywhere at all.
-const EVERYWHERE: Sphere = (Vec3::ZERO, f32::INFINITY);
+pub(super) const EVERYWHERE: Sphere = (Vec3::ZERO, f32::INFINITY);
 
 /// Each mesh asset's own box, in its own units, worked out once per mesh
 /// rather than once per instance drawing it.
@@ -109,6 +109,12 @@ impl<'a> MainCull<'a> {
     /// drops whole parts there.
     pub(super) fn visible(&self, center: Vec3, radius: f32) -> bool {
         self.near_enough(center, radius) && self.frustum.visible(center, radius)
+    }
+
+    /// The other half of [`MainCull::visible`], for what draws at any
+    /// distance.
+    pub(super) fn in_view(&self, center: Vec3, radius: f32) -> bool {
+        self.frustum.visible(center, radius)
     }
 
     /// The distance half of [`MainCull::visible`], which an infinite
@@ -219,6 +225,7 @@ mod tests {
         assert!(!cull.visible(far, 1.0) && !cull.near_enough(far, 1.0));
         let behind = Vec3::new(0.0, 0.0, 50.0);
         assert!(!cull.visible(behind, 1.0) && cull.near_enough(behind, 1.0));
+        assert!(cull.in_view(far, 1.0) && !cull.in_view(behind, 1.0));
     }
 
     fn resolved(mesh: Vec<[f32; 3]>, model: glam::Mat4) -> (Resolved, ResolvedInstance) {

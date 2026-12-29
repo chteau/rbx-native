@@ -21,7 +21,7 @@ use crate::sim::Placed;
 use crate::tools::ClientOp;
 
 /// Both ends run the same one or don't play together.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Poses in one datagram: it stays under what any network carries whole.
 pub(super) const POSES: usize = 24;

@@ -8,6 +8,7 @@ local Hud = import("Hud")
 local Menu = import("Menu")
 local Talk = import("Talk")
 local Account = import("Account")
+local Names = import("Names")
 
 Theme.style = host.setup.style
 Api.rebuild()
@@ -22,6 +23,7 @@ Menu.Closed:Connect(function()
 end)
 
 host.onState(Api.update)
+host.onNames(Names.update)
 Talk.start(function()
 	Talk.update(Api.state)
 end)

@@ -64,6 +64,8 @@ pub(super) struct Atlas {
     /// Each decoded image's index in `uploads`, which a particle's detail
     /// and warp layers bind directly (see [`Atlas::layer_group`]).
     upload_of: HashMap<AssetRef, usize>,
+    /// See [`Atlas::revision`].
+    revision: u64,
 }
 
 impl Atlas {
@@ -117,6 +119,7 @@ impl Atlas {
             nearest_sampler,
             groups: Vec::new(),
             uploads: Vec::new(),
+            revision: 0,
             glyphs: None,
             slot_of: HashMap::new(),
             tried: HashMap::new(),
@@ -294,6 +297,7 @@ impl Atlas {
         self.groups[slot.nearest] =
             uploaded.bind(device, &self.image_layout, &self.nearest_sampler, max);
         self.uploads[upload] = uploaded;
+        self.revision += 1;
         self.slot_of.insert(
             reference.clone(),
             Slot {
@@ -337,6 +341,7 @@ impl Atlas {
                     uploaded.bind(device, &self.image_layout, &self.nearest_sampler, max);
             }
             self.uploads[upload] = uploaded;
+            self.revision += 1;
         }
     }
 
@@ -366,6 +371,7 @@ impl Atlas {
             quality.texture_max_size,
         ));
         self.uploads.push(uploaded);
+        self.revision += 1;
         Slot {
             linear,
             nearest,
@@ -423,6 +429,13 @@ impl Atlas {
     /// one, and a released one leaves its slot.
     pub(super) fn generation(&self) -> (usize, usize) {
         (self.uploads.len(), self.slot_of.len())
+    }
+
+    /// Changes whenever any slot shows another picture: an image landing or
+    /// released like [`Atlas::generation`], and an `EditableImage` painted
+    /// over in the slot it already had.
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub(super) fn groups(&self) -> &[wgpu::BindGroup] {

@@ -364,7 +364,7 @@ impl Renderer {
         world: World<'_>,
     ) {
         let quality = self.quality;
-        self.gui.rebuild(
+        self.gui.refresh(
             device,
             queue,
             (world.scene.gui_screens(), &world.scene.drawn_gui_spaces()),

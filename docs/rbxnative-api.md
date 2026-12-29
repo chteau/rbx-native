@@ -67,6 +67,8 @@ rbxnative.CoreGui:SetEnabled("Health", false)
 
 The parts are `Menu`, `TopBar`, `Hotbar`, `Health`, `PlayerList` and `Notices`. `IsEnabled(name)` tells you if one is on. `StarterGui:SetCoreGuiEnabled` works too, like on Roblox.
 
+The names and health bars over characters aren't one of the parts. They follow each `Humanoid`, like on Roblox: `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayType` and the rest.
+
 `GetInstance(name)` hands you the part's own instance, so you can move it, restyle it or put things in it. Changing the style builds new ones, so ask again after `SetStyle`.
 
 ## The menu
