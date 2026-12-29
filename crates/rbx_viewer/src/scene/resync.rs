@@ -485,6 +485,11 @@ impl Scene {
         self.stand(dom, index, Part { transform, ..old }, cframe)
     }
 
+    /// Whether `referent` is a part of the picture, hidden ones included.
+    pub(crate) fn stands(&self, referent: Ref) -> bool {
+        self.standing.contains_key(&referent)
+    }
+
     pub(super) fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
         match self.standing.get(&referent) {
             Some(standing) => (standing.whole, standing.pieces),

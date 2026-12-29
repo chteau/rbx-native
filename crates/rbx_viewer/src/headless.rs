@@ -32,6 +32,8 @@ mod gui_tests;
 mod join;
 #[cfg(test)]
 mod join_tests;
+#[cfg(test)]
+mod landing_tests;
 mod park;
 #[cfg(test)]
 mod posed_tests;
@@ -39,6 +41,9 @@ mod posed_tests;
 mod tests;
 #[cfg(test)]
 mod vram_tests;
+mod waiting;
+#[cfg(test)]
+mod waiting_tests;
 mod warm;
 
 pub use park::Parked;
@@ -85,6 +90,14 @@ pub struct Headless {
     /// The clothing a patch left to join again, spaced like an asset
     /// swap-in (see `Headless::redress`) instead of run on every batch.
     dressing: join::Dressing,
+    /// New parts a game's frames had no time for yet.
+    waiting: waiting::Waiting,
+    /// Whether a game on screen hands its changes in, see
+    /// [`Headless::apply_changes_until`]: what lands is folded in a little
+    /// each frame then.
+    playing: bool,
+    /// Parts still to be drawn with the material that landed for them.
+    remade: std::collections::VecDeque<Ref>,
     /// How many meshes the last whole swap-in or sweep left, see
     /// `Headless::join`.
     meshes_kept: usize,
@@ -471,6 +484,9 @@ impl Headless {
             gui_owed: false,
             unsent: 0,
             dressing: Default::default(),
+            waiting: Default::default(),
+            playing: false,
+            remade: Default::default(),
             meshes_kept: 0,
             offscreen,
             quality: QualityLevel::Level(built.level),
@@ -565,6 +581,9 @@ impl Headless {
     /// place never showed before is asked for rather than waited for, exactly
     /// as at load: a reload never blocks on the network either.
     pub fn reload(&mut self, dom: &WeakDom) -> Result<(), String> {
+        // All of `dom` is drawn from here on.
+        self.waiting = Default::default();
+        self.remade.clear();
         let ground = self.loaded.scene_mut().take_terrain();
         let mut loaded = Loaded::from_dom_on(
             dom,

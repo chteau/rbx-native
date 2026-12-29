@@ -72,15 +72,12 @@ impl Renderer {
         queue: &wgpu::Queue,
         catalog: &crate::scene::Catalog,
     ) {
-        if !self.materials.holds(catalog) {
-            self.materials = self.materials.rebuilt(
-                device,
-                queue,
-                &self.material_layout,
-                catalog,
-                &self.quality,
-            );
+        if self.materials.holds(catalog) || self.materials.filled_in(device, queue, catalog) {
+            return;
         }
+        self.materials =
+            self.materials
+                .rebuilt(device, queue, &self.material_layout, catalog, &self.quality);
     }
 
     /// Rebuilds every scene-derived piece of GPU state from `world`, at the

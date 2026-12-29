@@ -194,6 +194,9 @@ impl Patcher<'_> {
         self.pending.screens.root(container);
         if let Some(canvas) = canvas {
             self.pending.spaces.root(canvas);
+            if !self.waiting.is_empty() {
+                self.waiting.note_canvas(canvas);
+            }
         }
         if !written && (start == outer || start == canvas) {
             self.pending.placed.extend(start);
@@ -225,7 +228,7 @@ impl Patcher<'_> {
         self.pending.spaces = Screens::All;
     }
 
-    pub(super) fn finish(&mut self) -> Result<Option<Bounds>, Rebuild> {
+    pub(in crate::headless) fn finish(&mut self) -> Result<Option<Bounds>, Rebuild> {
         let dom = self.dom;
         let database = self.database;
         let mut moved = None;
