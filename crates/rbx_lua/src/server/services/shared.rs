@@ -11,6 +11,9 @@ pub(super) struct Universe {
     pub data: Mutex<store::Data>,
     pub bus: Mutex<Bus>,
     pub memory: Mutex<Memory>,
+    /// Held while the files are written: who comes second knows then that
+    /// the first is done.
+    writing: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -40,6 +43,7 @@ pub(super) fn universe(config: &Services) -> Arc<Universe> {
             data: Mutex::new(store::Data::open(config.data_file.clone(), config.rooms)),
             bus: Mutex::default(),
             memory: Mutex::new(memory.unwrap_or_default()),
+            writing: Mutex::default(),
         })
     };
     let Some(key) = &config.universe else {
@@ -61,6 +65,7 @@ pub(super) fn universe(config: &Services) -> Arc<Universe> {
 impl Universe {
     /// Writes what changed since the last time, for rooms.
     fn save(&self) -> io::Result<()> {
+        let _writing = lock(&self.writing);
         let (file, text) = {
             let mut data = lock(&self.data);
             let Some(file) = data.file().map(PathBuf::from) else {
@@ -102,6 +107,24 @@ pub fn save_stores() -> io::Result<()> {
         .filter_map(Weak::upgrade)
         .collect();
     all.iter().try_for_each(|universe| universe.save())
+}
+
+/// Has the disk hold everything the DataStores say now, whether it is
+/// written on every change or not. For what must not be forgotten once
+/// somebody else was told: a purchase that was given.
+pub fn settle_stores() -> io::Result<()> {
+    let all: Vec<_> = lock(&UNIVERSES)
+        .values()
+        .filter_map(Weak::upgrade)
+        .collect();
+    all.iter().try_for_each(|universe| {
+        let data = lock(&universe.data);
+        if data.writes_itself() {
+            return data.settle();
+        }
+        drop(data);
+        universe.save()
+    })
 }
 
 /// Whether the DataStores in `file` can be read, for a server to look

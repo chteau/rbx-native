@@ -114,6 +114,19 @@ impl Data {
         let _ = write_whole(file, &text, false);
     }
 
+    /// Whether every change is written as it is made.
+    pub fn writes_itself(&self) -> bool {
+        !self.later
+    }
+
+    /// Writes everything, and waits for the disk to have it.
+    pub fn settle(&self) -> std::io::Result<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        write_whole(file, &serde_json::to_vec(self)?, true)
+    }
+
     /// Takes `kept`'s stores and purchases, keeping this store's own file,
     /// which it writes.
     pub fn restore(&mut self, kept: &Data) {

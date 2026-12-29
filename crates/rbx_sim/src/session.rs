@@ -27,6 +27,7 @@
 //!   behind a slow link sees the server's world as it was.
 
 mod net;
+mod selling;
 pub mod snapshot;
 mod view;
 

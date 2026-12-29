@@ -26,6 +26,9 @@ pub const VERSION: u32 = 1;
 /// Poses in one datagram: it stays under what any network carries whole.
 pub(super) const POSES: usize = 24;
 
+/// The kind of [`News::Shop`] and [`Word::Shop`].
+const SHOP: u8 = 9;
+
 /// How a player comes in.
 pub(super) struct Welcome {
     pub player: Ref,
@@ -80,6 +83,9 @@ pub(super) enum News {
     Poses(u64, Vec<Placed>),
     Packet(Packet),
     Authority(u64, Snapshot),
+    /// About the player's purchases, between the server's shop and the
+    /// app's (`rbx_player`'s `shop::wire` has what it says).
+    Shop(String),
 }
 
 /// Guest to server.
@@ -94,6 +100,8 @@ pub(super) enum Word {
     },
     Packet(Packet),
     Inputs(u64, Inputs, Vec<Ref>),
+    /// See [`News::Shop`].
+    Shop(String),
 }
 
 /// A guest frame's reliable part.
@@ -236,6 +244,10 @@ pub(super) fn write_news(news: &News, shelf: &Shelf) -> Vec<u8> {
             w.u(*at);
             write_snapshot(&mut w, snapshot);
         }
+        News::Shop(text) => {
+            w.0.push(SHOP);
+            w.s(text);
+        }
     }
     pack(w)
 }
@@ -330,6 +342,7 @@ pub(super) fn read_news(bytes: &[u8], shelf: &Shelf, names: &mut Names, most: us
         1 => News::Poses(frame(&mut r.r)?, r.r.list(read_placed)?),
         2 => News::Packet(read_packet(&mut r.r)?),
         3 => News::Authority(frame(&mut r.r)?, read_snapshot(&mut r.r)?),
+        SHOP => News::Shop(r.r.s()?),
         _ => return Err("unknown news".into()),
     };
     r.end()?;
@@ -394,6 +407,10 @@ pub(super) fn write_word(word: &Word) -> Vec<u8> {
                 write_arg(w, state);
             });
             write_refs(&mut w, predicts);
+        }
+        Word::Shop(text) => {
+            w.0.push(SHOP);
+            w.s(text);
         }
     }
     pack(w)
@@ -483,6 +500,7 @@ pub(super) fn read_word(bytes: &[u8], most: usize) -> R<Word> {
             },
             read_refs(&mut r)?,
         ),
+        SHOP => Word::Shop(r.s()?),
         _ => return Err("an unknown message".into()),
     };
     if r.0.is_empty() {

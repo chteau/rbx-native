@@ -27,6 +27,7 @@ use crate::scripts;
 use crate::snap;
 
 mod authority;
+mod selling;
 
 /// Which side of the game a simulation plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -826,6 +827,9 @@ impl Simulation {
         let mut state = crate::own::state(&core, &self.vm.user_settings());
         if !own.together.is_null() {
             state["together"] = own.together.clone();
+        }
+        if !own.selling.is_null() {
+            state["selling"] = own.selling.clone();
         }
         let news = own.tell(&state);
         let notices: Vec<_> = core

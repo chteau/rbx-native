@@ -9,7 +9,7 @@ use rbx_lua::server::{Arg, CollisionGroups, Packet, StreamRequest};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::checks;
-use super::message::{read_word, write_welcome, Said, Welcome, Word};
+use super::message::{read_word, write_news, write_welcome, News, Said, Welcome, Word};
 use super::poses::Outbox;
 use super::shelf::Shelf;
 use super::{GuestDropped, GuestId, Limits, Parcel};
@@ -29,6 +29,10 @@ const LOADS: f64 = 60.0;
 const BURST: f64 = 4.0;
 /// Instances a guest may say it predicts, and poses it may ask back.
 const ASKS: usize = 4096;
+/// What a guest may say about its purchases before anybody looks: a receipt
+/// is a few KB, and there are few of them.
+const SHOP: usize = 64;
+const SHOP_TEXT: usize = 64 << 10;
 
 /// So much a second.
 struct Budget {
@@ -94,6 +98,7 @@ struct Remote {
     calling: usize,
     /// Its calls turned away.
     refused: Vec<u32>,
+    shop: Vec<String>,
     bytes: Budget,
     messages: Budget,
     calls: Budget,
@@ -178,6 +183,24 @@ impl Guests {
 
     fn get(&mut self, id: GuestId) -> Option<&mut Remote> {
         self.all.iter_mut().find(|guest| guest.id == id)
+    }
+
+    pub(in crate::session) fn take_shop(&mut self) -> Vec<(GuestId, String)> {
+        let mut said = Vec::new();
+        for guest in &mut self.all {
+            said.extend(guest.shop.drain(..).map(|text| (guest.id, text)));
+        }
+        said
+    }
+
+    pub(in crate::session) fn tell_shop(&mut self, id: GuestId, text: String) {
+        if let Some(at) = self.all.iter().position(|guest| guest.id == id) {
+            let bytes = write_news(&News::Shop(text), &self.shelf);
+            self.all[at].out.push(Parcel {
+                reliable: true,
+                bytes,
+            });
+        }
     }
 }
 
@@ -275,6 +298,7 @@ impl Session {
             called: FxHashSet::default(),
             calling: 0,
             refused: Vec::new(),
+            shop: Vec::new(),
             bytes: Budget::new(),
             messages: Budget::new(),
             calls: Budget::new(),
@@ -399,6 +423,11 @@ impl Session {
                 guest.predicts = predicts;
             }
             Word::Frame(said) => self.guest_frame(guest, *said, now, limits),
+            Word::Shop(text) => {
+                if guest.shop.len() < SHOP && text.len() <= SHOP_TEXT {
+                    guest.shop.push(text);
+                }
+            }
         }
     }
 

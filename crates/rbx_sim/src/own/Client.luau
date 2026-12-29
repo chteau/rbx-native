@@ -62,4 +62,5 @@ return table.freeze({
 	App = import("App")(true),
 	CoreGui = Api.CoreGui,
 	Multiplayer = import("Multiplayer").api,
+	Ads = import("Ads").api,
 })
