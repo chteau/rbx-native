@@ -58,6 +58,14 @@ pub(in crate::scene::gui) fn hides_contents(
         && (player_gui().is_some() || !flag(instance.properties(), "ShowDevelopmentGui", true))
 }
 
+/// Whether the topmost thing above `referent` is the `CoreGui`.
+pub(super) fn in_core_gui(dom: &WeakDom, referent: Ref) -> bool {
+    std::iter::successors(dom.parent(referent), |&up| dom.parent(up))
+        .last()
+        .and_then(|top| dom.get(top))
+        .is_some_and(|top| top.class() == "CoreGui")
+}
+
 /// Whether a `ScreenGui` at `referent` is one Studio's edit view puts on
 /// screen: only those under `StarterGui` are. One kept anywhere else in a
 /// place, `ServerScriptService`, `ReplicatedStorage`, `Workspace`, is a
@@ -71,13 +79,10 @@ pub fn shows_screen(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref)
             if ancestor == root {
                 return true;
             }
-            let Some(above) = dom.parent(ancestor) else {
-                // What an exported game's player lays over it.
-                return dom.get(ancestor).is_some_and(|i| i.class() == "CoreGui");
-            };
-            up = Some(above);
+            up = dom.parent(ancestor);
         }
-        return false;
+        // What an exported game's player lays over it.
+        return in_core_gui(dom, referent);
     }
     let mut up = dom.parent(referent);
     while let Some(instance) = up.and_then(|ancestor| dom.get(ancestor)) {

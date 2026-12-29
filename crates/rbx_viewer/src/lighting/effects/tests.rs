@@ -415,3 +415,20 @@ mod sun_rays;
 
 #[path = "tests/depth_of_field.rs"]
 mod depth_of_field;
+
+// create.roblox.com/docs, PostEffect: they work in Lighting and in the
+// current Camera. One in a camera that isn't current does nothing.
+#[test]
+fn effects_in_the_current_camera_count_too() {
+    let (mut dom, lighting) = lighting_with(&[]);
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let camera = dom.new_instance("Camera", "Camera", Some(workspace));
+    dom.new_instance("BlurEffect", "Blur", Some(camera));
+    let database = ReflectionDatabase::embedded();
+    assert_eq!(read(&dom, &database, lighting).blur, None);
+
+    dom.set_property(workspace, "CurrentCamera", Variant::Ref(camera))
+        .unwrap();
+    let blur = read(&dom, &database, lighting).blur;
+    assert_eq!(blur.map(|blur| blur.size), Some(24.0));
+}

@@ -20,6 +20,8 @@ mod hooks;
 pub(crate) use hooks::wait_for_child;
 mod input;
 pub(crate) mod log_out;
+mod own;
+pub use own::{CoreRequest, Sources};
 mod pathfinding;
 pub use pathfinding::{PathRequest, Waypoint};
 mod query;
@@ -389,6 +391,8 @@ pub struct ServerVm {
     loaded: Rc<Cell<bool>>,
     services: Rc<services::Runtime>,
     styles: styles::Shared,
+    /// What our own interface asks of the host.
+    own: Rc<own::Requests>,
     budget: Duration,
 }
 
@@ -518,6 +522,7 @@ impl ServerVm {
             loaded,
             services,
             styles,
+            own: Rc::default(),
             budget: Duration::from_secs(10),
         })
     }

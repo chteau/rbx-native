@@ -11,11 +11,13 @@ use std::time::{Duration, Instant};
 use rbx_assets::{AssetCache, AssetResolver, NativeContent};
 use rbx_dom::{CFrameData, Ref, WeakDom};
 use rbx_sim::mix::Mix;
+use rbx_sim::own::{HostRequest, Own};
+use rbx_sim::replay::Action;
 use rbx_sim::{shown, Input, MouseBehavior};
 use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets, WindowGpu};
 
 use crate::game::{Frame, Game, Start, MOST_AHEAD};
-use crate::overlay::{Act, Bounds, Overlay};
+use crate::kept::Kept;
 use crate::store::Shut;
 
 /// How many of a screen's turns between two pictures make the second late.
@@ -56,10 +58,11 @@ pub struct View {
     picture: Option<Headless>,
     /// What the picture was last told to show, `None` before it was told.
     gui: Option<Option<Ref>>,
-    /// The menu, the hotbar and the rest over the game.
-    overlay: Overlay,
-    touch: bool,
+    /// The player's settings, and what the game's own menu entries keep.
+    kept: Kept,
     left: bool,
+    /// The window is to fill the screen, or not to any more.
+    fullscreen: Option<bool>,
     mouse: MouseBehavior,
     quality: FrameRateManager,
     /// Where the level it settles on is kept for the next time.
@@ -85,25 +88,22 @@ impl View {
     /// Starts `place`. Close the process off first (see
     /// [`crate::store::close_off`]), or the renderer and the simulation go
     /// to the shared asset cache and the network like the editor's do.
-    pub fn start(
-        title: String,
-        place: Vec<u8>,
-        start: Start,
-        screen: Screen,
-    ) -> Result<View, String> {
+    pub fn start(place: Vec<u8>, mut start: Start, screen: Screen) -> Result<View, String> {
         rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
         rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
-        let touch = start.device.touch;
+        let kept = Kept::read(start.saves.as_deref());
+        start.settings = kept.settings.clone();
+        start.own = Own {
+            kept: kept.own.clone(),
+            exported: true,
+            touch: start.device.touch,
+            ..start.own
+        };
         let settled = start.saves.as_ref();
         let settled = settled.map(|saves| saves.with_file_name("quality"));
         let game = Game::start(place, start)?;
-        let bounds = Bounds {
-            size: screen.points(),
-            insets: screen.insets,
-            touch,
-        };
         let mut mix = Mix::default();
-        mix.volume = 1.;
+        mix.volume = kept.settings.master_volume;
         game.resize(screen.points(), screen.insets);
         Ok(View {
             game,
@@ -111,8 +111,8 @@ impl View {
             world: WeakDom::new(),
             picture: None,
             gui: None,
-            overlay: Overlay::new(title, bounds),
-            touch,
+            fullscreen: kept.settings.fullscreen.then_some(true),
+            kept,
             left: false,
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
@@ -131,17 +131,52 @@ impl View {
 
     /// Positions in it are points, not pixels.
     pub fn input(&mut self, input: Input) {
-        for act in self.overlay.input(input) {
-            match act {
-                Act::Game(action) => self.game.act(action),
-                Act::Leave => self.left = true,
-            }
-        }
+        self.game.input(input);
     }
 
     /// Whether the player chose to leave.
     pub fn left(&self) -> bool {
         self.left
+    }
+
+    /// Whether the window should fill the screen, when that changed.
+    pub fn take_fullscreen(&mut self) -> Option<bool> {
+        self.fullscreen.take()
+    }
+
+    /// The window was made to fill the screen, or not to, by a key of the
+    /// host's own: the menu has to know.
+    pub fn set_fullscreen(&mut self, on: bool) {
+        self.kept.settings.fullscreen = on;
+        self.kept.write();
+        let settings = self.kept.settings.clone();
+        self.game.act(Action::UserSettings(settings));
+    }
+
+    /// Does what the player asked for in the menu.
+    fn asked(&mut self, request: HostRequest) {
+        match request {
+            HostRequest::Leave => self.left = true,
+            HostRequest::Fullscreen(on) => self.fullscreen = Some(on),
+            HostRequest::Settings(settings) => {
+                if let Ok(mut mix) = self.mix.lock() {
+                    mix.volume = settings.master_volume;
+                }
+                let level = settings.saved_quality;
+                if level != self.kept.settings.saved_quality {
+                    if let Some(picture) = self.picture.as_mut() {
+                        picture.set_quality(chosen(level, &self.quality));
+                        self.stale = true;
+                    }
+                }
+                self.kept.settings = settings;
+                self.kept.write();
+            }
+            HostRequest::Save(own) => {
+                self.kept.own = own;
+                self.kept.write();
+            }
+        }
     }
 
     pub fn resize(&mut self, screen: Screen) {
@@ -150,7 +185,6 @@ impl View {
         }
         self.screen = screen;
         self.game.resize(screen.points(), screen.insets);
-        self.overlay.resize(self.bounds());
         self.fit();
         self.stale = true;
     }
@@ -172,18 +206,7 @@ impl View {
 
     /// What the game wants of the mouse.
     pub fn mouse(&self) -> MouseBehavior {
-        match self.overlay.menu() {
-            true => MouseBehavior::Default,
-            false => self.mouse,
-        }
-    }
-
-    fn bounds(&self) -> Bounds {
-        Bounds {
-            size: self.screen.points(),
-            insets: self.screen.insets,
-            touch: self.touch,
-        }
+        self.mouse
     }
 
     /// Whether the player's world is there to draw.
@@ -243,12 +266,6 @@ impl View {
             self.gui = Some(frame.player_gui);
             self.stale = true;
         }
-        self.overlay.update(frame.core, Instant::now());
-        let over = self.overlay.sync(&mut self.world);
-        if !over.is_empty() {
-            let _: Applied = picture.apply_changes(&self.world, &over)?;
-            self.stale = true;
-        }
         for (emitter, burst) in frame.bursts {
             rbx_viewer::particle_burst(emitter, burst);
             self.stale = true;
@@ -264,6 +281,9 @@ impl View {
         if let Ok(mut mix) = self.mix.lock() {
             mix.update(frame.voices);
             mix.queue(frame.audio);
+        }
+        for request in frame.asked {
+            self.asked(request);
         }
         Ok(())
     }
@@ -285,9 +305,8 @@ impl View {
         });
         let level = kept.unwrap_or_else(|| picture.opening_level());
         self.quality = FrameRateManager::starting(TARGET_HZ, level);
-        picture.set_quality(QualityLevel::Level(self.quality.level()));
+        picture.set_quality(chosen(self.kept.settings.saved_quality, &self.quality));
         self.world = world;
-        self.overlay.forget();
         self.picture = Some(picture);
         self.gui = None;
         self.stale = true;
@@ -350,7 +369,8 @@ impl View {
         if let Some(cost) = cost {
             self.quality.record(cost);
         }
-        if let Some(level) = self.quality.changed() {
+        let automatic = self.kept.settings.saved_quality == 0;
+        if let Some(level) = self.quality.changed().filter(|_| automatic) {
             picture.set_quality(QualityLevel::Level(level));
             if let Some(at) = &self.settled {
                 // Only the next start's first seconds hang on it.
@@ -363,6 +383,14 @@ impl View {
         let drawn = picture.draw_frame(self.screen.width, self.screen.height);
         self.work = started.elapsed();
         drawn
+    }
+}
+
+/// The level to draw at: the player's, or with `level` 0 the automatic one.
+fn chosen(level: u32, automatic: &FrameRateManager) -> QualityLevel {
+    match level {
+        0 => QualityLevel::Level(automatic.level()),
+        level => QualityLevel::Level((level * 2).min(u32::from(QualityLevel::MAX)) as u8),
     }
 }
 

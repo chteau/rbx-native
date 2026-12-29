@@ -269,6 +269,8 @@ pub struct Session {
     fetcher: Option<std::sync::Arc<dyn rbx_assets::AssetFetcher>>,
     /// Clips scripts registered, for the server and every client.
     clips: Option<std::sync::Arc<crate::animation::Registered>>,
+    /// Our own interface over the game, for the clients to come.
+    own: Option<crate::own::Own>,
     avatars: Option<std::sync::Arc<dyn crate::players::Avatars>>,
     services: Option<rbx_lua::server::Services>,
     /// Teleport GUIs players bring into this run, by user id, placed in
@@ -451,6 +453,7 @@ impl Session {
             moving: HashSet::default(),
             fetcher: None,
             clips: Some(clips),
+            own: None,
             avatars: None,
             services: None,
             arriving: std::collections::HashMap::default(),
@@ -583,6 +586,13 @@ impl Session {
         let recording = trace.take();
         self.trace = None;
         Some(recording)
+    }
+
+    /// Puts our own interface over the game (see [`crate::own`]) and gives
+    /// its scripts `rbxnative`. Call before [`Session::start`].
+    pub fn set_own(&mut self, own: crate::own::Own) {
+        self.server.start_own(&own);
+        self.own = Some(own);
     }
 
     /// Does `action` to `peer` (a client's own actions name it), kept
@@ -787,6 +797,9 @@ impl Session {
         }
         if let Some(user) = self.user.clone() {
             sim.set_user_settings(user);
+        }
+        if let Some(own) = &self.own {
+            sim.start_own(own);
         }
         sim.start();
         // Server Authority: the client runs on the server's frames, ahead

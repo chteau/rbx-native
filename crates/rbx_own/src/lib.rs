@@ -3,6 +3,7 @@
 //! editor already ships. None of it is copied from Roblox's files or meant
 //! to pass for them; it only keeps a game readable.
 
+mod icons;
 mod images;
 mod motion;
 
@@ -78,7 +79,11 @@ static MONO: [FontFile; 2] = [
 
 /// One of our own files, by its path under `rbxasset://`.
 pub fn own_file(path: &str) -> Option<Vec<u8>> {
-    let name = path.strip_prefix(OWN_PREFIX)?.strip_prefix("fonts/")?;
+    let path = path.strip_prefix(OWN_PREFIX)?;
+    if let Some(icon) = path.strip_prefix("icons/") {
+        return icons::png(icon.strip_suffix(".png")?);
+    }
+    let name = path.strip_prefix("fonts/")?;
     match name {
         "Manrope.json" => Some(family("Manrope", &MANROPE)),
         "JetBrainsMono.json" => Some(family("JetBrains Mono", &MONO)),

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rbx_lua::server::Device;
+use rbx_sim::own::Own;
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -169,6 +170,9 @@ impl ApplicationHandler for Host {
         if open.view.left() {
             return events.exit();
         }
+        if let Some(on) = open.view.take_fullscreen() {
+            open.fill_screen(on);
+        }
         open.hold_mouse();
         if stepped && open.view.tick() {
             open.window.request_redraw();
@@ -197,8 +201,16 @@ impl Host {
         let start = Start {
             saves: self.saves.clone(),
             device: device(),
+            own: Own {
+                title: self.title.clone(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                platform: platform().into(),
+                windowed: !cfg!(any(target_os = "android", target_os = "ios")),
+                ..Own::default()
+            },
+            ..Start::default()
         };
-        let view = View::start(self.title.clone(), place, start, shape(&window))?;
+        let view = View::start(place, start, shape(&window))?;
         Ok(Open {
             _sound: sound::Output::start(view.sound()),
             window,
@@ -319,12 +331,15 @@ impl Open {
         }
     }
 
-    fn toggle_fullscreen(&self) {
-        let next = match self.window.fullscreen() {
-            Some(_) => None,
-            None => Some(Fullscreen::Borderless(None)),
-        };
-        self.window.set_fullscreen(next);
+    fn toggle_fullscreen(&mut self) {
+        let on = self.window.fullscreen().is_none();
+        self.fill_screen(on);
+        self.view.set_fullscreen(on);
+    }
+
+    fn fill_screen(&self, on: bool) {
+        self.window
+            .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
     }
 
     /// Gives the game the hold of the mouse it asks for.
@@ -359,6 +374,17 @@ impl Open {
         let _ = self.window.set_cursor_grab(CursorGrabMode::None);
         self.window.set_cursor_visible(true);
         self.locked = false;
+    }
+}
+
+/// What games are told they run on.
+fn platform() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "android" => "Android",
+        "ios" => "iOS",
+        _ => "Linux",
     }
 }
 

@@ -1,0 +1,139 @@
+//! The `rbxnative` global of a running game, and the interface over it that
+//! is ours: a CoreGui written in Luau, run with the engine's own rights.
+//! The Luau is the simulation's; here is only what lets it in: starting it,
+//! handing it what the game is up to, and taking what the player asks for.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use mlua::{Function, Lua, MultiValue, Table, Value};
+use rbx_dom::Change;
+
+use crate::engine::json::{encode, from_json};
+use crate::engine::{engine, Host};
+use crate::output::LineKind;
+
+/// Something the interface asks of whoever runs the game.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoreRequest {
+    /// `Leave`, `Reset`, `Menu`, `Equip`…
+    pub name: String,
+    pub value: serde_json::Value,
+}
+
+/// Luau of the engine's own, by the name `import` finds it under.
+pub type Sources = &'static [(&'static str, &'static str)];
+
+/// Where the interface's `update(state)` is kept.
+const UPDATE: &str = "rbxn.core_update";
+
+#[derive(Default)]
+pub(super) struct Requests(RefCell<VecDeque<CoreRequest>>);
+
+/// Runs the `entry` source and gives what it returns: a table, the
+/// `rbxnative` global from then on. `host.request(name, value)` asks,
+/// `host.setup` is `setup`, `host.onState(f)` hears what
+/// [`super::ServerVm::core_state`] says.
+pub(super) fn start(
+    lua: &Lua,
+    sources: Sources,
+    entry: &str,
+    setup: &serde_json::Value,
+    requests: Rc<Requests>,
+) -> mlua::Result<()> {
+    let host = lua.create_table()?;
+    host.set("setup", from_json(lua, setup)?)?;
+    host.set(
+        "request",
+        lua.create_function(move |_, (name, value): (String, Value)| {
+            let value = match value {
+                Value::Nil => serde_json::Value::Null,
+                value => serde_json::from_str(&encode(&value)?).unwrap_or_default(),
+            };
+            requests
+                .0
+                .borrow_mut()
+                .push_back(CoreRequest { name, value });
+            Ok(())
+        })?,
+    )?;
+    host.set(
+        "onState",
+        lua.create_function(|lua, update: Function| lua.set_named_registry_value(UPDATE, update))?,
+    )?;
+
+    let loaded = lua.create_table()?;
+    let import = lua.create_function(move |lua, name: String| {
+        let kept: Value = loaded.raw_get(name.as_str())?;
+        if !kept.is_nil() {
+            return Ok(kept);
+        }
+        let source = sources.iter().find(|(known, _)| *known == name);
+        let (_, source) =
+            source.ok_or_else(|| mlua::Error::runtime(format!("no source called {name}")))?;
+        let scope = lua.create_table()?;
+        let meta = lua.create_table()?;
+        meta.set("__index", lua.globals())?;
+        scope.set_metatable(Some(meta))?;
+        scope.set("host", &host)?;
+        scope.set(
+            "import",
+            lua.named_registry_value::<Function>("rbxn.core_import")?,
+        )?;
+        let chunk = crate::luau::load_scoped(lua, source, format!("=rbxnative.{name}"), scope)?;
+        let made: Value = chunk.call(())?;
+        loaded.raw_set(name, &made)?;
+        Ok(made)
+    })?;
+    lua.set_named_registry_value("rbxn.core_import", &import)?;
+
+    let api: Table = import.call(entry)?;
+    let globals = lua.globals();
+    globals.set_readonly(false);
+    globals.raw_set("rbxnative", api)?;
+    globals.set_readonly(true);
+    Ok(())
+}
+
+impl super::ServerVm {
+    /// Gives the game's scripts `rbxnative`, made by running `entry` of
+    /// `sources`. Call before any of them start.
+    pub fn start_own(
+        &mut self,
+        sources: Sources,
+        entry: &str,
+        setup: &serde_json::Value,
+    ) -> Vec<Change> {
+        let requests = self.own.clone();
+        let host = self.host.clone();
+        self.guarded(move |lua| {
+            if let Err(error) = start(lua, sources, entry, setup, requests) {
+                host.output(LineKind::Error, error.to_string());
+            }
+            Ok(())
+        })
+    }
+
+    /// Tells the interface what the game is up to.
+    pub fn core_state(&mut self, state: &serde_json::Value) -> Vec<Change> {
+        self.guarded(|lua| {
+            let update: Value = lua.named_registry_value(UPDATE)?;
+            let Value::Function(update) = update else {
+                return Ok(());
+            };
+            let thread = lua.create_thread(update)?;
+            engine(lua)
+                .scheduler
+                .borrow_mut()
+                .deferred
+                .push_back((thread, MultiValue::from_vec(vec![from_json(lua, state)?])));
+            Ok(())
+        })
+    }
+
+    /// What the interface asked for since the last call.
+    pub fn take_core_requests(&self) -> Vec<CoreRequest> {
+        self.own.0.borrow_mut().drain(..).collect()
+    }
+}

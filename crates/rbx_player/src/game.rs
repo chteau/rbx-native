@@ -8,9 +8,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rbx_dom::{CFrameData, Change, Ref, Snapshot, WeakDom};
-use rbx_lua::server::{Device, Services};
+use rbx_lua::server::{Device, Services, UserSettings};
 use rbx_sim::audio::Voice;
-use rbx_sim::gui::CoreGui;
+use rbx_sim::own::{HostRequest, Own};
 use rbx_sim::replay::Action;
 use rbx_sim::{shown, Burst, Input, MouseBehavior, Peer, Session, FRAME_HZ};
 
@@ -37,6 +37,10 @@ pub struct Start {
     pub device: Device,
     /// Where the game's DataStores are kept between runs; nowhere without.
     pub saves: Option<std::path::PathBuf>,
+    /// The menu and the rest over the game.
+    pub own: Own,
+    /// What the player set last time.
+    pub settings: UserSettings,
 }
 
 /// What a step changed, for whoever shows it.
@@ -53,8 +57,8 @@ pub struct Frame {
     pub gui_bursts: Vec<(Ref, Option<u32>)>,
     pub voices: Vec<Voice>,
     pub audio: Vec<[f32; 2]>,
-    /// What there is to lay over the game.
-    pub core: CoreGui,
+    /// What the player asked for in the menu that is not the game's to do.
+    pub asked: Vec<HostRequest>,
     /// What scripts printed.
     pub output: Vec<String>,
     /// The game is over, and why (a kick, a place that couldn't start).
@@ -158,6 +162,8 @@ fn open(place: &[u8], start: Start) -> Result<Session, String> {
         universe: Some("game".into()),
         ..Services::default()
     });
+    session.set_own(start.own);
+    session.act(US, Action::UserSettings(start.settings));
     session.outside_studio();
     session.warm_storages();
     session.start();
@@ -252,7 +258,7 @@ fn read(sim: &mut rbx_sim::Simulation, frame: &mut Frame) {
             children.find(|&child| dom.get(child).is_some_and(|i| i.class() == "PlayerGui"))
         });
     }
-    frame.core = sim.core_gui();
+    frame.asked = sim.take_own_requests();
     frame.camera = sim.camera();
     frame.mouse = sim.mouse_behavior();
     frame.bursts = sim.take_bursts().into_iter().map(burst).collect();

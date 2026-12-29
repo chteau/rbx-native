@@ -295,6 +295,28 @@ pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase, lighting: Ref) 
     }
 }
 
+/// Where Roblox looks for post effects: in `Lighting`, and in the workspace's
+/// current camera, which is where a game puts one player's own.
+fn holding(dom: &WeakDom, lighting: Ref) -> impl Iterator<Item = &rbx_dom::Instance> {
+    let camera = dom
+        .root_refs()
+        .iter()
+        .filter_map(|&root| dom.get(root))
+        .find(|instance| instance.class() == "Workspace")
+        .and_then(
+            |workspace| match workspace.properties().get("CurrentCamera") {
+                Some(Variant::Ref(camera)) => Some(*camera),
+                _ => None,
+            },
+        );
+    [Some(lighting), camera]
+        .into_iter()
+        .flatten()
+        .filter_map(|holder| dom.get(holder))
+        .flat_map(|holder| holder.children())
+        .filter_map(|&child| dom.get(child))
+}
+
 /// The properties of the first enabled child matching `is_a_match`.
 ///
 /// `Enabled` missing means enabled: it defaults to true, and a place that never
@@ -304,11 +326,7 @@ fn enabled(
     lighting: Ref,
     is_a_match: impl Fn(&rbx_dom::Instance) -> bool,
 ) -> Option<&rbx_dom::Properties> {
-    let children = dom.get(lighting)?.children();
-
-    children
-        .iter()
-        .filter_map(|&child| dom.get(child))
+    holding(dom, lighting)
         .filter(|instance| is_a_match(instance))
         .map(rbx_dom::Instance::properties)
         .find(|properties| boolean(properties.get("Enabled")).unwrap_or(true))
@@ -328,11 +346,7 @@ fn strongest_blur<'a>(
     database: &ReflectionDatabase,
     lighting: Ref,
 ) -> Option<&'a rbx_dom::Properties> {
-    let children = dom.get(lighting)?.children();
-
-    children
-        .iter()
-        .filter_map(|&child| dom.get(child))
+    holding(dom, lighting)
         .filter(|instance| database.is_subclass_of(instance.class(), BLUR_CLASS))
         .map(rbx_dom::Instance::properties)
         .filter(|properties| boolean(properties.get("Enabled")).unwrap_or(true))

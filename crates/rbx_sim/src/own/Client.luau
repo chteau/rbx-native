@@ -1,0 +1,56 @@
+-- The interface starts here. What this returns is a client's `rbxnative`.
+
+local UserInputService = game:GetService("UserInputService")
+
+local Theme = import("Theme")
+local Api = import("Api")
+local Hud = import("Hud")
+local Menu = import("Menu")
+
+Theme.style = host.setup.style
+Api.rebuild()
+
+Menu.Opened:Connect(function()
+	Hud.dim(Theme.style ~= "Classic")
+end)
+Menu.Closed:Connect(function()
+	Hud.dim(false)
+end)
+
+host.onState(Api.update)
+
+-- Escape lets go of a text box before it opens anything.
+local letGo = false
+UserInputService.TextBoxFocusReleased:Connect(function()
+	letGo = true
+	task.delay(0, function()
+		letGo = false
+	end)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	local kind = input.UserInputType
+	local keys = kind == Enum.UserInputType.Keyboard
+	if not keys and not string.find(kind.Name, "Gamepad") then
+		return
+	end
+	local name = input.KeyCode.Name
+	if name == "Escape" or name == "ButtonStart" then
+		if not letGo and UserInputService:GetFocusedTextBox() == nil then
+			Menu.escape()
+		end
+	elseif Menu.open then
+		if UserInputService:GetFocusedTextBox() == nil then
+			Menu.key(name)
+		end
+	elseif name == "Tab" and not processed then
+		Hud.folded = not Hud.folded
+		Hud.update(Api.state)
+	end
+end)
+
+return table.freeze({
+	version = host.setup.version,
+	App = import("App")(true),
+	CoreGui = Api.CoreGui,
+})

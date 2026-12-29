@@ -100,7 +100,7 @@ fn tint(alpha: f32, [r, g, b]: [f32; 3]) -> [f32; 4] {
 }
 
 /// A `side` pixel square image of what `color` says at each point.
-fn draw(side: u32, color: impl Fn(f32, f32) -> [f32; 4]) -> Option<Vec<u8>> {
+pub(super) fn draw(side: u32, color: impl Fn(f32, f32) -> [f32; 4]) -> Option<Vec<u8>> {
     let at = |i: u32| (i as f32 + 0.5) / side as f32 * 2. - 1.;
     let mut pixels = Vec::with_capacity((side * side * 4) as usize);
     for y in 0..side {

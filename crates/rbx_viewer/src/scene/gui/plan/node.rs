@@ -191,6 +191,9 @@ pub(crate) struct Screen {
     /// See [`Node::auto_localize`].
     pub(in crate::scene::gui) auto_localize: bool,
     pub(in crate::scene::gui) display_order: i32,
+    /// In the `CoreGui`: over every screen of the game's, whatever their
+    /// `DisplayOrder`.
+    pub(in crate::scene::gui) core: bool,
     /// Whether the device's safe-area insets (a phone's notch and home
     /// indicator) apply: every `ScreenInsets` mode but `None` adds them.
     pub(in crate::scene::gui) device_safe: bool,

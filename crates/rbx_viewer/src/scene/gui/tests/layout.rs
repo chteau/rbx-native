@@ -3,6 +3,7 @@
 //! its incompatibility with `Rotation`) lives in [`super::clips`].
 
 use super::*;
+use crate::set_player_gui;
 
 #[test]
 fn a_top_level_frame_resolves_against_the_viewport() {
@@ -136,6 +137,27 @@ fn a_higher_display_order_paints_over_a_lower_one() {
 
     assert_eq!(elements[0].rect.width, 22.0);
     assert_eq!(elements[1].rect.width, 11.0);
+}
+
+/// A game's own screen can't cover an exported game's menu.
+#[test]
+fn the_core_gui_paints_over_any_display_order() {
+    let mut dom = WeakDom::new();
+    let zero = udim2(0.0, 0, 0.0, 0);
+    let core = dom.new_instance("CoreGui", "CoreGui", None);
+    let player = dom.new_instance("PlayerGui", "PlayerGui", None);
+    for (root, order, width) in [(core, 0, 11), (player, i32::MAX, 22)] {
+        let gui = dom.new_instance("ScreenGui", "Screen", Some(root));
+        dom.set_property(gui, "DisplayOrder", Variant::Int32(order))
+            .unwrap();
+        frame(&mut dom, gui, zero.clone(), udim2(0.0, width, 0.0, 0));
+    }
+    set_player_gui(Some(player));
+    let elements = resolve(&screens(&dom), VIEWPORT);
+    set_player_gui(None);
+
+    let widths: Vec<_> = elements.iter().map(|e| e.rect.width).collect();
+    assert_eq!(widths, [22.0, 11.0]);
 }
 
 // `UIListLayout`: siblings keep their `Size`, lose their `Position`, and are

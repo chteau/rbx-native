@@ -45,6 +45,7 @@ pub mod loadtest;
 pub mod mix;
 mod modules;
 pub mod offline_pack;
+pub mod own;
 pub mod ownership;
 pub mod physics;
 pub mod players;
