@@ -186,10 +186,10 @@ fn aggregate(side: usize, n: u32, seed: u32) -> (Field, Field) {
 }
 
 pub(super) fn asphalt(side: usize) -> Surface {
-    let (up, id) = aggregate(side, 90, 231);
+    let (up, id) = aggregate(side, 150, 231);
     let cloud = fbm(side, [3, 3], 5, 0.55, 234);
     let grain = fbm(side, [100, 100], 2, 0.7, 235);
-    let height = up.clone().with(&grain, |u, g| u * 0.022 + g * 0.006);
+    let height = up.clone().with(&grain, |u, g| u * 0.011 + g * 0.004);
     Surface::new(
         height,
         9.,

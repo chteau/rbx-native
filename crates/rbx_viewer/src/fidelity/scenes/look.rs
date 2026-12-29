@@ -132,22 +132,21 @@ fn texture_blend(b: &mut Builder) {
 const METAL: u32 = 1088;
 
 /// `MaterialVariant`s with the grid as their colour map, on blocks: plain at
-/// 4 studs a tile, `Pattern = Organic` at 8, tinted by the part's colour, and
+/// 4 studs a tile and at 8, tinted by the part's colour, and
 /// on a `Metal` base with the grid as its metalness map too.
 fn material_variants(b: &mut Builder) {
     b.block([2048.0, 16.0, 2048.0], [0.0, -8.0, 0.0], [91, 91, 91]);
-    let variants: [(&str, u32, f32, u32, [u8; 3]); 4] = [
-        ("Grid", PLASTIC, 4.0, 0, [248, 248, 248]),
-        ("Organic", PLASTIC, 8.0, 1, [248, 248, 248]),
-        ("Tinted", PLASTIC, 4.0, 0, [196, 40, 28]),
-        ("Metallic", METAL, 4.0, 0, [163, 162, 165]),
+    let variants: [(&str, u32, f32, [u8; 3]); 4] = [
+        ("Grid", PLASTIC, 4.0, [248, 248, 248]),
+        ("Wide", PLASTIC, 8.0, [248, 248, 248]),
+        ("Tinted", PLASTIC, 4.0, [196, 40, 28]),
+        ("Metallic", METAL, 4.0, [163, 162, 165]),
     ];
-    for (i, (name, base, studs, pattern, colour)) in variants.into_iter().enumerate() {
+    for (i, (name, base, studs, colour)) in variants.into_iter().enumerate() {
         let variant = b.material_variant(name);
         b.set(variant, "BaseMaterial", Variant::Enum(base));
         b.set(variant, "ColorMap", content(GRID));
         b.set(variant, "StudsPerTile", float(studs));
-        b.set(variant, "Pattern", Variant::Enum(pattern));
         if base == METAL {
             b.set(variant, "MetalnessMap", content(GRID));
         }
@@ -383,14 +382,14 @@ pub(super) fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "material_variants",
-            about: "MaterialVariants with a colour map: StudsPerTile 4, Organic at 8, tinted, and on Metal with a metalness map",
+            about: "MaterialVariants with a colour map: StudsPerTile 4 and 8, tinted, and on Metal with a metalness map",
             eye: [0.0, 9.0, -16.0],
             look_at: [0.0, 3.0, 0.0],
             fov: 70.0,
             lighting: studio(),
             probes: vec![
                 ("grid front", [-10.5, 3.0, -3.0]),
-                ("organic front", [-3.5, 3.0, -3.0]),
+                ("wide front", [-3.5, 3.0, -3.0]),
                 ("tinted front", [3.5, 3.0, -3.0]),
                 ("metallic front", [10.5, 3.0, -3.0]),
                 ("grid top", [-10.5, 6.0, 0.0]),

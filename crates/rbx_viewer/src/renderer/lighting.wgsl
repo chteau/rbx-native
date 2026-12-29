@@ -128,7 +128,13 @@ const PLASTIC_SHININESS: f32 = 15.0;
 const SUN_SPECULAR: f32 = 0.35;
 // The strength itself is `lighting.calibration.y`, 0.28 unless the user has
 // recalibrated it (Studio Settings › Viewport › Advanced).
-const PLASTIC_ROUGHNESS: f32 = 0.25;
+const PLASTIC_ROUGHNESS: f32 = 0.62;
+// SmoothPlastic is glossier: read off a floor of it on the real client, from
+// its reflection of the sky and from its sun highlight alike. Plastic's is the
+// one value that fits every plain scene the client was captured in.
+const SMOOTH_PLASTIC_ROUGHNESS: f32 = 0.45;
+// What a `Reflectance` part shows of the sky is sharper than its gloss.
+const MIRROR_ROUGHNESS: f32 = 0.25;
 
 // Roblox samples its environment probe at `(0.089 + roughness * 0.911) * 5`,
 // the 5 being the top mip of its own probe. That fraction is only meaningful
@@ -160,7 +166,13 @@ struct Surface {
     /// How much of the environment probe replaces the shaded colour outright:
     /// `BasePart.Reflectance`, or a metal's own metalness (see material.wgsl).
     reflectance: f32,
+    /// How sharp the mirror `reflectance` crossfades to is.
+    mirror_roughness: f32,
+    /// What the sun's highlight and the sky's gloss are worked out from.
     roughness: f32,
+    /// How much of both it gets, 0 on what never shines.
+    gloss: f32,
+    /// The same highlight for the place's own lights, as Blinn-Phong.
     shininess: f32,
     spec_strength: f32,
     /// White on a dielectric; the albedo on a metal, which is the whole of what
@@ -181,7 +193,9 @@ fn plastic(
     surface.normal = normal;
     surface.world_position = world_position;
     surface.reflectance = reflectance;
+    surface.mirror_roughness = MIRROR_ROUGHNESS;
     surface.roughness = PLASTIC_ROUGHNESS;
+    surface.gloss = 1.0;
     surface.shininess = PLASTIC_SHININESS;
     surface.spec_strength = lighting.calibration.y;
     surface.spec_tint = vec3<f32>(1.0);
@@ -379,31 +393,40 @@ fn lamp_visibility(world_position: vec3<f32>, normal: vec3<f32>, facing: f32) ->
     return lit / (taps * taps);
 }
 
-/// How much of the sky a dielectric face mirrors at this angle (Schlick's
-/// curve): a tenth of `spec_strength` looking straight at it, all of it at
-/// grazing. Without it every face facing the camera picked up a sheet of sky,
-/// greying a red part's front to (152, 142, 162) where the real client keeps
-/// it at (112, 29, 31) under the Baseplate template's lighting.
-fn env_fresnel(normal: vec3<f32>, to_eye: vec3<f32>) -> f32 {
-    let grazing = 1.0 - saturate(dot(normal, to_eye));
-    return ENV_F0 + (ENV_F90 - ENV_F0) * pow(grazing, 5.0);
+/// How much of the sky a face of this roughness shows at this angle, over a
+/// white `F0` of [`DIELECTRIC_F0`]: Karis' analytic fit of the split-sum BRDF
+/// ("Physically Based Shading on Mobile"). The real client's plain floor in
+/// shade follows it to a few hundredths at every angle from 2 to 30 degrees,
+/// at the roughness its sun highlight has too: a fifth of the sky from ten
+/// degrees down, a fifteenth at thirty.
+fn env_brdf(roughness: f32, n_dot_v: f32) -> f32 {
+    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    return max(DIELECTRIC_F0 * (r.z - 1.04 * a004) + 1.04 * a004 + r.w, 0.0);
 }
 
-const ENV_F0: f32 = 0.1;
-const ENV_F90: f32 = 0.4;
+const DIELECTRIC_F0: f32 = 0.04;
 
-/// What the sun's highlight is multiplied by at the half vector's angle to
-/// the eye, 1 face-on: the white glare a low sun leaves across a plain floor
-/// toward it (`atmosphere`, `sun_rays`, `morning`: some 100 levels over the
-/// floor where the sun's mirror image would be, still 25 at a dozen degrees
-/// aside). Steeper than Schlick's fifth power, so a sun beside or behind the
-/// eye leaves the far floor as it was (`studio_lighting`, 143 near to 148
-/// far; the surface's own angle to the eye drew 160 far, a fifth power 155).
-fn sun_fresnel(v_dot_h: f32) -> f32 {
-    let away = 1.0 - saturate(v_dot_h);
-    return 1.0 + SUN_FRESNEL_GAIN * pow(away, 5.0) + GLINT_GAIN * pow(away, 8.0);
+/// The sun's highlight per unit of light falling on the face: GGX with
+/// Smith's shadowing and Schlick's Fresnel. Fitted on the same floor filmed
+/// with the sun 7 to 52 degrees up, where it takes [`SUN_HIGHLIGHT`] of what
+/// the formula gives.
+fn sun_highlight(roughness: f32, n_dot_l: f32, n_dot_v: f32, n_dot_h: f32, v_dot_h: f32) -> f32 {
+    // A mirror's highlight would be a point no pixel holds.
+    let rough = max(roughness, 0.1);
+    let alpha2 = rough * rough * rough * rough;
+    let lobe = n_dot_h * n_dot_h * (alpha2 - 1.0) + 1.0;
+    let k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    let shadowing = (n_dot_l * (1.0 - k) + k) * (n_dot_v * (1.0 - k) + k);
+    let fresnel = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * pow(1.0 - v_dot_h, 5.0);
+    return SUN_HIGHLIGHT * alpha2 / (lobe * lobe) * fresnel / (4.0 * shadowing);
 }
 
+const SUN_HIGHLIGHT: f32 = 0.74;
+/// The user's own dial for gloss (`lighting.calibration.y`) at rest.
+const SPEC_STRENGTH_AT_REST: f32 = 0.28;
+
+/// How `lean/shade.wgsl` lifts its cheaper highlight toward a low sun.
 const SUN_FRESNEL_GAIN: f32 = 24.0;
 const GLINT_GAIN: f32 = 60.0;
 
@@ -458,17 +481,25 @@ fn shade(surface: Surface) -> vec3<f32> {
         + sky_ambient(normal) * access.x;
 
     let half_vector = normalize(light + to_eye);
-    let specular = surface.spec_strength
-        * exp2(surface.shininess * (dot(normal, half_vector) - 1.0))
-        * sun_fresnel(dot(to_eye, half_vector))
+    let n_dot_v = saturate(dot(normal, to_eye));
+    let gloss = surface.gloss * lighting.calibration.y / SPEC_STRENGTH_AT_REST;
+    let specular = gloss
+        * sun_highlight(
+            surface.roughness,
+            saturate(facing),
+            n_dot_v,
+            saturate(dot(normal, half_vector)),
+            saturate(dot(to_eye, half_vector))
+        )
         * saturate(facing)
         * sun_lit;
 
     // A closed-in surface mirrors the room, which is no brighter than its
     // ambient, not the sky.
+    let mirrored = reflect(-to_eye, normal);
     let environment = mix(
         lighting.indoor_ambient.rgb,
-        env_sample(reflect(-to_eye, normal), env_level(surface.roughness)),
+        env_sample(mirrored, env_level(surface.roughness)),
         access.x
     );
 
@@ -488,10 +519,10 @@ fn shade(surface: Surface) -> vec3<f32> {
     // Only the environment reflection follows EnvironmentSpecularScale
     // (`tuning.y`); the sun's own highlight stays whole at every value.
     var color = surface.albedo * (direct + ambient + locals.diffuse)
-        + (specular * lighting.sun_color.rgb * SUN_SPECULAR
+        + (specular * lighting.sun_color.rgb
             + locals.specular
-            + environment * lighting.tuning.y * lighting.env_specular.x * surface.spec_strength
-                * env_fresnel(normal, to_eye))
+            + environment * lighting.tuning.y * lighting.env_specular.x * gloss
+                * env_brdf(surface.roughness, n_dot_v))
             * surface.spec_tint;
     // Reflectance is a straight crossfade to the reflection, with no Fresnel:
     // that is literally what Roblox does. Gated by EnvironmentSpecularScale
@@ -499,11 +530,18 @@ fn shade(surface: Surface) -> vec3<f32> {
     // the property as "specular light derived from the environment" in general,
     // not specifically the roughness-driven term, and Reflectance's crossfade is
     // exactly that, just dialled per-part instead of per-material.
-    color = mix(
-        color,
-        environment * lighting.tuning.y * surface.spec_tint,
-        saturate(surface.reflectance)
-    );
+    if surface.reflectance > 0.0 {
+        let mirror = mix(
+            lighting.indoor_ambient.rgb,
+            env_sample(mirrored, env_level(surface.mirror_roughness)),
+            access.x
+        );
+        color = mix(
+            color,
+            mirror * lighting.tuning.y * surface.spec_tint,
+            saturate(surface.reflectance)
+        );
+    }
     color *= lighting.tuning.x;
 
     return max(fade(color, to_eye, distance), vec3<f32>(0.0));

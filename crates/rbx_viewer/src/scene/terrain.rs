@@ -221,6 +221,7 @@ impl Terrain {
             kind: Kind::Water,
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             alpha: VariantAlpha::Ignored,
+            organic: false,
         }
     }
 

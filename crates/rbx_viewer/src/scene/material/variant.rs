@@ -17,6 +17,9 @@ const ALPHA_OVERLAY: u32 = 0;
 const ALPHA_TRANSPARENCY: u32 = 1;
 const ALPHA_TINT_MASK: u32 = 2;
 
+/// `Enum.MaterialPattern.Organic`.
+const PATTERN_ORGANIC: u32 = 1;
+
 /// Studio's "MaterialVariant Alpha Mode" beta, which this renderer follows
 /// only when the host switches it on (see [`set_variant_alpha_modes`]).
 static VARIANT_ALPHA_MODES: AtomicBool = AtomicBool::new(false);
@@ -114,5 +117,9 @@ pub(super) fn variant(
         studs_per_tile,
         maps,
         alpha,
+        organic: matches!(
+            properties.get("MaterialPattern"),
+            Some(&Variant::Enum(PATTERN_ORGANIC))
+        ),
     }
 }

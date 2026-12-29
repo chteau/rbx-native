@@ -54,7 +54,7 @@ impl MaterialRaw {
     pub(super) fn new(tint: [f32; 3], slot: Slot) -> Self {
         MaterialRaw {
             tint: [tint[0], tint[1], tint[2], slot.studs_per_tile],
-            slot: [slot.layer, slot.kind as u32, 0, 0],
+            slot: [slot.layer, slot.kind_byte(), 0, 0],
         }
     }
 }

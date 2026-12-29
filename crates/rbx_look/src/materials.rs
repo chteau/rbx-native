@@ -48,6 +48,9 @@ pub struct Material {
     /// than Roblox's where a short repeat would show.
     pub studs_per_tile: f32,
     metal: bool,
+    /// Drawn turned and shifted from patch to patch so no repeat shows, for
+    /// what nature or a paving machine laid with no pattern to keep.
+    pub organic: bool,
     paint: fn(usize) -> Surface,
 }
 
@@ -73,7 +76,15 @@ const fn material(
         name,
         studs_per_tile,
         metal: false,
+        organic: false,
         paint,
+    }
+}
+
+const fn organic(name: &'static str, studs_per_tile: f32, paint: fn(usize) -> Surface) -> Material {
+    Material {
+        organic: true,
+        ..material(name, studs_per_tile, paint)
     }
 }
 
@@ -85,7 +96,7 @@ const fn metal(name: &'static str, studs_per_tile: f32, paint: fn(usize) -> Surf
 }
 
 static MATERIALS: [Material; 41] = [
-    material("Asphalt", 10., built::asphalt),
+    organic("Asphalt", 10., built::asphalt),
     material("Basalt", 12., stone::basalt),
     material("Brick", 6., built::brick),
     material("Cardboard", 8., soft::cardboard),
@@ -93,7 +104,7 @@ static MATERIALS: [Material; 41] = [
     material("CeramicTiles", 8., built::ceramic_tiles),
     material("ClayRoofTiles", 8., built::clay_roof_tiles),
     material("Cobblestone", 9., stone::cobblestone),
-    material("Concrete", 14., built::concrete),
+    organic("Concrete", 14., built::concrete),
     metal("CorrodedMetal", 12., metal::corroded),
     material("CrackedLava", 14., stone::cracked_lava),
     metal("DiamondPlate", 4., metal::diamond_plate),
@@ -101,27 +112,27 @@ static MATERIALS: [Material; 41] = [
     metal("Foil", 8., metal::foil),
     material("Glacier", 16., stone::glacier),
     material("Glass", 14., built::glass),
-    material("Granite", 7., stone::granite),
-    material("Grass", 8., earth::grass),
-    material("Ground", 11., earth::ground),
+    organic("Granite", 7., stone::granite),
+    organic("Grass", 8., earth::grass),
+    organic("Ground", 11., earth::ground),
     material("Ice", 14., stone::ice),
-    material("LeafyGrass", 9., earth::leafy_grass),
+    organic("LeafyGrass", 9., earth::leafy_grass),
     material("Leather", 4., soft::leather),
-    material("Limestone", 12., stone::limestone),
+    organic("Limestone", 12., stone::limestone),
     material("Marble", 14., stone::marble),
     metal("Metal", 8., metal::brushed),
-    material("Mud", 11., earth::mud),
+    organic("Mud", 11., earth::mud),
     material("Pavement", 10., built::pavement),
     material("Pebble", 7., earth::pebble),
-    material("Plaster", 12., built::plaster),
+    organic("Plaster", 12., built::plaster),
     material("Rock", 14., stone::rock),
     material("RoofShingles", 8., built::roof_shingles),
     material("Rubber", 4., soft::rubber),
-    material("Salt", 10., earth::salt),
-    material("Sand", 10., earth::sand),
+    organic("Salt", 10., earth::salt),
+    organic("Sand", 10., earth::sand),
     material("Sandstone", 12., stone::sandstone),
     material("Slate", 10., stone::slate),
-    material("Snow", 12., earth::snow),
+    organic("Snow", 12., earth::snow),
     material("Wood", 8., wood::wood),
     material("WoodPlanks", 8., wood::planks),
     // Studio's plastic has a grain too fine to see, so ours are bare; the

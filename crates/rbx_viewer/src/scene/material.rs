@@ -57,9 +57,20 @@ pub(crate) struct Slot {
     pub(crate) kind: Kind,
     pub(crate) studs_per_tile: f32,
     pub(crate) alpha: VariantAlpha,
+    /// Tiled without a visible repeat, `Enum.MaterialPattern.Organic`.
+    pub(crate) organic: bool,
 }
 
+/// Set in the kind's own byte for an organic slot, `KIND_ORGANIC` in
+/// `renderer/material.wgsl`.
+const KIND_ORGANIC: u32 = 0x80;
+
 impl Slot {
+    /// The kind as the shaders read it, with the pattern in its top bit.
+    pub(crate) fn kind_byte(&self) -> u32 {
+        self.kind as u32 | if self.organic { KIND_ORGANIC } else { 0 }
+    }
+
     /// Whether the colour map's alpha leaves holes in what wears it.
     pub(crate) fn cuts_out(&self) -> bool {
         self.alpha == VariantAlpha::Transparency
@@ -74,6 +85,7 @@ struct Def {
     studs_per_tile: f32,
     maps: Maps,
     alpha: VariantAlpha,
+    organic: bool,
 }
 
 /// `MaterialService`: which texture set the place asks for, the variants it
@@ -109,6 +121,7 @@ impl Slot {
             kind: Kind::Plastic,
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             alpha: VariantAlpha::Ignored,
+            organic: false,
         }
     }
 }
@@ -129,6 +142,7 @@ impl Catalog {
                 studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
                 maps: Maps::default(),
                 alpha: VariantAlpha::Ignored,
+                organic: false,
             }],
             images: HashMap::new(),
         }
@@ -185,6 +199,7 @@ impl Catalog {
                 Kind::Textured if colored => def.alpha,
                 _ => VariantAlpha::Ignored,
             },
+            organic: def.organic,
         }
     }
 
@@ -273,6 +288,7 @@ impl Catalog {
                 studs_per_tile: def.studs_per_tile,
                 maps: def.maps.clone(),
                 alpha: def.alpha,
+                organic: def.organic,
             },
             None => builtin(name, self.service.set),
         }
@@ -331,6 +347,7 @@ fn builtin(name: &str, set: Set) -> Def {
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             maps: Maps::default(),
             alpha: VariantAlpha::Ignored,
+            organic: false,
         };
     };
 
@@ -351,6 +368,7 @@ fn builtin(name: &str, set: Set) -> Def {
             studs_per_tile: own.studs_per_tile,
             maps: MapKind::ALL.map(|map| crate::look::map_of(own, map)),
             alpha: VariantAlpha::Ignored,
+            organic: own.organic,
         };
     }
 
@@ -359,6 +377,7 @@ fn builtin(name: &str, set: Set) -> Def {
         studs_per_tile: material.studs_per_tile(),
         maps: MapKind::ALL.map(|map| material.map(map).map(AssetRef::Id)),
         alpha: VariantAlpha::Ignored,
+        organic: false,
     }
 }
 
@@ -442,6 +461,7 @@ fn same(left: &Def, right: &Def) -> bool {
         && left.studs_per_tile.to_bits() == right.studs_per_tile.to_bits()
         && left.maps == right.maps
         && left.alpha == right.alpha
+        && left.organic == right.organic
 }
 
 #[cfg(test)]

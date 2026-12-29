@@ -75,21 +75,30 @@ pub(crate) fn light_at(clock: f32, environment_diffuse: f32) -> Vec3 {
     Vec3::new(channel(0), channel(1), channel(2))
 }
 
-/// What `SunRaysEffect` glows with, by `ClockTime`: white by day, the
-/// sunset's orange an hour before dark. Two hours of the real client: 17:00
-/// is the `sun_rays` fidelity scene, whose glow is (4.1, 1.5, 0) in linear
-/// light, and 16:00 a street with `Intensity` 0.1 and `Spread` 0.75, which it
-/// lifts by the same 4.1 in every channel, near the sun and far from it. The
-/// morning mirrors the evening.
-const RAYS_WHITE_UNTIL: f32 = 16.0;
-const RAYS_ORANGE_FROM: f32 = 17.0;
-const RAYS_ORANGE: Vec3 = Vec3::new(1.0, 0.366, 0.0);
+/// What `SunRaysEffect` glows with, by `ClockTime` in the afternoon: a pale
+/// blue for as long as the sun is well up, the sunset's orange from an hour
+/// before dark, and gone as the sun sets. Read off the real client at 14
+/// hours; it is the same colour in the morning, as long before noon.
+const RAYS_BY_HOUR: [(f32, Vec3); 6] = [
+    (16.25, Vec3::new(0.505, 0.594, 0.95)),
+    (16.5, Vec3::new(0.593, 0.606, 0.793)),
+    (16.75, Vec3::new(0.788, 0.501, 0.225)),
+    (17.0, Vec3::new(1.03, 0.395, 0.0)),
+    (17.5, Vec3::new(1.03, 0.395, 0.0)),
+    (18.0, Vec3::ZERO),
+];
 
 pub(crate) fn rays_at(clock: f32) -> Vec3 {
     let noon = HOURS_PER_DAY / 2.0;
-    let evening = noon + (clock.rem_euclid(HOURS_PER_DAY) - noon).abs();
-    let late = (evening - RAYS_WHITE_UNTIL) / (RAYS_ORANGE_FROM - RAYS_WHITE_UNTIL);
-    Vec3::ONE.lerp(RAYS_ORANGE, late.clamp(0.0, 1.0))
+    let hour = noon + (clock.rem_euclid(HOURS_PER_DAY) - noon).abs();
+    let after = RAYS_BY_HOUR.partition_point(|(at, _)| *at <= hour);
+    let Some(&(to, late)) = RAYS_BY_HOUR.get(after) else {
+        return Vec3::ZERO;
+    };
+    match after.checked_sub(1).map(|before| RAYS_BY_HOUR[before]) {
+        Some((from, early)) => early.lerp(late, (hour - from) / (to - from)),
+        None => late,
+    }
 }
 
 /// Direction of the sun in Roblox's own axes, as the only known-good community

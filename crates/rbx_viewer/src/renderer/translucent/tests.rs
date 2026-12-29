@@ -9,6 +9,7 @@ fn plastic() -> crate::scene::Slot {
         kind: crate::scene::Kind::Plastic,
         studs_per_tile: 10.0,
         alpha: crate::scene::VariantAlpha::Ignored,
+        organic: false,
     }
 }
 

@@ -253,44 +253,46 @@ fn fs_upsample(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 const SUN_RAY_TAPS: i32 = 24;
-/// How much the glow adds at Intensity 1, in the hour's own colour
-/// (`post.sun_ray_color`), and how fast it fades, as a fraction of
-/// the frame's height per unit of Spread. Measured on the real client (the
-/// `sun_rays` fidelity scene against the same view without the effect): at
-/// Intensity 0.3 and Spread 0.8 it adds (0.46, 0.17, 0) in linear light a
-/// third of the frame from the sun and still (0.19, 0.06, 0) at the far
-/// edge, washing the sky and the floor alike, darker only where something
-/// stands between the pixel and the sun. Refitted once the sky panels stopped
-/// being mirrored (fidelity pass 5): the near floor takes less of the glow
-/// than the sky, so only what is past 250 studs counts as open.
-const SUN_RAY_GLOW: f32 = 4.1;
-const SUN_RAY_REACH: f32 = 0.81;
-const SUN_RAY_OPEN_STUDS: f32 = 250.0;  // fitted on `sun_rays`
 
-/// A glow from the sun over the whole frame, fading with the distance to it,
-/// times how much of the straight line from the pixel to the sun is open in
-/// the depth buffer, which is what leaves the shafts behind whatever stands in
-/// the way. Open is sky or anything past [`SUN_RAY_OPEN_STUDS`]: the real
-/// client washes a far floor as it does the sky, and only what stands near
-/// casts a shaft (the `sun_rays` scene). Each pixel starts its march at its own fraction of a
-/// step (interleaved gradient noise), so the taps' fixed spacing never lines
-/// up into bands across the frame; what is left is a fine grain.
+/// A glow round the sun, in the hour's own colour (`post.sun_ray_color`),
+/// over everything alike: sky, ground and whatever stands in front. Fitted
+/// on the real client, a row of posts filmed at 14 hours, 5 spreads and 4
+/// intensities, each with the effect and without it. What it adds, in light
+/// before the tone curve:
+///
+/// * grows straight with Intensity;
+/// * falls with the distance to the sun on screen, `r` in frame heights, as
+///   `strength / (r^2 + width^2)^1.5`. A wider Spread reaches further and is
+///   dimmer in the middle;
+/// * is cut by what stands on the straight line from the pixel to the sun.
+///   Only sky counts as open, however far the ground is, and the line counts
+///   for more the nearer it gets to the sun, from nothing at the pixel. So a
+///   thin pole against the sky is washed as much as the sky beside it.
+///
+/// The sun's size and the sky's own picture change nothing. Each pixel
+/// starts its march at its own fraction of a step (interleaved gradient
+/// noise), so the taps' fixed spacing never lines up into bands.
 fn sun_rays(uv: vec2<f32>) -> vec3<f32> {
     let size = vec2<f32>(textureDimensions(scene_depth));
     let to_sun = post.sun_rays.xy - uv;
-    let distance = length(to_sun * vec2<f32>(size.x / size.y, 1.0));
+    let across = to_sun * vec2<f32>(size.x / size.y, 1.0);
     let last = vec2<i32>(size) - vec2<i32>(1);
 
     let pixel = uv * size;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
     var open = 0.0;
+    var total = 0.0;
     for (var tap = 1; tap <= SUN_RAY_TAPS; tap++) {
-        let at = uv + to_sun * ((f32(tap) - jitter) / f32(SUN_RAY_TAPS));
-        let texel = clamp(vec2<i32>(at * size), vec2<i32>(0), last);
-        open += select(0.0, 1.0, view_distance(textureLoad(scene_depth, texel, 0)) > SUN_RAY_OPEN_STUDS);
+        let along = (f32(tap) - jitter) / f32(SUN_RAY_TAPS);
+        let texel = clamp(vec2<i32>((uv + to_sun * along) * size), vec2<i32>(0), last);
+        open += select(0.0, along, view_distance(textureLoad(scene_depth, texel, 0)) >= BACKGROUND_DISTANCE);
+        total += along;
     }
-    let reach = SUN_RAY_REACH * max(post.sun_rays.w, 0.05);
-    return post.sun_ray_color.rgb * SUN_RAY_GLOW * exp(-distance / reach) * (open / f32(SUN_RAY_TAPS));
+    let spread = post.sun_rays.w;
+    let width = 0.045 + spread * (0.41 + 0.16 * spread);
+    let strength = 0.01 + spread * (0.46 + 0.34 * spread);
+    let fade = pow(dot(across, across) + width * width, -1.5);
+    return post.sun_ray_color.rgb * strength * fade * (open / total);
 }
 
 /// Studs the depth-of-field blur ramps in over past the sharp zone's own edge, as

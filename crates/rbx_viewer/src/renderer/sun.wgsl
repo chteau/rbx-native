@@ -18,7 +18,13 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    @location(1) direction: vec3<f32>,
 }
+
+/// How bright a texel is, in the square root of light, by the square root of
+/// its own; and how much more a nearly white one is, which only the disc has.
+const BODY_GLOW: f32 = 0.55;
+const DISC_GLOW: f32 = 0.25;
 
 @vertex
 fn vs_main(vertex: VertexInput) -> VertexOutput {
@@ -40,14 +46,20 @@ fn vs_main(vertex: VertexInput) -> VertexOutput {
     // something has already been drawn.
     out.clip_position = vec4<f32>(clip.xy, 0.0, clip.w);
     out.uv = vertex.uv;
+    out.direction = direction + offset;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let sample = textureSample(image, image_sampler, in.uv);
-    // Premultiplied for the additive blend, and exposed like every other surface
-    // in the frame. Roblox draws its own sun the same way: the disc adds light
-    // to the sky rather than replacing it.
-    return vec4<f32>(sample.rgb * sample.a * lighting.tuning.x, 1.0);
+    // The real client adds the picture to the sky on its gamma-2 frame, not in
+    // linear light: `sqrt(sky) + glow`, squared. That is what makes the dim rim
+    // of the picture a wide soft halo. Read off its sky filmed with the sun and
+    // without it, where red, green and blue give the same glow at every angle.
+    // The blend adds, so what goes out is that less the sky already there.
+    let bright = sample.rgb * sample.rgb;
+    let glow = (BODY_GLOW * sqrt(sample.rgb) + DISC_GLOW * bright * bright) * sample.a;
+    let sky = env_sample(normalize(in.direction), 0.0) * lighting.tuning.x;
+    return vec4<f32>(glow * (2.0 * sqrt(max(sky, vec3<f32>(0.0))) + glow), 1.0);
 }

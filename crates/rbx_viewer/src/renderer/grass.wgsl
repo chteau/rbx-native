@@ -103,5 +103,6 @@ fn fs_main(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec
     let normal = normalize(vec3<f32>(0.0, 1.0, 0.0) + face * 0.5);
     var surface = plastic(in.color, normal, in.world_position, 0.0);
     surface.spec_strength = 0.0;
+    surface.gloss = 0.0;
     return vec4<f32>(shade(surface), 1.0);
 }

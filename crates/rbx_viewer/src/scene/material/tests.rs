@@ -396,3 +396,22 @@ fn a_part_naming_a_missing_variant_falls_back_to_the_substitution() {
 
     assert_eq!(slot(&mut catalog, &properties).studs_per_tile, 9.1);
 }
+
+#[test]
+fn a_variant_is_organic_only_when_its_pattern_says_so() {
+    // `Enum.MaterialPattern`: Regular 0, Organic 1; a file leaves Regular out.
+    for (pattern, organic) in [(None, false), (Some(0), false), (Some(1), true)] {
+        let mut properties = variant_maps();
+        if let Some(pattern) = pattern {
+            properties.push(("MaterialPattern", Variant::Enum(pattern)));
+        }
+        let mut catalog = built(&service_dom(&[], &[("Mossy", properties)]));
+        let mut part = material_of("Rock");
+        part.insert(
+            "MaterialVariantSerialized".into(),
+            Variant::String("Mossy".to_string()),
+        );
+
+        assert_eq!(slot(&mut catalog, &part).organic, organic, "{pattern:?}");
+    }
+}

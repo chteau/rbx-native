@@ -27,10 +27,15 @@ const KIND_NEON: u32 = 2u;
 const KIND_FORCE_FIELD: u32 = 3u;
 const KIND_GLASS: u32 = 4u;
 const KIND_WATER: u32 = 5u;
+// Never in the instance buffer: what [`shaded_kind`] makes of a plastic with
+// no maps at all.
+const KIND_SMOOTH_PLASTIC: u32 = 6u;
 // The instance buffer's kind word also carries `scene::material::VariantAlpha`
 // above the kind's own byte, then the face flags, then a block's surfaces
 // (see `renderer::instance`).
-const KIND_MASK: u32 = 0xffu;
+const KIND_MASK: u32 = 0x7fu;
+// The top bit of the kind's byte: `Enum.MaterialPattern.Organic`.
+const KIND_ORGANIC: u32 = 0x80u;
 const VARIANT_ALPHA_SHIFT: u32 = 8u;
 const VARIANT_ALPHA_MASK: u32 = 0x3u;
 // A block or a wedge: tiled from a corner of each face (see `anchored_face`).
@@ -150,6 +155,8 @@ struct MaterialInput {
     // `VARIANT_ALPHA_*`, 0 (the alpha does nothing) everywhere but a
     // `MaterialVariant` whose `AlphaMode` is honoured.
     variant_alpha: u32,
+    // Tiled without a visible repeat, see `organic_texels`.
+    organic: bool,
     // The part's size in studs, whether it tiles from a corner of each face
     // (`FACE_ANCHORED`), and whether it is round, a ball or a cylinder, its
     // face picked by the normal and pushed out onto it (`FACE_CURVED`).
@@ -289,6 +296,12 @@ fn is_procedural(kind: u32) -> bool {
     return kind == KIND_NEON || kind == KIND_FORCE_FIELD;
 }
 
+/// Layer 0 is the one with no maps, and `SmoothPlastic` the only material that
+/// lives there: `Plastic` has a normal map, so a layer of its own.
+fn shaded_kind(kind: u32, layer: u32) -> u32 {
+    return select(kind, KIND_SMOOTH_PLASTIC, kind == KIND_PLASTIC && layer == 0u);
+}
+
 /// The shading model both map sources share, so the roughness-to-shininess
 /// curve and the metalness rules exist in exactly one place.
 fn mapped_shade(mapped: Mapped) -> vec3<f32> {
@@ -299,7 +312,8 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         return mapped.base_albedo * mapped.base_albedo * NEON_EMISSIVE * lighting.tuning.x;
     }
 
-    if mapped.kind == KIND_PLASTIC || mapped.kind == KIND_FORCE_FIELD {
+    let smooth_plastic = mapped.kind == KIND_SMOOTH_PLASTIC;
+    if mapped.kind == KIND_PLASTIC || smooth_plastic || mapped.kind == KIND_FORCE_FIELD {
         // The mapped normal, not the geometric one: `Plastic` carries a normal
         // map and no colour map, so this branch is the only place its studs can
         // show. Every other material here has the neutral flat map, which
@@ -310,6 +324,9 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
             mapped.world_position,
             mapped.reflectance,
         );
+        if smooth_plastic {
+            surface.roughness = SMOOTH_PLASTIC_ROUGHNESS;
+        }
         if mapped.kind == KIND_FORCE_FIELD {
             surface.reflectance = max(surface.reflectance, FORCE_FIELD_REFLECTANCE);
             return shade(surface) + force_field_energy(mapped);
@@ -321,7 +338,9 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
     surface.albedo = mapped.albedo;
     surface.normal = mapped.normal;
     surface.world_position = mapped.world_position;
+    surface.mirror_roughness = mapped.roughness;
     surface.roughness = mapped.roughness;
+    surface.gloss = 1.0;
     surface.shininess = exp2(mix(SHININESS_MAX, SHININESS_MIN, mapped.roughness));
     // Plastic's strength, `lighting.calibration.y` (see `lighting.wgsl`):
     // every textured material is scaled from Plastic's own strength so the two
@@ -520,6 +539,87 @@ fn anchored_frame(input: MaterialInput) -> Anchored {
     return Anchored(frame, half, studs);
 }
 
+/// How many lattice cells of [`organic_texels`] a tile holds along V.
+const ORGANIC_CELLS: f32 = 2.0;
+/// How much a brighter texel wins over a darker one where two cells meet, and
+/// how narrow that border is.
+const ORGANIC_CONTRAST: f32 = 0.6;
+const ORGANIC_SHARPNESS: f32 = 7.0;
+
+struct Texels {
+    color: vec4<f32>,
+    normal: vec3<f32>,
+    metalness: f32,
+    roughness: f32,
+}
+
+/// Three numbers from 0 to 1 that belong to one lattice point.
+fn organic_random(cell: vec2<i32>) -> vec3<f32> {
+    var h = bitcast<vec2<u32>>(cell) * vec2<u32>(1597334673u, 3812015801u);
+    var n = (h.x ^ h.y) * 1597334673u;
+    var out: vec3<f32>;
+    for (var i = 0; i < 3; i++) {
+        n = (n ^ (n >> 15u)) * 2246822519u;
+        n = n ^ (n >> 13u);
+        out[i] = f32(n >> 8u) / 16777216.0;
+    }
+    return out;
+}
+
+/// The maps with their repeat broken up, for `Enum.MaterialPattern.Organic`:
+/// the face is laid with a triangle lattice, every lattice point shows the
+/// picture turned and shifted its own way, and the three round a pixel are
+/// blended over a border the brighter texel wins (hex-tiling, as Mikkelsen
+/// describes it in JCGT 11(3), 2022).
+fn organic_texels(uv: vec2<f32>, across: vec2<f32>, down: vec2<f32>, layer: u32) -> Texels {
+    // The lattice is square in skewed coordinates; a square's two triangles
+    // each have their corners as neighbours.
+    let at = uv * ORGANIC_CELLS;
+    let skewed = vec2<f32>(at.x - 0.57735027 * at.y, 1.15470054 * at.y);
+    let base = floor(skewed);
+    let in_cell = skewed - base;
+    let far = in_cell.x + in_cell.y > 1.0;
+    let corner = vec2<i32>(base);
+    var cells = array<vec2<i32>, 3>(corner, corner + vec2<i32>(1, 0), corner + vec2<i32>(0, 1));
+    var shares = vec3<f32>(1.0 - in_cell.x - in_cell.y, in_cell.x, in_cell.y);
+    if far {
+        cells[0] = corner + vec2<i32>(1, 1);
+        shares = vec3<f32>(in_cell.x + in_cell.y - 1.0, 1.0 - in_cell.y, 1.0 - in_cell.x);
+    }
+
+    var out: Texels;
+    var total = 0.0;
+    for (var i = 0; i < 3; i++) {
+        let random = organic_random(cells[i]);
+        let turn = random.z * 6.28318531;
+        let axis = vec2<f32>(cos(turn), sin(turn));
+        let rotated = mat2x2<f32>(axis.x, axis.y, -axis.y, axis.x);
+        let point = vec2<f32>(cells[i]);
+        let centre = vec2<f32>(point.x + 0.5 * point.y, 0.8660254 * point.y) / ORGANIC_CELLS;
+        let spot = rotated * (uv - centre) + random.xy;
+        let ddx = rotated * across;
+        let ddy = rotated * down;
+
+        let color = textureSampleGrad(material_color, material_sampler, spot, layer, ddx, ddy);
+        let bump = textureSampleGrad(material_normal, material_sampler, spot, layer, ddx, ddy).rgb * 2.0 - 1.0;
+        let bright = clamp(dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        let weight = pow(max(shares[i], 0.0), ORGANIC_SHARPNESS) * mix(1.0, bright + 0.001, ORGANIC_CONTRAST);
+        // Turned back by the same angle; green points up the picture, V down.
+        let slope = transpose(rotated) * vec2<f32>(bump.x, -bump.y);
+
+        out.color += color * weight;
+        out.normal += vec3<f32>(slope.x, -slope.y, bump.z) * weight;
+        out.metalness += textureSampleGrad(material_metalness, material_sampler, spot, layer, ddx, ddy).r * weight;
+        out.roughness += textureSampleGrad(material_roughness, material_sampler, spot, layer, ddx, ddy).r * weight;
+        total += weight;
+    }
+    out.color /= total;
+    out.normal = out.normal / total * 0.5 + 0.5;
+    out.metalness /= total;
+    out.roughness /= total;
+    return out;
+}
+
 fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped {
     // Studs per tile, so a part keeps its texel density whatever its size.
     let uv = (vec2<f32>(
@@ -527,17 +627,28 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
         dot(input.object_studs, frame.v),
     ) + origin) / max(input.studs_per_tile, 0.001);
 
+    // Likewise taken before any branch, for the organic taps.
+    let across = dpdx(uv);
+    let down = dpdy(uv);
     // Sampled before any branch: implicit-derivative sampling is only defined
     // in uniform control flow, and `kind` varies per instance.
-    let color = textureSample(material_color, material_sampler, uv, input.layer);
+    var color = textureSample(material_color, material_sampler, uv, input.layer);
     // The lean levels leave the normal map unread, and flat. A branch on
     // a uniform, so the samples beside it stay in uniform control flow.
     var normal = vec4<f32>(0.5, 0.5, 1.0, 1.0);
     if lighting.quality.x < 0.5 {
         normal = textureSample(material_normal, material_sampler, uv, input.layer);
     }
-    let metalness = textureSample(material_metalness, material_sampler, uv, input.layer).r;
-    let roughness = textureSample(material_roughness, material_sampler, uv, input.layer).r;
+    var metalness = textureSample(material_metalness, material_sampler, uv, input.layer).r;
+    var roughness = textureSample(material_roughness, material_sampler, uv, input.layer).r;
+    // The lean levels keep the plain tiling: this reads every map three times.
+    if input.organic && lighting.quality.x < 0.5 {
+        let texels = organic_texels(uv, across, down, input.layer);
+        color = texels.color;
+        normal = vec4<f32>(texels.normal, 1.0);
+        metalness = texels.metalness;
+        roughness = texels.roughness;
+    }
 
     var mapped: Mapped;
     mapped.base_albedo = input.albedo;
@@ -549,7 +660,7 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
     mapped.reflectance = input.reflectance;
     mapped.metalness = metalness;
     mapped.roughness = roughness;
-    mapped.kind = input.kind;
+    mapped.kind = shaded_kind(input.kind, input.layer);
     mapped.to_eye = normalize(lighting.camera.xyz - input.world_position);
     mapped.pattern = input.pattern;
     mapped.edge = input.edge;
@@ -734,7 +845,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     mapped.reflectance = input.reflectance;
     mapped.metalness = 0.0;
     mapped.roughness = 0.0;
-    mapped.kind = input.kind;
+    mapped.kind = shaded_kind(input.kind, input.layer);
     mapped.to_eye = normalize(lighting.camera.xyz - input.world_position);
     mapped.pattern = input.pattern;
     mapped.edge = input.edge;

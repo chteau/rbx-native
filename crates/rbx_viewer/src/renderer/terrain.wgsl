@@ -72,7 +72,8 @@ fn terrain_input(in: TerrainOut, slot: u32) -> MaterialInput {
     input.reflectance = 0.0;
     input.layer = material.slot.x;
     input.studs_per_tile = material.tint.w;
-    input.kind = material.slot.y;
+    input.kind = material.slot.y & KIND_MASK;
+    input.organic = (material.slot.y & KIND_ORGANIC) != 0u;
     return input;
 }
 
