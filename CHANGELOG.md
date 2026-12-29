@@ -2,6 +2,7 @@
 
 ## v0.5.1
 
+- **Local Run: the server hears `Player.Chatted`.** It only fired on the client, so a chat command handled in a Script did nothing. It fires on both now, for messages sent with `SendAsync` and for `/e` too, like on Roblox (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
 - **Local Run: unions collide like they do on Roblox.** Studio's current files keep a union's collision in a newer format Local Run didn't read, so it guessed one from the mesh. It now uses the saved pieces, and a union set to Box collides as its box. It also weighs, balances and spins as saved, and `CollisionFidelity` reads what you set in Studio instead of always Default (@chteau)
 - **Local Run: MeshParts and unions are as heavy as they say.** `Mass` was right, but the physics used the weight of the shape they collide with: lighter or heavier, and balanced somewhere else. They fall over, spin, push and float by their real mass now (@chteau)
