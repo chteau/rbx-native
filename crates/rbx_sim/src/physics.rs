@@ -118,6 +118,9 @@ struct Surface {
     conveyor: Vector,
     /// A terrain chunk's collider.
     terrain: bool,
+    /// Its part's, as Roblox counts it: what `Mass` goes by, and what the
+    /// part displaces in water.
+    volume: Real,
 }
 
 struct Placed {
@@ -1322,6 +1325,7 @@ impl World {
                         elasticity_weight: p[4],
                         conveyor: Vector::ZERO,
                         terrain: true,
+                        volume: 0.0,
                     });
                     surfaces.len() - 1
                 });
@@ -1516,7 +1520,8 @@ impl World {
                 if points.is_empty() {
                     continue;
                 }
-                let dv = collider.volume() / points.len() as Real;
+                let volume = self.surfaces[collider.user_data as usize].volume;
+                let dv = volume / points.len() as Real;
                 let edge = dv.cbrt();
                 let pose = collider.position();
                 for local_p in points {
@@ -2105,6 +2110,7 @@ impl World {
                     Vector::ZERO
                 },
                 terrain: false,
+                volume: part.volume(),
             });
             // A massless part adds no mass, unless it is the root (docs).
             let density = if part.massless && i != root {
@@ -2119,10 +2125,9 @@ impl World {
                 .enumerate()
                 .filter(|(_, other)| groups.collides(&part.collision_group, other))
                 .fold(0u32, |bits, (j, _)| bits | (1 << j));
-            let collider = part
-                .shape_collider()
-                .position(offset)
-                .density(density.into())
+            let mut collider = part.shape_collider().position(offset);
+            collider.mass_properties = part.body_mass(density.into());
+            let collider = collider
                 .sensor(!part.can_collide)
                 .user_data(surface as u128)
                 .active_hooks(hooks(remote, client) | self.apart.hooks(part.referent))
@@ -2153,13 +2158,7 @@ impl World {
                 },
             );
         }
-        let volume = self.bodies.get(body).map_or(0.0, |b| {
-            b.colliders()
-                .iter()
-                .filter_map(|c| self.colliders.get(*c))
-                .map(|c| c.volume())
-                .sum()
-        });
+        let volume = member.iter().map(|&i| parts[i].volume()).sum();
         if !anchored {
             self.free.push(self.assemblies.len());
         }

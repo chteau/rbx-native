@@ -93,6 +93,8 @@ pub struct Client {
     /// Poses a lost physics update carried, for the next one to take.
     carry_down: Vec<Placed>,
     carry_up: Vec<Placed>,
+    /// The seat its character drove when it last said so.
+    drove: Option<(Ref, [f32; 2])>,
     /// The frame of the newest pose applied per part, at each end: an
     /// older one arriving late is dropped.
     newest_down: HashMap<Ref, u64>,
@@ -199,6 +201,9 @@ enum Up {
         states: Vec<(Ref, State)>,
         tracks: Vec<TrackOp>,
         tools: Vec<crate::tools::ClientOp>,
+        /// The VehicleSeat its character drives, with its throttle and
+        /// steering, when they changed.
+        drive: Option<(Ref, [f32; 2])>,
     },
 }
 
@@ -820,6 +825,7 @@ impl Session {
             up: Pipe::new(2 * index as u64 + 2),
             carry_down: Vec::new(),
             carry_up: Vec::new(),
+            drove: None,
             newest_down: HashMap::default(),
             newest_up: HashMap::default(),
             burst: (0, 0),
@@ -940,9 +946,14 @@ impl Session {
                         states,
                         tracks,
                         tools,
+                        drive,
                     } => {
+                        if let Some((seat, controls)) = drive {
+                            self.server.drive_seat(player, seat, controls);
+                        }
                         for (humanoid, state) in states {
-                            self.server.set_humanoid_state(humanoid, state);
+                            self.server
+                                .set_humanoid_state(humanoid, state, Some(player));
                         }
                         for op in tracks {
                             self.server.mirror_track(Some(player), op);
@@ -1579,6 +1590,13 @@ impl Client {
         if face_channel(source.class(), name) {
             return None;
         }
+        // Its driver set these, and would hear them again a trip later.
+        if source.class() == "VehicleSeat"
+            && matches!(name, "Throttle" | "ThrottleFloat" | "Steer" | "SteerFloat")
+            && server.drives(self.player, r)
+        {
+            return None;
+        }
         // Each peer reads a humanoid's floor off its own world.
         if source.class() == "Humanoid" && name == "FloorMaterial" {
             return None;
@@ -1933,7 +1951,7 @@ impl Client {
                 forwarded,
             } => {
                 for (humanoid, state) in states {
-                    self.sim.set_humanoid_state(humanoid, state);
+                    self.sim.set_humanoid_state(humanoid, state, None);
                 }
                 for op in tracks {
                     self.sim.mirror_track(Some(SERVER), op);
@@ -2420,11 +2438,13 @@ impl Client {
                 .collect()
         };
         self.overruled = self.sim.take_overruled();
+        // Its own character too on an anchored seat, which nobody simulates.
+        let own = self.sim.humanoid_of(self.player);
         let states = self
             .sim
             .humanoid_states()
             .into_iter()
-            .filter(|(_, _, mine)| *mine)
+            .filter(|(h, _, mine)| *mine || Some(*h) == own)
             .map(|(h, s, _)| (h, s))
             .collect();
         let tracks = self
@@ -2465,10 +2485,14 @@ impl Client {
         {
             self.carry_up = lost;
         }
+        let driven = self.sim.driven_seat(self.player);
+        let drive = driven.filter(|_| driven != self.drove);
+        self.drove = driven;
         let rest = Up::Rest {
             states,
             tracks,
             tools,
+            drive,
         };
         self.up.reliable(sent, &network.up, rtt, rest);
     }
