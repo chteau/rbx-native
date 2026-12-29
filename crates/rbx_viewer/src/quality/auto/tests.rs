@@ -347,8 +347,6 @@ fn a_stall_the_level_does_not_touch_does_not_leap_to_the_bottom() {
     assert!(!trail.contains(&QualityLevel::MIN), "{trail:?}");
 }
 
-// A floor only lasts a while: a scene that turns GPU-bound later still gets
-// its level lowered.
 // Walking out of a building in the middle of a descent: the levels below look
 // useless for as long as the street is drawn, unless its cost is seen to be
 // another one.
@@ -369,6 +367,22 @@ fn a_floor_found_in_one_scene_is_none_in_a_heavier_one() {
     assert!(manager.level() <= 2, "{}", manager.level());
 }
 
+// A map streaming in gets heavier while the level comes down: the steps look
+// as if they bought nothing, but the bottom is still far cheaper.
+#[test]
+fn a_scene_growing_heavier_does_not_stop_a_descent_half_way() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 7);
+    let frames = std::cell::Cell::new(0);
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        frames.set(frames.get() + 1);
+        let grown = 1.0 + (frames.get() as f32 / 60.0).min(1.5);
+        grown * if level > 2 { 2.2 } else { 0.35 }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
+}
+
+// A floor only lasts a while: a scene that turns GPU-bound later still gets
+// its level lowered.
 #[test]
 fn a_floor_gives_way_once_its_hold_is_over() {
     let mut manager = FrameRateManager::new(TARGET_HZ);

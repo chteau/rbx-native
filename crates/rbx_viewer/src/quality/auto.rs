@@ -106,6 +106,8 @@ const LONGEST_FLOOR: Duration = Duration::from_secs(300);
 /// Frames costing this many times what they did when a floor was found are of
 /// another scene, which it says nothing about.
 const ANOTHER_SCENE: f32 = 1.5;
+/// How much dearer frames get, lower down, before it is the scene that grew.
+const GROWN_SCENE: f32 = 1.05;
 /// Same clamps as the frame budget elsewhere: keeps the arithmetic clear of zero
 /// and of infinity when a caller passes a rate a display never had.
 const TARGET_HZ: (f32, f32) = (1.0, 1000.0);
@@ -310,6 +312,13 @@ impl FrameRateManager {
             .filter(|level| !same_cost(*level, level + 1))
             .count();
         if crossed == 0 {
+            return true;
+        }
+        // Dearer than before the step down: that is the scene growing, not the
+        // step failing. A street still coming in was drawn at 20 fps for as
+        // long as the floor held.
+        if average > cost.mul_f32(GROWN_SCENE) {
+            self.descent = Some((self.level, average));
             return true;
         }
         let wanted = (MIN_GAIN * crossed as f32).min(MOST_GAIN);
