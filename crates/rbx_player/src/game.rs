@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rbx_dom::{CFrameData, Change, Ref, Snapshot, Variant, WeakDom};
+use rbx_dom::{CFrameData, Change, Ref, Snapshot, WeakDom};
 use rbx_lua::server::{Device, Services, Teleports, UserSettings};
 use rbx_sim::audio::Voice;
 use rbx_sim::own::{HostRequest, Own, Together as Ask};

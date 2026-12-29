@@ -126,6 +126,7 @@ impl AppWindow {
                 .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))
                 .unwrap_or_default(),
         };
+        let body = Body::parse(&kept.body).unwrap_or_else(|| body::of(&shell.read(cx).dom));
         let mut input = |hint: &'static str, value: String| {
             cx.new(|cx| {
                 let mut state = InputState::new(window, cx).placeholder(hint);
@@ -133,7 +134,6 @@ impl AppWindow {
                 state
             })
         };
-        let body = Body::parse(&kept.body).unwrap_or_else(|| body::of(&shell.read(cx).dom));
         let mut view = AppWindow {
             title: input(t!("appexport-title-placeholder"), name),
             id: input("com.you.game", kept.id.clone()),
