@@ -5,6 +5,7 @@ mod config;
 mod hall;
 mod log;
 mod room;
+mod shop;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,6 +24,7 @@ use config::Config;
 use hall::Hall;
 use log::Log;
 use room::Setup;
+use shop::Shop;
 
 const HELP: &str = "\
 rbxserver: runs an exported game as a server.
@@ -119,6 +121,8 @@ impl Ready {
                 stores.display()
             ));
         }
+        let saves = folder.join(&config.saves);
+        wrong.extend(shop::check(&config.shop, folder, &saves));
         let key = folder.join(SERVER_KEY);
         let identity = Identity::at(&key).map_err(|why| format!("{}: {why}", key.display()));
         match identity {
@@ -148,6 +152,7 @@ fn serve(ready: Ready) -> Result<(), String> {
     } = ready;
     let log = Log::open(&folder.join(&config.logs))
         .map_err(|why| format!("the log can't be written: {why}"))?;
+    let log = Arc::new(log);
     if !rbx_player::store::close_off_assets(&bundle) {
         return Err("another game already ran in this process".to_owned());
     }
@@ -157,10 +162,20 @@ fn serve(ready: Ready) -> Result<(), String> {
         "" => bundle.meta.title.clone(),
         name => name.to_owned(),
     };
+    let shop = Shop::open(
+        &bundle.meta.shop,
+        &together.id,
+        &config.shop,
+        &folder,
+        &folder.join(&config.saves),
+        &log,
+    )?
+    .map(Arc::new);
     let setup = Arc::new(Setup {
         place: bundle.place().to_vec(),
         seats: config.seats(together),
         services: Services {
+            shop: shop.as_ref().map(|shop| shop.front()),
             universe: Some("rooms".to_owned()),
             data_file: Some(stores),
             rooms: true,
@@ -181,6 +196,7 @@ fn serve(ready: Ready) -> Result<(), String> {
             words: config.chat.words.clone(),
             ..Own::default()
         },
+        shop,
         log,
     });
     let say = |text: &str| setup.log.say("server", text);
@@ -223,6 +239,9 @@ fn serve(ready: Ready) -> Result<(), String> {
         if second.elapsed() >= Duration::from_secs(1) {
             second = Instant::now();
             host.list(hall.listing(&name));
+            if let Some(shop) = &setup.shop {
+                shop.tend();
+            }
             let now = host.ticket().map(|ticket| ticket.to_string());
             if let Some(now) = now.filter(|now| *now != invite) {
                 invite = now;

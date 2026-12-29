@@ -258,7 +258,8 @@ mod tests {
             seats: 3,
             services: Default::default(),
             own: Default::default(),
-            log: crate::log::Log::open(dir.path()).unwrap(),
+            shop: None,
+            log: Arc::new(crate::log::Log::open(dir.path()).unwrap()),
         };
         let mut hall = Hall::new(Arc::new(setup), most, &[]);
         for &(number, private, players) in rooms {

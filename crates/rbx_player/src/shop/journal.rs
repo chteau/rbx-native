@@ -199,7 +199,7 @@ fn read_entry(value: &Value) -> Option<Entry> {
 
 /// Writes `file` in one go, and waits for the disk to have it: afterwards it
 /// is the old one or the new one, whatever happens in between.
-pub(crate) fn write_whole(file: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_whole(file: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }

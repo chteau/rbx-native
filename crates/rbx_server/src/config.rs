@@ -26,7 +26,22 @@ pub struct Config {
     pub relays: Vec<String>,
     pub banned: Vec<i64>,
     pub chat: Chat,
+    pub shop: Shop,
     pub secrets: BTreeMap<String, Secret>,
+}
+
+/// What it takes to look at purchases from the phones' stores.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Shop {
+    /// The service account's JSON key, a file in the server's folder.
+    pub google_account: Option<PathBuf>,
+    /// What the stores call the app, when it isn't what it was exported as.
+    pub app_id: Option<String>,
+    /// Takes purchases testers and the stores' reviewers make.
+    pub sandbox: bool,
+    /// Takes purchases from the made-up store, which nobody pays for.
+    pub test_store: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -65,6 +80,7 @@ impl Default for Config {
             relays: Vec::new(),
             banned: Vec::new(),
             chat: Chat::default(),
+            shop: Shop::default(),
             secrets: BTreeMap::new(),
         }
     }
@@ -121,6 +137,21 @@ banned = []
 # with ###. A list alone misses a lot, so look in on your players.
 [chat]
 # words = ["badword", "worse word"]
+
+# For a game that sells something in its Android and iOS apps:
+# docs/shop-and-ads.md says how. The server looks at every purchase itself
+# before anybody gets anything. For the App Store it needs nothing more, for
+# Google Play the key file of a service account, put in this folder.
+[shop]
+# google_account = "google-service-account.json"
+
+# Takes test purchases too, which cost nothing. Turn it on while you try the
+# game out and while Apple looks at it: their testers pay with test money.
+sandbox = false
+
+# Takes what the made-up store of a test build sells. Anybody with such a
+# build gets everything for free.
+test_store = false
 
 # What your server scripts get from HttpService:GetSecret("name"). Players
 # never see these. With a domain, a secret only goes to that website.
@@ -244,6 +275,8 @@ mod tests {
         assert_eq!(config.players, Some(12));
         assert_eq!(config.relays.len(), 1);
         assert_eq!(config.chat.words.len(), 2);
+        assert!(config.shop.google_account.is_some());
+        assert!(!config.shop.sandbox && !config.shop.test_store);
         let secrets = config.secrets();
         assert_eq!(secrets["api_key"].1, "*");
         assert_eq!(secrets["shop_key"].1, "api.example.com");

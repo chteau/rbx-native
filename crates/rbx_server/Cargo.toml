@@ -19,6 +19,14 @@ rbx_lua = { path = "../rbx_lua" }
 # server.toml, with the versions rbx_lua and rbx_studio use.
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+# shop: what Apple signed, and asking Google. All of them in the tree already,
+# at these versions.
+rbx_net = { path = "../rbx_net" }
+base64 = "0.22"
+ring = "0.17"
+serde_json = "1"
+sha2 = "0.10"
+ureq = "3"
 # Being asked to stop, on every system; rbx_multiplayer's own runtime.
 tokio = { version = "1", features = ["rt", "signal", "macros"] }
 
