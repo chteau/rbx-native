@@ -125,6 +125,9 @@ pub(crate) struct SunRays {
     /// How far the taps reach along the pixel-to-sun line, as a fraction of
     /// that line's own length, see the resolve shader for the exact mapping.
     pub(crate) spread: f32,
+    /// The glow's colour, 1 being its full strength: the hour's, which only
+    /// `Lighting` knows (`super::sun::rays_at`).
+    pub(crate) color: Vec3,
 }
 
 /// `ColorGradingEffect.TonemapperPreset`: how the final HDR colour is folded
@@ -408,6 +411,7 @@ fn sun_rays(properties: &rbx_dom::Properties) -> SunRays {
         spread: number(properties.get("Spread"))
             .unwrap_or(DEFAULT_SUN_RAYS_SPREAD)
             .max(0.0),
+        color: Vec3::ONE,
     }
 }
 

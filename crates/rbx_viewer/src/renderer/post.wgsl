@@ -41,6 +41,8 @@ struct PostUniform {
     // eye plane too, see camera::orthographic_range), meaningless when x is
     // 0. w unused.
     camera: vec4<f32>,
+    // rgb: the sun rays' colour this hour, see lighting::sun::rays_at.
+    sun_ray_color: vec4<f32>,
 }
 
 // Rec. 709 luma, which the saturation term rotates around. Mirrors `LUMA` in
@@ -251,7 +253,8 @@ fn fs_upsample(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 const SUN_RAY_TAPS: i32 = 24;
-/// The glow's colour at Intensity 1 and how fast it fades, as a fraction of
+/// How much the glow adds at Intensity 1, in the hour's own colour
+/// (`post.sun_ray_color`), and how fast it fades, as a fraction of
 /// the frame's height per unit of Spread. Measured on the real client (the
 /// `sun_rays` fidelity scene against the same view without the effect): at
 /// Intensity 0.3 and Spread 0.8 it adds (0.46, 0.17, 0) in linear light a
@@ -260,7 +263,7 @@ const SUN_RAY_TAPS: i32 = 24;
 /// stands between the pixel and the sun. Refitted once the sky panels stopped
 /// being mirrored (fidelity pass 5): the near floor takes less of the glow
 /// than the sky, so only what is past 250 studs counts as open.
-const SUN_RAY_TINT: vec3<f32> = vec3<f32>(4.1, 1.5, 0.0);
+const SUN_RAY_GLOW: f32 = 4.1;
 const SUN_RAY_REACH: f32 = 0.81;
 const SUN_RAY_OPEN_STUDS: f32 = 250.0;  // fitted on `sun_rays`
 
@@ -287,7 +290,7 @@ fn sun_rays(uv: vec2<f32>) -> vec3<f32> {
         open += select(0.0, 1.0, view_distance(textureLoad(scene_depth, texel, 0)) > SUN_RAY_OPEN_STUDS);
     }
     let reach = SUN_RAY_REACH * max(post.sun_rays.w, 0.05);
-    return SUN_RAY_TINT * exp(-distance / reach) * (open / f32(SUN_RAY_TAPS));
+    return post.sun_ray_color.rgb * SUN_RAY_GLOW * exp(-distance / reach) * (open / f32(SUN_RAY_TAPS));
 }
 
 /// Studs the depth-of-field blur ramps in over past the sharp zone's own edge, as

@@ -1,4 +1,4 @@
-//! The single uniform every pass in `renderer::post` reads: the seven `vec4`s
+//! The single uniform every pass in `renderer::post` reads: the eight `vec4`s
 //! `post.wgsl` declares `PostUniform` as, and how one frame's effects fold into
 //! them.
 //!
@@ -15,7 +15,7 @@ use crate::camera::{DepthRange, NEAR_PLANE};
 use crate::lighting::Tonemap;
 use crate::quality::NeonGlow;
 
-/// The seven `vec4`s `PostUniform` declares, in order.
+/// The eight `vec4`s `PostUniform` declares, in order.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(super) struct PostRaw {
@@ -39,6 +39,8 @@ pub(super) struct PostRaw {
     /// far and near planes in studs (near is negative, see
     /// `camera::orthographic_range`), meaningless when x is 0. w unused.
     camera: [f32; 4],
+    /// rgb: the rays' colour this hour (`lighting::sun::rays_at`). w unused.
+    sun_ray_color: [f32; 4],
 }
 
 impl Post {
@@ -117,6 +119,7 @@ impl Post {
                 orthographic.map_or(0.0, |range| range.near),
                 0.0,
             ],
+            sun_ray_color: sun_rays.map_or([0.0; 4], |(rays, _)| rays.color.extend(0.0).into()),
         }
     }
 }

@@ -75,6 +75,23 @@ pub(crate) fn light_at(clock: f32, environment_diffuse: f32) -> Vec3 {
     Vec3::new(channel(0), channel(1), channel(2))
 }
 
+/// What `SunRaysEffect` glows with, by `ClockTime`: white by day, the
+/// sunset's orange an hour before dark. Two hours of the real client: 17:00
+/// is the `sun_rays` fidelity scene, whose glow is (4.1, 1.5, 0) in linear
+/// light, and 16:00 a street with `Intensity` 0.1 and `Spread` 0.75, which it
+/// lifts by the same 4.1 in every channel, near the sun and far from it. The
+/// morning mirrors the evening.
+const RAYS_WHITE_UNTIL: f32 = 16.0;
+const RAYS_ORANGE_FROM: f32 = 17.0;
+const RAYS_ORANGE: Vec3 = Vec3::new(1.0, 0.366, 0.0);
+
+pub(crate) fn rays_at(clock: f32) -> Vec3 {
+    let noon = HOURS_PER_DAY / 2.0;
+    let evening = noon + (clock.rem_euclid(HOURS_PER_DAY) - noon).abs();
+    let late = (evening - RAYS_WHITE_UNTIL) / (RAYS_ORANGE_FROM - RAYS_WHITE_UNTIL);
+    Vec3::ONE.lerp(RAYS_ORANGE, late.clamp(0.0, 1.0))
+}
+
 /// Direction of the sun in Roblox's own axes, as the only known-good community
 /// reproduction of `Lighting:GetSunDirection()` computes it, Roblox publishes
 /// no formula, so this is reverse-engineered rather than authoritative.

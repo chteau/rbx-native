@@ -475,6 +475,9 @@ impl Lighting {
         // (`tone_sun_2_retro`, `tone_sun_2_voxel_retro`).
         let filmic = read.technology >= TECHNOLOGY_SHADOW_MAP && effects.tonemap != Tonemap::Retro;
         let sun_direction = sun_direction(read.clock, read.latitude);
+        if let Some(rays) = &mut effects.sun_rays {
+            rays.color = sun::rays_at(read.clock);
+        }
         // 1 in full daylight, 0 once the sun is a hair below the horizon.
         let day = ((sun_direction.y + TWILIGHT_BAND) / (2.0 * TWILIGHT_BAND)).clamp(0.0, 1.0);
         let (sun_base, ambient_scale) = if filmic {
