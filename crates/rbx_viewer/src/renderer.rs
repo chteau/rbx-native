@@ -1245,6 +1245,7 @@ impl Renderer {
                 view_projection,
                 env_light,
                 pipeline::intersection_depth(true, self.camera.orthographic_range(from)),
+                &cull,
             );
 
             // Last of the scene passes, so a canvas blends over the ribbons and

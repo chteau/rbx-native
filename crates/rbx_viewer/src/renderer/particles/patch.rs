@@ -58,18 +58,19 @@ fn carry_over(
     emitters: &[Emitter],
     slot: impl Fn(&AssetRef) -> Option<Option<usize>>,
 ) -> Vec<Live> {
-    let mut simulations: FastMap<(Ref, u8), Simulation> = previous
+    let mut running: FastMap<(Ref, u8), Live> = previous
         .into_iter()
-        .map(|live| (live.emitter.id(), live.simulation))
+        .map(|live| (live.emitter.id(), live))
         .collect();
     emitters
         .iter()
         .filter_map(|emitter| {
             let texture = slot(&emitter.texture)?;
             let layers = super::layer_key(emitter, |image| slot(image).flatten());
-            let simulation = simulations
-                .remove(&emitter.id())
-                .unwrap_or_else(|| Simulation::new(emitter.seed));
+            let simulation = match running.remove(&emitter.id()) {
+                Some(live) => live.carried_on(emitter),
+                None => Simulation::new(emitter.seed),
+            };
             Some(Live {
                 emitter: emitter.clone(),
                 simulation,
