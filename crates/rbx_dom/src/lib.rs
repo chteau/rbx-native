@@ -27,7 +27,7 @@ pub use dom::{Snapshot, WeakDom};
 pub use error::DomError;
 pub use instance::Instance;
 pub use prop_name::PropName;
-pub use properties::{PropKey, Properties};
+pub use properties::{read_columns, PropKey, Properties};
 pub use reference::Ref;
 pub use variant::{
     Axes, Blob, CFrameData, Color3Data, ColorSequence, ColorSequenceKeypoint, Content, Faces, Font,

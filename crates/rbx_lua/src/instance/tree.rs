@@ -1,6 +1,6 @@
 //! Tree walks that `WeakDom` does not expose directly.
 
-use rbx_dom::{Ref, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
 /// An instance's parent, from the DOM's own reverse edges: an instance with no
@@ -166,16 +166,22 @@ pub(crate) fn deep_clone(
         let Some(instance) = dom.get_mut(*new) else {
             continue;
         };
-        for (name, value) in instance.properties_mut().iter_mut() {
-            let moved = |target: Ref| copies.get(&target).copied().unwrap_or(target);
-            if let rbx_dom::Variant::Ref(target) = value {
-                *target = moved(*target);
-            } else if name == "AttributesSerialize" {
-                let blob = rbx_dom::attributes::remap_refs(value, |target| Some(moved(target)));
-                if let Some(blob) = blob {
-                    *value = blob;
+        let moved = |target: Ref| copies.get(&target).copied().unwrap_or(target);
+        let mut changed = Vec::new();
+        for (name, value) in instance.properties() {
+            let new = match value {
+                Variant::Ref(target) if copies.contains_key(target) => {
+                    Some(Variant::Ref(moved(*target)))
                 }
-            }
+                _ if name == "AttributesSerialize" => {
+                    rbx_dom::attributes::remap_refs(value, |target| Some(moved(target)))
+                }
+                _ => None,
+            };
+            changed.extend(new.map(|new| (*name, new)));
+        }
+        for (name, value) in changed {
+            instance.properties_mut().insert(name, value);
         }
     }
     Some((copy, copies))
