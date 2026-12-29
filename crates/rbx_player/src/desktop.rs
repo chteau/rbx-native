@@ -4,6 +4,8 @@
 
 mod browser;
 mod clipboard;
+#[cfg(any(test, target_os = "android"))]
+pub(crate) mod edges;
 mod fingers;
 mod keys;
 mod screen;
@@ -112,6 +114,8 @@ struct Open {
     fingers: Fingers,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pads: crate::pads::Pads,
+    #[cfg(target_os = "android")]
+    phone: crate::android::Phone,
     /// Where the cursor is, in points.
     cursor: [f32; 2],
     /// Whether the cursor is held in place for the game.
@@ -191,6 +195,10 @@ impl ApplicationHandler for Host {
         for input in open.pads.take(open.window.has_focus()) {
             open.view.input(input);
         }
+        #[cfg(target_os = "android")]
+        if open.phone.changed() {
+            open.refit();
+        }
         let started = Instant::now();
         let stepped = match open.view.advance(open.screen.gpu()) {
             Ok(stepped) => stepped,
@@ -247,6 +255,8 @@ impl Host {
             .create_window(attributes)
             .map_err(|err| format!("could not open a window: {err}"))?;
         let window = Arc::new(window);
+        #[cfg(target_os = "android")]
+        crate::android::fill_screen();
         let screen = Screen::open(window.clone())?;
         let start = Start {
             saves: self.saves.clone(),
@@ -276,6 +286,8 @@ impl Host {
             fingers: Fingers::default(),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             pads: Default::default(),
+            #[cfg(target_os = "android")]
+            phone: Default::default(),
             cursor: [0.; 2],
             locked: false,
             clipboard: Clipboard::default(),
@@ -309,7 +321,12 @@ impl Open {
     }
 
     fn refit(&mut self) {
-        let shape = shape(&self.window);
+        #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+        let mut shape = shape(&self.window);
+        #[cfg(target_os = "android")]
+        {
+            shape.insets = self.phone.edges().map(|side| side / shape.scale);
+        }
         self.screen.resize(shape.width, shape.height);
         self.view.resize(shape);
     }
@@ -392,6 +409,8 @@ impl Open {
                     });
                 }
             }
+            #[cfg(target_os = "android")]
+            WindowEvent::Focused(true) => crate::android::fill_screen(),
             WindowEvent::Focused(false) => {
                 for input in self.held.let_go() {
                     self.view.input(input);

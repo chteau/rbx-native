@@ -3,8 +3,10 @@
 //! app's assets.
 
 mod native;
+mod phone;
 
 pub(crate) use native::native;
+pub(crate) use phone::{fill_screen, Phone};
 
 use std::ffi::CString;
 use std::io::Read;
