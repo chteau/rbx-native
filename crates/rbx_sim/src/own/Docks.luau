@@ -20,6 +20,7 @@ local TONES = {
 	gear = Color3.fromRGB(143, 184, 255),
 	keys = Color3.fromRGB(255, 201, 143),
 	people = Color3.fromRGB(255, 155, 224),
+	person = Color3.fromRGB(255, 201, 143),
 	emote = Color3.fromRGB(255, 201, 143),
 	star = Color3.fromRGB(255, 201, 143),
 	reset = Color3.fromRGB(150, 150, 158),

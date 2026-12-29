@@ -3,7 +3,7 @@
 local NAMES = {}
 for _, name in
 	{
-		"menu", "play", "gear", "people", "reset", "leave", "emote", "keys", "heart", "close", "back", "check",
+		"menu", "play", "gear", "people", "person", "reset", "leave", "emote", "keys", "heart", "close", "back", "check",
 		"bell", "sound", "screen", "camera", "star", "chat", "copy", "wifi", "logo", "shard",
 	}
 do

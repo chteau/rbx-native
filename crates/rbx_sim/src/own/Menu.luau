@@ -71,7 +71,7 @@ local function pageList()
 		add("Emotes", "emote", 30, Pages.Emotes)
 	end
 	if Account.on() then
-		add("Account", "check", 35, AccountPage)
+		add("Account", "person", 15, AccountPage)
 	end
 	add("Controls", "keys", 40, Pages.Controls)
 	for _, page in Menu.pages do

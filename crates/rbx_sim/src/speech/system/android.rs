@@ -1,5 +1,5 @@
-//! Android: the phone's `TextToSpeech`, writing to a file. Never run on a
-//! phone yet.
+//! Android: the phone's `TextToSpeech`, writing to a file. Run on an emulated
+//! phone so far.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
