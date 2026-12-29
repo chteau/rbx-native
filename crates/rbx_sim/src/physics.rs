@@ -50,7 +50,7 @@ use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub(crate) use apart::is_no_collision;
-pub use character::{Drive, DriveMode, Floor, SwimDrive};
+pub use character::{Drive, DriveMode, Floor, SwimDrive, FLOOR_REACH};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
 use part::{Joint, PartData};

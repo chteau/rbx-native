@@ -77,6 +77,7 @@ pub(crate) fn write_character(w: &mut Out, c: &Character) {
     all(w, &c.walk_dir);
     all(w, &c.tilt);
     all(w, &c.floor_velocity);
+    all(w, &c.plane);
     all(w, &c.half);
     w.opt(c.walk_to.as_ref(), |w, to| {
         to.point.iter().for_each(|v| w.f64(*v));
@@ -123,6 +124,7 @@ pub(crate) fn read_character(r: &mut In) -> R<Character> {
         rising,
         wading,
         floor_velocity: numbers(r)?,
+        plane: numbers(r)?,
         half: numbers(r)?,
         walk_to: r.opt(|r| {
             Ok(WalkTo {

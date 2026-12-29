@@ -1,12 +1,13 @@
 //! Humanoid characters in the world: the floor under a root part, what is
 //! in front of it, and the drive that holds it at its hip height, walks and
 //! turns it every substep. Every constant is fitted to the Humanoid goldens
-//! (HumanoidStand, HumanoidSensor, HumanoidWalk, HumanoidWalkScale,
-//! HumanoidTurn, HumanoidJump, HumanoidJumpScale, HumanoidClimb).
+//! (HumanoidStand, HumanoidSensor, HumanoidStep, HumanoidSlope, HumanoidWalk,
+//! HumanoidWalkScale, HumanoidTurn, HumanoidJump, HumanoidJumpScale,
+//! HumanoidClimb).
 
+use std::cell::Cell;
 use std::sync::Arc;
 
-use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use rbx_dom::Ref;
 use rustc_hash::FxHashSet as HashSet;
@@ -17,8 +18,14 @@ use super::World;
 /// damping per stud/s. It only pushes up: a root above its standing height
 /// falls under gravity (HumanoidSensor's `_d05`, `_d1`: plain free fall
 /// until the root passes the standing height).
-const HIP_SPRING: Real = 3500.0;
-const HIP_DAMPING: Real = 110.0;
+///
+/// The damping is against the root's own vertical speed, a slope's climb
+/// included, so a walker trails the floor it climbs: 0.3 stud up 30 degrees,
+/// 0.5 up 60 (HumanoidSlope). With the floor's height read once a frame,
+/// these two give HumanoidStep's `_r15_15` and `_r6_2` to 0.02 stud a frame
+/// and HumanoidSlope's `_s30` to 0.03.
+const HIP_SPRING: Real = 3350.0;
+const HIP_DAMPING: Real = 122.0;
 /// Each substep the walk closes this share of the gap to the target
 /// velocity, by at most [`walk_cap`]. HumanoidWalk: 16 → 12.174 after one
 /// frame, 15.924 after two; WalkSpeed 32: 12.174, 24.348, 31.757.
@@ -45,17 +52,49 @@ const CAMERA_TURN_RATE: Real = 240.0;
 /// then 0.64 every two, a walker's 0.74 throughout).
 const SWIM_TURN_GAIN: Real = 9.7;
 const SWIM_TURN_LAG: Real = 0.2;
-/// The floor sensor's footprint against the root's own half size: a root
-/// walking off a ledge loses the floor a frame before it starts to drop
-/// (HumanoidSensor `ledge_states`, `_ledge`).
-const FOOTPRINT: Real = 0.6;
+/// The floor sensor is a grid of rays straight down, read once a frame. The
+/// root stands on the mean height of what they hit, and walks along the
+/// mean of the normals.
+///
+/// Along its facing they come in five rows, as far apart as this much of
+/// the root's half depth: climbing a step, the height a character heads for
+/// goes up by a fifth as each row passes the edge (HumanoidStep `_r15_15`,
+/// `_r6_2`: 0.2, 0.2, 0.4, 0.6, 0.6, 0.8, 1 of the step, a frame each), and
+/// down by one as each leaves the top of a slope (HumanoidSlope `_s60`).
+/// The two outer rows count for the height alone: with nothing under the
+/// others there is no floor (HumanoidSensor `ledge_states`, `_ledge`).
+///
+/// Across, the outer rays are this much of the half width out: a standing
+/// character keeps a floor whose edge is 0.8 stud past its middle and has
+/// lost it at 0.93 (HumanoidPlatform `_passenger`). How many there are
+/// between them isn't measured; one in the middle here.
+const FOOTPRINT: Real = 0.81;
+/// The rows and columns of rays, in [`FOOTPRINT`]s, the middle ones first.
+const SENSOR_ROWS: [Real; 5] = [0.0, 1.0, -1.0, 2.0, -2.0];
+const SENSOR_COLUMNS: [Real; 3] = [0.0, 1.0, -1.0];
+/// The grid runs ahead of a moving root by its velocity times this
+/// (HumanoidStep, HumanoidSlope: 0.12 stud at 16 stud/s, 0.06 at 8).
+const SENSOR_LEAD: Real = 0.0075;
+/// The rays start this far over the root's underside: a walker climbs onto
+/// a step level with it and is stopped by one half a stud higher
+/// (HumanoidStep `r15_2`, `r15_25`).
+const STEP_OVER: Real = 0.35;
+/// How far past the standing height the rays go. The frames Landed comes on
+/// after 3, 5 and 8 stud drops (HumanoidSensor `d3`, `d5`, `d8`, five
+/// passes) bound it to 0.99 to 1.2 studs; HumanoidStep `_r6_2` still counts
+/// a floor 1.17 under.
+pub const FLOOR_REACH: Real = 1.185;
+/// How fast a character slides back down a floor steeper than its
+/// `MaxSlopeAngle`, stud/s across. It doesn't walk there, but its hips
+/// still hold it up, so at the foot of a slope it steps up and slides back
+/// over and over (HumanoidSlope `_s60m`: 0.83 to 1.1 studs up throughout,
+/// going back at 3.55 and 5.04 stud/s when looked at).
+const SLIDE_SPEED: Real = 5.0;
 /// A root this close to its standing height and this slow is settled: the
 /// spring alone holds it, gravity off, so it comes to rest instead of
 /// chattering between spring and gravity (HumanoidStand `_vy`: 0.001).
 const HOLD_BAND: Real = 0.05;
 const SETTLED_SPEED: Real = 1.0;
-/// Half the height of the box the floor sensor casts.
-const SENSOR_THICKNESS: Real = 0.01;
 /// How much of its speed a swimmer keeps, upwards, off the bottom.
 const SWIM_BOUNCE: Real = 0.5;
 /// How fast a swimmer leans over and stands back up: a critically damped
@@ -99,8 +138,13 @@ pub struct Drive {
     pub mode: DriveMode,
     /// Root centre to the floor when standing.
     pub stand: Real,
-    /// The root's half size along its own X and Z.
-    pub half: [Real; 2],
+    /// The root's half size.
+    pub half: [Real; 3],
+    /// The floor as this frame found it, kept through its substeps.
+    pub floor: Option<Floor>,
+    /// The normal of the last floor it walked on, handed back like `yaw`:
+    /// straight up once it left the ground.
+    pub plane: [Real; 3],
     /// Target velocity on flat ground: MoveDirection × WalkSpeed.
     pub walk: [Real; 3],
     /// `MaxSlopeAngle`, radians.
@@ -153,6 +197,8 @@ pub struct SwimDrive {
 pub struct Floor {
     /// Root centre down to the floor's surface.
     pub distance: Real,
+    /// How high that is in the world.
+    pub surface: Real,
     pub normal: [Real; 3],
     pub part: Ref,
     pub friction: Real,
@@ -171,6 +217,13 @@ pub struct Floor {
 /// HumanoidWalkScale `heavy` isn't held back at all).
 fn walk_cap(friction: Real, density: Real) -> Real {
     (0.7603 + 7.6107 * friction) * density / 0.7
+}
+
+/// Whether a ray from `at` starts inside `collider`: it passes through that
+/// one, as Roblox's do.
+fn starts_inside(collider: &Collider, at: Vector) -> bool {
+    let shape = collider.shape();
+    shape.as_trimesh().is_none() && shape.contains_point(collider.position(), at)
 }
 
 fn wrap(angle: Real) -> Real {
@@ -233,27 +286,29 @@ impl World {
             .map(|c| c.collision_groups())
     }
 
-    /// The floor under `root` within `reach` of its standing height: a thin
-    /// box the size of the root's footprint cast straight down.
+    /// The floor under `root`, up to [`FLOOR_REACH`] past its standing
+    /// height: the mean of a grid of rays (see [`FOOTPRINT`]). What it's made
+    /// of and how it moves are the middlemost ray's.
     pub fn floor_under(
         &self,
         root: Ref,
         own: &HashSet<Ref>,
         stand: Real,
-        half: [Real; 2],
+        half: [Real; 3],
         yaw: Real,
-        reach: Real,
     ) -> Option<Floor> {
         let placed = self.parts.get(&root)?;
         let body = self.assemblies[placed.assembly].body;
-        let at = self.part_pose(root)?;
-        let shape = Cuboid::new(Vector::new(
-            half[0] * FOOTPRINT,
-            SENSOR_THICKNESS,
-            half[1] * FOOTPRINT,
-        ));
-        let pose = Pose::from_parts(at.translation, Rotation::from_rotation_y(yaw));
-        let others = self.sees(root, own, at.translation);
+        let at = self.part_pose(root)?.translation;
+        let velocity = self.bodies.get(body)?.linvel();
+        let start = (half[1] - STEP_OVER).max(0.0);
+        let middle = at + Vector::new(velocity.x * SENSOR_LEAD, -start, velocity.z * SENSOR_LEAD);
+        let turn = Rotation::from_rotation_y(yaw);
+        let from = Cell::new(middle);
+        let sees = self.sees(root, own, at);
+        let others = |handle: ColliderHandle, collider: &Collider| {
+            sees(handle, collider) && !starts_inside(collider, from.get())
+        };
         let filter = QueryFilter::default()
             .exclude_rigid_body(body)
             .exclude_sensors()
@@ -268,33 +323,48 @@ impl World {
             &self.colliders,
             filter,
         );
-        let options = ShapeCastOptions {
-            max_time_of_impact: stand + reach - SENSOR_THICKNESS,
-            target_distance: 0.0,
-            stop_at_penetration: true,
-            compute_impact_geometry_on_penetration: true,
-        };
-        let (collider, hit) =
-            pipeline.cast_shape(&pose, Vector::new(0.0, -1.0, 0.0), &shape, options)?;
-        // From the root's centre, not the thin box's bottom.
-        let distance = hit.time_of_impact + SENSOR_THICKNESS;
+        let (mut depth, mut hits): (Real, Real) = (0.0, 0.0);
+        let mut normals = Vector::ZERO;
+        let mut under = None;
+        for row in SENSOR_ROWS {
+            for column in SENSOR_COLUMNS {
+                let out = Vector::new(column * half[0], 0.0, row * half[2]) * FOOTPRINT;
+                from.set(middle + turn * out);
+                let ray = Ray::new(from.get(), Vector::new(0.0, -1.0, 0.0));
+                let length = stand + FLOOR_REACH - start;
+                let Some((collider, hit)) = pipeline.cast_ray_and_get_normal(&ray, length, true)
+                else {
+                    continue;
+                };
+                let distance = start + hit.time_of_impact;
+                depth += distance;
+                normals += if hit.normal.y < 0.0 {
+                    -hit.normal
+                } else {
+                    hit.normal
+                };
+                hits += 1.0;
+                if under.is_none() && row.abs() < 2.0 {
+                    under = Some((collider, distance));
+                }
+            }
+        }
+        let (collider, straight) = under?;
+        let distance = depth / hits;
         let part = *self.by_collider.get(&collider)?;
         let terrain_material = self.terrain_material(collider).map(|m| m.enum_value());
-        let mut normal = hit.normal2;
-        if normal.y < 0.0 {
-            normal = -normal;
-        }
         let collider = self.colliders.get(collider)?;
         let surface = self.surfaces.get(collider.user_data as usize);
         let friction = surface.map_or(0.3, |s| Real::from(s.friction));
-        let below = at.translation - Vector::new(0.0, distance, 0.0);
+        let below = at - Vector::new(0.0, straight, 0.0);
         let velocity = match collider.parent().and_then(|b| self.bodies.get(b)) {
             Some(body) if body.is_dynamic() || body.is_kinematic() => body.velocity_at_point(below),
             _ => surface.map_or(Vector::ZERO, |s| s.conveyor),
         };
         Some(Floor {
             distance,
-            normal: normal.to_array(),
+            surface: at.y - distance,
+            normal: normals.normalize().to_array(),
             part,
             friction,
             velocity: velocity.to_array(),
@@ -389,17 +459,22 @@ impl World {
                 }
                 None => drive.spin = 0.0,
             }
-            let floor = match drive.mode {
-                DriveMode::Ground | DriveMode::Swim => self.floor_under(
+            let look = || {
+                self.floor_under(
                     drive.root,
                     &drive.own,
                     drive.stand,
                     drive.half,
                     drive.yaw,
-                    HOLD_BAND,
-                ),
+                )
+            };
+            let floor = match drive.mode {
+                DriveMode::Ground if substep == 0 => look(),
+                DriveMode::Ground => drive.floor,
+                DriveMode::Swim => look().filter(|f| f.distance <= drive.stand + HOLD_BAND),
                 _ => None,
             };
+            drive.floor = floor;
             let volume = self
                 .parts
                 .get(&drive.root)
@@ -459,27 +534,44 @@ impl World {
             let mut cap = walk_cap(0.3, density);
             match drive.mode {
                 DriveMode::Ground => {
+                    let plane = floor.map_or(drive.plane, |f| f.normal);
+                    drive.plane = plane;
+                    let n = Vector::from_array(plane);
+                    let steep = n.y < drive.max_slope.cos();
+                    if !steep && walk.length() > 0.0 {
+                        let along = walk - n * n.dot(walk);
+                        if along.length() > 1e-9 {
+                            target = along * (walk.length() / along.length()) + carried;
+                        }
+                    }
                     if let Some(floor) = floor {
                         cap = walk_cap(floor.friction, density);
-                        let n = Vector::from_array(floor.normal);
-                        let walkable = n.y >= drive.max_slope.cos();
-                        if walkable && walk.length() > 0.0 {
-                            let along = walk - n * n.dot(walk);
-                            if along.length() > 1e-9 {
-                                target = along * (walk.length() / along.length()) + carried;
-                            }
+                        if steep {
+                            let down = Vector::new(n.x, 0.0, n.z).normalize_or_zero();
+                            target = down * SLIDE_SPEED + carried;
                         }
-                        let below = drive.stand - floor.distance;
-                        let a = HIP_SPRING * below + HIP_DAMPING * (target.y - v.y);
+                        let below = floor.surface + drive.stand - root_now.translation.y;
+                        // Going down, it keeps up with the slope (not
+                        // measured: no golden walks down one).
+                        let sinking = target.y.min(0.0);
+                        let a = HIP_SPRING * below + HIP_DAMPING * (sinking - v.y);
                         let settled = below.abs() < HOLD_BAND
                             && v.y.abs() < SETTLED_SPEED
                             && target.y.abs() < 1e-9;
-                        if walkable && settled {
+                        if settled {
                             v.y += a * h;
                             weightless = true;
-                        } else if walkable && (below > 0.0 || (below > -HOLD_BAND && v.y <= 0.0)) {
+                        } else if below > 0.0 || (below > -HOLD_BAND && v.y <= 0.0) {
                             v.y += (a + gravity) * h;
                         }
+                    } else if target.y > 1e-9 {
+                        // Walked off the top of a slope, it goes on up at the
+                        // slope's speed until it's Freefall (HumanoidSlope
+                        // `_s60`: 0.23 stud a frame for six frames, 0.77 stud
+                        // over the edge, then a throw), where off a level
+                        // ledge it drops at once.
+                        v.y += WALK_GAIN * (target.y - v.y);
+                        weightless = true;
                     }
                 }
                 DriveMode::Climb => {
@@ -515,6 +607,9 @@ impl World {
                     cap = cap.min(AIR_ACCEL * h);
                 }
                 DriveMode::Off => {}
+            }
+            if drive.mode != DriveMode::Ground {
+                drive.plane = [0.0, 1.0, 0.0];
             }
             if substep == 0 {
                 if let Some([speed, lift]) = drive.launch {

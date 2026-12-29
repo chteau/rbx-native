@@ -12,14 +12,10 @@ use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use crate::physics::{Drive, DriveMode, SwimDrive, World};
+use crate::physics::{Drive, DriveMode, SwimDrive, World, FLOOR_REACH};
 
 pub(crate) mod wire;
 
-/// Floor sensor reach past the standing height: the frames Landed comes on
-/// after 3, 5 and 8 stud drops (HumanoidSensor `d3`, `d5`, `d8`, five
-/// passes) bound it to 0.99 to 1.2 studs.
-const SENSOR_REACH: f64 = 1.1;
 /// Frames without a floor before Running turns to Freefall (HumanoidDrop and
 /// HumanoidSensor: `Running>Freefall@7`, the ledge 7 frames after the floor
 /// went).
@@ -301,6 +297,8 @@ pub struct Character {
     wading: bool,
     /// The floor's velocity under the root, zero with no floor.
     floor_velocity: [f64; 3],
+    /// The normal of the last floor it walked on, straight up in the air.
+    plane: [f64; 3],
     walk_to: Option<WalkTo>,
     /// The speed `Running` last fired with, and the root's ground speed
     /// after the last physics step.
@@ -900,6 +898,7 @@ impl Humanoids {
                 rising: false,
                 wading: false,
                 floor_velocity: [0.0; 3],
+                plane: [0.0, 1.0, 0.0],
                 walk_to: None,
                 running: 0.0,
                 speed: 0.0,
@@ -1069,9 +1068,8 @@ impl Humanoids {
             c.root,
             &c.own,
             c.stand,
-            [c.half[0], c.half[2]],
+            c.half,
             c.yaw,
-            SENSOR_REACH,
         );
         let material = floor
             .filter(|_| c.state != State::Swimming)
@@ -1086,7 +1084,7 @@ impl Humanoids {
     /// How far below its root any character looks for the floor, at most.
     pub(crate) fn sight(&self) -> f64 {
         (self.characters.values())
-            .map(|c| c.stand + SENSOR_REACH)
+            .map(|c| c.stand + FLOOR_REACH)
             .fold(0.0, f64::max)
     }
 
@@ -1638,7 +1636,14 @@ impl Humanoids {
             own: c.own.clone(),
             mode,
             stand: c.stand,
-            half: [c.half[0], c.half[2]],
+            half: c.half,
+            floor: None,
+            // Not for ever: with Freefall turned off it never leaves Running.
+            plane: if c.no_floor < FREEFALL_FRAMES {
+                c.plane
+            } else {
+                [0.0, 1.0, 0.0]
+            },
             walk,
             max_slope: number(dom, db, id, "MaxSlopeAngle").to_radians(),
             yaw: c.yaw,
@@ -1674,6 +1679,7 @@ impl Humanoids {
                     c.yaw = drive.yaw;
                     c.spin = drive.spin;
                     c.tilt = drive.tilt;
+                    c.plane = drive.plane;
                 }
             }
             let v = world.part_velocity(drive.root).unwrap_or_default();
