@@ -53,6 +53,10 @@ fn play(app: AndroidApp) -> Result<(), String> {
     crate::desktop::play_on(events, bundle, None)
 }
 
+pub(crate) fn app() -> Option<&'static AndroidApp> {
+    APP.get()
+}
+
 /// Runs `with` on the app's activity. `None` when Java had something against
 /// it, or there is nothing.
 fn activity<T>(

@@ -1,11 +1,12 @@
-//! What the phone's screen is like, and having all of it. Android only
+//! What the phone's screen is like and having all of it, and the gamepads
+//! that are connected. Android only
 //! answers and obeys on its main thread, so the game asks there and reads
 //! what came back later.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jni::objects::{JObject, JValue};
+use jni::objects::{JIntArray, JObject, JValue};
 use jni::JNIEnv;
 
 use super::{activity, APP};
@@ -29,10 +30,16 @@ const BY_SWIPE: i32 = 2;
 /// IMMERSIVE_STICKY.
 const NO_BARS: i32 = 0x2 | 0x4 | 0x100 | 0x200 | 0x400 | 0x1000;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+/// `InputDevice.SOURCE_GAMEPAD` and `SOURCE_JOYSTICK`: it has a pad's buttons
+/// and it has sticks. Some phones say the first of their fingerprint reader.
+const GAMEPAD: i32 = 0x401 | 0x0100_0010;
+
+#[derive(Clone, Default, PartialEq)]
 struct Seen {
     /// The space to leave on the left, top, right and bottom, in pixels.
     edges: [f32; 4],
+    /// The gamepads' device ids.
+    pads: Vec<i32>,
 }
 
 #[derive(Default)]
@@ -57,15 +64,22 @@ impl Phone {
                 Ok(())
             });
         }
-        let seen = *lock(&self.seen);
-        let changed = seen != self.known;
-        self.known = seen;
+        let seen = lock(&self.seen);
+        let changed = *seen != self.known;
+        if changed {
+            self.known = seen.clone();
+        }
         changed
     }
 
     /// The space to leave on the left, top, right and bottom, in pixels.
     pub(crate) fn edges(&self) -> [f32; 4] {
         self.known.edges
+    }
+
+    /// The gamepads connected, by their device ids.
+    pub(crate) fn pads(&self) -> &[i32] {
+        &self.known.pads
     }
 }
 
@@ -183,7 +197,39 @@ fn look(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<Option<Seen
     }
     Ok(Some(Seen {
         edges: edges::clear(cutout(env, &insets)?, corners(env, &insets)?),
+        pads: pads(env)?,
     }))
+}
+
+fn pads(env: &mut JNIEnv) -> jni::errors::Result<Vec<i32>> {
+    const DEVICE: &str = "android/view/InputDevice";
+    let ids = env
+        .call_static_method(DEVICE, "getDeviceIds", "()[I", &[])?
+        .l()?;
+    let ids = JIntArray::from(ids);
+    let mut all = vec![0; env.get_array_length(&ids)? as usize];
+    env.get_int_array_region(&ids, 0, &mut all)?;
+    let mut pads = Vec::new();
+    for id in all {
+        let device = env
+            .call_static_method(
+                DEVICE,
+                "getDevice",
+                "(I)Landroid/view/InputDevice;",
+                &[JValue::Int(id)],
+            )?
+            .l()?;
+        // Gone since it was listed.
+        if device.is_null() {
+            continue;
+        }
+        let sources = env.call_method(&device, "getSources", "()I", &[])?.i()?;
+        if sources & GAMEPAD == GAMEPAD {
+            pads.push(id);
+        }
+        env.delete_local_ref(device)?;
+    }
+    Ok(pads)
 }
 
 fn cutout(env: &mut JNIEnv, insets: &JObject) -> jni::errors::Result<[f32; 4]> {

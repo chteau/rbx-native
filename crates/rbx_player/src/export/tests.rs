@@ -240,6 +240,7 @@ fn an_ios_app_is_the_player_and_the_bundle_in_one_zip() {
         assert!(has(&format!("Payload/My_ Game.app/{file}")), "{file}");
     }
     assert!(has("<string>game.rbxnative.mygame</string>"));
+    assert!(has("<string>ExtendedGamepad</string>"));
 }
 
 #[test]

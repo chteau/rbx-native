@@ -2,6 +2,10 @@
 //! game's picture and sound out. Everything a phone host does differently is
 //! in here; the game itself is [`crate::view`]'s.
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(any(test, target_os = "android"))]
+mod android_keys;
 mod browser;
 mod clipboard;
 #[cfg(any(test, target_os = "android"))]
@@ -20,6 +24,8 @@ use rbx_sim::own::{Own, Style, Together as Ask};
 use rbx_sim::{Input, MouseBehavior, Phase};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
+#[cfg(target_os = "android")]
+use winit::event::StartCause;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
@@ -112,10 +118,12 @@ struct Open {
     view: View,
     held: Held,
     fingers: Fingers,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pads: crate::pads::Pads,
     #[cfg(target_os = "android")]
     phone: crate::android::Phone,
+    /// The accent typed last, for the letter it goes on.
+    #[cfg(target_os = "android")]
+    accent: Option<char>,
     /// Where the cursor is, in points.
     cursor: [f32; 2],
     /// Whether the cursor is held in place for the game.
@@ -127,6 +135,15 @@ struct Open {
 }
 
 impl ApplicationHandler for Host {
+    /// Comes ahead of all there is to tell, on Android also ahead of the
+    /// input winit is about to read.
+    #[cfg(target_os = "android")]
+    fn new_events(&mut self, _: &ActiveEventLoop, _: StartCause) {
+        if let Some(open) = self.open.as_mut() {
+            open.take_input();
+        }
+    }
+
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if let Some(open) = self.open.as_mut() {
             let back = open.screen.reopen(&open.window);
@@ -191,13 +208,13 @@ impl ApplicationHandler for Host {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        for input in open.pads.take(open.window.has_focus()) {
-            open.view.input(input);
-        }
         #[cfg(target_os = "android")]
         if open.phone.changed() {
+            open.pads.system().there(open.phone.pads());
             open.refit();
+        }
+        for input in open.pads.take(open.window.has_focus()) {
+            open.view.input(input);
         }
         let started = Instant::now();
         let stepped = match open.view.advance(open.screen.gpu()) {
@@ -284,10 +301,11 @@ impl Host {
             view,
             held: Held::default(),
             fingers: Fingers::default(),
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             pads: Default::default(),
             #[cfg(target_os = "android")]
             phone: Default::default(),
+            #[cfg(target_os = "android")]
+            accent: None,
             cursor: [0.; 2],
             locked: false,
             clipboard: Clipboard::default(),
@@ -358,9 +376,7 @@ impl Open {
                     self.toggle_fullscreen();
                 }
                 let text = event.text.as_deref().filter(|_| down).unwrap_or_default();
-                for input in self.held.key(code, down, text) {
-                    self.view.input(input);
-                }
+                self.pressed(code, down, text);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = match button {
@@ -394,20 +410,13 @@ impl Open {
                 });
             }
             WindowEvent::Touch(touch) => {
-                let scale = self.window.scale_factor();
                 let phase = match touch.phase {
                     TouchPhase::Started => Phase::Began,
                     TouchPhase::Moved => Phase::Moved,
                     TouchPhase::Ended | TouchPhase::Cancelled => Phase::Ended,
                 };
-                if let Some(id) = self.fingers.id(touch.id, phase) {
-                    let at = touch.location;
-                    self.view.input(Input::Touch {
-                        id,
-                        position: [(at.x / scale) as f32, (at.y / scale) as f32],
-                        phase,
-                    });
-                }
+                let at = touch.location;
+                self.touched(touch.id, [at.x, at.y], phase);
             }
             #[cfg(target_os = "android")]
             WindowEvent::Focused(true) => crate::android::fill_screen(),
@@ -418,6 +427,24 @@ impl Open {
                 self.free_mouse();
             }
             _ => {}
+        }
+    }
+
+    fn pressed(&mut self, code: KeyCode, down: bool, text: &str) {
+        for input in self.held.key(code, down, text) {
+            self.view.input(input);
+        }
+    }
+
+    /// The system's finger `id`, at a pixel of the window.
+    fn touched(&mut self, id: u64, at: [f64; 2], phase: Phase) {
+        let scale = self.window.scale_factor();
+        if let Some(id) = self.fingers.id(id, phase) {
+            self.view.input(Input::Touch {
+                id,
+                position: at.map(|at| (at / scale) as f32),
+                phase,
+            });
         }
     }
 
