@@ -2,6 +2,7 @@
 
 ## v0.5.1
 
+- **A game that changes a lot of terrain doesn't freeze anymore.** Filling or loading a big map stopped the picture until every piece of ground was rebuilt. That happens in the background now, nearest first, and pieces that didn't change are kept (@chteau)
 - **Places over 10 MB open from Roblox.** The download stopped at 10 MB and failed, so a bigger place couldn't be opened, and a mesh, picture or sound that big didn't load (@chteau)
 - **Local Run: unions collide like they do on Roblox.** Studio's current files keep a union's collision in a newer format Local Run didn't read, so it guessed one from the mesh. It now uses the saved pieces, and a union set to Box collides as its box. It also weighs, balances and spins as saved, and `CollisionFidelity` reads what you set in Studio instead of always Default (@chteau)
 - **Local Run: MeshParts and unions are as heavy as they say.** `Mass` was right, but the physics used the weight of the shape they collide with: lighter or heavier, and balanced somewhere else. They fall over, spin, push and float by their real mass now (@chteau)
