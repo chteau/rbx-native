@@ -19,7 +19,7 @@ use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 use crate::bundle::Bundle;
@@ -166,6 +166,9 @@ impl ApplicationHandler for Host {
             let why = why.to_owned();
             return self.fail(events, why);
         }
+        if open.view.left() {
+            return events.exit();
+        }
         open.hold_mouse();
         if stepped && open.view.tick() {
             open.window.request_redraw();
@@ -195,7 +198,7 @@ impl Host {
             saves: self.saves.clone(),
             device: device(),
         };
-        let view = View::start(place, start, shape(&window))?;
+        let view = View::start(self.title.clone(), place, start, shape(&window))?;
         Ok(Open {
             _sound: sound::Output::start(view.sound()),
             window,
@@ -239,8 +242,12 @@ impl Open {
                 ..
             } => {
                 let down = event.state == ElementState::Pressed;
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return;
+                // A phone's back button opens and shuts the menu.
+                let back = event.logical_key == Key::Named(NamedKey::BrowserBack);
+                let code = match event.physical_key {
+                    _ if back => KeyCode::Escape,
+                    PhysicalKey::Code(code) => code,
+                    PhysicalKey::Unidentified(_) => return,
                 };
                 // Keys held before the window had the keyboard weren't
                 // pressed for the game.
@@ -374,6 +381,10 @@ fn shape(window: &Window) -> Shape {
         height: size.height.max(1),
         scale: window.scale_factor() as f32,
         insets: [0.; 4],
+        hz: window
+            .current_monitor()
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .map_or(60., |rate| rate as f32 / 1000.),
     }
 }
 

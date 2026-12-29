@@ -8,6 +8,7 @@
 //! - [`game`] runs the place on a thread of its own; [`view`] draws it and
 //!   takes input. Neither knows about windows, so another host can
 //!   drive them as `desktop` does.
+//! - [`overlay`] is the menu, the hotbar and the rest over the game.
 //! - `desktop` is the window, on phones too; `android` starts it there.
 
 #[cfg(all(target_os = "android", feature = "desktop"))]
@@ -17,6 +18,7 @@ pub mod bundle;
 pub mod desktop;
 pub mod export;
 pub mod game;
+pub mod overlay;
 pub mod policy;
 pub mod replace;
 pub mod report;

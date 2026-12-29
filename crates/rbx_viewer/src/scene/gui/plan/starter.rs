@@ -71,7 +71,11 @@ pub fn shows_screen(dom: &WeakDom, database: &ReflectionDatabase, referent: Ref)
             if ancestor == root {
                 return true;
             }
-            up = dom.parent(ancestor);
+            let Some(above) = dom.parent(ancestor) else {
+                // What an exported game's player lays over it.
+                return dom.get(ancestor).is_some_and(|i| i.class() == "CoreGui");
+            };
+            up = Some(above);
         }
         return false;
     }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use rbx_dom::{CFrameData, Change, Ref, Snapshot, WeakDom};
 use rbx_lua::server::{Device, Services};
 use rbx_sim::audio::Voice;
+use rbx_sim::gui::CoreGui;
 use rbx_sim::replay::Action;
 use rbx_sim::{shown, Burst, Input, MouseBehavior, Peer, Session, FRAME_HZ};
 
@@ -52,6 +53,8 @@ pub struct Frame {
     pub gui_bursts: Vec<(Ref, Option<u32>)>,
     pub voices: Vec<Voice>,
     pub audio: Vec<[f32; 2]>,
+    /// What there is to lay over the game.
+    pub core: CoreGui,
     /// What scripts printed.
     pub output: Vec<String>,
     /// The game is over, and why (a kick, a place that couldn't start).
@@ -126,7 +129,7 @@ impl Game {
     }
 
     // A game that ended has nobody left to tell, which is fine.
-    fn act(&self, action: Action) {
+    pub(crate) fn act(&self, action: Action) {
         let _ = self.jobs.send(Job::Act(action));
     }
 }
@@ -249,6 +252,7 @@ fn read(sim: &mut rbx_sim::Simulation, frame: &mut Frame) {
             children.find(|&child| dom.get(child).is_some_and(|i| i.class() == "PlayerGui"))
         });
     }
+    frame.core = sim.core_gui();
     frame.camera = sim.camera();
     frame.mouse = sim.mouse_behavior();
     frame.bursts = sim.take_bursts().into_iter().map(burst).collect();

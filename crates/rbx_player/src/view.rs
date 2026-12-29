@@ -15,10 +15,14 @@ use rbx_sim::{shown, Input, MouseBehavior};
 use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets, WindowGpu};
 
 use crate::game::{Frame, Game, Start, MOST_AHEAD};
+use crate::overlay::{Act, Bounds, Overlay};
 use crate::store::Shut;
 
-/// Between two pictures, one of them missed the screen at [`TARGET_HZ`].
-const LATE: Duration = Duration::from_millis(20);
+/// How many of a screen's turns between two pictures make the second late.
+const LATE: f32 = 1.2;
+/// How late a picture is before the graphics card's own word for how long it
+/// took isn't taken any more.
+const VERY_LATE: u32 = 4;
 /// The rate the picture's quality is traded for.
 const TARGET_HZ: f32 = 60.;
 
@@ -33,6 +37,8 @@ pub struct Screen {
     /// Points a notch, a cutout or a home bar covers: left, top, right,
     /// bottom.
     pub insets: [f32; 4],
+    /// Pictures it shows a second.
+    pub hz: f32,
 }
 
 impl Screen {
@@ -50,6 +56,10 @@ pub struct View {
     picture: Option<Headless>,
     /// What the picture was last told to show, `None` before it was told.
     gui: Option<Option<Ref>>,
+    /// The menu, the hotbar and the rest over the game.
+    overlay: Overlay,
+    touch: bool,
+    left: bool,
     mouse: MouseBehavior,
     quality: FrameRateManager,
     mix: Arc<Mutex<Mix>>,
@@ -73,10 +83,21 @@ impl View {
     /// Starts `place`. Close the process off first (see
     /// [`crate::store::close_off`]), or the renderer and the simulation go
     /// to the shared asset cache and the network like the editor's do.
-    pub fn start(place: Vec<u8>, start: Start, screen: Screen) -> Result<View, String> {
+    pub fn start(
+        title: String,
+        place: Vec<u8>,
+        start: Start,
+        screen: Screen,
+    ) -> Result<View, String> {
         rbx_lua::server::set_text_measure(Arc::new(rbx_viewer::measure_text));
         rbx_sim::gui::set_text_fitter(Arc::new(DrawnText));
+        let touch = start.device.touch;
         let game = Game::start(place, start)?;
+        let bounds = Bounds {
+            size: screen.points(),
+            insets: screen.insets,
+            touch,
+        };
         let mut mix = Mix::default();
         mix.volume = 1.;
         game.resize(screen.points(), screen.insets);
@@ -86,6 +107,9 @@ impl View {
             world: WeakDom::new(),
             picture: None,
             gui: None,
+            overlay: Overlay::new(title, bounds),
+            touch,
+            left: false,
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
             mix: Arc::new(Mutex::new(mix)),
@@ -101,8 +125,18 @@ impl View {
     }
 
     /// Positions in it are points, not pixels.
-    pub fn input(&self, input: Input) {
-        self.game.input(input);
+    pub fn input(&mut self, input: Input) {
+        for act in self.overlay.input(input) {
+            match act {
+                Act::Game(action) => self.game.act(action),
+                Act::Leave => self.left = true,
+            }
+        }
+    }
+
+    /// Whether the player chose to leave.
+    pub fn left(&self) -> bool {
+        self.left
     }
 
     pub fn resize(&mut self, screen: Screen) {
@@ -111,6 +145,7 @@ impl View {
         }
         self.screen = screen;
         self.game.resize(screen.points(), screen.insets);
+        self.overlay.resize(self.bounds());
         self.fit();
         self.stale = true;
     }
@@ -132,7 +167,18 @@ impl View {
 
     /// What the game wants of the mouse.
     pub fn mouse(&self) -> MouseBehavior {
-        self.mouse
+        match self.overlay.menu() {
+            true => MouseBehavior::Default,
+            false => self.mouse,
+        }
+    }
+
+    fn bounds(&self) -> Bounds {
+        Bounds {
+            size: self.screen.points(),
+            insets: self.screen.insets,
+            touch: self.touch,
+        }
     }
 
     /// Whether the player's world is there to draw.
@@ -192,6 +238,12 @@ impl View {
             self.gui = Some(frame.player_gui);
             self.stale = true;
         }
+        self.overlay.update(frame.core, Instant::now());
+        let over = self.overlay.sync(&mut self.world);
+        if !over.is_empty() {
+            let _: Applied = picture.apply_changes(&self.world, &over)?;
+            self.stale = true;
+        }
         for (emitter, burst) in frame.bursts {
             rbx_viewer::particle_burst(emitter, burst);
             self.stale = true;
@@ -223,6 +275,7 @@ impl View {
             return Err(format!("no graphics card here can draw the game: {why}"));
         }
         self.world = world;
+        self.overlay.forget();
         self.picture = Some(picture);
         self.gui = None;
         self.stale = true;
@@ -269,13 +322,17 @@ impl View {
         let started = Instant::now();
         let took = started.duration_since(self.drawn);
         self.drawn = started;
+        // A screen slower than the target can't be asked for more.
+        let late = Duration::from_secs_f32(LATE / self.screen.hz.clamp(1., TARGET_HZ));
         let cost = match (picture.gpu_time(), self.times_gpu) {
-            // A picture later than both ends account for was held up in the
-            // driver, where neither clock looks: weak phones above all.
-            _ if self.moving && took > LATE => Some(took),
+            // Far later than both ends account for, it was held up in the
+            // driver, where neither clock looks.
+            _ if self.moving && took > late * VERY_LATE => Some(took),
             (Some(gpu), _) => Some(gpu.max(self.work)),
             // Its answer is still on the way.
             (None, true) => None,
+            // It never answers: a late picture is all there is to go by.
+            (None, false) if self.moving && took > late => Some(took),
             (None, false) => Some(self.work),
         };
         if let Some(cost) = cost {
@@ -343,6 +400,7 @@ mod tests {
             height: 900,
             scale: 1.5,
             insets: [0.; 4],
+            hz: 60.,
         };
         assert_eq!(screen.points(), [1000., 600.]);
     }
