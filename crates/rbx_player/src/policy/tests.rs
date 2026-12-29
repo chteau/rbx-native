@@ -132,3 +132,22 @@ fn a_package_link_asks_for_nothing() {
         .iter()
         .all(|e| e.name != "rbxassetid://9001"));
 }
+
+/// A sky with one panel missing draws nothing, so a panel left out shows as
+/// the default sky's.
+#[test]
+fn a_sky_panel_left_out_has_a_stand_in() {
+    let mut dom = WeakDom::new();
+    let lighting = dom.new_instance("Lighting", "Lighting", None);
+    let sky = dom.new_instance("Sky", "Sky", Some(lighting));
+    dom.set_property(sky, "SkyboxUp", uri("rbxassetid://9001"))
+        .unwrap();
+    dom.set_property(sky, "SkyboxBk", uri("rbxassetid://9002"))
+        .unwrap();
+    let mut claims = Claims::default();
+    claims.confirm(9002, b"mine".to_vec());
+    let sorted = sort(&dom, &claims);
+    assert_eq!(sorted.sky, [(9001, "sky/sky512_up.tex")].into());
+    let left_out = entry(&sorted, "rbxassetid://9001");
+    assert_eq!(left_out.replacement, Some("a plain gradient sky"));
+}

@@ -1,0 +1,64 @@
+//! A graphics card opened for a window: the renderer draws on the very
+//! device that shows the picture, so a frame never leaves the card.
+
+use std::sync::Arc;
+
+use super::{adapter, backend_order, instance_on, timed_device};
+
+/// A window's surface and the device that draws for it.
+pub struct WindowGpu {
+    pub adapter: wgpu::Adapter,
+    pub surface: wgpu::Surface<'static>,
+    /// Ready for [`wgpu::Surface::configure`] at the size asked for.
+    pub config: wgpu::SurfaceConfiguration,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+impl WindowGpu {
+    /// Opens the first backend that can draw in `window`, `size` pixels big.
+    pub fn open<W>(window: &Arc<W>, size: (u32, u32)) -> Result<WindowGpu, String>
+    where
+        W: wgpu::rwh::HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+        Arc<W>: Into<wgpu::SurfaceTarget<'static>>,
+    {
+        let mut why = "no graphics backend here".to_owned();
+        for backends in backend_order() {
+            match WindowGpu::on(backends, window, size) {
+                Ok(gpu) => return Ok(gpu),
+                Err(err) => {
+                    eprintln!("rbxview: {backends:?}: {err}");
+                    why = err;
+                }
+            }
+        }
+        Err(why)
+    }
+
+    fn on<W>(
+        backends: wgpu::Backends,
+        window: &Arc<W>,
+        size: (u32, u32),
+    ) -> Result<WindowGpu, String>
+    where
+        W: wgpu::rwh::HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+        Arc<W>: Into<wgpu::SurfaceTarget<'static>>,
+    {
+        let instance = instance_on(backends, Box::new(window.clone()));
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|err| format!("could not draw in the window: {err}"))?;
+        let adapter = adapter(&instance, Some(&surface))?;
+        let config = surface
+            .get_default_config(&adapter, size.0.max(1), size.1.max(1))
+            .ok_or("the graphics card can't show this window")?;
+        let (device, queue) = timed_device(&adapter)?;
+        Ok(WindowGpu {
+            adapter,
+            surface,
+            config,
+            device,
+            queue,
+        })
+    }
+}

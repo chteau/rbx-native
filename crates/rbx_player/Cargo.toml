@@ -19,7 +19,7 @@ required-features = ["desktop"]
 default = ["desktop"]
 # The window, the sound output and the event loop of Linux, Windows and
 # macOS. A phone host builds the library without it and drives `View` itself.
-desktop = ["dep:winit", "dep:wgpu", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal"]
+desktop = ["dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal"]
 
 [dependencies]
 rbx_dom = { path = "../rbx_dom" }
@@ -41,7 +41,8 @@ sha2 = "0.10"
 # Writing the images drawn in code, and reading the window icon.
 png = "0.18"
 winit = { version = "0.30", optional = true }
-wgpu = { version = "30.0", optional = true }
+# The version rbx_viewer draws with, whose textures a host is handed.
+wgpu = "30.0"
 pollster = { version = "1.0", optional = true }
 futures = { version = "0.3", optional = true }
 

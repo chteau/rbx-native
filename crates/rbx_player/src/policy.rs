@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rbx_assets::{refs, sniff, AssetRef};
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Content, Instance, Ref, Variant, WeakDom};
 use rbx_materials::Set;
 use rbx_reflection::ReflectionDatabase;
 use rbx_sim::character::animate;
@@ -115,6 +115,9 @@ pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
 /// What an export packs, and what it says about everything else.
 pub struct Sorted {
     pub packed: Vec<(AssetRef, Vec<u8>)>,
+    /// The panels of the place's skies left out, and which of the default
+    /// sky's shows for each: a sky missing one draws nothing at all.
+    pub sky: BTreeMap<u64, &'static str>,
     pub report: Report,
 }
 
@@ -123,12 +126,16 @@ pub struct Sorted {
 pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
     let mut users: BTreeMap<AssetRef, Users> = BTreeMap::new();
     let mut materials: BTreeMap<&'static str, Users> = BTreeMap::new();
+    let mut sky = BTreeMap::new();
     walk(dom, &mut |at| {
         let Some(instance) = dom.get(at) else {
             return;
         };
         if NOT_LOADED.contains(&instance.class()) {
             return;
+        }
+        if instance.class() == "Sky" {
+            sky.extend(sky_panels(instance));
         }
         let found = refs::in_instance(dom, at);
         let material = builtin_material(instance.properties().get("Material"));
@@ -143,7 +150,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
             materials.entry(name).or_default().add(&path);
         }
     });
-    for (reference, why) in engine_needs(dom) {
+    for (reference, why) in engine_needs() {
         users.entry(reference).or_default().name(why);
     }
 
@@ -170,11 +177,18 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         }
     }
     packed.sort_by(|a, b| a.0.cmp(&b.0));
+    sky.retain(|id, _| judge(&AssetRef::Id(*id), claims) != Verdict::Yours);
     for (reference, users) in users {
         entries.push(Entry {
             name: reference.uri(),
             verdict: judge(&reference, claims),
-            replacement: replace::describe(&reference),
+            replacement: match &reference {
+                AssetRef::Id(id) => sky.get(id).map(|side| AssetRef::Native((*side).into())),
+                _ => None,
+            }
+            .as_ref()
+            .or(Some(&reference))
+            .and_then(replace::describe),
             users,
         });
     }
@@ -196,12 +210,28 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         .collect();
     Sorted {
         packed,
+        sky,
         report: Report {
             entries,
             unused,
             refused,
         },
     }
+}
+
+/// The uploads `sky` draws its panels with, and the default panel each is in
+/// the place of.
+fn sky_panels(sky: &Instance) -> impl Iterator<Item = (u64, &'static str)> + '_ {
+    sky.properties().iter().filter_map(|(name, value)| {
+        let side = replace::sky_side(name)?;
+        let (Variant::Content(Content::Uri(uri)) | Variant::String(uri)) = value else {
+            return None;
+        };
+        match AssetRef::parse(uri) {
+            Ok(AssetRef::Id(id)) => Some((id, side)),
+            _ => None,
+        }
+    })
 }
 
 fn walk(dom: &WeakDom, visit: &mut dyn FnMut(Ref)) {
@@ -227,7 +257,7 @@ fn builtin_material(value: Option<&Variant>) -> Option<&'static str> {
 }
 
 /// What a run loads whatever the place says, and who asks for it.
-fn engine_needs(dom: &WeakDom) -> Vec<(AssetRef, &'static str)> {
+fn engine_needs() -> Vec<(AssetRef, &'static str)> {
     let mut needs: Vec<(AssetRef, &'static str)> = rbx_sim::offline_pack::engine_seeds()
         .into_iter()
         .map(|reference| (reference, "every character"))
@@ -236,22 +266,13 @@ fn engine_needs(dom: &WeakDom) -> Vec<(AssetRef, &'static str)> {
         AssetRef::Native("textures/face.png".into()),
         "the default character",
     ));
-    let has_sky = dom.root_refs().iter().any(|&root| {
-        dom.get(root).is_some_and(|service| {
-            service.class() == "Lighting"
-                && service
-                    .children()
-                    .iter()
-                    .any(|&child| dom.get(child).is_some_and(|i| i.class() == "Sky"))
-        })
-    });
-    if !has_sky {
-        needs.extend(
-            replace::SKY_FILES
-                .iter()
-                .map(|path| (AssetRef::Native((*path).into()), "the default sky")),
-        );
-    }
+    // A place with a sky of its own too: one with a panel left out shows this
+    // one whole.
+    needs.extend(
+        replace::SKY_FILES
+            .iter()
+            .map(|path| (AssetRef::Native((*path).into()), "the default sky")),
+    );
     needs
 }
 

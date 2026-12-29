@@ -1,6 +1,6 @@
 //! The only assets a running game has, and the door shut behind them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use rbx_assets::sealed::{self, SealedStore};
@@ -12,6 +12,8 @@ use crate::replace;
 /// The bundle's assets, then our own stand-ins, then nothing.
 pub struct Store {
     packed: HashMap<AssetRef, Vec<u8>>,
+    /// Sky panels left out, see [`crate::policy::Sorted::sky`].
+    sky: BTreeMap<u64, &'static str>,
 }
 
 impl Store {
@@ -21,15 +23,21 @@ impl Store {
                 .assets()
                 .map(|(reference, bytes)| (reference.clone(), bytes.to_vec()))
                 .collect(),
+            sky: bundle.meta.sky.clone(),
         }
     }
 }
 
 impl SealedStore for Store {
     fn get(&self, reference: &AssetRef) -> Option<Vec<u8>> {
+        let panel = || match reference {
+            AssetRef::Id(id) => replace::bytes(&AssetRef::Native((*self.sky.get(id)?).into())),
+            _ => None,
+        };
         self.packed
             .get(reference)
             .cloned()
+            .or_else(panel)
             .or_else(|| replace::bytes(reference))
     }
 }

@@ -40,6 +40,9 @@ pub const CHARACTER_SOUND_FILES: [&str; 8] = [
 const YELLOW: u32 = 24;
 const BLUE: u32 = 23;
 const GREEN: u32 = 119;
+/// Torso, skin and legs in a game sealed off from Roblox (an exported one):
+/// the noob's own colours are Roblox's, not something to hand out.
+const PLAIN: [u32; 3] = [107, 18, 199];
 
 /// The default face, a built-in texture of every Roblox install.
 const FACE: &str = "rbxasset://textures/face.png";
@@ -110,15 +113,19 @@ fn v3(v: [f32; 3]) -> Variant {
 /// Builds the noob, feet at the origin, facing -Z, as a root of `dom` (or
 /// under `parent`). R6, so the R6 default animations drive it.
 pub fn noob(dom: &mut WeakDom, name: &str, parent: Option<Ref>) -> Ref {
+    let [torso, skin, legs] = match rbx_assets::sealed::is_sealed() {
+        true => PLAIN,
+        false => [BLUE, YELLOW, GREEN],
+    };
     let model = dom.new_instance("Model", name, parent);
     let parts: [(&str, [f32; 3], [f32; 3], u32); 7] = [
-        ("HumanoidRootPart", [2., 2., 1.], [0., 3., 0.], BLUE),
-        ("Torso", [2., 2., 1.], [0., 3., 0.], BLUE),
-        ("Head", [2., 1., 1.], [0., 4.5, 0.], YELLOW),
-        ("Left Arm", [1., 2., 1.], [-1.5, 3., 0.], YELLOW),
-        ("Right Arm", [1., 2., 1.], [1.5, 3., 0.], YELLOW),
-        ("Left Leg", [1., 2., 1.], [-0.5, 1., 0.], GREEN),
-        ("Right Leg", [1., 2., 1.], [0.5, 1., 0.], GREEN),
+        ("HumanoidRootPart", [2., 2., 1.], [0., 3., 0.], torso),
+        ("Torso", [2., 2., 1.], [0., 3., 0.], torso),
+        ("Head", [2., 1., 1.], [0., 4.5, 0.], skin),
+        ("Left Arm", [1., 2., 1.], [-1.5, 3., 0.], skin),
+        ("Right Arm", [1., 2., 1.], [1.5, 3., 0.], skin),
+        ("Left Leg", [1., 2., 1.], [-0.5, 1., 0.], legs),
+        ("Right Leg", [1., 2., 1.], [0.5, 1., 0.], legs),
     ];
     let mut refs = std::collections::HashMap::new();
     for (part_name, size, at, color) in parts {

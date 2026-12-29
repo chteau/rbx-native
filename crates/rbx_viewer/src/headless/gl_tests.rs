@@ -70,7 +70,7 @@ fn every_shader_the_gl_path_builds_writes_out_as_glsl() {
         ReflectionDatabase::embedded(),
         View::default(),
         QualityLevel::MAX,
-        Some((device, queue)),
+        Some(On::Given((device, queue))),
         false,
     )
     .expect("the no-op device builds anything");

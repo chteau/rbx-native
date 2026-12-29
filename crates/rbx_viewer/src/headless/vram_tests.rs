@@ -123,7 +123,7 @@ fn a_session_of_playtests_painting_editable_images_keeps_its_vram_flat() {
         ReflectionDatabase::embedded(),
         View::default(),
         3,
-        Some((device.clone(), queue.clone())),
+        Some(On::Given((device.clone(), queue.clone()))),
         false,
     )
     .expect("builds");

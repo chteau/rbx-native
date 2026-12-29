@@ -9,6 +9,10 @@ use crate::quality::QualityLevel;
 mod buffer;
 mod gl;
 pub(crate) mod report;
+#[cfg(not(target_arch = "wasm32"))]
+mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub use window::WindowGpu;
 
 pub(crate) use buffer::BufferInit;
 #[cfg(test)]
@@ -36,9 +40,22 @@ pub(crate) fn instance_for(backends: wgpu::Backends) -> wgpu::Instance {
     if let Some((_, instance)) = shared.iter().find(|(b, _)| *b == backends) {
         return instance.clone();
     }
-    let instance = new_instance(backends);
+    let instance = new_instance(backends, None);
     shared.push((backends, instance.clone()));
     instance
+}
+
+/// An instance for a window on `display`: wgpu takes a window only from an
+/// instance made with the same connection to the desktop as the window's.
+///
+/// Not the shared one, so its devices may look like that one's to
+/// [`DeviceKey`]: a process that opens a window draws on it alone.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn instance_on(
+    backends: wgpu::Backends,
+    display: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>,
+) -> wgpu::Instance {
+    new_instance(backends, Some(display))
 }
 
 /// A device as the caches shared between renderers (`renderer::material`,
@@ -67,15 +84,21 @@ impl DeviceKey {
 /// The browser has one viewer, and no `Sync` instance to keep.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn instance_for(backends: wgpu::Backends) -> wgpu::Instance {
-    new_instance(backends)
+    new_instance(backends, None)
 }
 
-fn new_instance(backends: wgpu::Backends) -> wgpu::Instance {
+fn new_instance(
+    backends: wgpu::Backends,
+    display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>,
+) -> wgpu::Instance {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
     descriptor.backends = backends;
     #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
     if backends.contains(wgpu::Backends::GL) {
         descriptor.display = gl::x11_display();
+    }
+    if display.is_some() {
+        descriptor.display = display;
     }
     // Tests never need GL, and bringing up an EGL display per thread is what
     // crashes the NVIDIA driver.
@@ -657,6 +680,20 @@ pub fn describe_adapter() -> Result<String, String> {
 /// Opens a device and command queue on the adapter, with errors logged
 /// rather than panicking (see [`log_error`]).
 pub(crate) fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    open_device(adapter, false)
+}
+
+/// [`device`] for a window, able to say how long the GPU takes over a frame
+/// where the driver can: what `Headless::gpu_time` answers from.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn timed_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    open_device(adapter, true)
+}
+
+fn open_device(
+    adapter: &wgpu::Adapter,
+    window: bool,
+) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let info = adapter.get_info();
     // Everything integrated but Apple's has a small carve-out (512 MB on the
     // laptop that crashed).
@@ -687,7 +724,7 @@ pub(crate) fn device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("rbxview"),
-        required_features: crate::renderer::gpu_times::features(adapter),
+        required_features: crate::renderer::gpu_times::features(adapter, window),
         // Small allocator blocks rather than wgpu's default 128-256 MB ones:
         // the renderer's own allocations are a few large textures made at
         // load, and the default left a small place holding ~4x what it

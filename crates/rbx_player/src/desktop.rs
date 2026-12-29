@@ -130,7 +130,7 @@ impl ApplicationHandler for Host {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let stepped = match open.view.advance() {
+        let stepped = match open.view.advance(open.screen.gpu()) {
             Ok(stepped) => stepped,
             Err(why) => return self.fail(events, why),
         };
@@ -142,7 +142,7 @@ impl ApplicationHandler for Host {
             return self.fail(events, why);
         }
         open.hold_mouse();
-        if stepped && open.view.loaded() {
+        if stepped && open.view.tick() {
             open.window.request_redraw();
         }
         events.set_control_flow(ControlFlow::WaitUntil(Instant::now() + POLL));
@@ -190,12 +190,10 @@ impl Host {
 
 impl Open {
     fn draw(&mut self) -> Result<(), String> {
-        let pixels = self.view.draw()?;
-        self.screen.show(pixels.as_deref())?;
-        if let Some(pixels) = pixels {
-            self.view.recycle(pixels);
+        match self.view.draw()? {
+            Some(picture) => self.screen.show(picture),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn heard(&mut self, event: WindowEvent) {

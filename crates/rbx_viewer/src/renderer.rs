@@ -535,6 +535,11 @@ impl Renderer {
         }
     }
 
+    /// See `Offscreen::gpu_time`.
+    pub(crate) fn gpu_time(&mut self) -> Option<std::time::Duration> {
+        self.times.as_mut()?.take_latest()
+    }
+
     /// Draws every following frame as an isolated view, or as the place
     /// again: skips the sky, the stars, the sun and moon, terrain and its
     /// water and grass, the place's adornments, the `ScreenGui` overlay and

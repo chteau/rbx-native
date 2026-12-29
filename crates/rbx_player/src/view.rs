@@ -1,7 +1,7 @@
 //! A running game as one screen shows and plays it: the picture, the sound
 //! and where input goes. The host (`desktop`, or a phone app) owns the
 //! window, calls [`View::advance`] and [`View::draw`] once per frame on one
-//! thread, puts the pixels on screen and pulls the sound from
+//! thread, puts the picture on screen and pulls the sound from
 //! [`View::sound`] for its output.
 
 use std::path::PathBuf;
@@ -12,14 +12,15 @@ use rbx_assets::{AssetCache, AssetResolver, NativeContent};
 use rbx_dom::{CFrameData, Ref, WeakDom};
 use rbx_sim::mix::Mix;
 use rbx_sim::{shown, Input, MouseBehavior};
-use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets};
+use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets, WindowGpu};
 
 use crate::game::{Frame, Game, Start};
 use crate::store::Shut;
 
-/// How long a frame may wait for the graphics card, to be shown at once
-/// instead of one frame late.
-const PATIENCE: Duration = Duration::from_millis(8);
+/// Between two pictures, one of them missed the screen at [`TARGET_HZ`].
+const LATE: Duration = Duration::from_millis(20);
+/// Longer than this between two pictures, there was nothing new to draw.
+const STILL: Duration = Duration::from_millis(500);
 /// The rate the picture's quality is traded for.
 const TARGET_HZ: f32 = 60.;
 
@@ -54,7 +55,13 @@ pub struct View {
     mouse: MouseBehavior,
     quality: FrameRateManager,
     mix: Arc<Mutex<Mix>>,
+    /// When [`View::tick`] and [`View::draw`] last ran.
+    ticked: Instant,
     drawn: Instant,
+    /// How long this thread took over the last picture.
+    work: Duration,
+    /// Whether the graphics card says how long it takes over one.
+    times_gpu: bool,
     /// Something changed since the last picture.
     stale: bool,
     ended: Option<String>,
@@ -81,7 +88,10 @@ impl View {
             mouse: MouseBehavior::Default,
             quality: FrameRateManager::new(TARGET_HZ),
             mix: Arc::new(Mutex::new(mix)),
+            ticked: Instant::now(),
             drawn: Instant::now(),
+            work: Duration::ZERO,
+            times_gpu: false,
             stale: false,
             ended: None,
             output: Vec::new(),
@@ -139,16 +149,18 @@ impl View {
 
     /// Takes in every step the game made since the last call, and says
     /// whether there was one: when to draw again.
-    pub fn advance(&mut self) -> Result<bool, String> {
+    ///
+    /// A world just joined is drawn on `gpu`, the window's.
+    pub fn advance(&mut self, gpu: &WindowGpu) -> Result<bool, String> {
         let mut stepped = false;
         while let Some(frame) = self.game.frame() {
-            self.take(frame)?;
+            self.take(frame, gpu)?;
             stepped = true;
         }
         Ok(stepped)
     }
 
-    fn take(&mut self, mut frame: Frame) -> Result<(), String> {
+    fn take(&mut self, mut frame: Frame, gpu: &WindowGpu) -> Result<(), String> {
         self.output.append(&mut frame.output);
         if let Some(why) = frame.ended {
             self.ended = Some(why);
@@ -158,7 +170,7 @@ impl View {
             return Ok(());
         }
         if let Some(world) = frame.world.take() {
-            self.open(world)?;
+            self.open(world, gpu)?;
         }
         let Some(picture) = self.picture.as_mut() else {
             return Ok(());
@@ -194,11 +206,13 @@ impl View {
     }
 
     /// Builds the picture of a world just joined.
-    fn open(&mut self, world: WeakDom) -> Result<(), String> {
+    fn open(&mut self, world: WeakDom, gpu: &WindowGpu) -> Result<(), String> {
         let cache = AssetCache::new(None).map_err(|err| err.to_string())?;
         let native = NativeContent::new(PathBuf::new());
         let resolver = AssetResolver::new(cache, Box::new(Shut), native);
-        let picture = Headless::from_dom_shared_resolved(&world, resolver)?;
+        let picture = Headless::from_dom_in_window(&world, resolver, gpu)?;
+        let timing = wgpu::Features::TIMESTAMP_QUERY;
+        self.times_gpu = gpu.device.features().contains(timing);
         if let Some(why) = picture.unavailable() {
             return Err(format!("no graphics card here can draw the game: {why}"));
         }
@@ -224,42 +238,49 @@ impl View {
         });
     }
 
-    /// The picture as it is now, RGBA rows of the screen's size, or `None`
-    /// when the last one still holds. Hand the pixels back through
-    /// [`View::recycle`] once they are on screen.
-    pub fn draw(&mut self) -> Result<Option<Vec<u8>>, String> {
+    /// Moves the picture on to now, and says whether it changed: when to
+    /// call [`View::draw`].
+    pub fn tick(&mut self) -> bool {
+        let Some(picture) = self.picture.as_mut() else {
+            return false;
+        };
+        let now = Instant::now();
+        let moved = picture.tick(now.duration_since(self.ticked));
+        self.ticked = now;
+        self.stale |= moved || picture.animating();
+        self.stale
+    }
+
+    /// Draws the picture as it is now on the window's device, as a texture
+    /// of the screen's size, or `None` before the game is there.
+    pub fn draw(&mut self) -> Result<Option<&wgpu::Texture>, String> {
         let Some(picture) = self.picture.as_mut() else {
             return Ok(None);
         };
+        // What the level can change, and none of the wait for the screen:
+        // the slower of the two ends of the last pictures.
         let started = Instant::now();
-        let since = started.duration_since(self.drawn);
+        let took = started.duration_since(self.drawn);
         self.drawn = started;
-        let moved = picture.tick(since);
-        let (width, height) = (self.screen.width, self.screen.height);
-        let frame = if moved || self.stale || picture.animating() {
-            self.stale = false;
-            picture.set_frame_deadline(started + PATIENCE);
-            let frame = picture.render_frame(width, height)?;
-            self.quality.record(started.elapsed());
-            if let Some(level) = self.quality.changed() {
-                picture.set_quality(QualityLevel::Level(level));
-            }
-            frame
-        } else {
-            // One may still be on its way from the last call.
-            picture.take_frame()?
+        let cost = match (picture.gpu_time(), self.times_gpu) {
+            (Some(gpu), _) => Some(gpu.max(self.work)),
+            // Its answer is still on the way.
+            (None, true) => None,
+            // It never answers: a late picture is all there is to go by. A
+            // still game draws none, which says nothing.
+            (None, false) if took > LATE && took < STILL => Some(took),
+            (None, false) => Some(self.work),
         };
-        // One asked for before a resize has the old size.
-        let size = width as usize * height as usize * 4;
-        Ok(frame
-            .map(|frame| frame.pixels)
-            .filter(|pixels| pixels.len() == size))
-    }
-
-    pub fn recycle(&mut self, pixels: Vec<u8>) {
-        if let Some(picture) = self.picture.as_mut() {
-            picture.recycle_frame(pixels);
+        if let Some(cost) = cost {
+            self.quality.record(cost);
         }
+        if let Some(level) = self.quality.changed() {
+            picture.set_quality(QualityLevel::Level(level));
+        }
+        self.stale = false;
+        let drawn = picture.draw_frame(self.screen.width, self.screen.height);
+        self.work = started.elapsed();
+        drawn
     }
 }
 

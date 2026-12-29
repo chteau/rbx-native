@@ -20,7 +20,7 @@ fn headless(dom: &WeakDom) -> Headless {
         ReflectionDatabase::embedded(),
         View::default(),
         3,
-        Some(noop_device()),
+        Some(On::Given(noop_device())),
         false,
     )
     .expect("the no-op device builds anything");
