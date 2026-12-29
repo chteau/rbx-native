@@ -1322,7 +1322,7 @@ mod tests {
             let (a, b, on) = (
                 names[dice / 64 % 5],
                 names[dice / 1024 % 5],
-                dice / 16384 % 2 == 0,
+                (dice / 16384).is_multiple_of(2),
             );
             groups.set_collidable(a, b, on).unwrap();
             for pair in [(a, b), (b, a)] {

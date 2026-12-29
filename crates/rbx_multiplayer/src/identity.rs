@@ -143,7 +143,7 @@ mod tests {
     fn a_key_gives_one_id_no_roblox_player_has_and_luau_counts_exactly() {
         for _ in 0..200 {
             let id = Identity::fleeting().user_id();
-            assert!(id >= FIRST_ID && id < 1 << 53);
+            assert!((FIRST_ID..1 << 53).contains(&id));
             assert_eq!(id as f64 as i64, id);
         }
         let who = Identity::fleeting();

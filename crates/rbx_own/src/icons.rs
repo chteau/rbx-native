@@ -309,7 +309,7 @@ fn corners(path: &str) -> Option<Vec<(f32, f32)>> {
             .collect::<Option<_>>()?;
         let (x, y) = points.last().copied().unwrap_or_default();
         match command {
-            'M' | 'L' => points.extend(numbers.chunks_exact(2).map(|p| (p[0], p[1]))),
+            'M' | 'L' => points.extend(numbers.as_chunks::<2>().0.iter().map(|&[x, y]| (x, y))),
             'H' => points.push((*numbers.last()?, y)),
             'V' => points.push((x, *numbers.last()?)),
             'Z' => {}

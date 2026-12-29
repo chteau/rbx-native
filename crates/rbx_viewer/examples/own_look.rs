@@ -289,7 +289,10 @@ fn terrain() -> WeakDom {
     let mut place = Place::new(10.);
     let terrain = (place.dom).new_instance("Terrain", "Terrain", Some(place.world));
     let raw = smooth_grid::encode(&grid);
-    let value = Variant::Unknown { type_id: 1, raw };
+    let value = Variant::Unknown {
+        type_id: 1,
+        raw: raw.into(),
+    };
     place
         .dom
         .set_property(terrain, "SmoothGrid", value)

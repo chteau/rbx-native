@@ -136,7 +136,7 @@ pub(super) enum Place {
     /// The game's file.
     Game(Vec<u8>),
     /// What is behind the menu while no server has the player.
-    Lobby(WeakDom),
+    Lobby(Box<WeakDom>),
 }
 
 impl Home {
@@ -157,7 +157,7 @@ impl Home {
             to_lobby(&mut dom);
             // Nothing of the game's runs in it.
             self.services.data_file = None;
-            self.place = Some(Place::Lobby(dom.clone()));
+            self.place = Some(Place::Lobby(Box::new(dom.clone())));
         } else {
             self.place = Some(Place::Game(bytes));
         }
@@ -168,7 +168,7 @@ impl Home {
     pub fn again(&self) -> Result<World, String> {
         self.play(match &self.place {
             Some(Place::Game(bytes)) => read_place(bytes)?,
-            Some(Place::Lobby(dom)) => dom.clone(),
+            Some(Place::Lobby(dom)) => WeakDom::clone(dom),
             None => return Err("there is no game to go back to".into()),
         })
     }

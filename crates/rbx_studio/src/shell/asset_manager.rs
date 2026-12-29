@@ -69,6 +69,9 @@ pub(super) enum Load {
     Failed(String),
 }
 
+/// The index's and the facts' stamps something was worked out at.
+type Stamps = (u64, u64);
+
 #[derive(Default)]
 pub(crate) struct AssetManager {
     prefs: AssetBrowser,
@@ -95,7 +98,7 @@ pub(crate) struct AssetManager {
     shown: Option<Shown>,
     /// How many each folder holds, for the index and facts they were
     /// counted from.
-    counts: Option<((u64, u64), Rc<HashMap<Folder, usize>>)>,
+    counts: Option<(Stamps, Rc<HashMap<Folder, usize>>)>,
 
     selection: Selection,
     previews: Previews,

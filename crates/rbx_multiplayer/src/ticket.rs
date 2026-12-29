@@ -31,7 +31,7 @@ impl Ticket {
             host: address.id,
             addresses: address.ip_addrs().copied().take(MOST).collect(),
             names: Vec::new(),
-            relays: address.relay_urls().cloned().take(MOST).collect(),
+            relays: address.relay_urls().take(MOST).cloned().collect(),
         }
     }
 
