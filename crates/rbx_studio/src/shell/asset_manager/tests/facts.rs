@@ -32,7 +32,7 @@ pub(in super::super) fn facts() -> Facts {
     facts
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn the_maker_decides_what_goes_in_an_app() {
     let mut facts = facts();
     let rights = |facts: &Facts, id| facts.rights(&AssetRef::Id(id));
@@ -49,7 +49,7 @@ fn the_maker_decides_what_goes_in_an_app() {
     assert_eq!(rights(&facts, 103), Rights::Roblox);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn a_file_of_roblox_s_needs_nobody_signed_in() {
     let facts = Facts::default();
     let file = AssetRef::Native("textures/face.png".into());
@@ -57,7 +57,7 @@ fn a_file_of_roblox_s_needs_nobody_signed_in() {
     assert_eq!(facts.maker(&file), Some("Roblox"));
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn its_own_name_beats_the_one_the_place_gives_it() {
     let facts = facts();
     let named =
@@ -67,7 +67,7 @@ fn its_own_name_beats_the_one_the_place_gives_it() {
     assert!(named(105, "").contains("105"));
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn an_id_only_scripts_write_takes_roblox_s_word_for_its_kind() {
     let facts = facts();
     let kind = |id| facts.kind(&Asset::new(AssetRef::Id(id), Kind::Other, String::new()));
@@ -76,7 +76,7 @@ fn an_id_only_scripts_write_takes_roblox_s_word_for_its_kind() {
     assert_eq!(kind(105), Kind::Other);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn gone_and_refused_are_two_things() {
     let mut facts = facts();
     facts.presence.insert(105, AssetPresence::Missing);
@@ -89,7 +89,7 @@ fn gone_and_refused_are_two_things() {
     assert!(!facts.is_refused(&AssetRef::Id(101)));
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn large_is_a_big_file_or_a_big_picture() {
     let size = |bytes, pixels| Size { bytes, pixels };
     assert!(size(3 * 1024 * 1024, None).is_large());

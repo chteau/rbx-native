@@ -276,7 +276,7 @@ mod tests {
         Variant::Content(Content::Uri(format!("rbxassetid://{id}")))
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn every_use_is_replaced_scripts_aside() {
         let mut dom = WeakDom::new();
         let folder = dom.new_instance("Folder", "Map", None);

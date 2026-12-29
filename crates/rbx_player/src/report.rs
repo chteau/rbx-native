@@ -165,6 +165,7 @@ mod tests {
             name: name.into(),
             verdict,
             replacement,
+            maker: None,
             users: users.clone(),
         };
         Report {

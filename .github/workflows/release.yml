@@ -220,6 +220,11 @@ jobs:
           [ "$SYSTEM" != android ] || part=(--lib)
           for target in $TARGETS; do
             cargo build --release --locked -p rbx_player "${part[@]}" --target "$target"
+            # What runs a game's own server, beside the player of its system.
+            case "$SYSTEM" in
+              android | ios-*) ;;
+              *) cargo build --release --locked -p rbx_server --target "$target" ;;
+            esac
           done
 
       - uses: actions/download-artifact@v4
@@ -233,9 +238,10 @@ jobs:
           for target in $TARGETS; do
             built="target/$target/release"
             case "$SYSTEM" in
-              windows-*) files+=("$built/rbxplayer.exe") ;;
+              windows-*) files+=("$built/rbxplayer.exe" "$built/rbxserver.exe") ;;
               android) files+=("$built/librbx_player.so=librbx_player-${target%%-*}.so") ;;
-              *) files+=("$built/rbxplayer") ;;
+              ios-*) files+=("$built/rbxplayer") ;;
+              *) files+=("$built/rbxplayer" "$built/rbxserver") ;;
             esac
           done
           .github/release/player.sh "$VERSION" "$SYSTEM" dist "${files[@]}"

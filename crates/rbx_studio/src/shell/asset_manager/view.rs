@@ -384,7 +384,7 @@ impl Shell {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_narrow_dock_folds_the_tree_then_moves_the_detail_down() {
         let wide = room(900., 300.);
         assert_eq!((wide.side, wide.detail), (true, Detail::Pane));
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(room(500., 180.).detail, Detail::None);
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn tiles_fill_the_width_and_the_smallest_size_is_a_list() {
         let tiles = asset_grid(100, 640., Some(96.), 1.);
         assert_eq!(tiles.grid.columns, 6);

@@ -25,7 +25,7 @@ fn find(assets: &[Asset], id: u64) -> &Asset {
         .unwrap_or_else(|| panic!("no asset {id}"))
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn each_asset_is_listed_once_with_everything_using_it() {
     let mut dom = WeakDom::new();
     let one = instance(
@@ -62,7 +62,7 @@ fn each_asset_is_listed_once_with_everything_using_it() {
     );
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn the_property_says_what_kind_it_is() {
     let kind = |class, property| Kind::of_property(class, property);
     assert_eq!(kind("Decal", "Texture"), Some(Kind::Image));
@@ -90,7 +90,7 @@ fn the_property_says_what_kind_it_is() {
     assert_eq!(find(&collect(&dom), 12).kind, Kind::Font);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn an_id_only_a_script_writes_has_no_user() {
     let mut dom = WeakDom::new();
     let script = instance(
@@ -106,7 +106,7 @@ fn an_id_only_a_script_writes_has_no_user() {
     assert_eq!(asset.texts, [script]);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn an_id_in_a_comment_or_a_switched_off_script_is_unused() {
     let mut dom = WeakDom::new();
     let commented = "-- was rbxassetid://5\nlocal now = 'rbxassetid://6'";
@@ -135,7 +135,7 @@ fn an_id_in_a_comment_or_a_switched_off_script_is_unused() {
     assert!(!find(&collect(&dom), 7).idle);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn moving_a_part_does_not_ask_for_another_look() {
     let mut dom = WeakDom::new();
     let part = instance(
@@ -158,7 +158,7 @@ fn moving_a_part_does_not_ask_for_another_look() {
     assert!(touches_assets(&dom, &[Change::Added(part)]));
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn an_asset_is_read_from_whatever_was_pasted() {
     for pasted in [
         "123",
@@ -184,7 +184,7 @@ fn an_asset_is_read_from_whatever_was_pasted() {
     }
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn the_texture_menu_gets_the_first_images() {
     let mut dom = WeakDom::new();
     for id in 1..=4 {

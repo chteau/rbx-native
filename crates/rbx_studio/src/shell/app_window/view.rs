@@ -8,11 +8,12 @@ use gpui_kit::*;
 use rbx_player::export::Target;
 use rbx_player::policy::{Reason, Verdict};
 use rbx_player::report::Entry;
+use rbx_player::together::Mode;
 use rbx_sim::own::Style;
 
 use super::{AppWindow, Phase};
 use crate::app_export::job::Doing;
-use crate::app_export::players::TARGETS;
+use crate::app_export::players::{server_system, TARGETS};
 use crate::app_export::Step;
 use crate::launcher::ui::{self, Weight};
 use crate::tokens;
@@ -111,6 +112,7 @@ fn why(entry: &Entry) -> String {
         (Reason::Others, None) => t!("appexport-why-others").to_owned(),
         (Reason::Roblox | Reason::RobloxWeb, _) => t!("appexport-why-roblox").to_owned(),
         (Reason::Unconfirmed, _) => t!("appexport-why-unknown").to_owned(),
+        (Reason::Gone, _) => t!("assetmanager-local-gone").to_owned(),
     }
 }
 
@@ -276,6 +278,81 @@ impl AppWindow {
             t!("appexport-card-style"),
             t!("appexport-card-style-hint"),
             h_flex().items_stretch().gap(px(8.)).children(styles),
+        )
+    }
+
+    fn players_card(&self, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy();
+        let ways = [
+            (
+                Mode::Solo,
+                t!("appexport-play-solo"),
+                t!("appexport-play-solo-hint"),
+            ),
+            (
+                Mode::Friends,
+                t!("appexport-play-friends"),
+                t!("appexport-play-friends-hint"),
+            ),
+            (
+                Mode::Server,
+                t!("appexport-play-server"),
+                t!("appexport-play-server-hint"),
+            ),
+        ]
+        .map(|(mode, name, about)| {
+            choice(mode.name(), self.play == mode, busy)
+                .flex_1()
+                .min_w_0()
+                .p(px(12.))
+                .child(
+                    v_flex()
+                        .gap(px(3.))
+                        .child(
+                            ui::text(12.5, 17.)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(name),
+                        )
+                        .child(ui::text(11.5, 16.).text_color(tokens::text2()).child(about)),
+                )
+                .when(!busy, |el| {
+                    el.on_click(cx.listener(move |this, _, _, cx| {
+                        this.play = mode;
+                        cx.notify();
+                    }))
+                })
+        });
+        let seats = || field(t!("appexport-seats"), "users", &self.seats, busy);
+        let more = match self.play {
+            Mode::Solo => None,
+            Mode::Friends => Some(h_flex().child(seats().w(px(170.)))),
+            Mode::Server => Some(
+                h_flex()
+                    .gap(px(10.))
+                    .child(seats().w(px(170.)).flex_none())
+                    .child(
+                        field(t!("appexport-servers"), "server", &self.servers, busy)
+                            .flex_1()
+                            .min_w_0(),
+                    ),
+            ),
+        };
+        let about = (self.play == Mode::Server).then(|| {
+            let system = server_system(self.target).name();
+            note(
+                "info",
+                tokens::text3(),
+                t!("appexport-server-about", system = system),
+            )
+        });
+        card(
+            t!("appexport-card-players"),
+            t!("appexport-card-players-hint"),
+            v_flex()
+                .gap(px(12.))
+                .child(h_flex().items_stretch().gap(px(8.)).children(ways))
+                .children(more)
+                .children(about),
         )
     }
 
@@ -496,6 +573,7 @@ impl Render for AppWindow {
                             .p(px(20.))
                             .child(self.app_card(cx))
                             .child(self.system_card(cx))
+                            .child(self.players_card(cx))
                             .child(self.style_card(cx))
                             .child(self.assets_card(cx)),
                     ),

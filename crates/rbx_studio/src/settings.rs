@@ -879,10 +879,10 @@ fn save_to(settings: &Settings, path: &Path) -> Result<(), SettingsError> {
         "studio_presence": settings.studio_presence,
         "team_presence": settings.team_presence.json(),
         "play_sandbox": settings.play_sandbox.map(PlaySandbox::json),
-        "anim_sheet_height": settings.anim_sheet_height,
-        "anim_names_width": settings.anim_names_width,
     });
     // Outside the literal: `json!` hits the macro recursion limit at this size.
+    value["anim_sheet_height"] = settings.anim_sheet_height.into();
+    value["anim_names_width"] = settings.anim_names_width.into();
     value["play_copy_name"] = settings.play_copy_name.clone().into();
     value["play_client"] = settings.play_client.key().into();
     value["play_own_window"] = settings.play_own_window.into();

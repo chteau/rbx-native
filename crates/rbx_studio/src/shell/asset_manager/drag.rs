@@ -98,7 +98,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_property_takes_one_asset_of_its_kind() {
         let sound = dragged(&[(5, Kind::Sound)]);
         assert_eq!(sound.only(Kind::Sound), Some(&AssetRef::Id(5)));

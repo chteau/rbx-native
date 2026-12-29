@@ -245,7 +245,7 @@ mod tests {
         Picture::Ready(crate::render_image::to_render_image(vec![0; 4], 1, 1).unwrap())
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn only_what_the_last_draw_showed_is_loaded() {
         let mut previews = Previews::default();
         previews.begin();
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(previews.next(), None);
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn thumbnails_share_a_request_and_loads_are_capped() {
         let mut previews = Previews::default();
         previews.begin();
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(more, LOADS - 1);
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn the_longest_unseen_go_first_and_what_shows_stays() {
         let mut previews = Previews::default();
         previews.begin();

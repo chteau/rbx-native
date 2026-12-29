@@ -393,7 +393,7 @@ pub(super) fn write_word(word: &Word) -> Vec<u8> {
                 write_ref(w, *action);
                 write_arg(w, state);
             });
-            write_refs(w, predicts);
+            write_refs(&mut w, predicts);
         }
     }
     pack(w)

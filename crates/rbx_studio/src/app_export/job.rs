@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use rbx_cloud::Client;
 use rbx_player::bundle::clean_title;
-use rbx_player::export::{self, ExportError, Request, Target};
+use rbx_player::export::{self, ExportError, Play, Request, Target};
 use rbx_player::policy::Claims;
 use rbx_player::report::Report;
+use rbx_player::together::Mode;
 use rbx_sim::own::Style;
 
 use super::{gather, players, Failed, Signed, Step};
@@ -31,8 +32,17 @@ pub(crate) struct App {
     pub(crate) id: Option<String>,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) style: Style,
+    pub(crate) play: Players,
     pub(crate) out: PathBuf,
     pub(crate) replace: bool,
+}
+
+/// How the app is played with others.
+pub(crate) struct Players {
+    pub(crate) mode: Mode,
+    pub(crate) seats: u16,
+    /// The servers in the players' menu, for [`Mode::Server`].
+    pub(crate) servers: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,24 +145,41 @@ fn make(
         Some(path) => std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?,
         None => Vec::new(),
     };
-    let key = crate::settings::default_config_dir()
-        .ok_or(t!("appexport-player-no-folder").to_owned())?
-        .join("android-signing-key.pem");
+    let keys =
+        crate::settings::default_config_dir().ok_or(t!("appexport-player-no-folder").to_owned())?;
+    let key = keys.join("android-signing-key.pem");
+    let title = clean_title(&app.title);
     said(Doing::Player);
     let player = players::fetch(app.target)?;
+    let server = match app.play.mode {
+        Mode::Server => Some(players::fetch_server(app.target)?),
+        Mode::Solo | Mode::Friends => None,
+    };
+    let server_key = keys
+        .join("servers")
+        .join(format!("{}.key", export::file_name(&title)));
+    let play = Play {
+        mode: app.play.mode,
+        seats: app.play.seats,
+        servers: &app.play.servers,
+        relays: &[],
+        program: server.as_deref(),
+        key: &server_key,
+    };
     said(Doing::Writing);
     let made = export::export(&Request {
         place,
         player: &player,
         target: app.target,
         out: &app.out,
-        title: &clean_title(&app.title),
+        title: &title,
         icon: &icon,
         id: app.id.as_deref(),
         key: &key,
         style: app.style,
         replace: app.replace,
         claims,
+        play: Some(&play),
     });
     match made {
         Ok((path, _)) => Ok(path),

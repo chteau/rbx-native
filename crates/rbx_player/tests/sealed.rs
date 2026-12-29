@@ -122,7 +122,7 @@ fn a_running_game_reaches_nothing_but_its_own_files() {
 
     let meta = Meta {
         title: "Test".into(),
-        icon: Vec::new(),
+        ..Meta::default()
     };
     let packed = [(AssetRef::Id(9001), b"mine".to_vec())];
     let path = home.path().join("game");

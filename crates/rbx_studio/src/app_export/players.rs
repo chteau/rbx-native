@@ -85,6 +85,30 @@ pub(crate) fn fetch(target: Target) -> Result<PathBuf, String> {
     within(&folder, target).ok_or_else(|| t!("appexport-player-missing", system = target.name()))
 }
 
+/// The system the server of a game for `target` runs on: the game's own,
+/// or this computer's for a phone game.
+pub(crate) fn server_system(target: Target) -> Target {
+    match target {
+        Target::Android | Target::Ios => Target::here(),
+        _ => target,
+    }
+}
+
+/// `rbxserver` for a game exported for `target`. It comes in the same
+/// package as the player of its system. Slow, like [`fetch`].
+pub(crate) fn fetch_server(target: Target) -> Result<PathBuf, String> {
+    let system = server_system(target);
+    let name = match system {
+        Target::Windows => "rbxserver.exe",
+        _ => "rbxserver",
+    };
+    let file = fetch(system)?.with_file_name(name);
+    match file.is_file() {
+        true => Ok(file),
+        false => Err(t!("appexport-server-missing", system = system.name())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

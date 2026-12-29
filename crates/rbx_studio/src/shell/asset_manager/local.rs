@@ -518,7 +518,7 @@ mod tests {
         folder
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn files_nothing_uses_yet_show_and_the_order_stays() {
         let at = folder("files");
         for name in ["a.ogg", "b.png", "c.mesh"] {
@@ -538,7 +538,7 @@ mod tests {
         assert!(assets.is_sorted_by(|a, b| a.key < b.key));
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_3d_file_is_kept_as_meshes_around_their_middle() {
         let from = folder("source");
         std::fs::create_dir_all(&from).unwrap();

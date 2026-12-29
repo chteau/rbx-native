@@ -17,7 +17,7 @@ fn mocked_places() -> Listing {
     listing(7, universe, places)
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn places_list_the_start_place_first_and_marked() {
     let listing = mocked_places();
     let ids: Vec<u64> = listing.rows.iter().map(|row| row.id).collect();
@@ -29,7 +29,7 @@ fn places_list_the_start_place_first_and_marked() {
     assert_eq!(listing.experience.name, "Game");
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn places_filter_by_name_or_id() {
     let listing = mocked_places();
     let names = |query: &str| -> Vec<String> {
@@ -44,7 +44,7 @@ fn places_filter_by_name_or_id() {
     assert!(names("nothing").is_empty());
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn opening_a_place_aims_the_experience_at_it() {
     let listing = mocked_places();
     let target = opening(&listing.experience, 30);

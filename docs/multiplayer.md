@@ -6,7 +6,7 @@ It's early. Try it with a few friends before you promise anything to your player
 
 ## Pick a way to play
 
-You pick when you export:
+You pick when you export, in the **Players** part of File › Export › Export as App…, or with `--play` in a terminal:
 
 | | What it is | Good for |
 | --- | --- | --- |
@@ -57,13 +57,13 @@ You get two things:
 
 `--server` puts a server in the players' menu. Say it again for more servers. The game goes to the first one by itself.
 
-Build `rbxserver` for the system the server runs on:
+Exporting in the editor puts `rbxserver` in there for you: for the system you export for, or for your computer's when it's a phone game. In a terminal, build it for the system the server runs on:
 
 ```
 cargo build --release -p rbx_server
 ```
 
-It needs no screen, no graphics card and no sound. Put it in the server folder and start it:
+It needs no screen, no graphics card and no sound. It goes in the server folder. Start it there:
 
 ```
 ./rbxserver            # runs the game

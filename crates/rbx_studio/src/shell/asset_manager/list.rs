@@ -182,7 +182,7 @@ impl Shell {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_narrow_list_keeps_the_name_and_drops_from_the_right() {
         assert_eq!(columns(600.).len(), 4);
         let middle: Vec<SortBy> = columns(300.).into_iter().map(|(by, _)| by).collect();

@@ -30,7 +30,7 @@ fn answer(ids: &[u64], unanswered: &[u64]) -> Answer {
     }
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn makers_are_asked_for_in_rounds_until_all_are_known() {
     let mut manager = manager(1001..=1060);
     let Some(Round::Makers(first)) = manager.next_round() else {
@@ -47,7 +47,7 @@ fn makers_are_asked_for_in_rounds_until_all_are_known() {
     assert_eq!(manager.facts.maker(&AssetRef::Id(1001)), Some("Robin"));
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn an_asset_nobody_answered_for_is_looked_for_once() {
     let mut manager = manager(1001..=1003);
     manager.learn(answer(&[1001], &[1002, 1003]));
@@ -63,7 +63,7 @@ fn an_asset_nobody_answered_for_is_looked_for_once() {
     assert_eq!(manager.next_round(), None);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn signed_out_nothing_is_asked_until_missing_is_opened() {
     let mut manager = manager(1001..=1002);
     manager.learn(Answer::SignedOut);
@@ -76,7 +76,7 @@ fn signed_out_nothing_is_asked_until_missing_is_opened() {
     );
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn nothing_goes_in_an_app_of_somebody_else_s_game() {
     let mut manager = manager(1001..=1001);
     manager.learn(answer(&[1001], &[]));

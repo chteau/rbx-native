@@ -10,10 +10,11 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use rbx_player::export::Target;
+use rbx_player::together::{Mode, MOST_SEATS};
 use rbx_sim::own::Style;
 
 use super::Shell;
-use crate::app_export::job::{self, Doing, Found, Job, Problem};
+use crate::app_export::job::{self, Doing, Found, Job, Players, Problem};
 use crate::app_export::kept::Kept;
 use crate::home;
 use crate::tokens;
@@ -41,6 +42,9 @@ struct AppWindow {
     out: Option<PathBuf>,
     target: Target,
     style: Style,
+    play: Mode,
+    seats: Entity<InputState>,
+    servers: Entity<InputState>,
     /// `None` until the first look at the assets ends.
     found: Option<Found>,
     phase: Phase,
@@ -125,6 +129,9 @@ impl AppWindow {
             out: kept.out.clone(),
             target: kept.target(),
             style: kept.style(),
+            play: kept.play(),
+            seats: input("8", kept.seats.clone()),
+            servers: input("Europe=play.example.com:7777", kept.servers.clone()),
             shell,
             found: None,
             phase: Phase::Idle,
@@ -150,14 +157,33 @@ impl AppWindow {
         };
         let text = |state: &Entity<InputState>| state.read(cx).value().trim().to_string();
         let (title, id) = (text(&self.title), text(&self.id));
+        let (seats, servers) = (text(&self.seats), text(&self.servers));
+        let play = Players {
+            mode: self.play,
+            seats: match (self.play, seats.parse()) {
+                (_, Ok(seats)) => seats,
+                (mode, Err(_)) if mode == Mode::Solo || seats.is_empty() => 8,
+                _ => {
+                    self.phase = Phase::Failed(t!("appexport-seats-wrong", most = MOST_SEATS));
+                    cx.notify();
+                    return;
+                }
+            },
+            servers: (servers.split(','))
+                .map(|server| server.trim().to_owned())
+                .filter(|server| !server.is_empty())
+                .collect(),
+        };
         let kept = Kept {
             title: title.clone(),
             id: id.clone(),
             icon: self.icon.clone(),
             out: Some(out.clone()),
+            seats,
+            servers,
             ..Kept::default()
         };
-        kept.with(self.target, self.style)
+        kept.with(self.target, self.style, self.play)
             .keep(&self.shell.read(cx).path);
         let app = job::App {
             target: self.target,
@@ -165,6 +191,7 @@ impl AppWindow {
             id: Some(id).filter(|id| !id.is_empty()),
             icon: self.icon.clone(),
             style: self.style,
+            play,
             out,
             replace,
         };

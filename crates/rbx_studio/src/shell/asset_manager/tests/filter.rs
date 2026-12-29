@@ -44,7 +44,7 @@ fn found(query: &str) -> Vec<u64> {
     .collect()
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn words_look_at_the_name_the_place_s_name_and_the_id() {
     assert_eq!(found("coin"), [101]);
     assert_eq!(found("PICKUP"), [101]);
@@ -53,7 +53,7 @@ fn words_look_at_the_name_the_place_s_name_and_the_id() {
     assert_eq!(found("").len(), 5);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn filters_narrow_it_down_and_combine() {
     assert_eq!(found("t:sound"), [102, 101]);
     assert_eq!(found("t:aud"), [102, 101]);
@@ -69,7 +69,7 @@ fn filters_narrow_it_down_and_combine() {
     assert_eq!(found("t:sound by:me used:2"), [101]);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn half_typed_filters_hide_nothing_and_odd_ones_are_text() {
     assert_eq!(found("t:").len(), 5);
     assert_eq!(found("by: used:").len(), 5);
@@ -85,7 +85,7 @@ fn half_typed_filters_hide_nothing_and_odd_ones_are_text() {
     assert_eq!(Query::parse("  "), Query::default());
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn folders_count_what_they_show() {
     let assets = assets();
     let mut facts = facts();
@@ -113,7 +113,7 @@ fn folders_count_what_they_show() {
     assert_eq!(counts.get(&Folder::Kind(Kind::Video)), None);
 }
 
-#[test]
+#[::core::prelude::v1::test]
 fn a_column_sorts_both_ways_and_unknown_makers_stay_last() {
     let assets = assets();
     let facts = facts();

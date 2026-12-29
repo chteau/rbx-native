@@ -327,14 +327,14 @@ fn write_copy(path: &Path, bytes: &[u8]) -> Feedback {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_file_name_keeps_only_what_every_system_takes() {
         assert_eq!(file_name("Rock / big: \"v2\""), "Rock _ big_ _v2_");
         assert_eq!(file_name("..."), "asset");
         assert_eq!(file_name("  Épée 2 "), "Épée 2");
     }
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn pictures_sounds_and_animations_need_no_download() {
         assert_eq!(holder(Kind::Material), Some(("Decal", "Texture")));
         assert_eq!(holder(Kind::Sound), Some(("Sound", "SoundId")));

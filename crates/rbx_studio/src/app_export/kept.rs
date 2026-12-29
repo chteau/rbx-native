@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rbx_player::export::Target;
+use rbx_player::together::Mode;
 use rbx_sim::own::Style;
 use serde::{Deserialize, Serialize};
 
@@ -17,8 +18,11 @@ pub(crate) struct Kept {
     pub(crate) id: String,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) out: Option<PathBuf>,
-    target: String,
-    style: String,
+    pub(crate) seats: String,
+    pub(crate) servers: String,
+    pub(crate) play: String,
+    pub(crate) target: String,
+    pub(crate) style: String,
 }
 
 impl Kept {
@@ -30,9 +34,14 @@ impl Kept {
         Style::parse(&self.style).unwrap_or_default()
     }
 
-    pub(crate) fn with(mut self, target: Target, style: Style) -> Kept {
+    pub(crate) fn play(&self) -> Mode {
+        Mode::parse(&self.play).unwrap_or_default()
+    }
+
+    pub(crate) fn with(mut self, target: Target, style: Style, play: Mode) -> Kept {
         self.target = target.name().to_owned();
         self.style = style.name().to_owned();
+        self.play = play.name().to_owned();
         self
     }
 
@@ -85,7 +94,7 @@ mod tests {
                 title: title.into(),
                 ..Kept::default()
             };
-            kept.with(target, style)
+            kept.with(target, style, Mode::Friends)
         };
         let one = app("One", Target::Android, Style::Classic);
         let two = app("Two", Target::Windows, Style::RbxNative);
@@ -96,6 +105,7 @@ mod tests {
         assert_eq!(read, one);
         assert_eq!(read.target(), Target::Android);
         assert_eq!(read.style(), Style::Classic);
+        assert_eq!(read.play(), Mode::Friends);
         assert_eq!(all.remove("two.rbxl"), Some(two));
     }
 
