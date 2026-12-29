@@ -11,7 +11,9 @@
 //! [`status`] to grey themselves out with [`Status::reason`].
 //!
 //! An exported game goes further and calls [`seal`]: nothing gets out from
-//! then on, not even to this machine, and nothing can undo it.
+//! then on, not even to this machine, and nothing can undo it. The one door
+//! it can leave is its own multiplayer ([`allow_multiplayer`]), which never
+//! goes through [`gate`]: a sealed game's HTTP stays shut either way.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -70,6 +72,8 @@ impl Status {
 static FORCED: AtomicBool = AtomicBool::new(false);
 static DETECTED: AtomicBool = AtomicBool::new(false);
 static SEALED: AtomicBool = AtomicBool::new(false);
+/// See [`allow_multiplayer`].
+static MULTIPLAYER: AtomicBool = AtomicBool::new(false);
 /// Milliseconds since the epoch of the last probe start, 0 for never.
 static LAST_PROBE: AtomicU64 = AtomicU64::new(0);
 /// 0 idle, 1 a probe is running.
@@ -88,6 +92,19 @@ pub fn seal() {
 /// process with no network has no use for a key or a session.
 pub fn sealed() -> bool {
     SEALED.load(Ordering::SeqCst)
+}
+
+/// Lets a sealed process open the multiplayer socket (`rbx_multiplayer`),
+/// and nothing else: for a game exported with friends or a server. A solo
+/// game never calls this, so its socket stays shut whatever a script asks.
+pub fn allow_multiplayer() {
+    MULTIPLAYER.store(true, Ordering::SeqCst);
+}
+
+/// Whether the multiplayer socket may open: [`allow_multiplayer`] was
+/// called, or the process isn't sealed at all.
+pub fn multiplayer_allowed() -> bool {
+    !sealed() || MULTIPLAYER.load(Ordering::SeqCst)
 }
 
 /// Where the app stands now. Cheap: a few atomic loads.
