@@ -12,6 +12,7 @@ use super::super::tests::{place, run, studio};
 use crate::mcp::{Insertion, Session};
 use crate::properties::Properties;
 
+mod audio;
 mod images;
 mod import;
 mod insert;

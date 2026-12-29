@@ -190,6 +190,7 @@ fn offline_refuses_only_the_tools_that_call_roblox() {
         "insert_asset",
         "import_model",
         "upload_image",
+        "upload_audio",
         "http_get",
     ] {
         assert!(needs_roblox(tool), "{tool}");
