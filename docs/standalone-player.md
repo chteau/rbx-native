@@ -30,7 +30,7 @@ The editor finds it next to itself. For other systems, put players in a folder a
 
 Being able to use an asset on Roblox doesn't mean you can ship it outside Roblox.
 
-- **Ours:** the sky, materials, character, animations, icons and effects we made, plus Manrope and JetBrains Mono under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
+- **Ours:** the sky, materials, character, animations, sounds, icons and effects we made, plus Manrope and JetBrains Mono under the SIL Open Font License. Their licenses go in the `licenses` folder. Keep that folder with the game.
 - **Yours:** made by whoever owns the game, by its group, or by the person who owns the group. Roblox says who made each one. Files you keep beside the place are yours too, see [Local only](asset-manager.md#local-only-or-on-roblox).
 - **Blocked:** everything else. That's all of Roblox's own files (`rbxasset://`, its materials, sky, sounds, animations and fonts) and everybody else's uploads. The report lists each one, who made it and what uses it.
 
@@ -44,6 +44,7 @@ Plain blocks, a round head and a smile, so you can make it yours. It has the sta
 
 - A place with its own `StarterCharacter` or its own `Animate` script keeps them.
 - A place can also use our files by name, in Local Run too. The animations are at `rbxasset://rbxnative/animations/r15/walk.rbxm` (or `r6`, and `run`, `idle`, `dance2` and so on, `dance2-3` for the third version of one). The R15 limbs are at `rbxasset://rbxnative/character/UpperArm.mesh` and so on, one file for left and right. On Roblox itself those paths lead nowhere.
+- Steps, jumping, landing, falling, swimming, splashing, getting up and dying have sounds of our own, made in code. They're `steps.wav`, `jump.wav`, `land.wav`, `fall.wav`, `swim.wav`, `splash.wav`, `get_up.wav` and `out.wav` in `rbxasset://rbxnative/sounds/`. A place with its own `RbxCharacterSounds` keeps it.
 
 ## Our sky and materials
 
@@ -64,5 +65,4 @@ A game is for one player unless you say otherwise. `--play friends` lets a playe
 
 - Gamepads on a phone. On a computer, plug one in and play, also halfway through.
 - Purchases (always answered "not bought") and teleports outside of `rbxserver`.
-- Our character sounds are still missing, so walking and jumping are silent.
 - Text can wrap in another spot than on Roblox, our font isn't as wide.

@@ -167,13 +167,19 @@ fn a_running_game_reaches_nothing_but_its_own_files() {
         AssetRef::Id(77),
         AssetRef::Id(79),
         AssetRef::Native(FILE.into()),
-        AssetRef::Native("sounds/uuhhh.mp3".into()),
+        AssetRef::Native("sounds/electronicpingshort.wav".into()),
         AssetRef::Thumb("type=Asset&id=1&w=150&h=150".into()),
     ] {
         assert!(resolver.resolve(&blocked).is_err(), "{blocked:?}");
     }
     let face = AssetRef::Native("textures/face.png".into());
     assert!(resolver.resolve(&face).is_ok(), "our own stand-in");
+    let died = AssetRef::Native("sounds/uuhhh.mp3".into());
+    let ours = AssetRef::Native("rbxnative/sounds/out.wav".into());
+    assert_eq!(
+        resolver.resolve(&died).unwrap().bytes,
+        resolver.resolve(&ours).unwrap().bytes
+    );
     assert!(!asked.load(Ordering::SeqCst));
 
     // No key, no sign-in, no network, and no way to turn it back on.

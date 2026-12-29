@@ -7,6 +7,7 @@ mod character;
 mod icons;
 mod images;
 mod motion;
+mod sounds;
 
 pub use character::character;
 pub use motion::clip;
@@ -43,7 +44,7 @@ const HEAD: &str = "avatar/heads/head.mesh";
 /// The files of Roblox's the default character would load.
 pub const CHARACTER_FILES: [&str; 2] = [HEAD, "textures/face.png"];
 
-/// Folders holding only sounds: a file missing there is silence, which a
+/// Folders holding only sounds: a file we have none for is silence, which a
 /// game survives.
 const SOUNDS: &str = "sounds/";
 const FAMILIES: &str = "fonts/families/";
@@ -115,6 +116,7 @@ fn file(path: &str) -> Option<Vec<u8>> {
     let path = path.strip_prefix(OWN_PREFIX)?;
     font(path)
         .or_else(|| icons::png(path.strip_prefix("icons/")?.strip_suffix(".png")?))
+        .or_else(|| sounds::file(path.strip_prefix("sounds/")?))
         .or_else(|| character::file(path))
         .or_else(|| motion::file(path))
 }
@@ -175,7 +177,10 @@ pub fn describe(reference: &AssetRef) -> Option<&'static str> {
         AssetRef::Native(path) => {
             let path = plain(path);
             if path.starts_with(SOUNDS) {
-                Some("silence")
+                Some(match sounds::instead_of(&path) {
+                    Some(_) => "RbxNative's own sound",
+                    None => "silence",
+                })
             } else if path.starts_with(FAMILIES) {
                 Some(match is_mono(&path) {
                     true => "JetBrains Mono",
@@ -214,6 +219,9 @@ pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
             }
             if path == HEAD {
                 return Some(character::head_mesh());
+            }
+            if let Some(ours) = sounds::instead_of(&path) {
+                return sounds::file(ours);
             }
             images::file(&path)
         }

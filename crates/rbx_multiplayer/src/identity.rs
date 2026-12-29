@@ -126,7 +126,10 @@ pub fn clean_name(name: &str) -> String {
             // The markup rich text reads.
             || matches!(c, '<' | '>')
     };
-    let shown: String = name.chars().filter(|c| !hidden(*c)).collect();
+    // A line break still parts two words.
+    let shown: String = (name.chars())
+        .filter(|c| c.is_whitespace() || !hidden(*c))
+        .collect();
     let words: Vec<&str> = shown.split_whitespace().collect();
     let cut: String = words.join(" ").chars().take(NAME_LENGTH).collect();
     match cut.trim() {

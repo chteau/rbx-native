@@ -226,9 +226,10 @@ fn both_guests_and_the_server_see_one_walk_over_a_bad_link() {
     let walk = "local me = game:GetService('Players').LocalPlayer \
         if me.Name == 'Ana' then task.spawn(function() \
         local h = (me.Character or me.CharacterAdded:Wait()):WaitForChild('Humanoid') \
-        task.wait(1) local stop = time() + 1.5 \
-        while time() < stop do h:Move(Vector3.new(1, 0, 0)) task.wait() end \
-        h:Move(Vector3.zero) end) end";
+        local run = game:GetService('RunService') task.wait(1) \
+        run:BindToRenderStep('walk', Enum.RenderPriority.Character.Value + 1, \
+            function() h:Move(Vector3.new(1, 0, 0)) end) \
+        task.wait(1.5) run:UnbindFromRenderStep('walk') end) end";
     let mut room = Room::new("", walk, 2);
     room.run(10);
     room.join("Ana", 101);
@@ -275,7 +276,8 @@ fn a_guest_that_sends_nonsense_goes_and_the_others_stay() {
         [(ana, GuestDropped::BadMessage)]
     );
     for _ in 0..100_000 {
-        room.session.hear(ben, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        // A frame with nothing in it: fine by itself.
+        room.session.hear(ben, &[0; 11]);
     }
     assert_eq!(room.session.take_dropped(), [(ben, GuestDropped::TooMuch)]);
     room.guests.clear();

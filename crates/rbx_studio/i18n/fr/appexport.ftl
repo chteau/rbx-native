@@ -59,5 +59,5 @@ appexport-play-server-hint = Vous faites tourner le serveur, les joueurs le rejo
 appexport-seats = Joueurs en même temps
 appexport-seats-wrong = Le nombre de joueurs va de 1 à { $most }.
 appexport-servers = Serveurs, séparés par des virgules
-appexport-server-about = Le serveur va dans un dossier à côté du jeu, avec le programme qui le fait tourner sous { $system }. Ne donnez jamais ce dossier : il contient tout votre code et la clé du serveur.
+appexport-server-about = Le serveur va dans un dossier à côté du jeu, avec le programme qui le fait tourner sous { $system }. Ne donnez jamais ce dossier : il contient tout votre code et la clé du serveur.
 appexport-server-missing = Il n’y a pas de programme serveur { $system } ici. Il vient avec les versions publiées de RbxNative.
