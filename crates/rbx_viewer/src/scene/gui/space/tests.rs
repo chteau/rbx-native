@@ -530,14 +530,14 @@ fn always_on_top_is_carried_through() {
 }
 
 #[test]
-fn brightness_scales_the_canvas_unless_light_takes_over_or_it_sits_on_top() {
+fn a_canvas_on_top_has_no_light_but_its_own() {
     let cases = [
-        // (Brightness, LightInfluence, AlwaysOnTop) -> factor.
-        (4.0, 0.0, false, 4.0),
-        (4.0, 1.0, false, 1.0),
-        (4.0, 0.5, false, 2.5),
-        (4.0, 0.0, true, 1.0),
-        (0.0, 0.0, false, 0.0),
+        // (Brightness, LightInfluence, AlwaysOnTop) -> the first two.
+        (4.0, 0.0, false, (4.0, 0.0)),
+        (4.0, 1.0, false, (4.0, 1.0)),
+        (4.0, 0.5, false, (4.0, 0.5)),
+        (4.0, 0.5, true, (1.0, 0.0)),
+        (0.0, 0.0, false, (0.0, 0.0)),
     ];
     for (brightness, influence, on_top, expected) in cases {
         let (mut dom, gui, placements) = fixture("SurfaceGui", Vec3::ONE);
@@ -548,7 +548,8 @@ fn brightness_scales_the_canvas_unless_light_takes_over_or_it_sits_on_top() {
             .unwrap();
         dom.set_property(gui, "AlwaysOnTop", Variant::Bool(on_top))
             .unwrap();
-        assert_eq!(planned(&dom, &placements)[0].brightness, expected);
+        let gui = &planned(&dom, &placements)[0];
+        assert_eq!((gui.brightness, gui.light_influence), expected);
     }
 }
 

@@ -129,10 +129,9 @@ struct DecalRaw {
     v_axis: [f32; 3],
     uv_transform: [f32; 4],
     tint: [f32; 4],
-    /// The part's colour as sRGB bytes in the low three bytes; the top byte 1
-    /// on a wedge, whose slope belongs to the Front face however its normal
+    /// 1 on a wedge, whose slope belongs to the Front face however its normal
     /// classifies, the shader has no other way to tell one mesh from another.
-    base_wedge: u32,
+    wedge: u32,
     /// From the drawn mesh's coordinates into the part's unit box: the
     /// identity on a unit shape, [`crate::textures::MeshFace::to_unit`] on a
     /// real mesh.
@@ -154,12 +153,7 @@ impl DecalRaw {
                 projection.uv_offset[1],
             ],
             tint: [face.tint[0], face.tint[1], face.tint[2], face.alpha],
-            base_wedge: u32::from_le_bytes([
-                face.base[0],
-                face.base[1],
-                face.base[2],
-                u8::from(face.mesh.is_none() && face.kind == ShapeKind::Wedge),
-            ]),
+            wedge: u32::from(face.mesh.is_none() && face.kind == ShapeKind::Wedge),
             to_unit: face
                 .mesh
                 .map_or(glam::Mat4::IDENTITY, |mesh| mesh.to_unit)

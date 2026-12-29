@@ -23,6 +23,8 @@ pub(crate) struct Clouds {
     pub(crate) cover: f32,
     /// `Clouds.Density`: opacity and darkening of the layer.
     pub(crate) density: f32,
+    /// `Clouds.Color` as written: the real client multiplies by it without
+    /// taking it to linear, unlike a part's (0.25 leaves 0.25 of the light).
     pub(crate) color: Vec3,
 }
 
@@ -61,7 +63,9 @@ pub(super) fn read(dom: &WeakDom, database: &ReflectionDatabase) -> Option<Cloud
         density: number(properties.get("Density"))
             .unwrap_or(DEFAULT_DENSITY)
             .clamp(0.0, 1.0),
-        color: color(properties.get("Color")).unwrap_or(Vec3::ONE),
+        color: color(properties.get("Color")).map_or(Vec3::ONE, |linear| {
+            Vec3::from(linear.to_array().map(crate::scene::linear_to_srgb))
+        }),
     })
 }
 

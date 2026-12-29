@@ -128,12 +128,17 @@ fn non_zero(axis: Vec3, fallback: Vec3) -> Vec3 {
 
 /// Two triangles covering `corners`, wound the same way a screen-space GUI
 /// quad is (see `renderer::gui::quads::quad`) so the canvas is not mirrored.
-pub(super) fn vertices(corners: [Vec3; 4], brightness: f32, into: &mut Vec<VertexRaw>) {
+/// `light` is the canvas' `Brightness` and `LightInfluence`.
+pub(super) fn vertices(corners: [Vec3; 4], light: (f32, f32), into: &mut Vec<VertexRaw>) {
+    let across = corners[1] - corners[0];
+    let down = corners[3] - corners[0];
+    let normal = down.cross(across).normalize_or_zero().to_array();
     let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let corner = |index: usize| VertexRaw {
         position: corners[index].to_array(),
         uv: uvs[index],
-        brightness,
+        light: [light.0, light.1],
+        normal,
     };
     into.extend([
         corner(0),
@@ -239,7 +244,7 @@ mod tests {
     fn the_two_triangles_cover_the_quad_in_image_order() {
         let fixed = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO];
         let mut built = Vec::new();
-        vertices(fixed, 1.0, &mut built);
+        vertices(fixed, (1.0, 0.0), &mut built);
         assert_eq!(built.len(), 6);
         assert_eq!(built[0].uv, [0.0, 0.0]);
         assert_eq!(built[1].uv, [1.0, 0.0]);
@@ -323,7 +328,11 @@ mod tests {
     #[test]
     fn brightness_rides_on_every_vertex_of_the_quad() {
         let mut built = Vec::new();
-        vertices([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO], 4.0, &mut built);
-        assert!(built.iter().all(|vertex| vertex.brightness == 4.0));
+        vertices(
+            [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO],
+            (4.0, 0.5),
+            &mut built,
+        );
+        assert!(built.iter().all(|vertex| vertex.light == [4.0, 0.5]));
     }
 }

@@ -11,12 +11,14 @@ use bytemuck::{Pod, Zeroable};
 
 use super::super::pipeline::{Target, DEPTH_FORMAT};
 
-const SHADER: &str = include_str!("../trail.wgsl");
+const SHADER: &str = concat!(include_str!("../unlit.wgsl"), include_str!("../trail.wgsl"));
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(super) struct CameraRaw {
     pub(super) view_projection: [[f32; 4]; 4],
+    /// The light a `LightInfluence`-1 trail is tinted by (rgb; `w` padding).
+    pub(super) env_light: [f32; 4],
 }
 
 /// One ribbon vertex, already at its final world position, see
@@ -29,14 +31,18 @@ pub(super) struct VertexRaw {
     pub(super) color: [f32; 3],
     pub(super) alpha: f32,
     pub(super) light_emission: f32,
+    pub(super) light_influence: f32,
+    pub(super) brightness: f32,
 }
 
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Float32x3,
     1 => Float32x2,
     2 => Float32x3,
     3 => Float32,
     4 => Float32,
+    5 => Float32,
+    6 => Float32,
 ];
 
 /// Same premultiplied `(One, OneMinusSrcAlpha)` state beams and particles

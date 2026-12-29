@@ -62,7 +62,10 @@ impl Open {
             let _ = std::fs::rename(older(n), older(n + 1));
         }
         let now = self.folder.join("server.log");
-        if std::fs::copy(&now, older(1)).is_ok() && self.file.set_len(0).is_ok() {
+        // Through a handle of its own: Windows won't cut a file short through
+        // one that may only append.
+        let emptied = || OpenOptions::new().write(true).open(&now)?.set_len(0);
+        if std::fs::copy(&now, older(1)).is_ok() && emptied().is_ok() {
             self.size = 0;
         }
     }

@@ -404,8 +404,8 @@ fn absorbing_the_same_union_twice_merges_it_once() {
     assert_eq!(scene.parts().len(), parts_before);
 }
 
-/// Only a place that actually holds glass or a see-through part pays for the
-/// copy those surfaces read (see `renderer::post::Targets::want_refraction`),
+/// Only a place that actually holds see-through glass pays for the copy it
+/// reads (see `renderer::post::Targets::want_refraction`),
 /// so the question has to be answered from the scene rather than assumed.
 #[test]
 fn a_place_knows_whether_anything_in_it_reads_behind() {
@@ -430,9 +430,9 @@ fn a_place_knows_whether_anything_in_it_reads_behind() {
         .properties_mut()
         .insert("Material".into(), Variant::Enum(1568));
 
-    assert!(Scene::from_dom(&dom, &database).unwrap().reads_behind());
+    // Solid glass lets nothing through.
+    assert!(!Scene::from_dom(&dom, &database).unwrap().reads_behind());
 
-    // See-through Neon blends over the copy too; opaque Neon doesn't.
     let mut set = |key: &str, value| {
         dom.get_mut(part)
             .unwrap()
@@ -440,12 +440,11 @@ fn a_place_knows_whether_anything_in_it_reads_behind() {
             .insert(key.into(), value);
         Scene::from_dom(&dom, &database).unwrap().reads_behind()
     };
-    assert!(!set("Material", Variant::Enum(288)));
     assert!(set("Transparency", Variant::Float32(0.4)));
-    // Any see-through part does (it blends in the root of radiance, see
-    // `material.wgsl`'s `see_through`), but a ForceField blends its own way.
-    assert!(set("Material", Variant::Enum(272)));
-    assert!(!set("Material", Variant::Enum(1584)));
+    // Neon, SmoothPlastic and ForceField just blend.
+    for material in [288, 272, 1584] {
+        assert!(!set("Material", Variant::Enum(material)), "{material}");
+    }
 }
 
 // A plugin's 0/0 once put a whole model at NaN, and the scene's bounds, the

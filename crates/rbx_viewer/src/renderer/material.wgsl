@@ -67,27 +67,38 @@ const CUTOUTS: bool = true;
 // orange. Its glow is capped, see `post.wgsl`'s `NEON_CAP`.
 const NEON_EMISSIVE: f32 = 12.5;
 // A see-through Neon part is another thing in Studio: no glow at all (see
-// `Post::seed_bloom`), and it blends over the scene in the square root of
-// radiance rather than in radiance, `(alpha * root + (1 - alpha) *
-// sqrt(behind))^2`, where `root` is the square root of the radiance opaque
-// Neon would have, capped at this. Fitted in Studio 0.748 (Future, quality 21)
+// `Post::seed_bloom`), and the square root of the radiance opaque Neon would
+// have is capped at this before it is mixed on the frame. Fitted in Studio 0.748 (Future, quality 21)
 // on Neon grey 60 and 128, (255, 140, 0) and (0, 85, 255) at Transparency 0.4
 // over a black wall and a lit grey one, and (255, 170, 0) at 0.4 and 0.7 over
 // black: every channel of every middle lands within 6 levels, most within 2.
 // That is why a dark see-through Neon stays dark over a light background
 // rather than adding its colour on top of it.
 const NEON_SEE_THROUGH_CAP: f32 = 1.7;
+// What a see-through one has of the opaque one's light, off the real client's
+// (255, 128, 60) and Studio's grey 128.
+const NEON_SEE_THROUGH_GAIN: f32 = 1.08;
 // Below this a Neon fragment is drawn see-through. Not 1: an opaque part's
 // alpha of 1, interpolated across a triangle, lands a hair under it on some
 // fragments, which then took the see-through branch and speckled the face
 // with its brighter, gamma-encoded colour at grazing angles.
 const NEON_OPAQUE: f32 = 0.999;
-// A ForceField is a tinted shell rather than a surface; the tint is the part's
-// colour and the reflection is what sells the "energy" look.
-const FORCE_FIELD_REFLECTANCE: f32 = 0.2;
-// Glass is barely rougher than a mirror in Studio however its roughness map
-// reads, so it keeps a floor on the environment term.
-const GLASS_REFLECTANCE: f32 = 0.3;
+// What `Glass` does with what is behind it, read off the real client over
+// black, grey and a chequered wall, on spheres and tilted panes at seven
+// transparencies. All of it happens on the frame (see `frame.wgsl`). Down to
+// Transparency 0.5 a pane only tints: the scene through it times its colour as
+// written, ever paler up to 1. From there to 0 its lit face comes in over that.
+//
+// On top goes a reflection of the sky, `slant` (nothing face-on, 1 edge-on)
+// times `GLASS_SHEEN`, or `GLASS_SHEEN_SOLID` on glass that is mostly solid. It
+// hides `GLASS_HIDES` of what is under it, or `GLASS_HIDES_SOLID`. Both fade as the pane does, the first
+// more slowly. Neither `Ambient` nor `EnvironmentSpecularScale` changes it.
+const GLASS_SHEEN: f32 = 0.85;
+const GLASS_SHEEN_SOLID: f32 = 0.6;
+const GLASS_HIDES: f32 = 0.66;
+const GLASS_HIDES_SOLID: f32 = 0.56;
+// How far that reflection takes on the glass' own colour.
+const GLASS_SHEEN_TINT: f32 = 0.42;
 // How far a pane displaces what is behind it, as a fraction of the frame,
 // at a surface turned fully away from the eye. Roblox documents that glass
 // refracts ("refraction of light through this material is not supported on
@@ -109,22 +120,26 @@ const GLASS_REFRACTION: f32 = 0.06;
 // period". A plain part does not animate and carries no pattern, only the
 // mesh-with-texture case does.
 //
-// What is not published, and is therefore this renderer's own: how opaque
-// the shell is face-on versus edge-on, how bright the rim and the pattern
-// glow, the window's width (community measurements put the opaque share
-// near 10% at any moment, which a window 0.1 wide gives on an image with
-// evenly spread red values), the path the window takes, and how wide the
-// depth-driven glow is where the shell cuts through other geometry, which
-// Roblox only draws above quality level 15 (see
-// `QualityProfile::force_field_intersections`).
-const FORCE_FIELD_RIM_GLOW: f32 = 2.2;
+// How opaque the shell is was filmed on the real client, on spheres and tilted
+// slabs over black and grey. Each of its two sides covers 0.06 with its plain
+// colour as written, which no light or reflection changes, until it is seen at
+// `FORCE_FIELD_RIM` (the cosine), and evenly up to `FORCE_FIELD_EDGE_OPACITY`
+// from there to edge-on.
+//
+// What is not published nor filmed, and is therefore this renderer's own: how
+// bright the pattern glows, the window's width (community measurements put the
+// opaque share near 10% at any moment, which a window 0.1 wide gives on an
+// image with evenly spread red values), the path the window takes, and how
+// wide the depth-driven glow is where a textured shell cuts through other
+// geometry, which Roblox only draws above quality level 15 (see
+// `QualityProfile::force_field_intersections`). A plain one has none: slabs
+// from 0.1 to 8 studs off a wall all look the same.
 const FORCE_FIELD_PATTERN_GLOW: f32 = 1.6;
-// Opacity multipliers on the part's own alpha (itself capped at one half,
-// see `scene::alpha`): faint face-on, fully solid at a grazing edge.
-const FORCE_FIELD_FACE_OPACITY: f32 = 0.4;
-const FORCE_FIELD_EDGE_OPACITY: f32 = 2.0;
+const FORCE_FIELD_FACE_OPACITY: f32 = 0.06;
+const FORCE_FIELD_EDGE_OPACITY: f32 = 0.76;
+const FORCE_FIELD_RIM: f32 = 0.37;
 // Where the pattern shows, the shell is solid.
-const FORCE_FIELD_PATTERN_OPACITY: f32 = 2.0;
+const FORCE_FIELD_PATTERN_OPACITY: f32 = 1.0;
 const FORCE_FIELD_WINDOW: f32 = 0.1;
 // How far behind the shell, in studs, other geometry still lights it up.
 const FORCE_FIELD_INTERSECTION_STUDS: f32 = 1.0;
@@ -322,8 +337,12 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         return mapped.base_albedo * mapped.base_albedo * NEON_EMISSIVE * lighting.tuning.x;
     }
 
+    if mapped.kind == KIND_FORCE_FIELD {
+        return mapped.base_albedo * (FRAME_WHITE + mapped.pattern * FORCE_FIELD_PATTERN_GLOW);
+    }
+
     let smooth_plastic = mapped.kind == KIND_SMOOTH_PLASTIC;
-    if mapped.kind == KIND_PLASTIC || smooth_plastic || mapped.kind == KIND_FORCE_FIELD {
+    if mapped.kind == KIND_PLASTIC || smooth_plastic {
         // The mapped normal, not the geometric one: `Plastic` carries a normal
         // map and no colour map, so this branch is the only place its studs can
         // show. Every other material here has the neutral flat map, which
@@ -336,10 +355,6 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         );
         if smooth_plastic {
             surface.roughness = SMOOTH_PLASTIC_ROUGHNESS;
-        }
-        if mapped.kind == KIND_FORCE_FIELD {
-            surface.reflectance = max(surface.reflectance, FORCE_FIELD_REFLECTANCE);
-            return shade(surface) + force_field_energy(mapped);
         }
         return shade(surface);
     }
@@ -374,35 +389,21 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         mapped.reflectance,
         mapped.metalness * select(glossy, max(glossy, APPEARANCE_METAL_FLOOR), mapped.appearance)
     );
-    if mapped.kind == KIND_GLASS {
-        surface.reflectance = max(surface.reflectance, GLASS_REFLECTANCE);
-    }
-
     return shade(surface);
 }
 
-/// The shell's own light: a rim that brightens where it is seen edge-on,
-/// and on a textured mesh whatever of its image is showing. Added to the
-/// shaded tint rather than replacing it, so a `ForceField` keeps its colour.
-fn force_field_energy(mapped: Mapped) -> vec3<f32> {
-    let rim = max(force_field_rim(mapped.geometric_normal, mapped.to_eye), mapped.edge);
-    return mapped.base_albedo
-        * (mapped.pattern * FORCE_FIELD_PATTERN_GLOW + rim * FORCE_FIELD_RIM_GLOW);
-}
-
-/// 0 face-on, 1 edge-on.
+/// 0 until the shell is seen at a slant, 1 edge-on.
 fn force_field_rim(normal: vec3<f32>, to_eye: vec3<f32>) -> f32 {
-    let facing = 1.0 - abs(dot(normalize(normal), to_eye));
-    return facing * facing;
+    let facing = abs(dot(normalize(normal), to_eye));
+    return saturate(1.0 - facing / FORCE_FIELD_RIM);
 }
 
-/// How opaque a `ForceField` fragment is: the Fresnel-driven transparency
-/// Roblox describes, faint face-on and solid at the edge, with the image's
-/// visible pattern solid wherever it shows.
+/// How much of what is behind it one side of the shell covers. `alpha` is half
+/// the part's own (see `scene::alpha`).
 fn force_field_alpha(alpha: f32, rim: f32, pattern: f32) -> f32 {
     let opacity = mix(FORCE_FIELD_FACE_OPACITY, FORCE_FIELD_EDGE_OPACITY, rim)
         + pattern * FORCE_FIELD_PATTERN_OPACITY;
-    return clamp(alpha * opacity, 0.0, 1.0);
+    return saturate(2.0 * alpha * opacity);
 }
 
 /// How close the opaque scene behind a `ForceField` fragment is: 1 where the
@@ -723,11 +724,7 @@ fn triplanar_weights(normal: vec3<f32>) -> vec3<f32> {
 /// depth, which a `ForceField` measures the scene behind it against.
 fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4<f32> {
     let screen_uv = frag.xy / uniforms.viewport.xy;
-    var surface = input;
-    if input.kind == KIND_FORCE_FIELD {
-        surface.edge = max(input.edge, force_field_intersection(frag));
-    }
-    let shaded = material_shade_with_normal(surface);
+    let shaded = material_shade_with_normal(input);
     if CUTOUTS && input.variant_alpha == VARIANT_ALPHA_TRANSPARENCY && shaded.coverage < VARIANT_ALPHA_CUTOFF {
         discard;
     }
@@ -740,11 +737,11 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     var alpha = in_alpha;
     if input.kind == KIND_FORCE_FIELD {
         let to_eye = normalize(lighting.camera.xyz - input.world_position);
-        let rim = max(force_field_rim(input.world_normal, to_eye), surface.edge);
+        let rim = max(force_field_rim(input.world_normal, to_eye), input.edge);
         alpha = force_field_alpha(alpha, rim, input.pattern);
     }
     if input.kind == KIND_NEON && alpha < NEON_OPAQUE {
-        return neon_see_through(input.albedo, alpha, frag);
+        return neon_see_through(input.albedo, alpha);
     }
     // A pass with no copy behind it binds one unread texel (a
     // `ViewportFrame`'s own, a place with no glass in it at all): there is
@@ -753,11 +750,15 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     if input.kind == KIND_NEON {
         return vec4<f32>(shaded.color, uniforms.glow.x);
     }
-    if input.kind != KIND_GLASS && input.kind != KIND_FORCE_FIELD && alpha < 1.0 && source.x > 1 {
-        return see_through(shaded.color, alpha, frag);
-    }
-    if input.kind != KIND_GLASS || alpha >= 1.0 || source.x <= 1 {
+    if input.kind != KIND_GLASS {
         return vec4<f32>(shaded.color, alpha);
+    }
+    let pane = glass(input.albedo, shaded.normal, input.world_position, shaded.color, alpha);
+    if alpha >= 1.0 || source.x <= 1 {
+        // One alpha for all three channels is all this blend has: the mean of
+        // what the pane lets through.
+        let kept = dot(pane.through, vec3<f32>(1.0 / 3.0));
+        return vec4<f32>(from_frame(pane.added / max(1.0 - kept, 1e-3)), 1.0 - kept);
     }
 
     // The *mapped* normal, not the geometric one: a flat pane facing the eye
@@ -769,49 +770,57 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     let uv = clamp(screen_uv + offset, vec2<f32>(0.0), vec2<f32>(1.0));
     let texel = clamp(vec2<i32>(uv * vec2<f32>(source)), vec2<i32>(0), source - vec2<i32>(1));
     let behind = textureLoad(refraction_source, texel, 0).rgb;
-
-    // Exactly the blend the pipeline would have done, `dst * (1 - alpha) +
-    // src * alpha` — with the bent copy standing in for `dst`, which is what
-    // makes this refraction rather than a second layer of haze.
-    return vec4<f32>(behind * (1.0 - alpha) + shaded.color * alpha, 1.0);
+    return vec4<f32>(from_frame(behind * pane.through + pane.added), 1.0);
 }
 
-/// See-through Neon over the opaque scene behind it, see
-/// [`NEON_SEE_THROUGH_CAP`]. The exposure is applied to both terms, as the copy
-/// behind already carries it.
-fn neon_see_through(albedo: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
-    let root = min(albedo * sqrt(NEON_EMISSIVE), vec3<f32>(NEON_SEE_THROUGH_CAP))
+struct Pane {
+    // The share of the frame behind it that comes through, a channel at a time.
+    through: vec3<f32>,
+    // What it adds to that, on the frame.
+    added: vec3<f32>,
+}
+
+/// See [`GLASS_SHEEN`]. `lit` is the pane's own face in light.
+fn glass(
+    albedo: vec3<f32>,
+    normal: vec3<f32>,
+    world_position: vec3<f32>,
+    lit: vec3<f32>,
+    alpha: f32,
+) -> Pane {
+    let tint = to_frame(albedo * FRAME_WHITE);
+    let solid = saturate(2.0 * alpha - 1.0);
+    let tinting = saturate(2.0 * alpha);
+
+    let offset = lighting.camera.xyz - world_position;
+    let distance = length(offset);
+    let to_eye = offset / max(distance, 1e-4);
+    let mirrored = reflect(-to_eye, normal);
+    let access = sky_access(world_position, normal).x;
+    let sky = mix(lighting.indoor_ambient.rgb, env_sample(mirrored, 0.0), access) * lighting.tuning.x;
+    let slant = 1.0 - abs(dot(normal, to_eye));
+    let shine = slant * mix(GLASS_SHEEN, GLASS_SHEEN_SOLID, saturate(2.0 * solid)) * sqrt(tinting);
+    let kept = 1.0 - slant * mix(GLASS_HIDES, GLASS_HIDES_SOLID, solid) * tinting;
+
+    let sheen = to_frame(fade(sky, to_eye, distance)) * mix(vec3<f32>(1.0), tint, GLASS_SHEEN_TINT);
+    return Pane(
+        mix(vec3<f32>(1.0), tint, tinting) * (1.0 - solid) * kept,
+        to_frame(lit) * solid * kept + sheen * shine,
+    );
+}
+
+/// A see-through Neon part, as [`NEON_SEE_THROUGH_CAP`] has it.
+fn neon_see_through(albedo: vec3<f32>, alpha: f32) -> vec4<f32> {
+    let root = min(albedo * sqrt(NEON_EMISSIVE * NEON_SEE_THROUGH_GAIN), vec3<f32>(NEON_SEE_THROUGH_CAP))
         * sqrt(lighting.tuning.x);
-    let source = vec2<i32>(textureDimensions(refraction_source));
-    if source.x <= 1 {
-        // No copy behind (a `ViewportFrame`'s own pass): exact over black, and
-        // the background kept at Studio's `(1 - alpha)^2`, losing only the
-        // cross term between the two.
-        let kept = alpha * (2.0 - alpha);
-        return vec4<f32>(alpha * alpha * root * root / kept, kept);
+    if GAMMA_FRAME {
+        return vec4<f32>(root * root, alpha);
     }
-    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
-    let behind = sqrt(max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0)));
-    let mixed = alpha * root + (1.0 - alpha) * behind;
-    return vec4<f32>(mixed * mixed, 1.0);
-}
-
-/// An ordinary see-through part over the opaque scene behind it. The real
-/// client mixes it in the square root of radiance, like see-through Neon,
-/// not in radiance: a SmoothPlastic (255, 170, 0) at Transparency 0.4 over a
-/// black wall reads (91, 92, 25) there and was (122, 111, 25) here, and the
-/// whole Transparency ramp over black and grey walls in the `see_through`
-/// fidelity scene follows the root. The colour handed to the pipeline's
-/// `src * alpha + dst * (1 - alpha)` blend is the one that lands exactly on
-/// that mix over the opaque scene, and the alpha stays the part's, so a
-/// see-through part behind this one still shows through it.
-fn see_through(color: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
-    let source = vec2<i32>(textureDimensions(refraction_source));
-    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
-    let behind = max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0));
-    let mixed = alpha * sqrt(max(color, vec3<f32>(0.0))) + (1.0 - alpha) * sqrt(behind);
-    let kept = max(alpha, 1e-4);
-    return vec4<f32>((mixed * mixed - (1.0 - kept) * behind) / kept, kept);
+    // Not mixed on the frame (a `ViewportFrame`): exact over black, and the
+    // background kept at Studio's `(1 - alpha)^2`, losing only the cross term
+    // between the two.
+    let kept = alpha * (2.0 - alpha);
+    return vec4<f32>(alpha * alpha * root * root / kept, kept);
 }
 
 /// What a shaded fragment is, where the caller needs the surface as well as

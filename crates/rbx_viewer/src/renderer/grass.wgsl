@@ -107,5 +107,5 @@ fn fs_main(in: GrassOut) -> @location(0) vec4<f32> {
     surface.spec_strength = 0.0;
     // Clamped, as a sample outside the blade reads past its corners.
     surface.hidden = 1.0 - saturate(in.cover);
-    return vec4<f32>(shade(surface), 1.0);
+    return framed(vec4<f32>(shade(surface), 1.0));
 }

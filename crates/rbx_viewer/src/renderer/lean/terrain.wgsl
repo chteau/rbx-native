@@ -70,5 +70,5 @@ fn fs_lean(in: TerrainOut) -> @location(0) vec4<f32> {
         surface.spec_strength *= 1.0 - roughness;
     }
     let light = lean_light(in.world_position, normal, surface.shininess);
-    return vec4<f32>(lean_lit(surface, light), 1.0);
+    return framed(vec4<f32>(lean_lit(surface, light), 1.0));
 }

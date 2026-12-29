@@ -27,12 +27,10 @@ use crate::scene::{Emitter, Simulation};
 use bytemuck::Zeroable;
 use pipeline::{CameraRaw, ParticleRaw, QUAD_CORNERS};
 
-/// `LightInfluence` counts on this curve: 0.1 already takes a third of the
-/// way, 0.5 nearly three quarters (Studio 0.750, six values in ten lightings).
-const INFLUENCE_GAMMA: f32 = 1.0 / 2.2;
-/// How much of its own colour an unlit particle gives into the tone curve:
-/// Studio draws greys 32 to 255 as 13 to 224 where all of it gives 20 to 237.
-const UNLIT: f32 = 0.74;
+/// `LightInfluence` counts as its square root, 0.5 already over two thirds of
+/// the way: filmed on the real client at five values under four lightings, on
+/// beams, particles and guis alike.
+pub(super) const INFLUENCE_GAMMA: f32 = 0.5;
 
 /// One [`Emitter`]'s live GPU state: its own simulation, and which uploaded
 /// image it draws through.
@@ -373,6 +371,7 @@ impl Particles {
         eye: Vec3,
         view_projection: Mat4,
         env_light: Vec3,
+        depth_scale: f32,
     ) {
         let dt = super::effect_clock::tick(&mut self.last_tick);
         let bursts = take_bursts();
@@ -398,7 +397,7 @@ impl Particles {
             bytemuck::bytes_of(&CameraRaw {
                 view_projection: view_projection.to_cols_array_2d(),
                 eye: eye.to_array(),
-                _pad: 0.0,
+                depth_scale,
             }),
         );
 
@@ -423,10 +422,9 @@ impl Particles {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: targets.depth(),
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }),
+                // `None` is read-only, which lets the same texture be bound for
+                // a particle to fade before what it is close to.
+                depth_ops: None,
                 stencil_ops: None,
             }),
             timestamp_writes: None,
@@ -436,6 +434,7 @@ impl Particles {
 
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_bind_group(3, targets.scene_depth(), &[]);
         pass.set_vertex_buffer(0, self.quad.slice(..));
         pass.set_vertex_buffer(1, instances.slice(..));
 
@@ -481,7 +480,10 @@ impl Particles {
                 // `Brightness` and the place's light are the two ends of
                 // `LightInfluence`: at 1 the first has no say (Studio 0.750).
                 let influence = manner.light_influence.max(0.0).powf(INFLUENCE_GAMMA);
-                let light = Vec3::splat(live.emitter.gain).lerp(env_light, influence) * UNLIT;
+                let light = Vec3::splat(live.emitter.gain)
+                    .lerp(env_light, influence)
+                    .max(Vec3::ZERO)
+                    .powf(0.5);
                 let facing = manner.facing as u32 as f32;
                 let flipbook = manner.flipbook;
                 live.simulation

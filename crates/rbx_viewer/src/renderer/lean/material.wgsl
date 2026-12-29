@@ -35,9 +35,6 @@ fn lean_surface(in: LeanSurface) -> vec4<f32> {
         surface.spec_strength *= glossy;
         surface.spec_tint = mix(vec3<f32>(1.0), surface.albedo, metalness);
         surface.reflectance = max(surface.reflectance, metalness * glossy);
-        if in.kind == KIND_GLASS {
-            surface.reflectance = max(surface.reflectance, GLASS_REFLECTANCE);
-        }
     }
     let light = lean_light(in.world_position, in.normal, surface.shininess);
     return vec4<f32>(lean_lit(surface, light), 1.0);

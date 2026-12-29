@@ -131,5 +131,5 @@ fn fs_main(in: TerrainOut) -> @location(0) vec4<f32> {
     let grassy = dot(w, vec3<f32>(in.materials == vec3<u32>(TERRAIN_GRASS)));
     let studs = length(lighting.camera.xyz - in.world_position);
     mapped.hidden = (1.0 - grass_cover(grass, 0.0, studs)) * grassy;
-    return vec4<f32>(mapped_shade(mapped), 1.0);
+    return framed(vec4<f32>(mapped_shade(mapped), 1.0));
 }

@@ -17,6 +17,10 @@ const RENAMED_SHADE: &str = "fn full_shade(surface: Surface)";
 /// Turned off for a place with nothing cut out, see `material.wgsl`.
 const CUTOUTS: &str = "const CUTOUTS: bool = true;";
 const NO_CUTOUTS: &str = "const CUTOUTS: bool = false;";
+/// Off the frame colours are written in light, see `lighting.wgsl`'s
+/// `framed`.
+const GAMMA_FRAME: &str = "const GAMMA_FRAME: bool = true;";
+const NO_GAMMA_FRAME: &str = "const GAMMA_FRAME: bool = false;";
 
 /// Which of its shaders a surface pipeline is built from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +93,9 @@ pub(super) fn source(
     if !target.look.cutouts {
         source = source.replace(CUTOUTS, NO_CUTOUTS);
     }
+    if target.format != super::post::HDR_FORMAT {
+        source = source.replace(GAMMA_FRAME, NO_GAMMA_FRAME);
+    }
     if !target.look.lean || !shader.contains(FULL_SHADE) {
         return (source, "vs_main", "fs_main");
     }
@@ -129,6 +136,7 @@ mod tests {
             TERRAIN_SHADER,
         ] {
             assert_eq!(shader.matches(CUTOUTS).count(), 1);
+            assert_eq!(shader.matches(GAMMA_FRAME).count(), 1);
         }
         for (shader, lean) in [
             (BOX_SHADER, Some(PARTS)),

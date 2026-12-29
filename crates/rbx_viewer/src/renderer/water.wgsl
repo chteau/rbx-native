@@ -184,6 +184,12 @@ fn water_light(position: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(light, sun_lit);
 }
 
+/// The light of the opaque scene at `texel`: the copy is of the frame, see
+/// `frame.wgsl`.
+fn scene_light(texel: vec2<i32>) -> vec3<f32> {
+    return from_frame(textureLoad(refraction_source, texel, 0).rgb);
+}
+
 /// The opaque scene reflected along `direction` from `origin`, marched in
 /// world space against the scene's depth buffer, with how much of it was
 /// found in `w` (0 for a miss, fading toward the frame's edges and the far
@@ -228,7 +234,7 @@ fn water_reflection(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
                 }
             }
             let texel = clamp(vec2<i32>(hit * size), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
-            let color = textureLoad(refraction_source, texel, 0).rgb;
+            let color = scene_light(texel);
             let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
             let found = smoothstep(0.0, WATER_SSR_EDGE, edge)
                 * (1.0 - smoothstep(0.7, 1.0, f32(i) / f32(WATER_SSR_STEPS)));
@@ -319,7 +325,7 @@ fn water_output(input: MaterialInput, alpha: f32, frag: vec4<f32>) -> vec4<f32> 
         + vec2<f32>(clip_normal.x, -clip_normal.y) * GLASS_REFRACTION;
     let uv = clamp(bent, vec2<f32>(0.0), vec2<f32>(1.0));
     let texel = clamp(vec2<i32>(uv * vec2<f32>(source)), vec2<i32>(0), source - vec2<i32>(1));
-    let bed = textureLoad(refraction_source, texel, 0).rgb;
+    let bed = scene_light(texel);
 
     // Light through water fades with the depth it crosses, red first: the
     // shallows show the bed tinted toward `WaterColor`, deep water is all

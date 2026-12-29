@@ -25,6 +25,8 @@ fn trail() -> Trail {
         texture: AssetRef::Empty,
         texture_length: 1.0,
         light_emission: 0.0,
+        light_influence: 0.0,
+        brightness: 1.0,
         referent: Ref::new(1),
         attachments: [Ref::new(0); 2],
     }

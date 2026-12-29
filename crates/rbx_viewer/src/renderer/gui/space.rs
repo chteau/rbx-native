@@ -48,8 +48,8 @@ struct Canvas {
 struct Item {
     anchor: GuiAnchor,
     always_on_top: bool,
-    /// `Brightness`/`LightInfluence` folded into one factor by the scene.
-    brightness: f32,
+    /// `Brightness` and `LightInfluence`.
+    light: (f32, f32),
     /// `MaxDistance`, the eye distance past which this canvas is not drawn.
     max_distance: f32,
     canvas: usize,
@@ -59,8 +59,15 @@ struct Item {
 type Sizes = budget::Sizes;
 
 pub(super) struct Space {
-    depth_tested: wgpu::RenderPipeline,
-    always_on_top: wgpu::RenderPipeline,
+    /// What the canvases standing in the scene are drawn into, and the
+    /// pipeline for it, once there is one.
+    target: Target,
+    depth_tested: Option<wgpu::RenderPipeline>,
+    /// Built for the finished picture's own format, once a canvas needs it.
+    always_on_top: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The `AlwaysOnTop` canvases [`Space::draw`] left for
+    /// [`Space::draw_on_top`], and their vertices.
+    on_top: Vec<(usize, Range<u32>)>,
     camera_layout: wgpu::BindGroupLayout,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -117,12 +124,12 @@ impl Space {
             }],
         });
         let image_layout = texture::layout(device);
-        let (depth_tested, always_on_top) =
-            pipeline::create_pipelines(device, target, &camera_layout, &image_layout);
 
         let mut space = Space {
-            depth_tested,
-            always_on_top,
+            target,
+            depth_tested: None,
+            always_on_top: None,
+            on_top: Vec::new(),
             camera_layout,
             camera_buffer,
             camera_bind_group,
@@ -259,7 +266,7 @@ impl Space {
             self.items.push(Item {
                 anchor: gui.anchor,
                 always_on_top: gui.always_on_top,
-                brightness: gui.brightness,
+                light: (gui.brightness, gui.light_influence),
                 max_distance: gui.max_distance,
                 canvas: canvas_of[plan.shared[index]],
             });
@@ -318,17 +325,16 @@ impl Space {
         }
     }
 
-    /// Rebuilds both pipelines for a new sample count, see `renderer::switch`.
-    pub(super) fn set_target(&mut self, device: &wgpu::Device, target: Target) {
-        let (depth_tested, always_on_top) =
-            pipeline::create_pipelines(device, target, &self.camera_layout, &self.image_layout);
-        self.depth_tested = depth_tested;
-        self.always_on_top = always_on_top;
+    /// Has the scene's pipeline rebuilt for a new sample count, see
+    /// `renderer::switch`.
+    pub(super) fn set_target(&mut self, target: Target) {
+        self.target = target;
+        self.depth_tested = None;
     }
 
-    /// Rebuilds every quad from `eye` and draws them over `targets`'s existing
-    /// colour and depth attachments, `AlwaysOnTop` canvases last so they land
-    /// over the depth-tested ones as well as over the scene.
+    /// Rebuilds every quad from `eye` and draws the ones that stand in the
+    /// scene over `targets`'s existing colour and depth attachments. The
+    /// `AlwaysOnTop` ones wait for [`Space::draw_on_top`].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
@@ -336,10 +342,12 @@ impl Space {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
+        (frame_layout, frame): (&wgpu::BindGroupLayout, &wgpu::BindGroup),
         eye: Vec3,
         view_projection: Mat4,
         screen_height: u32,
     ) {
+        self.on_top.clear();
         if self.items.is_empty() {
             return;
         }
@@ -358,6 +366,18 @@ impl Space {
             return;
         };
 
+        let (above, runs): (Vec<_>, Vec<_>) = runs.into_iter().partition(|(_, on_top, _)| *on_top);
+        self.on_top = above
+            .into_iter()
+            .map(|(canvas, _, range)| (canvas, range))
+            .collect();
+        if runs.is_empty() {
+            return;
+        }
+
+        let depth_tested = self.depth_tested.get_or_insert_with(|| {
+            pipeline::depth_tested(device, self.target, frame_layout, &self.image_layout)
+        });
         let (view, resolve) = targets.color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rbxview gui space"),
@@ -382,18 +402,73 @@ impl Space {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_bind_group(0, frame, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
-        for (canvas, always_on_top, range) in runs {
+        pass.set_pipeline(depth_tested);
+        for (canvas, _, range) in runs {
             let Some(canvas) = self.canvases.get(canvas) else {
                 continue;
             };
-            pass.set_pipeline(match always_on_top {
-                true => &self.always_on_top,
-                false => &self.depth_tested,
-            });
             pass.set_bind_group(1, &canvas.bind_group, &[]);
             pass.draw(range, 0..1);
+        }
+    }
+
+    /// Lays the `AlwaysOnTop` canvases of the last [`Space::draw`] over the
+    /// finished picture, blended in the values a display shows.
+    pub(super) fn draw_on_top(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) {
+        let Some(buffer) = &self.vertices else {
+            return;
+        };
+        if self.on_top.is_empty() {
+            return;
+        }
+        let format = target.format().remove_srgb_suffix();
+        if self
+            .always_on_top
+            .as_ref()
+            .is_none_or(|(f, _)| *f != format)
+        {
+            let pipeline =
+                pipeline::always_on_top(device, format, &self.camera_layout, &self.image_layout);
+            self.always_on_top = Some((format, pipeline));
+        }
+        let Some((_, pipeline)) = &self.always_on_top else {
+            return;
+        };
+        let view = target.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(format),
+            ..Default::default()
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("rbxview gui space on top"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        for (canvas, range) in &self.on_top {
+            if let Some(canvas) = self.canvases.get(*canvas) {
+                pass.set_bind_group(1, &canvas.bind_group, &[]);
+                pass.draw(range.clone(), 0..1);
+            }
         }
     }
 
@@ -420,7 +495,7 @@ impl Space {
                 let start = vertices.len() as u32;
                 quad::vertices(
                     quad::corners(&item.anchor, eye, scale),
-                    item.brightness,
+                    item.light,
                     &mut vertices,
                 );
                 runs.push((item.canvas, always_on_top, start..vertices.len() as u32));

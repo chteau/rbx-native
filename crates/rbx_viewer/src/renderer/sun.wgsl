@@ -57,21 +57,18 @@ fn vs_main(vertex: VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let sample = textureSample(image, image_sampler, in.uv);
-    // The real client adds the picture to the sky on its gamma-2 frame, not in
-    // linear light: `sqrt(sky) + glow`, squared. That is what makes the dim rim
-    // of the picture a wide soft halo. Read off its sky filmed with the sun and
-    // without it, where red, green and blue give the same glow at every angle.
-    // The blend adds, so what goes out is that less the sky already there.
+    // Added to the sky on the frame (see `frame.wgsl`): that is what makes the dim rim of the picture a wide soft halo. Read off the
+    // real client's sky filmed with the sun and without it, where red, green
+    // and blue give the same glow at every angle.
     let bright = sample.rgb * sample.rgb;
     var glow = (BODY_GLOW * sqrt(sample.rgb) + DISC_GLOW * bright * bright) * sample.a;
     let direction = normalize(in.direction);
-    var sky = env_sample(direction, 0.0);
+    // The clouds are in front of it.
+    glow *= exp(-cloud_depth(direction));
     if lighting.fog_color.w > 0.5 {
         let is_sun = dot(direction, lighting.sun_direction.xyz) > 0.0;
         glow *= select(1.0, ATMOSPHERE_GLOW, is_sun);
         glow *= mix(1.0, HAZE_KEEPS, saturate(lighting.atmosphere_extra.y - 2.0));
-        sky = hazed_sky(sky, direction);
     }
-    sky *= lighting.tuning.x;
-    return vec4<f32>(glow * (2.0 * sqrt(max(sky, vec3<f32>(0.0))) + glow), 1.0);
+    return vec4<f32>(glow / sqrt(FRAME_WHITE), 1.0);
 }

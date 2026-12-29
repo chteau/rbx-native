@@ -91,7 +91,7 @@ pub(super) struct LightingRaw {
     /// to one flat sky colour. z: 1 where terrain water ripples, w: 1 where it
     /// reflects the scene (see `water.wgsl`).
     quality: [f32; 4],
-    /// `Clouds.Color`, linear like everything else here; w is unused.
+    /// `Clouds.Color`, as written and not linear; w is unused.
     clouds_color: [f32; 4],
     /// x: `Clouds.Cover`, 0 drawing nothing, which is also what no enabled
     /// `Clouds` instance collapses to (see `crate::lighting::clouds`).
@@ -112,6 +112,27 @@ pub(super) struct LightingRaw {
     sky_grid: [[f32; 4]; 2],
     /// What is the same for a whole frame, for the lean levels' shaders.
     lean: lean::LeanRaw,
+}
+
+/// `frame.wgsl`'s: the light a white part nothing darkens gives the frame.
+pub(super) const FRAME_WHITE: f32 = 0.72;
+
+/// The light on what faces no way in particular, a `Beam`, a `Trail` or a
+/// particle, as the square of what it writes to the frame (see `frame.wgsl`):
+/// the ambient, the sky's from all round, and nearly the whole lamp whatever its
+/// direction. No shadow or roof takes any of it. Filmed on the real client under
+/// eighteen lightings.
+pub(super) fn all_round(lighting: &Lighting, probe: &Probe, calibration: &Calibration) -> Vec3 {
+    const LAMP: f32 = 0.93;
+    let sky = probe
+        .irradiance
+        .iter()
+        .map(|face| Vec3::from_slice(face))
+        .sum::<Vec3>()
+        / 6.0;
+    let lamps = (lighting.sun_color + lighting.fill_color) * calibration.lamp_scale();
+    let sky = sky * lighting.sky_tint * lighting.environment_diffuse * ENV_DIFFUSE_WEIGHT;
+    (lighting.ambient + lamps * LAMP + sky) * lighting.exposure / FRAME_WHITE
 }
 
 impl LightingRaw {

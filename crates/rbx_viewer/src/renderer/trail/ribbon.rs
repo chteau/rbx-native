@@ -36,6 +36,9 @@ pub(super) fn vertices(
         .map(|point| (point.position0 + point.position1) * 0.5)
         .collect();
 
+    let light_influence = trail
+        .light_influence
+        .powf(crate::renderer::particles::INFLUENCE_GAMMA);
     let mut out = Vec::with_capacity(points.len() * 2);
     for (i, point) in points.iter().enumerate() {
         let mid = midpoints[i];
@@ -52,6 +55,8 @@ pub(super) fn vertices(
             color: point.color,
             alpha: point.alpha,
             light_emission: trail.light_emission,
+            light_influence,
+            brightness: trail.brightness,
         });
         out.push(VertexRaw {
             position: (mid - width_dir * half_width).to_array(),
@@ -59,6 +64,8 @@ pub(super) fn vertices(
             color: point.color,
             alpha: point.alpha,
             light_emission: trail.light_emission,
+            light_influence,
+            brightness: trail.brightness,
         });
     }
     out

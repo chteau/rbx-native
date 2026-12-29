@@ -184,8 +184,13 @@ pub(super) struct Composite {
 /// Where a composite paints.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::renderer) enum Onto {
-    /// The HDR scene, before the resolve, the way a `Highlight` is drawn.
+    /// The HDR scene, before the resolve: the Performance view's heat tint.
     Scene,
+    /// The finished frame through its non-sRGB view, each colour's light put
+    /// there as if it were the sRGB value: a place's own `Highlight`. The real
+    /// client shows a fill of (150, 104, 150) as (78, 35, 78), and mixes it
+    /// there with what is behind; filmed at seven transparencies.
+    Shown,
     /// The finished frame through its non-sRGB view, in sRGB values: the
     /// editor's cues, which read `DepthMode::Faded`'s visible marks.
     Frame,
@@ -195,7 +200,10 @@ impl Composite {
     /// Paints into `color` from a mask of `mask_samples`.
     pub(super) fn new(device: &wgpu::Device, color: Target, mask_samples: u32, onto: Onto) -> Self {
         let multisampled = mask_samples > 1;
-        let source = include_str!("../highlight_composite.wgsl");
+        let source = concat!(
+            include_str!("../frame.wgsl"),
+            include_str!("../highlight_composite.wgsl")
+        );
         let shader = crate::gpu::shader(
             device,
             "rbxview highlight composite",
@@ -232,6 +240,7 @@ impl Composite {
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: match onto {
                             Onto::Scene => &[],
+                            Onto::Shown => &[("SHOWN", 1.0)],
                             Onto::Frame => &[("ON_FRAME", 1.0)],
                         },
                         ..Default::default()

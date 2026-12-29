@@ -86,7 +86,7 @@ fn cover_density_and_color_are_read_property_by_property() {
                 "Color",
                 Variant::Color3(rbx_dom::Color3Data {
                     r: 1.0,
-                    g: 0.0,
+                    g: 0.5,
                     b: 0.0,
                 }),
             ),
@@ -96,10 +96,8 @@ fn cover_density_and_color_are_read_property_by_property() {
 
     assert_eq!(clouds.cover, 0.9);
     assert_eq!(clouds.density, 0.65);
-    // Pure red is one of the two sRGB endpoints that survive linearization
-    // untouched, so this checks the property is wired without needing the
-    // curve itself.
-    assert_eq!(clouds.color, Vec3::new(1.0, 0.0, 0.0));
+    // As written: the half stays a half.
+    assert!(clouds.color.abs_diff_eq(Vec3::new(1.0, 0.5, 0.0), 1e-5));
 }
 
 #[test]

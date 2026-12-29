@@ -58,6 +58,10 @@ pub(crate) struct Trail {
     pub(crate) texture: AssetRef,
     pub(crate) texture_length: f32,
     pub(crate) light_emission: f32,
+    /// `Trail.Brightness`: how much light it gives where the scene's has no say.
+    pub(crate) brightness: f32,
+    /// `Trail.LightInfluence`, see [`Beam`](crate::scene::Beam)'s.
+    pub(crate) light_influence: f32,
     /// The `Trail` instance this was read from, see `scene::particles::Emitter`'s
     /// identical field.
     pub(crate) referent: Ref,
@@ -128,6 +132,8 @@ fn build(
         texture: texture_ref(properties),
         texture_length: float_or(properties, "TextureLength", DEFAULT_TEXTURE_LENGTH).max(1e-3),
         light_emission: float_or(properties, "LightEmission", 0.0).clamp(0.0, 1.0),
+        brightness: float_or(properties, "Brightness", 1.0).max(0.0),
+        light_influence: float_or(properties, "LightInfluence", 0.0).clamp(0.0, 1.0),
         referent,
         attachments: [attachment0, attachment1],
     })

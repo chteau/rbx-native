@@ -8,7 +8,7 @@ use super::emitter::Emitter;
 use super::flipbook::Reel;
 use super::layers::{Clocks, LayerState};
 use super::rng::Rng;
-use super::sequence::{eval_color, eval_number_spread};
+use super::sequence::{eval_number_spread, written_color};
 use super::shape::side_of;
 
 /// A fixed step used only to pre-warm an emitter to its steady state before the
@@ -257,7 +257,7 @@ impl Simulation {
                 extent: Vec2::new(size * 2f32.powf(-squash), size * 2f32.powf(squash)),
                 velocity: particle.velocity,
                 rotation: particle.rotation,
-                color: eval_color(&emitter.color, t),
+                color: written_color(&emitter.color, t),
                 alpha: 1.0
                     - eval_number_spread(&emitter.transparency, t, -particle.spread)
                         .clamp(0.0, 1.0),

@@ -128,14 +128,14 @@ pub(super) fn export_part(
     (!surfaces.is_empty()).then_some((surfaces, placement))
 }
 
-/// `1 - Transparency`, capped on a ForceField as `scene::alpha` caps it.
+/// `1 - Transparency`, halved on a ForceField as `scene::alpha` halves it.
 fn alpha(transparency: Option<&Variant>, kind: Kind) -> f32 {
     let alpha = match transparency {
         Some(&Variant::Float32(t)) => 1.0 - t.clamp(0.0, 1.0),
         _ => 1.0,
     };
     match kind {
-        Kind::ForceField => alpha.min(FORCE_FIELD_ALPHA),
+        Kind::ForceField => alpha * FORCE_FIELD_ALPHA,
         _ => alpha,
     }
 }

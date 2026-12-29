@@ -133,5 +133,13 @@ fn a_game_without_an_asset_has_our_sky_and_materials() {
     // What the template's own `Sky` does: one upload on several sides. None
     // of them can be had, and nothing says which side a picture was for.
     let named = draw(&place(Some([1001, 1001, 1001, 1001, 1002, 1003, 1004]))).unwrap();
-    assert!(named == plain, "another sky than the default one");
+    // A software adapter needn't draw the same picture twice to the last bit.
+    let off = named
+        .iter()
+        .zip(&plain)
+        .filter(|(a, b)| a.abs_diff(**b) > 3);
+    assert!(
+        off.count() < plain.len() / 1000,
+        "another sky than the default one"
+    );
 }

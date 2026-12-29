@@ -8,6 +8,8 @@
 struct Camera {
     view_projection: mat4x4<f32>,
     eye: vec3<f32>,
+    // How two depths turn into studs apart, see `pipeline::intersection_depth`.
+    depth_scale: f32,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -53,6 +55,23 @@ struct VertexOutput {
     @location(7) erosion: f32,
     @location(8) @interpolate(flat) cells: vec4<f32>,
     @location(9) @interpolate(flat) cell: vec3<f32>,
+    @location(10) @interpolate(flat) size: f32,
+}
+
+// How much of a particle is left where it stands before something: all of it
+// from its own size away, none where they meet. Filmed on the real client,
+// particles of 5 and 10 studs at eight distances from a wall.
+fn nearness(frag: vec4<f32>, size: f32) -> f32 {
+    let scene = scene_depth(vec2<i32>(frag.xy));
+    // 0 is the cleared far plane: nothing behind but sky.
+    if scene <= 0.0 || camera.depth_scale == 0.0 {
+        return 1.0;
+    }
+    var gap = (frag.z - scene) * -camera.depth_scale;
+    if camera.depth_scale > 0.0 {
+        gap = camera.depth_scale / scene - camera.depth_scale / frag.z;
+    }
+    return clamp(gap / max(size, 1e-3), 0.0, 1.0);
 }
 
 // The quad's own right and up in the world, `forward` towards the camera.
@@ -127,6 +146,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.erosion = in.erosion;
     out.cells = in.cells;
     out.cell = in.cell;
+    out.size = max(in.extent.x, in.extent.y);
     return out;
 }
 
@@ -167,7 +187,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the solid core holds until the very end.
     let eroded = clamp((sampled.a - in.erosion) / max(1.0 - in.erosion, 1e-4), 0.0, 1.0);
 
-    let alpha = eroded * in.alpha;
+    let alpha = eroded * in.alpha * nearness(in.clip_position, in.size);
 
     // Premultiplied output with the pipeline's (One, OneMinusSrcAlpha) blend
     // state: at `light_emission` 0 this is exactly straight alpha blending
@@ -179,6 +199,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // way. Studio 0.750: a grid detail over a grid base shows only the detail,
     // a white detail with a ramped alpha over a red-tinted square draws flat red.
     let surface = select(sampled.rgb, mix(sampled.rgb, detail.rgb, detail.a), detail_on);
-    let color = surface * in.color;
+    let color = unlit(as_written(surface) * in.color);
     return vec4<f32>(color * alpha, alpha * (1.0 - in.light_emission));
 }

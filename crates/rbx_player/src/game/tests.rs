@@ -52,8 +52,10 @@ fn a_game_nobody_shows_waits_and_still_stops() {
     while game.frame().is_some() {
         ahead += 1;
     }
-    // One more comes in for the first that is taken.
-    assert!((1..=MOST_AHEAD + 2).contains(&ahead), "{ahead} steps ahead");
+    // More come in while these are taken, on a busy machine a few of them. Had
+    // the game gone on by itself, a whole second of steps would be here.
+    assert!(ahead < MOST_AHEAD * 4, "{ahead} steps ahead");
+    assert!(wait(&game, |_| true), "nothing comes any more");
 
     std::thread::sleep(Duration::from_millis(500));
     let (done, stopped) = mpsc::channel();

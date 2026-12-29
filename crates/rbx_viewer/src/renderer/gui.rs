@@ -358,8 +358,19 @@ impl Gui {
     /// Rebuilds the in-world pipelines for a new sample count, see
     /// `renderer::switch`. The overlay's own pipeline draws after the resolve
     /// and so never multisamples.
-    pub(super) fn set_target(&mut self, device: &wgpu::Device, target: Target) {
-        self.space.set_target(device, target);
+    pub(super) fn set_target(&mut self, target: Target) {
+        self.space.set_target(target);
+    }
+
+    /// Lays the `AlwaysOnTop` canvases over the finished picture, after the
+    /// resolve and the rest of what is always on top.
+    pub(super) fn draw_space_on_top(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) {
+        self.space.draw_on_top(device, encoder, target);
     }
 
     /// Draws every `BillboardGui`/`SurfaceGui` canvas into the scene, before
@@ -371,6 +382,7 @@ impl Gui {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
+        frame: (&wgpu::BindGroupLayout, &wgpu::BindGroup),
         eye: Vec3,
         view_projection: Mat4,
         frame_height: u32,
@@ -389,6 +401,7 @@ impl Gui {
             queue,
             encoder,
             targets,
+            frame,
             eye,
             view_projection,
             screen_height,

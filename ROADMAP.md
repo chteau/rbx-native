@@ -177,7 +177,9 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   surface detail that gives real glass its wobble (Roblox documents the
   refraction itself, and that it is dropped on mobile "due to
   computational limitations", but publishes no index or displacement, so
-  the figure is this renderer's). A `ForceField` follows Roblox's own
+  the figure is this renderer's). Its tint, how its lit face comes in below
+  Transparency 0.5 and the sky it reflects at a slant are the real client's,
+  filmed at seven transparencies. A `ForceField` follows Roblox's own
   description of the material (its 2019 DevForum announcement): a shell whose
   Fresnel-driven transparency makes it faint face-on and solid at its edges,
   in the part's colour and still on a plain part. On a `MeshPart` or file
@@ -186,11 +188,14 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   over a long cycle, and its alpha sets how strongly the texels in the window
   show. The clock is the host's; a `--screenshot` holds it at 0, or at
   `--elapsed`'s value, so a capture stays repeatable. A shell is drawn from
-  both sides, glows where it cuts through other geometry (read from the
-  opaque scene's depth, and only above quality level 15, where Roblox draws
-  it), and is forced solid wherever a mesh's own vertex alpha drops below 1.
-  The window's width and path, the period, the opacities and the glow's
-  width are this renderer's own, since Roblox publishes none of them.
+  both sides, a textured one glows where it cuts through other geometry
+  (read from the opaque scene's depth, and only above quality level 15,
+  where Roblox draws it; a plain one doesn't on the client), and is forced
+  solid wherever a mesh's own vertex alpha drops below 1.
+  The shell's opacities are filmed on the real client. The window's width
+  and path, the period and the glow's width are this renderer's own, since
+  Roblox publishes none of them. Every see-through surface is mixed on a
+  frame that holds colours as written, like the client's (`frame.wgsl`).
 - [x] Decals/textures projected on real geometry (not just boxes), and
   patched in place, not just redrawn on a full reload, when the
   `CFrame`, size or shape of the part they're pinned to is edited live.

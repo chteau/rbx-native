@@ -93,7 +93,7 @@ pub(crate) use particles::flat::read as read_gui_emitter;
 pub(crate) use particles::flat::{FlatFrame, GuiEmitter};
 pub(crate) use particles::flat::{FlatParticle, FlatSim};
 pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
-pub(crate) use particles::sequence::{eval_color, eval_number};
+pub(crate) use particles::sequence::{eval_color, eval_number, written_color};
 pub use particles::set_particle_layers;
 #[cfg(test)]
 pub(crate) use particles::Manner;
@@ -118,20 +118,13 @@ const PART_ANCESTOR: &str = "BasePart";
 // Terrain is a BasePart whose `size` covers the whole voxel region, so drawing it as a
 // box would swallow the rest of the scene and wreck the camera framing.
 pub(crate) const EXCLUDED_CLASS: &str = "Terrain";
-/// How solid a `ForceField` part is drawn, whatever its `Transparency`.
+/// What a `ForceField` part's own opacity is halved by, see [`alpha`].
 const FORCE_FIELD_ALPHA: f32 = 0.5;
 
-/// Whether a surface reads the opaque scene behind it: `Glass` bends it,
-/// and anything else see-through but a `ForceField` blends over it the way
-/// the real client does, in the square root of radiance, which no
-/// fixed-function blend can (see `material.wgsl`'s `see_through` and
-/// `NEON_SEE_THROUGH_CAP`).
+/// Whether a surface reads the opaque scene behind it, which only
+/// see-through `Glass` does, to bend it.
 pub(crate) fn reads_behind(material: &Slot, alpha: f32) -> bool {
-    match material.kind {
-        Kind::Glass => true,
-        Kind::ForceField => false,
-        _ => alpha < 1.0,
-    }
+    material.kind == Kind::Glass && alpha < 1.0
 }
 
 /// One BasePart reduced to a unit mesh instance.
@@ -1226,12 +1219,12 @@ pub(crate) fn opacity(properties: &rbx_dom::Properties) -> f32 {
 }
 
 /// The [`opacity`] a part is drawn with, except on a ForceField: Roblox draws one as a shell however solid the part claims
-/// to be, so it is capped at half-opaque, which also routes it through the
+/// to be, so it is halved, which `material.wgsl` undoes and which also routes it through the
 /// renderer's blended pass, a file mesh's as much as a box's.
 pub(super) fn alpha(properties: &rbx_dom::Properties, kind: Kind) -> f32 {
     let alpha = opacity(properties);
     match kind {
-        Kind::ForceField => alpha.min(FORCE_FIELD_ALPHA),
+        Kind::ForceField => alpha * FORCE_FIELD_ALPHA,
         _ => alpha,
     }
 }

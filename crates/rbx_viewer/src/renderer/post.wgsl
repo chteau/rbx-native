@@ -115,6 +115,12 @@ fn source_texel() -> vec2<f32> {
     return 1.0 / vec2<f32>(textureDimensions(source));
 }
 
+/// The light of a texel of the scene (see `frame.wgsl`). Everything past the
+/// scene here is in light.
+fn light(texel: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(from_frame(texel.rgb), texel.a);
+}
+
 /// Four bilinear taps at the corners of one destination texel, i.e. a 4x4 box
 /// of the source: what keeps a halved image from shimmering on the bright
 /// pixels bloom exists to find.
@@ -223,10 +229,23 @@ fn fs_threshold(in: VertexOutput) -> @location(0) vec4<f32> {
     for (var y = 0; y < 4; y++) {
         for (var x = 0; x < 4; x++) {
             let at = clamp(corner + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-            sum += glows(textureLoad(source, at, 0)) * weights[x] * weights[y];
+            sum += glows(light(textureLoad(source, at, 0))) * weights[x] * weights[y];
         }
     }
     return vec4<f32>(sum / 64.0, 1.0);
+}
+
+/// The first level of the blurred frame: `box_sample`, of the scene's light.
+@fragment
+fn fs_blur_seed(in: VertexOutput) -> @location(0) vec4<f32> {
+    let offset = source_texel();
+    var sum = vec3<f32>(0.0);
+    for (var y = -1; y <= 1; y += 2) {
+        for (var x = -1; x <= 1; x += 2) {
+            sum += light(textureSample(source, source_sampler, in.uv + vec2<f32>(f32(x), f32(y)) * offset)).rgb;
+        }
+    }
+    return vec4<f32>(sum * 0.25, 1.0);
 }
 
 @fragment
@@ -360,7 +379,7 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
     // the now-blurred base rather than on top of the sharp geometry pass.
     // Read only where one of the two effects wants it: a full-screen read of
     // an HDR texture is worth sparing an old GPU.
-    let scene = textureSample(source, source_sampler, in.uv);
+    let scene = light(textureSample(source, source_sampler, in.uv));
     var blurred = scene.rgb;
     if post.misc.y > 0.5 || post.misc.w > 0.5 {
         blurred = textureSample(blur, blur_sampler, in.uv).rgb;

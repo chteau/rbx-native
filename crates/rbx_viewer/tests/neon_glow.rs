@@ -228,16 +228,16 @@ fn opaque_neon_squares_its_colour_and_glows_past_a_line() {
         orange[0] == 255 && orange[1] >= 230 && orange[2] <= 40,
         "orange middle {orange:?}"
     );
-    // The glow is a couple of pixels wide at this size: read the first row
-    // off the face.
-    let halo = |x: u32| pixel(&pixels, x, top_edge(&pixels, x));
+    // The glow is a couple of pixels wide at this size: read the row past the
+    // face's smoothed edge.
+    let halo = |x: u32| pixel(&pixels, x, top_edge(&pixels, x) - 1);
     assert!(
-        halo(column(3))[0] > 60,
+        halo(column(3))[0] > 25,
         "grey 192 glows: {:?}",
         halo(column(3))
     );
     assert!(
-        halo(column(2))[0] < 30,
+        halo(column(2))[0] < 12,
         "grey 160 doesn't: {:?}",
         halo(column(2))
     );

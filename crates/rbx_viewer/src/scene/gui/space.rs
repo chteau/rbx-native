@@ -101,9 +101,10 @@ pub(crate) struct SpaceGui {
     pub(crate) canvas: [f32; 2],
     /// `AlwaysOnTop`: drawn without a depth test, over the whole scene.
     pub(crate) always_on_top: bool,
-    /// What the canvas' colour is scaled by before it is composited, see
-    /// [`brightness`].
+    /// How much light the canvas gives of its own, and how far the light on it
+    /// has that say instead, see [`light`].
     pub(crate) brightness: f32,
+    pub(crate) light_influence: f32,
     /// `MaxDistance`: how far the eye may be before the canvas stops being
     /// drawn at all. Infinite where the property means "no limit".
     pub(crate) max_distance: f32,
@@ -329,12 +330,14 @@ fn read(
         return Err(Unlisted::Unplaced);
     }
 
+    let (brightness, light_influence) = light(properties);
     Ok(SpaceGui {
         referent: instance.referent(),
         adornee,
         canvas,
         always_on_top: always_on_top(properties),
-        brightness: brightness(properties),
+        brightness,
+        light_influence,
         max_distance: max_distance(properties, billboard),
         anchor,
         hook,
@@ -386,24 +389,22 @@ fn always_on_top(properties: &rbx_dom::Properties) -> bool {
     flag(properties, "AlwaysOnTop", false)
 }
 
-/// `Brightness` under `LightInfluence`, as the factor the canvas' colour is
-/// multiplied by.
+/// `Brightness` and `LightInfluence`.
 ///
 /// "Determines the factor by which the container's light is scaled when
 /// `LightInfluence` is 0 ... `Brightness` ... has no effect when either
 /// `LightInfluence` is 1 or `AlwaysOnTop` is true"
 /// (`BillboardGui.Brightness`, `SurfaceGui.Brightness`), and `LightInfluence`
 /// itself runs "from 0 to 1 ... 1 means that surrounding lighting has complete
-/// control over the appearance". This viewer has no per-canvas light probe, so
-/// full influence is taken as the canvas' own colours unscaled and the two are
-/// mixed across the range.
-fn brightness(properties: &rbx_dom::Properties) -> f32 {
+/// control over the appearance". See `renderer/gui_space.wgsl` for that light.
+fn light(properties: &rbx_dom::Properties) -> (f32, f32) {
     if always_on_top(properties) {
-        return 1.0;
+        return (1.0, 0.0);
     }
-    let influence = float(properties, "LightInfluence", 0.0).clamp(0.0, 1.0);
-    let brightness = float(properties, "Brightness", 1.0).clamp(0.0, MAX_BRIGHTNESS);
-    brightness + (1.0 - brightness) * influence
+    (
+        float(properties, "Brightness", 1.0).clamp(0.0, MAX_BRIGHTNESS),
+        float(properties, "LightInfluence", 0.0).clamp(0.0, 1.0),
+    )
 }
 
 /// `MaxDistance` in studs, `f32::INFINITY` where there is no limit.

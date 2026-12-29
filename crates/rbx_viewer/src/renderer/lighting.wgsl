@@ -66,7 +66,7 @@ struct LightingUniform {
     // reflects the scene (`water.wgsl`). They come from the graphics
     // quality level (see `crate::quality`), not from the place.
     quality: vec4<f32>,
-    // `Clouds.Color`, linear.
+    // `Clouds.Color`, as written.
     clouds_color: vec4<f32>,
     // x: Cover, 0 drawing nothing. y: Density.
     clouds_extra: vec4<f32>,
@@ -455,6 +455,38 @@ fn fill_direction() -> vec3<f32> {
 }
 
 const TWILIGHT_BAND: f32 = 0.1;
+
+// Whether this pass draws on the frame (see `frame.wgsl`). `lean::source` turns it off where a
+// picture is drawn straight to what a display shows (a `ViewportFrame`).
+const GAMMA_FRAME: bool = true;
+
+fn framed(color: vec4<f32>) -> vec4<f32> {
+    if !GAMMA_FRAME {
+        return color;
+    }
+    return vec4<f32>(to_frame(color.rgb), color.a);
+}
+
+/// The light on a matte white face, with nothing on the way to the eye: what
+/// `shade` gives its albedo.
+fn light_on(position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let light = normalize(lighting.sun_direction.xyz);
+    let facing = dot(normal, light);
+    let fill_facing = dot(normal, fill_direction());
+    let lamp = lighting.shadow_lamp.x;
+    let visibility = lamp_visibility(position, normal, select(fill_facing, facing, lamp > 0.0));
+    let access = sky_access(position, normal);
+    let grid_lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
+    let direct = lighting.sun_color.rgb * saturate(facing) * select(grid_lamp, visibility, lamp > 0.5)
+        + lighting.fill_color.rgb * saturate(fill_facing) * select(grid_lamp, visibility, lamp < -0.5);
+    let ambient = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x)
+        + sky_ambient(normal) * access.x;
+    let locals = local_terms(
+        Receiver(position, normal, normal, 1.0, 0.0),
+        u32(max(lighting.locals.x, 0.0))
+    );
+    return (direct + ambient + locals.diffuse) * lighting.tuning.x;
+}
 
 /// The whole model, per fragment: two lamps, ambient, specular, environment,
 /// exposure and fog. Returns linear colour clamped to the displayable range,

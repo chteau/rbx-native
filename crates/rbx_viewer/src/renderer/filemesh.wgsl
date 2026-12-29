@@ -107,9 +107,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // "Vertex alpha driven outlines that allow having a visible border
         // even on flat parts of force fields ... 1 is no forced color and 0
         // is fully forced color" (the material's announcement).
-        input.edge = 1.0 - in.vertex_alpha;
+        input.edge = max(1.0 - in.vertex_alpha, force_field_intersection(in.clip_position));
         alpha = in.color.a;
     }
 
-    return material_output(input, alpha, in.clip_position);
+    return framed(material_output(input, alpha, in.clip_position));
 }
