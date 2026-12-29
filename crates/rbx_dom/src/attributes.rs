@@ -487,11 +487,11 @@ pub fn remap_refs(value: &Variant, map: impl Fn(Ref) -> Option<Ref>) -> Option<V
         Ok(text) if matches!(value, Variant::String(_)) => Variant::String(text),
         Ok(text) => Variant::Unknown {
             type_id: 0x01,
-            raw: text.into_bytes(),
+            raw: text.into_bytes().into(),
         },
         Err(err) => Variant::Unknown {
             type_id: 0x01,
-            raw: err.into_bytes(),
+            raw: err.into_bytes().into(),
         },
     })
 }
@@ -673,11 +673,11 @@ fn blob(count: u32, body: Vec<u8>, value: Option<&Variant>) -> Variant {
         Ok(text) if !matches!(value, Some(Variant::Unknown { .. })) => Variant::String(text),
         Ok(text) => Variant::Unknown {
             type_id: 0x01,
-            raw: text.into_bytes(),
+            raw: text.into_bytes().into(),
         },
         Err(err) => Variant::Unknown {
             type_id: 0x01,
-            raw: err.into_bytes(),
+            raw: err.into_bytes().into(),
         },
     }
 }
@@ -722,7 +722,7 @@ mod tests {
     fn blob(bytes: &[u8]) -> Variant {
         Variant::Unknown {
             type_id: 0x01,
-            raw: bytes.to_vec(),
+            raw: bytes.to_vec().into(),
         }
     }
 
@@ -1103,7 +1103,7 @@ mod tests {
     fn tags_read_from_a_shared_string_too() {
         let value = Variant::Unknown {
             type_id: 0x1C,
-            raw: b"Coin\0Hazard\0".to_vec(),
+            raw: b"Coin\0Hazard\0".to_vec().into(),
         };
 
         assert_eq!(tags(Some(&value)), ["Coin", "Hazard"]);

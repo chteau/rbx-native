@@ -404,7 +404,10 @@ fn set_attributes(dom: &mut WeakDom, instance: Ref, attrs: &BTreeMap<String, Var
             dom,
             instance,
             "AttributesSerialize",
-            Variant::Unknown { type_id: 0x01, raw },
+            Variant::Unknown {
+                type_id: 0x01,
+                raw: raw.into(),
+            },
         );
     }
 }

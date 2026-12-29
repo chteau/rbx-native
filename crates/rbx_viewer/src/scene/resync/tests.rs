@@ -449,7 +449,8 @@ fn a_union_made_again_after_a_load_is_a_rebuild() {
             raw: union_tests_support::inline_bytes(&[
                 union_tests_support::Leaf::additive(Vec3::ZERO, 2.0),
                 union_tests_support::Leaf::negation(Vec3::splat(1.0), 1.0),
-            ]),
+            ])
+            .into(),
         },
     );
     with_union.insert(union);

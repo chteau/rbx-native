@@ -93,7 +93,10 @@ fn an_hsr_asset_is_read_from_its_model() {
     let mut dom = WeakDom::new();
     let asset = dom.new_instance("HiddenSurfaceRemovalAsset", "Instance", None);
     let raw = blob(&[false], &[&[0]]);
-    let data = Variant::Unknown { type_id: 0x01, raw };
+    let data = Variant::Unknown {
+        type_id: 0x01,
+        raw: raw.into(),
+    };
     dom.set_property(asset, "HSRData", data).unwrap();
     let bytes = rbx_binary::serialize(&dom).unwrap();
     let hsr = Hsr::from_asset(&bytes).unwrap();

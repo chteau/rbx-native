@@ -947,7 +947,10 @@ impl Headless {
     /// when the reload that fetches its pack runs.
     pub fn preview_terrain(
         &mut self,
-        chunks: Vec<(rbx_terrain::ChunkKey, Option<Box<[rbx_terrain::Cell]>>)>,
+        chunks: Vec<(
+            rbx_terrain::ChunkKey,
+            Option<std::sync::Arc<[rbx_terrain::Cell]>>,
+        )>,
     ) {
         let Some(keys) = self.loaded.scene_mut().preview_terrain(chunks) else {
             return;

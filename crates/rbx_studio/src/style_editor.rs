@@ -311,7 +311,7 @@ fn write_properties(
         PROPERTIES_PROPERTY,
         Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw,
+            raw: raw.into(),
         },
     )
     .map(|_| ())
@@ -393,7 +393,7 @@ pub(crate) fn add_rule(dom: &mut WeakDom, sheet: Ref) -> Ref {
         PROPERTIES_PROPERTY,
         Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: Vec::new(),
+            raw: Default::default(),
         },
     );
     rule
@@ -412,7 +412,7 @@ pub(crate) fn add_sheet(dom: &mut WeakDom) -> Ref {
         ATTRIBUTES_PROPERTY,
         Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: Vec::new(),
+            raw: Default::default(),
         },
     );
     sheet

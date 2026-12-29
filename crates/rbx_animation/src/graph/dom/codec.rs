@@ -55,7 +55,15 @@ impl Attrs {
         if let Some(raw) =
             attributes::encode(&self.map, |n| self.enums.get(n).map(|e| (*e).to_owned()))
         {
-            set(dom, of, ATTRIBUTES, Variant::Unknown { type_id: 0x01, raw });
+            set(
+                dom,
+                of,
+                ATTRIBUTES,
+                Variant::Unknown {
+                    type_id: 0x01,
+                    raw: raw.into(),
+                },
+            );
         }
     }
 }

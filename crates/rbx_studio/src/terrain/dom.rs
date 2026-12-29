@@ -67,7 +67,7 @@ pub(crate) fn read_grid(dom: &WeakDom, terrain: Ref) -> GridRead {
 fn blob(bytes: Vec<u8>) -> Variant {
     Variant::Unknown {
         type_id: 1,
-        raw: bytes,
+        raw: bytes.into(),
     }
 }
 

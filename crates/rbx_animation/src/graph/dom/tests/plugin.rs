@@ -23,8 +23,15 @@ fn put(dom: &mut WeakDom, of: Ref, map: &[(&str, Variant)]) {
         other => enums::of_prop(other).map(|e| e.name.to_owned()),
     })
     .unwrap();
-    dom.set_property(of, ATTRIBUTES, Variant::Unknown { type_id: 0x01, raw })
-        .unwrap();
+    dom.set_property(
+        of,
+        ATTRIBUTES,
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
+    )
+    .unwrap();
 }
 
 fn object(dom: &mut WeakDom, class: &str, name: &str, parent: Ref) -> Ref {

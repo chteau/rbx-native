@@ -88,7 +88,11 @@ pub(crate) fn parse_header(data: &[u8]) -> Result<PropHeader<'_>, BinaryError> {
 ///
 /// Infallible by design: an unknown or malformed type ID degrades to `Variant::Unknown`
 /// so a single broken property never causes the entire file to fail.
-pub(crate) fn decode(header: &PropHeader<'_>, count: usize, shared: &[Vec<u8>]) -> PropValues {
+pub(crate) fn decode(
+    header: &PropHeader<'_>,
+    count: usize,
+    shared: &[rbx_dom::Blob],
+) -> PropValues {
     decode_typed(header, count, shared)
         .unwrap_or_else(|_| unsupported(header.type_id, count, header.payload))
 }
@@ -96,7 +100,7 @@ pub(crate) fn decode(header: &PropHeader<'_>, count: usize, shared: &[Vec<u8>]) 
 fn decode_typed(
     header: &PropHeader<'_>,
     count: usize,
-    shared: &[Vec<u8>],
+    shared: &[rbx_dom::Blob],
 ) -> Result<PropValues, BinaryError> {
     let mut reader = Reader::new(header.payload);
 
@@ -162,7 +166,10 @@ fn unsupported(type_id: u8, count: usize, payload: &[u8]) -> PropValues {
                 None if keep_whole_payload => payload.to_vec(),
                 None => Vec::new(),
             };
-            Some(Variant::Unknown { type_id, raw })
+            Some(Variant::Unknown {
+                type_id,
+                raw: raw.into(),
+            })
         })
         .collect()
 }
@@ -207,11 +214,11 @@ mod tests {
             vec![
                 Some(Variant::Unknown {
                     type_id: 0xFE,
-                    raw: vec![1, 2]
+                    raw: vec![1, 2].into()
                 }),
                 Some(Variant::Unknown {
                     type_id: 0xFE,
-                    raw: vec![3, 4]
+                    raw: vec![3, 4].into()
                 }),
             ]
         );

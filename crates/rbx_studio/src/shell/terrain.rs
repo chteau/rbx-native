@@ -51,7 +51,7 @@ struct Working {
 /// revision of each chunk the renderer was last shown.
 #[derive(Default)]
 struct Touched {
-    before: HashMap<ChunkKey, Option<Box<[Cell]>>>,
+    before: HashMap<ChunkKey, Option<std::sync::Arc<[Cell]>>>,
     shown: HashMap<ChunkKey, Option<u64>>,
 }
 
@@ -68,7 +68,7 @@ impl Touched {
                     let key = ChunkKey { x, y, z };
                     if let std::collections::hash_map::Entry::Vacant(entry) = self.before.entry(key)
                     {
-                        entry.insert(grid.chunk(key).map(Box::from));
+                        entry.insert(grid.chunk(key).map(std::sync::Arc::from));
                         self.shown.insert(key, grid.chunk_revision(key));
                     }
                 }
@@ -86,7 +86,7 @@ impl Touched {
             let now = grid.chunk_revision(*key);
             if now != *shown {
                 *shown = now;
-                chunks.push((*key, grid.chunk(*key).map(Box::from)));
+                chunks.push((*key, grid.chunk(*key).map(std::sync::Arc::from)));
             }
         }
         chunks

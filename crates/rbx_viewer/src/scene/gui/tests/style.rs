@@ -58,7 +58,7 @@ fn blob(entries: &[(&str, Variant)]) -> Variant {
     }
     Variant::Unknown {
         type_id: 0x01,
-        raw: bytes,
+        raw: bytes.into(),
     }
 }
 

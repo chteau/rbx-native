@@ -283,7 +283,7 @@ fn every_fixture_curve_rebuilds_its_bytes() {
                 curve,
                 "{file_name} {name}"
             );
-            if rebuilt == bytes {
+            if rebuilt[..] == bytes[..] {
                 matched += 1;
             }
         }

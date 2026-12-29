@@ -398,5 +398,8 @@ fn input_pin_data(names: &[&str]) -> Variant {
         raw.extend((name.len() as u32).to_le_bytes());
         raw.extend(name.as_bytes());
     }
-    Variant::Unknown { type_id: 0x01, raw }
+    Variant::Unknown {
+        type_id: 0x01,
+        raw: raw.into(),
+    }
 }
