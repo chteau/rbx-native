@@ -81,6 +81,13 @@ local Controls = { enabled = false, moveVector = Vector3.zero }
 local held = { forward = 0, back = 0, left = 0, right = 0, jump = false }
 -- The gamepad's sticks as last heard (x right, y up).
 local sticks = { move = Vector2.zero, look = Vector2.zero }
+-- Where the finger on the touch thumbstick pushes it (x right, y down), and
+-- what the fingers on the rest of the screen dragged and pinched since the
+-- camera last looked: the drag in pixels, and the pinch as the share of the
+-- distance left.
+local touch = { move = Vector2.zero, look = Vector2.zero, pinch = 1 }
+-- Shows or hides the touch controls; set once there are any.
+local syncTouchGui = function() end
 
 -- A stick past the dead zone, its length rescaled from 0 to 1.
 local function pastDeadzone(stick)
@@ -121,6 +128,7 @@ function Controls:Enable(on)
 		return
 	end
 	self.enabled = true
+	syncTouchGui()
 	local priority = Enum.ContextActionPriority.Medium.Value
 	for action, spec in MOVE_KEYS do
 		local slot = spec[1]
@@ -160,6 +168,8 @@ function Controls:Disable()
 	ContextActionService:UnbindAction("moveThumbstickAction")
 	held.forward, held.back, held.left, held.right, held.jump = 0, 0, 0, 0, false
 	sticks.move = Vector2.zero
+	touch.move = Vector2.zero
+	syncTouchGui()
 	self.moveVector = Vector3.zero
 	local h = humanoid()
 	if h then
@@ -199,6 +209,7 @@ local function steer()
 	local move = Vector3.new(held.right - held.left, 0, held.back - held.forward)
 	local dir, amount = pastDeadzone(sticks.move)
 	move += Vector3.new(dir.X, 0, -dir.Y) * amount
+	move += Vector3.new(touch.move.X, 0, touch.move.Y)
 	local seat = h.SeatPart
 	if seat and not seat:IsA("VehicleSeat") then
 		seat = nil
@@ -309,6 +320,16 @@ end
 local function zoomBy(notches)
 	if workspace.CurrentCamera.ProjectionType ~= Enum.ProjectionType.Orthographic then
 		setZoom(notched(zoomed(), notches))
+	end
+end
+
+-- A pinch scales the distance as much as the fingers closed or spread.
+local function pinched()
+	if touch.pinch ~= 1 then
+		if workspace.CurrentCamera.ProjectionType ~= Enum.ProjectionType.Orthographic then
+			setZoom(math.max(zoomed(), FIRST_PERSON) * touch.pinch)
+		end
+		touch.pinch = 1
 	end
 end
 
@@ -458,6 +479,10 @@ local function update(dt)
 	if shiftLock and (gameSettings.ControlMode.Value ~= 1 or not player.DevEnableMouseLock) then
 		shiftLock = false
 	end
+	if GuiService.MenuIsOpen then
+		touch.look, touch.pinch = Vector2.zero, 1
+	end
+	pinched()
 	local first = firstPerson()
 	local locked = (first or shiftLock or toggled) and not GuiService.MenuIsOpen
 	if GuiService.MenuIsOpen then
@@ -470,7 +495,13 @@ local function update(dt)
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 	local lookDir, lookAmount = pastDeadzone(sticks.look)
-	if locked or looking then
+	local dragged = touch.look
+	touch.look = Vector2.zero
+	if dragged ~= Vector2.zero then
+		local invert = gameSettings:GetCameraYInvertValue()
+		yaw -= dragged.X * TURN_PER_PIXEL
+		pitch = math.clamp(pitch - invert * dragged.Y * TURN_PER_PIXEL, -PITCH_LIMIT, PITCH_LIMIT)
+	elseif locked or looking then
 		local delta = UserInputService:GetMouseDelta()
 		local invert = gameSettings:GetCameraYInvertValue()
 		yaw -= delta.X * TURN_PER_PIXEL
@@ -599,6 +630,228 @@ UserInputService.InputChanged:Connect(function(input, processed)
 	end
 end)
 
+----------------------------------------------------------- touch controls --
+
+-- A thumbstick that starts wherever a finger lands in the lower left of the
+-- screen, a jump button in the lower right, and the rest of the screen to
+-- turn the camera with one finger and zoom with two. In `TouchGui`, under
+-- the names games look for to move or hide the controls. Drawn with plain
+-- frames: no picture of Roblox's.
+
+-- How far a finger goes from where it landed for full speed, and what it
+-- may wander before the character starts walking, in pixels.
+local STICK_REACH = 40
+local STICK_REST = 6
+-- Below this height a screen is a phone's.
+local PHONE_HEIGHT = 500
+
+local touchGui = nil
+local fingers = { move = nil, from = Vector2.zero, look = {} }
+
+local function flat(input)
+	return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+local function round(name, size, transparency, parent)
+	local frame = Instance.new(if name == "JumpButton" then "TextButton" else "Frame")
+	frame.Name = name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Size = UDim2.fromOffset(size, size)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.BackgroundTransparency = transparency
+	frame.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = frame
+	local edge = Instance.new("UIStroke")
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.Color = Color3.new(1, 1, 1)
+	edge.Transparency = 0.5
+	edge.Thickness = 2
+	edge.Parent = frame
+	frame.Parent = parent
+	return frame
+end
+
+local function showStick(at)
+	if not touchGui then
+		return
+	end
+	local stick = touchGui.TouchControlFrame.DynamicThumbstickFrame
+	stick.ThumbstickStart.Visible = at ~= nil
+	stick.ThumbstickEnd.Visible = at ~= nil
+	if at then
+		local corner = stick.AbsolutePosition
+		local from = fingers.from - corner
+		local to = from + touch.move * STICK_REACH
+		stick.ThumbstickStart.Position = UDim2.fromOffset(from.X, from.Y)
+		stick.ThumbstickEnd.Position = UDim2.fromOffset(to.X, to.Y)
+	end
+end
+
+local function letGoOfStick()
+	fingers.move = nil
+	touch.move = Vector2.zero
+	showStick(nil)
+end
+
+local function letGoOfJump()
+	held.jump = false
+	local h = humanoid()
+	if h then
+		h.Jump = false
+	end
+end
+
+local function placeJump(gui, button)
+	local screen = gui.AbsoluteSize
+	local small = math.min(screen.X, screen.Y) <= PHONE_HEIGHT
+	local size = if small then 70 else 120
+	button.Size = UDim2.fromOffset(size, size)
+	button.Position = UDim2.new(1, -size, 1, if small then -size * 0.8 else -size * 1.25)
+end
+
+local function buildTouchGui()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "TouchGui"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = -1
+	local frame = Instance.new("Frame")
+	frame.Name = "TouchControlFrame"
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1
+	frame.Parent = gui
+	local stick = Instance.new("Frame")
+	stick.Name = "DynamicThumbstickFrame"
+	stick.Position = UDim2.fromScale(0, 1 / 3)
+	stick.Size = UDim2.fromScale(0.4, 2 / 3)
+	stick.BackgroundTransparency = 1
+	stick.Parent = frame
+	round("ThumbstickStart", STICK_REACH * 2, 0.8, stick).Visible = false
+	round("ThumbstickEnd", STICK_REACH, 0.4, stick).Visible = false
+	local jump = round("JumpButton", 70, 0.7, frame)
+	jump.Text = ""
+	jump.AutoButtonColor = false
+	-- An arrow up: two bars that meet at the top.
+	for _, side in { -1, 1 } do
+		local bar = Instance.new("Frame")
+		bar.Name = "Arrow"
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Position = UDim2.fromScale(0.5 + side * 0.115, 0.5)
+		bar.Size = UDim2.fromScale(0.38, 0.09)
+		bar.Rotation = side * 45
+		bar.BorderSizePixel = 0
+		bar.BackgroundColor3 = Color3.new(1, 1, 1)
+		bar.BackgroundTransparency = 0.1
+		bar.Parent = jump
+	end
+	jump.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch and Controls.enabled then
+			held.jump = true
+			jump.BackgroundTransparency = 0.4
+		end
+	end)
+	jump.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			jump.BackgroundTransparency = 0.7
+			letGoOfJump()
+		end
+	end)
+	placeJump(gui, jump)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		placeJump(gui, jump)
+	end)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	return gui
+end
+
+-- Up while the player plays by touch and the controls are on.
+syncTouchGui = function()
+	local last = UserInputService:GetLastInputType()
+	local byTouch = UserInputService.TouchEnabled
+		and (last == Enum.UserInputType.Touch or not UserInputService.KeyboardEnabled)
+	if byTouch and not touchGui then
+		touchGui = buildTouchGui()
+	end
+	if touchGui then
+		touchGui.Enabled = byTouch and Controls.enabled and GuiService.TouchControlsEnabled
+		if not touchGui.Enabled then
+			letGoOfStick()
+		end
+	end
+end
+
+local function overStick(at)
+	if not (touchGui and touchGui.Enabled) then
+		return false
+	end
+	local stick = touchGui.TouchControlFrame.DynamicThumbstickFrame
+	local from = at - stick.AbsolutePosition
+	local size = stick.AbsoluteSize
+	return from.X >= 0 and from.Y >= 0 and from.X <= size.X and from.Y <= size.Y
+end
+
+UserInputService.TouchStarted:Connect(function(input, processed)
+	syncTouchGui()
+	if processed or GuiService.MenuIsOpen then
+		return
+	end
+	local at = flat(input)
+	if not fingers.move and overStick(at) then
+		fingers.move, fingers.from = input, at
+		showStick(at)
+	elseif #fingers.look < 2 then
+		table.insert(fingers.look, { input = input, at = at })
+	end
+end)
+
+UserInputService.TouchMoved:Connect(function(input)
+	local at = flat(input)
+	if input == fingers.move then
+		local push = at - fingers.from
+		touch.move = if push.Magnitude < STICK_REST
+			then Vector2.zero
+			else push.Unit * math.min(push.Magnitude / STICK_REACH, 1)
+		showStick(at)
+		return
+	end
+	local one, two = fingers.look[1], fingers.look[2]
+	local moved = if one and one.input == input then one elseif two and two.input == input then two else nil
+	if not moved then
+		return
+	end
+	if two then
+		local apart = (one.at - two.at).Magnitude
+		moved.at = at
+		local now = (one.at - two.at).Magnitude
+		if apart > 1 and now > 1 then
+			touch.pinch *= apart / now
+		end
+	else
+		touch.look += at - moved.at
+		moved.at = at
+	end
+end)
+
+UserInputService.TouchEnded:Connect(function(input)
+	if input == fingers.move then
+		letGoOfStick()
+	end
+	for i, finger in fingers.look do
+		if finger.input == input then
+			table.remove(fingers.look, i)
+			break
+		end
+	end
+end)
+
+UserInputService.LastInputTypeChanged:Connect(function()
+	syncTouchGui()
+end)
+GuiService:GetPropertyChangedSignal("TouchControlsEnabled"):Connect(function()
+	syncTouchGui()
+end)
+
 function Cameras:GetShiftLock()
 	return shiftLock
 end
@@ -616,6 +869,7 @@ function PlayerModule:GetCameras()
 end
 
 Controls:Enable()
+task.spawn(syncTouchGui)
 ContextActionService:BindActionAtPriority(
 	"LocalRunGamepadLook",
 	stickAction("look"),

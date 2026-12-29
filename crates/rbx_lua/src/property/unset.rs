@@ -116,6 +116,7 @@ fn measured(ctx: &Ctx, class: &str, name: &str) -> Option<Variant> {
         "MinDistance" if is("Sound") => float(10.0),
         "SurfaceSlot" if is("SurfaceAppearance") => int(-1),
         "AutoColorCharacters" if is("Team") => on,
+        "TouchControlsEnabled" if is("GuiService") => on,
         "KeyboardEnabled" | "MouseEnabled" | "MouseIconEnabled" if is("UserInputService") => on,
         _ => None,
     }
