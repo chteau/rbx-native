@@ -18,7 +18,7 @@ mod legacy;
 mod patch;
 mod tree;
 
-use crate::hash::FastSet;
+use crate::hash::{FastMap, FastSet};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -33,7 +33,7 @@ use super::material::{Catalog, Slot};
 use super::{Part, ResolvedInstance};
 
 pub(crate) use csg::unit_mesh;
-pub(super) use patch::replan;
+pub(super) use patch::{carve, replan};
 
 const PART_OPERATION: &str = "PartOperation";
 
@@ -125,6 +125,8 @@ pub(crate) fn is_painted(mesh: &AssetRef) -> bool {
 #[derive(Clone, Default)]
 pub(crate) struct Plan {
     entries: Vec<Entry>,
+    /// The unions added or edited since, standing in for their entry above.
+    edited: FastMap<Ref, Entry>,
     gone: Gone,
     /// The operation documents unions carry inline, by their [`inline_key`]:
     /// resolved like downloaded assets, with nothing to download.
@@ -167,6 +169,7 @@ impl Plan {
     /// Drops `referent`'s entry: the union left the place, and the next
     /// resolve must not carve it back in.
     pub(crate) fn forget(&mut self, referent: Ref) {
+        self.edited.remove(&referent);
         self.gone.take(referent);
         if self.gone.many() {
             let gone = self.gone.clear();
@@ -174,9 +177,17 @@ impl Plan {
         }
     }
 
+    /// Takes `entry` for what its union is now.
+    pub(super) fn install(&mut self, entry: Entry) {
+        self.edited.insert(entry.referent, entry);
+    }
+
     fn live(&self) -> impl Iterator<Item = &Entry> {
-        let gone = &self.gone.left;
-        (self.entries.iter()).filter(|entry| !gone.contains(&entry.referent))
+        let (gone, edited) = (&self.gone.left, &self.edited);
+        (self.entries.iter())
+            .filter(|entry| !gone.contains(&entry.referent))
+            .filter(|entry| !edited.contains_key(&entry.referent))
+            .chain(edited.values())
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -476,6 +487,8 @@ pub(crate) struct Merged {
     pub(crate) hidden: FastSet<Ref>,
     pub(crate) meshes: HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>,
     instances: Vec<ResolvedInstance>,
+    /// Unions an edit put in the picture, not yet among `instances`.
+    joined: FastMap<Ref, ResolvedInstance>,
     gone: Gone,
     /// The parts of the latest [`Merged::absorb`] alone, for the caller to
     /// take. Empty at every other moment.
@@ -492,8 +505,33 @@ impl Merged {
     /// here came back with it, drawn where it no longer was.
     pub(crate) fn forget(&mut self, referent: Ref) {
         self.hidden.remove(&referent);
+        self.joined.remove(&referent);
         self.gone.take(referent);
         self.absorbed.remove(&referent);
+    }
+
+    /// Notes what an edit left `referent` drawing as: a mesh's `instance`,
+    /// or its pieces or nothing.
+    pub(super) fn join(&mut self, referent: Ref, instance: Option<&ResolvedInstance>) {
+        self.hidden.insert(referent);
+        if self.absorbed.insert(referent) {
+            if let Some(instance) = instance {
+                self.joined.insert(referent, instance.clone());
+            }
+        }
+    }
+
+    /// Reads back from `resolved`, about to be rebuilt from these, what
+    /// edits since have made of each union: where it was moved to above all.
+    pub(super) fn refresh(&mut self, resolved: &super::Resolved) {
+        self.instances();
+        self.instances.retain_mut(|held| {
+            let now = resolved.slot_of(held.referent);
+            if let Some(slot) = now {
+                held.clone_from(&resolved.instances[slot]);
+            }
+            now.is_some()
+        });
     }
 
     /// What every union still in the place is drawn as.
@@ -501,6 +539,10 @@ impl Merged {
         let gone = self.gone.clear();
         if !gone.is_empty() {
             self.instances.retain(|i| !gone.contains(&i.referent));
+        }
+        for (referent, instance) in self.joined.drain() {
+            self.gone.listed.insert(referent);
+            self.instances.push(instance);
         }
         &self.instances
     }

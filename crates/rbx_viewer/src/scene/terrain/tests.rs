@@ -33,7 +33,7 @@ fn reads_the_voxels_and_claims_a_layer_per_material() {
     let dom = place(Some(&grid));
     let database = database();
     let mut catalog = Catalog::new(&dom, &database);
-    let terrain = Terrain::plan(&dom, &database, &mut catalog).unwrap();
+    let terrain = Terrain::plan(&dom, &database, &mut catalog, None).unwrap();
     assert_eq!(terrain.grid, grid);
     assert!(terrain.error.is_none());
     // Plastic plus Grass and Rock; water takes no pack.
@@ -61,7 +61,7 @@ fn an_unreadable_grid_draws_nothing_and_says_why() {
     );
     let database = database();
     let mut catalog = Catalog::new(&dom, &database);
-    let terrain = Terrain::plan(&dom, &database, &mut catalog).unwrap();
+    let terrain = Terrain::plan(&dom, &database, &mut catalog, None).unwrap();
     assert!(terrain.grid.is_empty());
     assert!(terrain.error.as_ref().unwrap().contains("version 9"));
     assert!(terrain.extent().is_none());
@@ -72,7 +72,7 @@ fn defaults_match_a_fresh_place() {
     let dom = place(None);
     let database = database();
     let mut catalog = Catalog::new(&dom, &database);
-    let terrain = Terrain::plan(&dom, &database, &mut catalog).unwrap();
+    let terrain = Terrain::plan(&dom, &database, &mut catalog, None).unwrap();
     assert_eq!(terrain.water.transparency, 0.3);
     assert_eq!(terrain.water.wave_speed, 10.0);
     assert_eq!(terrain.colors, MaterialColors::default());
@@ -102,8 +102,7 @@ fn grass_follows_decoration_length_and_wind_without_a_reload() {
             z: 5.0,
         }),
     );
-    let layers = scene.materials().layers();
-    let changed = scene.resync_terrain(&dom, &database, layers).unwrap();
+    let changed = scene.resync_terrain(&dom, &database);
     // Nothing to re-mesh: the grass is redrawn from the chunks already there.
     assert!(changed.is_empty());
     let grass = scene.terrain().unwrap().grass;
@@ -134,8 +133,7 @@ fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
         );
     };
     write(&mut dom, &grid);
-    let layers = scene.materials().layers();
-    let changed = scene.resync_terrain(&dom, &database, layers).unwrap();
+    let changed = scene.resync_terrain(&dom, &database);
     assert!(changed.contains(&ChunkKey::containing([10_500, 0, 0])));
     let terrain = scene.terrain().unwrap();
     assert!(terrain.error.is_none(), "{:?}", terrain.error);
@@ -143,7 +141,7 @@ fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
 
     grid.set([10_509, 0, 0], Cell::AIR);
     write(&mut dom, &grid);
-    let changed = scene.resync_terrain(&dom, &database, layers).unwrap();
+    let changed = scene.resync_terrain(&dom, &database);
     // The dug chunk and the neighbours whose meshes share its border.
     let dug = ChunkKey::containing([10_509, 0, 0]);
     assert!(changed.contains(&dug));
@@ -151,4 +149,39 @@ fn water_a_script_fills_far_out_and_digs_again_resyncs_its_chunks() {
         .iter()
         .all(|k| k.x == dug.x && k.y >= -1 && k.z >= -1));
     assert_eq!(scene.terrain().unwrap().grid, grid);
+}
+
+/// A rebuild of the scene takes the ground over: only what the file changed
+/// since is read again, and nothing the terrain holds is lost.
+#[test]
+fn a_new_scene_takes_the_old_ones_ground() {
+    let mut grid = VoxelGrid::new();
+    grid.set([0, 0, 0], Cell::full(Material::Grass));
+    let mut dom = place(Some(&grid));
+    let database = database();
+    let mut old = crate::scene::Scene::from_dom(&dom, &database).unwrap();
+    let meshed = old.terrain().unwrap().grid.clone();
+
+    let same = old.take_terrain();
+    let mut same = crate::scene::Scene::from_dom_on(&dom, &database, same).unwrap();
+    let ground = same.terrain().unwrap();
+    assert!(meshed.changed_meshes(&ground.grid).is_empty());
+    assert!(!ground.slots.is_empty());
+
+    grid.set([400, 0, 0], Cell::full(Material::Rock));
+    dom.get_mut(Ref::new(2)).unwrap().properties_mut().insert(
+        "SmoothGrid".into(),
+        Variant::Unknown {
+            type_id: 1,
+            raw: rbx_terrain::smooth_grid::encode(&grid).into(),
+        },
+    );
+    let before = same.take_terrain();
+    let new = crate::scene::Scene::from_dom_on(&dom, &database, before).unwrap();
+    let ground = new.terrain().unwrap();
+    let changed = meshed.changed_meshes(&ground.grid);
+    assert!(changed.contains(&ChunkKey::containing([400, 0, 0])));
+    assert!(!changed.contains(&ChunkKey::containing([0, 0, 0])));
+    let fresh = crate::scene::Scene::from_dom(&dom, &database).unwrap();
+    assert_eq!(ground.slots, fresh.terrain().unwrap().slots);
 }

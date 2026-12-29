@@ -4,9 +4,8 @@
 //! preconfigured `Fire`/`Smoke`/`Sparkles` classes included, which
 //! [`legacy`](super::legacy) reads into emitters of this same shape.
 
-use crate::hash::FastMap;
 use crate::scene::beam::{world_cframe, ParentMap};
-use crate::scene::{self, Placement};
+use crate::scene::{self, Placements};
 use crate::textures::{asset_uri, NormalId};
 use glam::{Mat3, Mat4, Vec3};
 use rbx_assets::AssetRef;
@@ -178,7 +177,7 @@ impl Emitter {
 pub(crate) fn plan(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &FastMap<Ref, Placement>,
+    placements: &dyn Placements,
 ) -> Vec<Emitter> {
     plan_among(dom, database, placements, &candidates(dom, database))
 }
@@ -201,7 +200,7 @@ pub(crate) fn candidates(dom: &WeakDom, database: &ReflectionDatabase) -> Vec<Re
 pub(crate) fn plan_among(
     dom: &WeakDom,
     database: &ReflectionDatabase,
-    placements: &FastMap<Ref, Placement>,
+    placements: &dyn Placements,
     among: &[Ref],
 ) -> Vec<Emitter> {
     let parents = ParentMap::build(dom);
@@ -242,11 +241,11 @@ pub(crate) fn plan_among(
 fn origin_of(
     dom: &WeakDom,
     parents: &ParentMap<'_>,
-    placements: &FastMap<Ref, Placement>,
+    placements: &dyn Placements,
     referent: Ref,
 ) -> Option<Origin> {
     let parent = dom.parent(referent)?;
-    match placements.get(&parent) {
+    match placements.placement(parent) {
         Some(placement) => Some(Origin::of_part(placement.model)),
         None => world_cframe(dom, parents, parent).map(Origin::of_attachment),
     }

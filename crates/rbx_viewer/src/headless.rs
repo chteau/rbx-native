@@ -524,7 +524,14 @@ impl Headless {
     /// place never showed before is asked for rather than waited for, exactly
     /// as at load: a reload never blocks on the network either.
     pub fn reload(&mut self, dom: &WeakDom) -> Result<(), String> {
-        let mut loaded = Loaded::from_dom(dom, &self.database, self.toggles, &mut self.resident)?;
+        let ground = self.loaded.scene_mut().take_terrain();
+        let mut loaded = Loaded::from_dom_on(
+            dom,
+            &self.database,
+            self.toggles,
+            &mut self.resident,
+            ground,
+        )?;
         self.warnings.extend(loaded.take_warnings());
         // The scene is new and knows nothing of an isolation; the roots are
         // `self.view`'s, and the DOM is right here to place every part
