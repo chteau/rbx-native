@@ -349,6 +349,26 @@ fn a_stall_the_level_does_not_touch_does_not_leap_to_the_bottom() {
 
 // A floor only lasts a while: a scene that turns GPU-bound later still gets
 // its level lowered.
+// Walking out of a building in the middle of a descent: the levels below look
+// useless for as long as the street is drawn, unless its cost is seen to be
+// another one.
+#[test]
+fn a_floor_found_in_one_scene_is_none_in_a_heavier_one() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 6);
+    // Slow for its own reasons: lowering buys nothing.
+    drive(&mut manager, Duration::from_secs(8), |_| 1.6);
+    assert_eq!(manager.level(), 6);
+
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        if level > 2 {
+            4.0
+        } else {
+            0.8
+        }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
+}
+
 #[test]
 fn a_floor_gives_way_once_its_hold_is_over() {
     let mut manager = FrameRateManager::new(TARGET_HZ);

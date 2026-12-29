@@ -103,6 +103,9 @@ const MOST_GAIN: f32 = 0.2;
 /// can turn GPU-bound later, but probing every few seconds would flicker.
 const FLOOR_HOLD: Duration = Duration::from_secs(30);
 const LONGEST_FLOOR: Duration = Duration::from_secs(300);
+/// Frames costing this many times what they did when a floor was found are of
+/// another scene, which it says nothing about.
+const ANOTHER_SCENE: f32 = 1.5;
 /// Same clamps as the frame budget elsewhere: keeps the arithmetic clear of zero
 /// and of infinity when a caller passes a rate a display never had.
 const TARGET_HZ: (f32, f32) = (1.0, 1000.0);
@@ -162,6 +165,8 @@ pub struct FrameRateManager {
     /// The lowest level allowed while `floor_left` lasts, and how long the
     /// next floor will last.
     floor: u8,
+    /// What frames cost where the floor was found.
+    floor_cost: Duration,
     floor_left: Duration,
     floor_for: Duration,
 }
@@ -197,6 +202,7 @@ impl FrameRateManager {
             pending: None,
             descent: None,
             floor: QualityLevel::MIN,
+            floor_cost: Duration::ZERO,
             floor_left: Duration::ZERO,
             floor_for: FLOOR_HOLD,
         }
@@ -235,6 +241,10 @@ impl FrameRateManager {
         }
 
         if self.over >= DOWN_AFTER {
+            if average > self.floor_cost.mul_f32(ANOTHER_SCENE) {
+                self.floor = QualityLevel::MIN;
+                self.floor_for = FLOOR_HOLD;
+            }
             if !self.paid_off(average) {
                 return;
             }
@@ -309,6 +319,7 @@ impl FrameRateManager {
 
         self.descent = None;
         self.floor = from;
+        self.floor_cost = cost;
         self.floor_left = self.floor_for;
         self.floor_for = (self.floor_for * 2).min(LONGEST_FLOOR);
         self.step(i16::from(from) - i16::from(self.level));

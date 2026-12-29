@@ -22,6 +22,9 @@ use crate::store::Shut;
 
 /// How many of a screen's turns between two pictures make the second late.
 const LATE: f32 = 1.2;
+/// The share of a picture's turn its drawing may take: a card busy for all of
+/// it leaves none to hand the picture over, and shows 53 a second, not 60.
+const HEADROOM: f32 = 0.9;
 /// How late a picture is before the graphics card's own word for how long it
 /// took isn't taken any more.
 const VERY_LATE: u32 = 4;
@@ -347,7 +350,7 @@ impl View {
             level.trim().parse().ok()
         });
         let level = kept.unwrap_or_else(|| picture.opening_level());
-        self.quality = FrameRateManager::starting(TARGET_HZ, level);
+        self.quality = FrameRateManager::starting(TARGET_HZ / HEADROOM, level);
         picture.set_quality(chosen(self.kept.settings.saved_quality, &self.quality));
         self.world = world;
         self.picture = Some(picture);
@@ -410,7 +413,15 @@ impl View {
         let late = Duration::from_secs_f32(LATE / self.screen.hz.clamp(1., TARGET_HZ));
         let card = picture.gpu_time();
         self.card = card.or(self.card);
+        // The game took longer than the screen's turn, to make a step or to
+        // have it taken in: how late the picture is says nothing about the
+        // card then. A place being read in made every level look as slow as
+        // the next.
+        let held_up = (self.back.take()).is_some_and(|back| started - back > late);
         let cost = match (card, self.times_gpu) {
+            // What the card says of itself still holds: left out, a street
+            // it took 80 ms over was never drawn any simpler.
+            (gpu, _) if held_up => gpu,
             // Far later than both ends account for, it was held up in the
             // driver, where neither clock looks.
             _ if self.moving && took > late * VERY_LATE => Some(took),
@@ -421,12 +432,7 @@ impl View {
             (None, false) if self.moving && took > late => Some(took),
             (None, false) => Some(self.work),
         };
-        // The game took longer than the screen's turn, to make a step or to
-        // have it taken in: that says nothing about the card, which slows down
-        // when it has nothing to do. A place being read in made every level
-        // look as slow as the next.
-        let held_up = (self.back.take()).is_some_and(|back| started - back > late);
-        if let Some(cost) = cost.filter(|_| !held_up) {
+        if let Some(cost) = cost {
             self.quality.record(cost);
         }
         let automatic = self.kept.settings.saved_quality == 0;

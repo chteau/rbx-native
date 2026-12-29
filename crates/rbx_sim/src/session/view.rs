@@ -366,15 +366,14 @@ impl View {
         // stays, and only what it hasn't got is measured.
         let keep_all = !full || !settings.opportunistic || foci.is_empty();
         // Only the units near an area, the persistent ones, its own
-        // character and (unless it keeps them all) the ones it has can come
-        // out of the walk below as wanted or going: the rest are left
-        // alone, in the same order (a city's 100k units were measured on
-        // every look).
-        let mut measured = grid.near(&areas, |at| {
-            !keep_all || !stream.have.contains(&units[at].root)
-        });
+        // character and (unless it keeps them all) the ones it has at the
+        // edge of the target radius can come out of the walk below as wanted
+        // or going: the rest are left alone, in the same order (a city's
+        // 100k units were measured on every look).
+        let mut measured = grid.near(&areas, |at| !stream.have.contains(&units[at].root));
         if !keep_all {
-            measured.extend(stream.have.iter().filter_map(|r| unit_set.get(r)));
+            let has = |at: usize| stream.have.contains(&units[at].root);
+            measured.extend(grid.beyond(&foci, settings.target, has));
         }
         measured.extend(own.and_then(|r| unit_set.get(&r)));
         if full {
@@ -383,13 +382,23 @@ impl View {
         measured.sort_unstable();
         measured.dedup();
         let mut wanted: Vec<(f32, Ref, bool)> = Vec::new();
-        let mut staying = FxHashSet::default();
+        let mut going = FxHashSet::default();
         for unit in measured.into_iter().map(|at| &units[at]) {
             let has = stream.have.contains(&unit.root);
             if has && keep_all {
                 continue;
             }
             let persistent = unit.kind == Kind::Persistent;
+            if has {
+                let stays = Some(unit.root) == own
+                    || persistent
+                    || foci.iter().any(|f| unit.reach(*f) <= settings.target)
+                    || areas.iter().any(|(c, radius)| unit.reach(*c) <= *radius);
+                if !stays {
+                    going.insert(unit.root);
+                }
+                continue;
+            }
             let reach = areas
                 .iter()
                 .map(|(c, radius)| (unit.reach(*c), *radius))
@@ -398,20 +407,13 @@ impl View {
                 .fold(f32::INFINITY, f32::min);
             if Some(unit.root) == own {
                 // Its own character always; on the join it lands by itself.
-                if !has && first {
+                if first {
                     stream.have.insert(unit.root);
-                } else if !has {
+                } else {
                     wanted.push((-1.0, unit.root, false));
                 }
-                staying.insert(unit.root);
             } else if (persistent && full) || reach.is_finite() {
-                if !has {
-                    wanted.push((if persistent { -2.0 } else { reach }, unit.root, persistent));
-                }
-                staying.insert(unit.root);
-            } else if has && (persistent || foci.iter().any(|f| unit.reach(*f) <= settings.target))
-            {
-                staying.insert(unit.root);
+                wanted.push((if persistent { -2.0 } else { reach }, unit.root, persistent));
             }
         }
         // What the server took away goes by the server's own changes.
@@ -428,18 +430,24 @@ impl View {
                 order.push((root, persistent));
             }
         }
-        // Only a look streams anything out: between looks all it has stays.
-        let out: Vec<Ref> = if !keep_all {
-            let pinned: FxHashSet<Ref> = staying.iter().flat_map(|r| chain(*r)).collect();
-            stream
-                .have
-                .iter()
-                .copied()
-                .filter(|r| !staying.contains(r) && !pinned.contains(r))
-                .collect()
-        } else {
-            Vec::new()
+        // Only a look streams anything out: between looks all it has stays,
+        // and so does a part holding one that does.
+        let holds_one_staying = |root: Ref| {
+            let mut inner = vec![root];
+            while let Some(children) = inner.pop().and_then(|r| Some(sdom.get(r)?.children())) {
+                let stays = |r| stream.have.contains(r) && !going.contains(r);
+                if children.iter().any(stays) {
+                    return true;
+                }
+                inner.extend(children);
+            }
+            false
         };
+        let out: Vec<Ref> = going
+            .iter()
+            .copied()
+            .filter(|r| !holds_one_staying(*r))
+            .collect();
         for r in &out {
             stream.have.remove(r);
         }
