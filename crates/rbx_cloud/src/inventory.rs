@@ -2,6 +2,9 @@
 //! inventory, as the signed-in user (who sees their own private assets).
 //! Types go in and come out under Open Cloud's names (`MODEL`,
 //! `MESH_PART`, ...), which the callers already speak.
+//!
+//! A group has no inventory: what it uploaded comes from the item
+//! configuration API, one type at a time.
 
 use serde::Deserialize;
 
@@ -34,6 +37,8 @@ struct PageRaw {
 #[serde(rename_all = "camelCase")]
 struct ItemRaw {
     asset_id: u64,
+    #[serde(default)]
+    name: String,
     asset_type: String,
     #[serde(default)]
     created: String,
@@ -42,6 +47,7 @@ struct ItemRaw {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InventoryAsset {
     pub asset_id: u64,
+    pub name: String,
     /// Open Cloud's name, such as MODEL or MESH_PART.
     pub asset_type: String,
     pub added: String,
@@ -112,6 +118,61 @@ impl Client {
     }
 }
 
+/// Something a group uploaded.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupUpload {
+    pub asset_id: u64,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadsRaw {
+    #[serde(default)]
+    data: Vec<GroupUpload>,
+    #[serde(default)]
+    next_page_cursor: Option<String>,
+}
+
+impl Client {
+    /// One page of `group_id`'s uploads of one Open Cloud type, a hundred at
+    /// most, and the cursor of the next
+    /// (`GET itemconfiguration.roblox.com/v1/creations/get-assets`). The
+    /// signed-in user needs the group's permission to see them.
+    pub fn group_uploads(
+        &self,
+        group_id: u64,
+        asset_type: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<GroupUpload>, Option<String>), CloudError> {
+        let url = self.web_url("itemconfiguration", "/v1/creations/get-assets");
+        let kind = web_types(&[asset_type]);
+        let group = group_id.to_string();
+        let response = self.get_with(&url, Auth::Session, true, |req| {
+            let req = req
+                .query("assetType", &kind)
+                .query("isArchived", "false")
+                .query("groupId", &group)
+                .query("limit", "100");
+            match cursor {
+                Some(cursor) => req.query("cursor", cursor),
+                None => req,
+            }
+        })?;
+        if !(200..300).contains(&response.status) {
+            return Err(error::error_for_status(
+                &url,
+                response.status,
+                &response.headers,
+            ));
+        }
+        let raw: UploadsRaw = serde_json::from_slice(&response.body)?;
+        Ok((raw.data, raw.next_page_cursor.filter(|c| !c.is_empty())))
+    }
+}
+
 /// `asset_types` as the inventory API's comma-separated names; unknown
 /// names are dropped.
 fn web_types(asset_types: &[&str]) -> String {
@@ -133,6 +194,7 @@ fn parse_assets(body: &[u8]) -> Result<InventoryPage, CloudError> {
             let cloud = TYPES.iter().find(|(_, web)| *web == item.asset_type)?.0;
             Some(InventoryAsset {
                 asset_id: item.asset_id,
+                name: item.name,
                 asset_type: cloud.to_owned(),
                 added: item.created,
             })
@@ -158,12 +220,13 @@ mod tests {
     #[test]
     fn a_real_page_parses() {
         // users/925308243, 2026-12-11, trimmed.
-        let body = br#"{"previousPageCursor":null,"nextPageCursor":"abc=","data":[{"assetId":118960701462913,"name":"Gluttany Lettres","assetType":"Model","created":"2026-12-04T19:14:26.983Z"},{"assetId":5,"name":"Shirt","assetType":"Shirt","created":"2026-01-01T00:00:00Z"}]}"#;
+        let body = br#"{"previousPageCursor":null,"nextPageCursor":"abc=","data":[{"assetId":118960701462913,"name":"Letters","assetType":"Model","created":"2026-12-04T19:14:26.983Z"},{"assetId":5,"name":"Shirt","assetType":"Shirt","created":"2026-01-01T00:00:00Z"}]}"#;
         let page = parse_assets(body).unwrap();
         assert_eq!(
             page.assets,
             vec![InventoryAsset {
                 asset_id: 118960701462913,
+                name: "Letters".into(),
                 asset_type: "MODEL".into(),
                 added: "2026-12-04T19:14:26.983Z".into()
             }]
@@ -183,6 +246,26 @@ mod tests {
         assert_eq!(
             line,
             "GET /inventory/v2/users/7/inventory?assetTypes=Decal&limit=50&sortOrder=Desc&cursor=next HTTP/1.1"
+        );
+    }
+
+    #[test]
+    fn a_groups_uploads_are_asked_for_by_type_and_page() {
+        let (root, served) = crate::web::serve::serve(vec![(
+            200,
+            "",
+            r#"{"previousPageCursor":null,"nextPageCursor":"n2","data":[{"assetId":8,"name":"Boom"}]}"#,
+        )]);
+        let client = Client::with_session(SessionCookie::mock()).with_web_root(&root);
+        let (page, next) = client.group_uploads(9, "AUDIO", Some("n1")).unwrap();
+        assert_eq!((page[0].asset_id, page[0].name.as_str()), (8, "Boom"));
+        assert_eq!(next.as_deref(), Some("n2"));
+        let request = served.join().unwrap().remove(0);
+        assert!(
+            request.starts_with(
+                "GET /itemconfiguration/v1/creations/get-assets?assetType=Audio&isArchived=false&groupId=9&limit=100&cursor=n1 "
+            ),
+            "{request}"
         );
     }
 

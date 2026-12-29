@@ -2542,8 +2542,8 @@ both the plain fetch failure and the silent fall back to a default
   anything is uploaded, naming the mesh (the new `rbx_import` crate); an FBX
   whose triangles can't be counted is uploaded with a warning.
 - [x] **Video uploads** (`rbx_cloud::video`, `shell/video_upload.rs`),
-  behind a "Video Uploads" beta like Studio's. With no Asset Manager here,
-  video goes through Import instead: Import › Video… on the ribbon, Model
+  behind a "Video Uploads" beta like Studio's. Video goes
+  through Import: Import › Video… on the ribbon, Model
   › Import Video…, or a `.mp4`/`.mov` dropped on the window. Roblox's
   documented limits (5 minutes, 4096×2160, under 3.75 GB) are read off the
   file's `mvhd` and video `tkhd` boxes and checked before anything is sent,
@@ -4370,7 +4370,7 @@ nothing for most of this batch too.
 | `WrapLayer` scale contents, `TargetShaping` | Readable, empty by default. Not checked against a real layered garment | Round-trips |
 | `ScriptDocument` read-only reasons | Plugin API. Not checked | Round-trips |
 | Custom terrain materials | Nothing new in 0.748: no new `Terrain` or `MaterialService` member in the dump, and the Terrain Editor's Paint material grid is the built-in set. A `MaterialVariant` overriding a terrain material already draws here | Nothing new to build |
-| Asset Manager | Now one library: Recent and Uploads, then every inventory the account can reach (its own and each group's) in a sidebar, a search per inventory, back and forward, a filter and an Import button | See "Asset manager" under Editor |
+| Asset Manager | Now one library: Recent and Uploads, then every inventory the account can reach (its own and each group's) in a sidebar, a search per inventory, back and forward, a filter and an Import button | Home › Assets has the inventory, each group's uploads, a search and Import, next to what the place itself uses. No Recent yet |
 
 Studio's File › Beta Features on 2026-11-20, with "Auto-Enable Upcoming
 Features" on (✓ = switched on for this account):
@@ -4614,8 +4614,9 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   paths) and the asset manager below. This one should be decided against the
   shape Roblox actually ships, not against its one-line description.
 - [ ] ⚠️ **Asset manager with a game inventory** (Late 2026): assets
-  uploaded straight to a game's inventory instead of the account's. There is
-  no asset manager panel here yet. Its upload path would be the 3D import
+  uploaded straight to a game's inventory instead of the account's. The
+  Asset Manager here (Home › Assets) lists the account's inventory and its
+  groups' uploads. Its upload path would be the 3D import
   item's Open Cloud client. The unknown is whether Open Cloud's Assets API
   gains a game inventory as a place to upload to. Studio's own Asset
   Manager, as of 2026-11-20, is one library: Recent and Uploads, then

@@ -80,10 +80,10 @@ pub use experience_settings::{
     ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, ServerFill,
 };
 pub use experiences::{Experience, Experiences, Group};
-pub use export_rights::{ExportRights, Made};
+pub use export_rights::{is_roblox, ExportRights, Made};
 pub use game_icon::{GameIcon, Moderation};
 pub use games::{Creator, CreatorKind, GameSummary};
-pub use inventory::{InventoryAsset, InventoryPage};
+pub use inventory::{GroupUpload, InventoryAsset, InventoryPage};
 pub use localization::{
     creator_languages, localization, set_automatic_translation, set_source_language,
     set_supported_languages, Language, Localization, SupportedLanguage,

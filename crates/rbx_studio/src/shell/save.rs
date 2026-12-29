@@ -74,6 +74,7 @@ impl Shell {
                 | self.close_animation_publish()
                 | self.close_animation_id_prompt()
                 | self.close_save_template()
+                | self.close_replace_asset()
                 | self.close_toolbar_editor(cx))
         {
             cx.notify();

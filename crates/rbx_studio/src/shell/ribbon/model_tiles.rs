@@ -238,9 +238,6 @@ impl Shell {
     /// Studio's Import 3D opens the model importer; the menu bar's Mesh and
     /// Image imports sit beside it here.
     pub(super) fn import_tiles(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let item = |label: &'static str, kind: ImportKind| {
-            menu::item(label).on_click(move |shell, cx| shell.choose_import(kind, cx))
-        };
         if crate::offline::blocked() {
             return vec![super::base_tile(
                 "ribbon-import",
@@ -262,21 +259,27 @@ impl Shell {
             self,
             MenuId::RibbonImport,
             chrome::Trigger::new(trigger),
-            [
-                item(t!("ribbon3-import-model"), ImportKind::Model),
-                item(t!("ribbon3-import-mesh"), ImportKind::Mesh),
-                item(t!("ribbon3-import-image"), ImportKind::Image),
-            ]
-            .into_iter()
-            .chain(
-                super::super::video_upload::enabled()
-                    .then(|| item(t!("ribbon3-import-video"), ImportKind::Video)),
-            )
-            .collect(),
+            import_items(),
             cx,
         )
         .into_any_element()]
     }
+}
+
+/// The kinds of file Import takes, each with its own file picker.
+pub(in crate::shell) fn import_items() -> Vec<menu::Item> {
+    let item = |label: &'static str, kind: ImportKind| {
+        menu::item(label).on_click(move |shell, cx| shell.choose_import(kind, cx))
+    };
+    let mut items = vec![
+        item(t!("ribbon3-import-model"), ImportKind::Model),
+        item(t!("ribbon3-import-mesh"), ImportKind::Mesh),
+        item(t!("ribbon3-import-image"), ImportKind::Image),
+    ];
+    if super::super::video_upload::enabled() {
+        items.push(item(t!("ribbon3-import-video"), ImportKind::Video));
+    }
+    items
 }
 
 #[cfg(test)]

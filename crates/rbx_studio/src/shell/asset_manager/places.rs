@@ -224,3 +224,7 @@ fn focus_window_with(place_id: u64, cx: &mut App) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+#[path = "tests/places.rs"]
+mod tests;

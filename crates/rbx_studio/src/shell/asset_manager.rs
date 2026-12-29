@@ -1,58 +1,63 @@
-//! Home › Assets: the Asset Manager dock, Studio's list of the assets a
-//! place uses and the ones its owner has, with search, refresh and insert.
+//! Home › Assets: the Asset Manager dock, a browser over everything the
+//! place uses. A tree of folders on the left (by kind, plus the ones worth
+//! a look: not yours, unused, missing, large), then the signed-in user's
+//! inventory, their groups' uploads and the experience's places; tiles or a
+//! list on the right; and what is known about the selected asset beside or
+//! under it.
 //!
-//! "This place" is read from the place itself: every content property that
-//! names an asset, grouped by asset, with the instances that use it (a
-//! click selects them). "Inventory" asks Open Cloud for the key owner's
-//! models, meshes, images, audio and packages and inserts one the way the
-//! Toolbox does. "Places" lists the places of the experience the file is
-//! linked to and opens one. Studio's bulk upload queue (its Import button) lives in
-//! Import here, so it isn't repeated.
+//! The place is read on a background thread (`collect`), again only when a
+//! change could matter, and only while the dock shows. Who made each asset
+//! (`makers`) and the pictures (`previews`) arrive after it. What shows is
+//! worked out once per change (`Shell::shown_assets`), and only the rows on
+//! screen are built (`grid`).
 
+mod actions;
+pub(super) mod collect;
+mod comments;
+mod detail;
+pub(super) mod drag;
+mod facts;
+mod filter;
+mod grid;
+mod inventory;
+mod keys;
+mod list;
+mod makers;
+mod menus;
 mod places;
-#[cfg(test)]
-mod tests;
+mod places_view;
+mod previews;
+mod replace;
+mod selection;
+mod side;
+mod tiles;
+mod toolbar;
 mod view;
+pub(super) mod wave;
 
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
-use rbx_dom::{Content, Ref, Variant, WeakDom};
+use rbx_assets::AssetRef;
+use rbx_dom::Change;
 
 use super::Shell;
+use crate::settings::AssetBrowser;
+use collect::Asset;
+use facts::Facts;
+use filter::{Folder, Query, Sort};
+use inventory::Shelf;
+use previews::Previews;
+use selection::Selection;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(super) enum Source {
-    #[default]
-    Place,
-    Inventory,
-    Places,
-}
-
-impl Source {
-    pub(super) const ALL: [Source; 3] = [Source::Place, Source::Inventory, Source::Places];
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Source::Place => t!("assetmanager-source-place"),
-            Source::Inventory => t!("assetmanager-source-inventory"),
-            Source::Places => t!("assetmanager-source-places"),
-        }
-    }
-}
-
-/// One asset, a row of the list.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct AssetRow {
-    pub(super) id: u64,
-    pub(super) name: String,
-    pub(super) kind: String,
-    /// The instances that use it (This place only).
-    pub(super) users: Vec<Ref>,
-    /// When it was added to the inventory (Inventory only).
-    pub(super) added: String,
-}
+/// How long the place has to settle before it is read again.
+const SETTLE: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(super) enum Load {
@@ -65,178 +70,146 @@ pub(super) enum Load {
 
 #[derive(Default)]
 pub(crate) struct AssetManager {
-    pub(super) source: Source,
-    pub(super) query: Option<Entity<InputState>>,
+    prefs: AssetBrowser,
+    folder: Folder,
+    query: Option<Entity<InputState>>,
     _query_changed: Option<Subscription>,
-    pub(super) place: Vec<AssetRow>,
-    pub(super) inventory: Vec<AssetRow>,
-    pub(super) load: Load,
-    /// The linked experience's places; `None` before a fetch or unlinked.
-    pub(super) places: Option<places::Listing>,
-    /// Idle means the file isn't linked to a published place.
-    pub(super) places_load: Load,
-    /// The place being downloaded to open, if any.
-    pub(super) opening: Option<u64>,
-    /// The place the open file is linked to, read at the last refresh.
-    pub(super) places_here: Option<u64>,
-    places_generation: u64,
-    generation: u64,
     lang: usize,
+    sort: Sort,
+
+    /// What the place uses, as last read, and a count of those reads (0
+    /// before the first).
+    index: Arc<Vec<Asset>>,
+    index_stamp: u64,
+    /// Whether `index` still says what the place holds.
+    fresh: bool,
+    scanning: bool,
+
+    facts: Facts,
+    makers: makers::Asking,
+    /// The user's inventory and each group's uploads, once opened.
+    shelves: HashMap<Folder, Shelf>,
+    shelves_stamp: u64,
+
+    shown: Option<Shown>,
+    /// How many each folder holds, for the index and facts they were
+    /// counted from.
+    counts: Option<((u64, u64), Rc<HashMap<Folder, usize>>)>,
+
+    selection: Selection,
+    previews: Previews,
+    focus: Option<FocusHandle>,
+    scroll: UniformListScrollHandle,
+    /// The tile size slider, made with the first draw.
+    zoom: Option<Entity<SliderState>>,
+    /// The size the last frame gave the dock and its grid.
+    size: Rc<Cell<Size<Pixels>>>,
+    grid_size: Rc<Cell<Size<Pixels>>>,
+    /// Where the open context menu was asked for.
+    menu_at: Point<Pixels>,
+    replace: replace::Replacing,
+
+    /// The linked experience's places; `None` before a fetch or unlinked.
+    places: Option<places::Listing>,
+    /// Idle means the file isn't linked to a published place.
+    places_load: Load,
+    /// The place being downloaded to open, if any.
+    opening: Option<u64>,
+    /// The place the open file is linked to, read at the last refresh.
+    places_here: Option<u64>,
+    places_generation: u64,
 }
 
-/// The asset number in `rbxassetid://N` and `…/asset/?id=N` alike, `None`
-/// for anything else (`rbxasset://` files, `rbxthumb://`, empty).
-pub(super) fn asset_id(text: &str) -> Option<u64> {
-    let lower = text.to_ascii_lowercase();
-    let tail = if let Some(tail) = lower.strip_prefix("rbxassetid://") {
-        tail
-    } else if lower.contains("roblox.com/asset") {
-        lower.rsplit("id=").next()?
-    } else {
-        return None;
-    };
-    let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok().filter(|&id| id != 0)
+/// What the list shows: positions in `pool`, in order.
+#[derive(Clone)]
+struct Shown {
+    made_from: ShownFrom,
+    pool: Arc<Vec<Asset>>,
+    order: Rc<Vec<usize>>,
 }
 
-/// What kind of asset `property` holds, by its name as Studio's classes
-/// spell it.
-pub(super) fn kind_of(property: &str) -> &'static str {
-    let p = property.to_ascii_lowercase();
-    if p.contains("mesh") {
-        "Mesh"
-    } else if p.contains("sound") || p.contains("audio") {
-        "Audio"
-    } else if p.contains("animation") {
-        "Animation"
-    } else if p.contains("video") {
-        "Video"
-    } else if p.contains("font") {
-        "Font"
-    } else {
-        "Image"
+#[derive(Clone, PartialEq)]
+struct ShownFrom {
+    folder: Folder,
+    query: String,
+    sort: Sort,
+    stamps: [u64; 3],
+}
+
+impl Shown {
+    fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    fn get(&self, at: usize) -> Option<&Asset> {
+        self.pool.get(*self.order.get(at)?)
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &AssetRef> {
+        self.order
+            .iter()
+            .filter_map(|&at| self.pool.get(at))
+            .map(|asset| &asset.key)
+    }
+
+    fn position(&self, key: &AssetRef) -> Option<usize> {
+        self.keys().position(|have| have == key)
     }
 }
 
-/// Every asset the place's content properties name, each once with the
-/// instances that use it, in id order.
-pub(super) fn place_assets(dom: &WeakDom) -> Vec<AssetRow> {
-    let mut found: BTreeMap<u64, AssetRow> = BTreeMap::new();
-    let mut stack: Vec<Ref> = dom.root_refs().to_vec();
-    while let Some(r) = stack.pop() {
-        let Some(instance) = dom.get(r) else { continue };
-        stack.extend(instance.children().iter().copied());
-        for (property, value) in instance.properties() {
-            let text = match value {
-                Variant::Content(Content::Uri(uri)) | Variant::String(uri) => uri.as_str(),
-                _ => continue,
-            };
-            let Some(id) = asset_id(text) else { continue };
-            let row = found.entry(id).or_insert_with(|| AssetRow {
-                id,
-                name: format!("{}.{property}", instance.name()),
-                kind: kind_of(property).to_owned(),
-                users: Vec::new(),
-                added: String::new(),
-            });
-            if !row.users.contains(&r) {
-                row.users.push(r);
-            }
+impl AssetManager {
+    pub(crate) fn new(prefs: AssetBrowser) -> Self {
+        AssetManager {
+            prefs,
+            ..AssetManager::default()
         }
     }
-    found.into_values().collect()
-}
 
-/// Open Cloud's inventory type names, as the list shows them.
-fn inventory_kind(asset_type: &str) -> String {
-    match asset_type {
-        "MODEL" => "Model",
-        "PACKAGE" => "Package",
-        "DECAL" => "Decal",
-        "IMAGE" => "Image",
-        "AUDIO" => "Audio",
-        "MESH_PART" | "MESH" => "Mesh",
-        "VIDEO" => "Video",
-        "ANIMATION" => "Animation",
-        "PLUGIN" => "Plugin",
-        other => other,
+    pub(crate) fn prefs(&self) -> AssetBrowser {
+        self.prefs
     }
-    .to_owned()
-}
 
-/// A row's kind in the interface language; unknown Open Cloud types pass through.
-pub(super) fn kind_label(kind: &str) -> &str {
-    match kind {
-        "Mesh" => t!("assetmanager-kind-mesh"),
-        "Audio" => t!("assetmanager-kind-audio"),
-        "Animation" => t!("assetmanager-kind-animation"),
-        "Video" => t!("assetmanager-kind-video"),
-        "Font" => t!("assetmanager-kind-font"),
-        "Image" => t!("assetmanager-kind-image"),
-        "Model" => t!("assetmanager-kind-model"),
-        "Package" => t!("assetmanager-kind-package"),
-        "Decal" => t!("assetmanager-kind-decal"),
-        "Plugin" => t!("assetmanager-kind-plugin"),
-        other => other,
-    }
-}
-
-/// The rows `query` keeps: a name or an id containing it, case aside.
-pub(super) fn matching<'a>(rows: &'a [AssetRow], query: &str) -> Vec<&'a AssetRow> {
-    let query = query.trim().to_ascii_lowercase();
-    rows.iter()
-        .filter(|row| {
-            query.is_empty()
-                || row.name.to_ascii_lowercase().contains(&query)
-                || row.id.to_string().contains(&query)
-                || row.kind.to_ascii_lowercase().contains(&query)
-                || kind_label(&row.kind).to_ascii_lowercase().contains(&query)
+    /// The asset `key` names: from the place when it uses it, else from
+    /// whichever inventory has it.
+    fn asset(&self, key: &AssetRef) -> Option<&Asset> {
+        self.in_place(key).or_else(|| {
+            self.shelves
+                .values()
+                .find_map(|shelf| shelf.assets.iter().find(|asset| asset.key == *key))
         })
-        .collect()
-}
-
-/// The signed-in user's inventory, named: blocking, for a background thread.
-fn fetch_inventory() -> Result<Vec<AssetRow>, String> {
-    let client = rbx_cloud::Client::signed_in();
-    if !client.is_signed_in() {
-        return Err(t!("assetmanager-signed-out").to_owned());
     }
-    let owner = client.whoami().map_err(|err| err.to_string())?.id;
-    let types = [
-        "MODEL",
-        "PACKAGE",
-        "DECAL",
-        "AUDIO",
-        "MESH_PART",
-        "VIDEO",
-        "ANIMATION",
-    ];
-    let page = client
-        .inventory_assets(owner, &types, 100, None)
-        .map_err(|err| err.to_string())?;
-    let ids: Vec<u64> = page.assets.iter().map(|a| a.asset_id).collect();
-    let names = client.asset_metadatas(&ids);
-    Ok(page
-        .assets
-        .into_iter()
-        .zip(names)
-        .map(|(asset, meta)| AssetRow {
-            id: asset.asset_id,
-            name: meta
-                .map(|m| m.display_name)
-                .ok()
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| t!("assetmanager-unnamed", id = asset.asset_id)),
-            kind: inventory_kind(&asset.asset_type),
-            users: Vec::new(),
-            added: asset.added.get(..10).unwrap_or(&asset.added).to_owned(),
-        })
-        .collect())
+
+    /// `index` is in the order of its keys.
+    fn in_place(&self, key: &AssetRef) -> Option<&Asset> {
+        let at = self.index.binary_search_by(|asset| asset.key.cmp(key));
+        at.ok().map(|at| &self.index[at])
+    }
+
+    /// What the open folder draws from: the place's assets, or a shelf's
+    /// with what the place knows about them added.
+    fn pool(&self) -> Arc<Vec<Asset>> {
+        if self.folder.is_place() {
+            return self.index.clone();
+        }
+        let Some(shelf) = self.shelves.get(&self.folder) else {
+            return Arc::default();
+        };
+        let assets = shelf.assets.iter().map(|asset| {
+            let used = self.in_place(&asset.key);
+            Asset {
+                users: used.map(|used| used.users.clone()).unwrap_or_default(),
+                texts: used.map(|used| used.texts.clone()).unwrap_or_default(),
+                ..asset.clone()
+            }
+        });
+        Arc::new(assets.collect())
+    }
 }
 
 impl Shell {
-    /// Home › Assets: opens the dock, reading the place's assets afresh.
-    pub(super) fn ensure_asset_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The search field, made the first time the dock shows, and kept in
+    /// the interface's language.
+    fn ensure_asset_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(query) = self.asset_manager.query.clone() {
             if crate::i18n::changed(&mut self.asset_manager.lang) {
                 query.update(cx, |state, cx| {
@@ -247,91 +220,159 @@ impl Shell {
         }
         self.asset_manager.lang = crate::i18n::generation();
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("assetmanager-search")));
-        let changed = cx.subscribe_in(&query, window, |_, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        });
+        let changed = cx.subscribe_in(
+            &query,
+            window,
+            |shell, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let scroll = &shell.asset_manager.scroll;
+                    scroll.scroll_to_item(0, ScrollStrategy::Top);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => shell.leave_asset_search(window, cx),
+                _ => {}
+            },
+        );
         self.asset_manager.query = Some(query);
         self.asset_manager._query_changed = Some(changed);
-        self.refresh_assets(cx);
+        self.asset_manager.focus = Some(cx.focus_handle());
     }
 
-    pub(super) fn asset_query_text(&self, cx: &App) -> String {
+    fn asset_query_text(&self, cx: &App) -> String {
         self.asset_manager
             .query
             .as_ref()
-            .map(|q| q.read(cx).value().to_string())
+            .map(|query| query.read(cx).value().to_string())
             .unwrap_or_default()
     }
 
-    pub(super) fn set_asset_source(&mut self, source: Source, cx: &mut Context<Self>) {
-        self.asset_manager.source = source;
-        let manager = &self.asset_manager;
-        if (source == Source::Inventory && manager.load == Load::Idle)
-            || (source == Source::Places && manager.places_load == Load::Idle)
-        {
-            self.refresh_assets(cx);
+    fn set_asset_folder(&mut self, folder: Folder, cx: &mut Context<Self>) {
+        let manager = &mut self.asset_manager;
+        if manager.folder != folder {
+            manager.folder = folder;
+            manager.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+        match folder {
+            Folder::Places if manager.places_load == Load::Idle => self.refresh_places(cx),
+            Folder::Inventory | Folder::Group(_) => self.load_shelf(folder, false, cx),
+            // Signed out, what is gone is only looked for on request.
+            Folder::Missing => self.ask_makers(cx),
+            _ => {}
         }
         cx.notify();
     }
 
-    /// Refresh: the place re-read; the inventory or the experience's
-    /// places re-asked when they show.
-    pub(super) fn refresh_assets(&mut self, cx: &mut Context<Self>) {
-        self.asset_manager.place = place_assets(&self.dom);
-        if self.asset_manager.source == Source::Places {
-            return self.refresh_places(cx);
-        }
-        if self.asset_manager.source != Source::Inventory {
-            cx.notify();
-            return;
-        }
-        if crate::offline::blocked() {
-            self.asset_manager.load = Load::Failed(t!("assetmanager-offline").to_owned());
-            cx.notify();
-            return;
-        }
+    /// The button: the place read again, and everything Roblox answered
+    /// that could have changed asked again.
+    fn refresh_assets(&mut self, cx: &mut Context<Self>) {
         let manager = &mut self.asset_manager;
-        manager.generation += 1;
-        manager.load = Load::Loading;
-        let generation = manager.generation;
+        manager.fresh = false;
+        manager.previews.retry();
+        self.forget_makers();
+        let folder = self.asset_manager.folder;
+        match folder {
+            Folder::Places => self.refresh_places(cx),
+            Folder::Inventory | Folder::Group(_) => self.load_shelf(folder, true, cx),
+            _ => {}
+        }
+        self.ask_makers(cx);
+        cx.notify();
+    }
+
+    /// `changes` were made to the place: whether to read it again.
+    pub(super) fn assets_dom_changed(&mut self, changes: &[Change]) {
+        let manager = &mut self.asset_manager;
+        if manager.fresh && collect::touches_assets(&self.dom, changes) {
+            manager.fresh = false;
+        }
+    }
+
+    /// Reads the place again if it changed, off the UI thread. Called by
+    /// the dock's draw, so a hidden dock costs nothing.
+    fn rescan_assets(&mut self, cx: &mut Context<Self>) {
+        // While something runs, the tree is the running game's.
+        let running = self.live_shown() || self.local_run_shown();
+        let manager = &mut self.asset_manager;
+        if manager.fresh || manager.scanning || running {
+            return;
+        }
+        manager.scanning = true;
+        let settle = manager.index_stamp > 0;
         cx.spawn(async move |this, cx| {
-            let reply = cx.background_spawn(async move { fetch_inventory() }).await;
+            if settle {
+                cx.background_executor().timer(SETTLE).await;
+            }
+            let Ok(dom) = this.update(cx, |shell, _| {
+                shell.asset_manager.fresh = true;
+                shell.dom.clone()
+            }) else {
+                return;
+            };
+            let assets = cx
+                .background_spawn(async move { collect::collect(&dom) })
+                .await;
             let _ = this.update(cx, |shell, cx| {
                 let manager = &mut shell.asset_manager;
-                if manager.generation != generation {
-                    return;
+                manager.scanning = false;
+                if manager.index_stamp == 0 || *manager.index != assets {
+                    manager.index = Arc::new(assets);
+                    manager.index_stamp += 1;
                 }
-                match reply {
-                    Ok(rows) => {
-                        manager.inventory = rows;
-                        manager.load = Load::Ready;
-                    }
-                    Err(err) => manager.load = Load::Failed(err),
-                }
+                shell.measure_assets(cx);
+                shell.ask_makers(cx);
                 cx.notify();
             });
         })
         .detach();
-        cx.notify();
     }
 
-    /// A place row's click: the instances using it, selected.
-    pub(super) fn select_asset_users(&mut self, id: u64, cx: &mut Context<Self>) {
-        let users = self
-            .asset_manager
-            .place
-            .iter()
-            .find(|row| row.id == id)
-            .map(|row| row.users.clone())
-            .unwrap_or_default();
-        let users: Vec<Ref> = users
-            .into_iter()
-            .filter(|&r| self.dom.get(r).is_some())
-            .collect();
-        if !users.is_empty() {
-            self.reselect(users, cx);
+    /// What the open folder, the search and the sort leave, worked out
+    /// again only when one of them or what they look at changed.
+    fn shown_assets(&mut self, cx: &App) -> Shown {
+        let query = self.asset_query_text(cx);
+        let manager = &mut self.asset_manager;
+        let made_from = ShownFrom {
+            folder: manager.folder,
+            query,
+            sort: manager.sort,
+            stamps: [
+                manager.index_stamp,
+                manager.facts.stamp,
+                manager.shelves_stamp,
+            ],
+        };
+        if let Some(shown) = &manager.shown {
+            if shown.made_from == made_from {
+                return shown.clone();
+            }
         }
+        let pool = manager.pool();
+        let order = filter::order(
+            &pool,
+            &manager.facts,
+            made_from.folder,
+            &Query::parse(&made_from.query),
+            made_from.sort,
+        );
+        let shown = Shown {
+            made_from,
+            pool,
+            order: Rc::new(order),
+        };
+        manager.shown = Some(shown.clone());
+        shown
+    }
+
+    fn asset_counts(&mut self) -> Rc<HashMap<Folder, usize>> {
+        let manager = &mut self.asset_manager;
+        let stamp = (manager.index_stamp, manager.facts.stamp);
+        if let Some((counted, counts)) = &manager.counts {
+            if *counted == stamp {
+                return counts.clone();
+            }
+        }
+        let counts = Rc::new(filter::counts(&manager.index, &manager.facts));
+        manager.counts = Some((stamp, counts.clone()));
+        counts
     }
 }
