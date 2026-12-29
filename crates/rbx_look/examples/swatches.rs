@@ -19,6 +19,15 @@ fn main() {
     let side: u32 = flag("--side").map_or(1024, |s| s.parse().expect("--side"));
     let only = flag("--only");
     std::fs::create_dir_all(&out).expect("output directory");
+    for panel in rbx_look::sky::Side::ALL {
+        let started = Instant::now();
+        rbx_look::picture(&panel.path(), side).expect("panel");
+        println!(
+            "sky {:<11} {:>4} ms",
+            panel.name(),
+            started.elapsed().as_millis()
+        );
+    }
     for material in all() {
         if only
             .as_ref()

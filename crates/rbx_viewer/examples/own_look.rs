@@ -90,7 +90,20 @@ fn main() {
         write("outdoors-far", &dom, [70., 60., 130.], [0., 0., -10.], 60.);
     }
     if wants("indoors") {
-        write("indoors", &indoors(), [0., 6., 13.], [0., 4.5, -8.], 75.);
+        write(
+            "indoors",
+            &indoors(14.5),
+            [0., 6., 13.],
+            [0., 4.5, -8.],
+            75.,
+        );
+        write(
+            "indoors-low-sun",
+            &indoors(7.2),
+            [0., 6., 13.],
+            [-6., 4.5, -8.],
+            75.,
+        );
     }
 }
 
@@ -114,6 +127,13 @@ fn draw(
     for _ in 0..24 {
         headless.render_frame(width, height).expect("frame");
     }
+    const TIMED: u32 = 200;
+    let started = Instant::now();
+    for _ in 0..TIMED {
+        headless.render_frame(width, height).expect("frame");
+    }
+    let each = started.elapsed().as_secs_f64() * 1e3 / f64::from(TIMED);
+    println!("{each:.2} ms a frame, read back");
     for warning in headless.drain_warnings() {
         eprintln!("{warning}");
     }
@@ -243,8 +263,8 @@ fn outdoors() -> WeakDom {
 }
 
 /// A closed room with one open side and a window.
-fn indoors() -> WeakDom {
-    let mut place = Place::new(14.5);
+fn indoors(clock: f32) -> WeakDom {
+    let mut place = Place::new(clock);
     place.block("Grass", [95, 142, 62], [400., 1., 400.], [0., -1.5, 0.]);
     place.block("WoodPlanks", [165, 125, 85], [26., 1., 30.], [0., -0.5, 0.]);
     place.block("Plaster", WHITE, [26., 1., 30.], [0., 11.5, 0.]);

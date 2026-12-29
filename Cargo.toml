@@ -40,6 +40,8 @@ lto = "thin"
 # GPUI Kit's own recommendation: the toolkit and its text/layout stack are far
 # too slow unoptimised, even for a debug build of the editor.
 [profile.dev.package]
+# Paints pictures pixel by pixel: seconds a material unoptimised.
+rbx_look = { opt-level = 3 }
 gpui-pre = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
