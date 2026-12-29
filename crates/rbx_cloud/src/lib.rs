@@ -15,6 +15,7 @@ mod asset_metadata;
 mod asset_owners;
 pub mod asset_place;
 mod assets;
+pub mod audio;
 mod avatar;
 mod client;
 mod create_asset;

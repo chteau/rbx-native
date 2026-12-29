@@ -17,6 +17,7 @@ use rbx_animation::{Clip, Frame, Keyframe};
 use rbx_assets::sealed::{seal, SealedStore};
 use rbx_assets::AssetRef;
 use rbx_dom::{Ref, Variant, Vector3Data, WeakDom};
+use rbx_own::Body;
 use rbx_viewer::Headless;
 
 struct Own;
@@ -30,6 +31,7 @@ impl SealedStore for Own {
 struct Args {
     out: PathBuf,
     r15: bool,
+    body: Body,
     seconds: Option<f32>,
     side: bool,
     states: Vec<String>,
@@ -39,6 +41,7 @@ fn args() -> Result<Args, String> {
     let mut args = Args {
         out: PathBuf::new(),
         r15: true,
+        body: Body::R15,
         seconds: None,
         side: false,
         states: Vec::new(),

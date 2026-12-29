@@ -187,6 +187,8 @@ impl Client {
     }
 
     /// Polls an Assets API operation until Roblox finishes it; its result.
+    /// Being told to slow down only makes it wait: the upload itself was taken,
+    /// and a caller who sees [`CloudError::RateLimited`] may send it again.
     pub(crate) fn wait_operation(&self, operation: Value) -> Result<Value, CloudError> {
         let started = Instant::now();
         let mut delay = Duration::from_millis(500);
@@ -204,7 +206,15 @@ impl Client {
             std::thread::sleep(delay);
             delay = (delay * 2).min(Duration::from_secs(5));
             let url = self.apis_url(&operation_path(&current)?);
-            current = answer(&url, self.get_raw(&url, Auth::Session, true)?)?;
+            let polled = self
+                .get_raw(&url, Auth::Session, true)
+                .and_then(|response| answer(&url, response));
+            match polled {
+                Err(CloudError::RateLimited { retry_after }) => {
+                    std::thread::sleep(Duration::from_secs(retry_after.unwrap_or(1).min(30)));
+                }
+                polled => current = polled?,
+            }
         }
     }
 }

@@ -175,7 +175,7 @@ That builds everything. The binaries you get:
 | `rbxserver` | `rbx_server` | Runs a game exported with `--play server`: no window, no graphics card (see [`docs/multiplayer.md`](docs/multiplayer.md)). |
 | `rbxview` | `rbx_viewer` | A standalone 3D viewer (`rbxview place.rbxl [--screenshot out.png]`), and the server for the browser build (`rbxview --serve`, see below). |
 | `rbxstudio` | `rbx_studio` | The editor (`rbxstudio [--select <name-or-path>] [--run <script.luau>] [--verbose] <place>`, `--help` for the rest). |
-| `rbxcloud` | `rbx_cloud` | A small Open Cloud CLI (`whoami`, `list`, `download`, `asset`). |
+| `rbxcloud` | `rbx_cloud` | A small Open Cloud CLI (`whoami`, `list`, `download`, `asset`, `upload-audio`). |
 
 ### The viewer in a browser
 

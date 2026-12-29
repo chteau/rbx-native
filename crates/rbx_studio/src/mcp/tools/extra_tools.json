@@ -28,6 +28,42 @@
     }
   },
   {
+    "name": "upload_audio",
+    "title": "Upload Audio",
+    "description": "rbx-native's own tool, not one of Studio's. Uploads local sound files to Roblox as Audio assets, as the editor's signed-in Roblox user, owned by that user or by a group they can upload for. Answers a map from each file to its rbxassetid:// id, or to why it didn't go up. Up to 20 files per call: .mp3, .ogg, .wav or .flac, under 20 MB and 7 minutes each. Roblox counts uploads against a monthly limit. An upload that would cost Robux fails instead. Each call makes new assets, so don't send a file again that already has an id.",
+    "inputSchema": {
+      "properties": {
+        "filePaths": {
+          "description": "Full paths of the audio files on this computer, at most 20.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "groupId": {
+          "description": "The group to own the sounds. The signed-in user when left out.",
+          "type": "integer"
+        },
+        "studio_id": {
+          "description": "Which editor to act on: an id from list_roblox_studios. May be left out while only one editor is open.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "filePaths",
+        "studio_id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Upload Audio",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "import_model",
     "title": "Import Model",
     "description": "rbx-native's own tool, not one of Studio's (Studio's MCP cannot read a model file). Imports a 3D model into the place as Model > Import 3D Model does, uploading it as the editor's signed-in Roblox user, then makes it a ready kit piece: one Model named after the asset, every part anchored, scaled to studs, its pivot on its base centre at `position`, and Source/License/Author attributes for a kit. Give either `path`, a local .glb, .gltf, .obj or .fbx file, or `provider` and `id`, a free CC0 kit model: provider \"polyhaven\" with a Poly Haven model slug (the end of polyhaven.com/a/<slug>, e.g. ArmChair_01), or provider \"local\" with a <pack>/<model> id from a pack the user added in Toolbox > Free kits. Scale defaults to the kit's own: metres to studs (1 stud = 28 cm) for Poly Haven and glTF files, 4.5 studs per unit for Kenney's kits (24 for its city kits), 1 for OBJ and FBX. Each call is one upload. Answers like insert_asset, with the new Model's fullPath.",
