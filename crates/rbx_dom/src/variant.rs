@@ -1,11 +1,13 @@
 //! Property value types used in the Roblox instance tree.
 
 mod asset;
+mod blob;
 mod flags;
 mod geometry;
 mod sequence;
 
 pub use asset::{Content, Font, FontStyle, UniqueId, FONT_UNKNOWN};
+pub use blob::Blob;
 pub use flags::{Axes, Faces};
 pub use geometry::{
     CFrameData, Color3Data, PhysicalProperties, Rect, UDim, UDim2, Vector2Data, Vector3Data,
@@ -73,6 +75,6 @@ pub enum Variant {
     Content(Content),
     Unknown {
         type_id: u8,
-        raw: Vec<u8>,
+        raw: Blob,
     },
 }

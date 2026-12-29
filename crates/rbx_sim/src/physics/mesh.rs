@@ -16,7 +16,7 @@ use rapier3d::prelude::*;
 use rbx_assets::{AssetCache, AssetRef};
 use rbx_dom::Ref;
 
-use super::part::PartData;
+use super::part::{PartData, Shape, Solid};
 
 /// Triangles of one mesh, vertices in the mesh's own space.
 pub(crate) struct Geometry {
@@ -46,7 +46,7 @@ impl Fidelity {
 
 type ShapeKey = (u64, [u32; 3], Fidelity);
 
-type Cache<K, V> = LazyLock<Mutex<HashMap<K, Arc<OnceLock<V>>>>>;
+pub(super) type Cache<K, V> = LazyLock<Mutex<HashMap<K, Arc<OnceLock<V>>>>>;
 
 /// How many entries one cache holds before half of them go: a script that
 /// grows a mesh a little every frame asks for a new shape each time. All of
@@ -57,6 +57,8 @@ const KEPT: usize = 8192;
 // the run's own thread finds.
 static REGISTERED: LazyLock<Mutex<HashMap<Ref, Arc<Geometry>>>> = LazyLock::new(Default::default);
 static ASSETS: Cache<String, Option<Arc<Geometry>>> = LazyLock::new(Default::default);
+/// By the bytes a union's mesh is saved as, `None` where they hold none.
+static CARVED: Cache<u64, Option<Arc<Geometry>>> = LazyLock::new(Default::default);
 static SHAPES: Cache<ShapeKey, SharedShape> = LazyLock::new(Default::default);
 static PIECES: Cache<(u64, Fidelity), Arc<Pieces>> = LazyLock::new(Default::default);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -64,10 +66,24 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// `key`'s entry in `cache`, made by `make` the first time. The lock isn't
 /// held while making, so a slow decomposition doesn't hold up others; a
 /// thread after the same entry waits for it instead of making it again.
-fn cached<K: Hash + Eq, V: Clone>(cache: &Cache<K, V>, key: K, make: impl FnOnce() -> V) -> V {
+pub(super) fn cached<K: Hash + Eq, V: Clone>(
+    cache: &Cache<K, V>,
+    key: K,
+    make: impl FnOnce() -> V,
+) -> V {
+    cached_among(KEPT, cache, key, make)
+}
+
+/// [`cached`] in a cache of up to `kept` entries.
+pub(super) fn cached_among<K: Hash + Eq, V: Clone>(
+    kept: usize,
+    cache: &Cache<K, V>,
+    key: K,
+    make: impl FnOnce() -> V,
+) -> V {
     let slot = {
         let mut all = cache.lock().unwrap();
-        if all.len() >= KEPT && !all.contains_key(&key) {
+        if all.len() >= kept && !all.contains_key(&key) {
             let mut keep = false;
             all.retain(|_, _| {
                 keep = !keep;
@@ -149,6 +165,17 @@ pub(crate) fn operation(part: Ref, instance: &rbx_dom::Instance) -> Option<Arc<G
 }
 
 fn carved(instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for name in ["SolidMeshHolder", "MeshData2"] {
+        if let Some(rbx_dom::Variant::Unknown { raw, .. }) = instance.properties().get(name) {
+            raw.hash(&mut hasher);
+        }
+        name.hash(&mut hasher);
+    }
+    cached(&CARVED, hasher.finish(), || decoded(instance))
+}
+
+fn decoded(instance: &rbx_dom::Instance) -> Option<Arc<Geometry>> {
     let (vertices, indices) = rbx_lua::csg::local_mesh(instance)?;
     let triangles = indices.as_chunks::<3>().0.to_vec();
     Some(Arc::new(Geometry {
@@ -179,9 +206,13 @@ pub(crate) fn warm_mesh(
 /// of a DOM the run only copies from, and nothing about a mesh that isn't
 /// on disk yet, which the run may find there by then.
 pub(super) fn warm(part: &PartData, instance: &rbx_dom::Instance) {
+    if let Shape::Operation(Solid::Box | Solid::Pieces(..), _) = part.shape {
+        let _ = part.shape_collider();
+        return;
+    }
     let geometry = match part.shape {
-        super::part::Shape::Operation { .. } => carved(instance),
-        super::part::Shape::Mesh => {
+        Shape::Operation(..) => carved(instance),
+        Shape::Mesh => {
             let known = ASSETS.lock().unwrap().get(&part.mesh_id).cloned();
             match known.as_ref().and_then(|slot| slot.get()) {
                 Some(known) => known.clone(),
@@ -215,35 +246,6 @@ pub(crate) fn mass_centre(part: &PartData) -> Vector {
         ((min[1] + max[1]) / 2.0 * scale[1]).into(),
         ((min[2] + max[2]) / 2.0 * scale[2]).into(),
     )
-}
-
-impl Geometry {
-    /// Volume, centroid and bounding-box extent in the mesh's own space,
-    /// by the divergence theorem over its triangles.
-    pub(crate) fn mass(&self) -> (f64, [f64; 3], [f64; 3]) {
-        let v = |i: u32| self.vertices[i as usize].map(f64::from);
-        let (mut volume, mut moment) = (0.0, [0.0; 3]);
-        for [a, b, c] in self.triangles.iter().map(|t| t.map(v)) {
-            let dv = (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0]))
-                / 6.0;
-            volume += dv;
-            for axis in 0..3 {
-                moment[axis] += dv * (a[axis] + b[axis] + c[axis]) / 4.0;
-            }
-        }
-        let (min, max) = bounds(self);
-        let centroid = if volume.abs() > f64::EPSILON {
-            moment.map(|m| m / volume)
-        } else {
-            [0.0; 3]
-        };
-        (
-            volume.abs(),
-            centroid,
-            std::array::from_fn(|i| f64::from(max[i] - min[i])),
-        )
-    }
 }
 
 fn asset_geometry(mesh_id: &str) -> Option<Arc<Geometry>> {

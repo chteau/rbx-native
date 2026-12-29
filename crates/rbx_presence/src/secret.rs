@@ -96,7 +96,10 @@ pub fn clear_relay(dom: &mut WeakDom) -> Option<Ref> {
     dom.set_property(
         folder,
         "AttributesSerialize",
-        Variant::Unknown { type_id: 0x01, raw },
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
     )
     .ok()?;
     Some(folder)
@@ -134,7 +137,10 @@ fn write_attributes(dom: &mut WeakDom, pairs: &[(&str, String)]) -> Option<Ref> 
     dom.set_property(
         folder,
         "AttributesSerialize",
-        Variant::Unknown { type_id: 0x01, raw },
+        Variant::Unknown {
+            type_id: 0x01,
+            raw: raw.into(),
+        },
     )
     .ok()?;
     Some(folder)
@@ -220,7 +226,10 @@ mod tests {
         dom.set_property(
             folder,
             "AttributesSerialize",
-            Variant::Unknown { type_id: 0x01, raw },
+            Variant::Unknown {
+                type_id: 0x01,
+                raw: raw.into(),
+            },
         )
         .unwrap();
         assert_eq!(read_relay(&dom), None);

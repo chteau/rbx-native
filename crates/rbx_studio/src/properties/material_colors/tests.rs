@@ -44,7 +44,7 @@ fn one_colour_row_per_solid_material_read_from_the_blob() {
         PROPERTY,
         Variant::Unknown {
             type_id: 1,
-            raw: numbered(),
+            raw: numbered().into(),
         },
     )]);
     let row = material_colors_row(&dom, &properties);
@@ -111,7 +111,7 @@ fn an_edit_rewrites_only_that_slot_as_a_binary_string() {
     };
     let mut expected = numbered();
     expected[30..33].copy_from_slice(&[200, 100, 50]);
-    assert_eq!(raw, &expected);
+    assert_eq!(raw[..], expected[..]);
     assert_eq!(
         material_colors_row(&dom, &properties).children[8].value,
         "(200, 100, 50)"
@@ -159,7 +159,7 @@ fn only_solid_materials_name_a_row() {
 fn the_voxel_stores_never_get_a_row_nor_match_the_filter() {
     let blob = Variant::Unknown {
         type_id: 1,
-        raw: vec![1, 2, 3],
+        raw: vec![1, 2, 3].into(),
     };
     let (dom, properties) = terrain(&[("SmoothGrid", blob.clone()), ("PhysicsGrid", blob)]);
 

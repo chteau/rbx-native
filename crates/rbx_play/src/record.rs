@@ -112,7 +112,10 @@ pub fn set_rate(dom: &mut WeakDom, hz: f32) {
         let _ = dom.set_property(
             module,
             "AttributesSerialize",
-            Variant::Unknown { type_id: 0x01, raw },
+            Variant::Unknown {
+                type_id: 0x01,
+                raw: raw.into(),
+            },
         );
     }
 }

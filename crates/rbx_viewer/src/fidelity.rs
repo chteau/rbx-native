@@ -385,7 +385,14 @@ impl Builder {
             }
         }
         let raw = rbx_terrain::smooth_grid::encode(&grid);
-        self.set(terrain, "SmoothGrid", Variant::Unknown { type_id: 1, raw });
+        self.set(
+            terrain,
+            "SmoothGrid",
+            Variant::Unknown {
+                type_id: 1,
+                raw: raw.into(),
+            },
+        );
     }
 
     /// A `Terrain` property (`WaterColor`, `WaterTransparency`, ...): in

@@ -128,7 +128,7 @@ fn blob(value: Option<&Variant>) -> &[u8] {
 fn binary(bytes: Vec<u8>) -> Variant {
     Variant::Unknown {
         type_id: 1,
-        raw: bytes,
+        raw: bytes.into(),
     }
 }
 

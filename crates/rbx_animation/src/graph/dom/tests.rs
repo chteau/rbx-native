@@ -367,7 +367,7 @@ fn the_pin_list_names_every_pin_in_order() {
         want.extend((n.len() as u32).to_le_bytes());
         want.extend(n.as_bytes());
     }
-    assert_eq!(raw, want);
+    assert_eq!(raw, want.into());
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn a_node_without_pins_still_carries_studios_empty_pin_list() {
         panic!("a Clip node has no InputPinData");
     };
     // Version 1, no pins: what Studio saves for its own Clip node.
-    assert_eq!(raw, [1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(raw[..], [1, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 #[test]

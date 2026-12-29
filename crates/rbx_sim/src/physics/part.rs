@@ -7,6 +7,8 @@ use rapier3d::prelude::*;
 use rbx_dom::{CFrameData, Instance, PhysicalProperties, Ref, Variant, Vector3Data};
 use rbx_reflection::ReflectionDatabase;
 
+use super::union::Saved;
+
 /// `Enum.Material.Plastic`, what a part with no material reads as.
 pub(crate) const PLASTIC: [f32; 5] = [0.7, 0.3, 0.5, 1.0, 1.0];
 
@@ -20,17 +22,70 @@ pub enum Shape {
     CornerWedge,
     /// A `MeshPart`: collides per its `CollisionFidelity`, see `mesh.rs`.
     Mesh,
-    /// A union's convex pieces, in its space as made, and the size it was
+    /// A union: what it collides as, and what it was saved to weigh (its box
+    /// when that is nothing, as live Roblox has it).
+    Operation(Solid, Option<Weight>),
+}
+
+/// What a union collides as.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Solid {
+    /// Its `Size` box.
+    Box,
+    /// The convex pieces saved with it, in its space at the size they were
     /// made at (`union.rs`).
-    Union(Arc<Vec<super::union::Hull>>, Vector3Data),
-    /// A union carved here (or saved with a carved mesh and no convex
-    /// pieces): collides like a `MeshPart` per its `CollisionFidelity`, and
-    /// weighs its real volume. The mesh's volume, centroid and extent.
-    Operation {
-        volume: f64,
-        centroid: [f64; 3],
-        extent: [f64; 3],
-    },
+    Pieces(Arc<super::union::Hulls>, Vector3Data),
+    /// Its carved mesh per its `CollisionFidelity`, for one with no pieces.
+    Mesh,
+}
+
+/// What a union weighs, as saved with it at the size it was made at: Roblox
+/// goes by these, not by its mesh (live, 2026-12-29).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weight {
+    volume: f64,
+    centre: Vector,
+    /// How its volume spreads about that centre: the integrals of x², y² and
+    /// z², then the inertia's xy, xz and yz terms.
+    spread: Vector,
+    products: Vector,
+    made: Vector3Data,
+}
+
+impl Weight {
+    fn read(db: &ReflectionDatabase, instance: &Instance, made: Vector3Data) -> Option<Weight> {
+        let volume = match read(db, instance, "UnscaledVolume") {
+            Some(Variant::Float32(volume)) if *volume > 0.0 => f64::from(*volume),
+            _ => return None,
+        };
+        let saved = |name| {
+            let v = vector(db, instance, &[name]);
+            Vector::new(v.x.into(), v.y.into(), v.z.into())
+        };
+        let about = saved("UnscaledVolInertiaDiags");
+        Some(Weight {
+            volume,
+            centre: saved("UnscaledCofm"),
+            spread: Vector::splat((about.x + about.y + about.z) / 2.0) - about,
+            products: saved("UnscaledVolInertiaOffDiags"),
+            made,
+        })
+    }
+
+    fn scale(&self, size: Vector3Data) -> Vector {
+        Vector::from(stretch(size, self.made))
+    }
+}
+
+/// How far a union made at `made` stretches to fill `size`.
+fn stretch(size: Vector3Data, made: Vector3Data) -> [Real; 3] {
+    [size.x / made.x, size.y / made.y, size.z / made.z].map(|s| {
+        if s.is_finite() && s > 0.0 {
+            Real::from(s)
+        } else {
+            1.0
+        }
+    })
 }
 
 /// The mesh of the head every unset avatar wears, and how much of its box
@@ -131,29 +186,20 @@ impl PartData {
             "CornerWedgePart" => Shape::CornerWedge,
             "MeshPart" => Shape::Mesh,
             _ if db.is_subclass_of(class, "PartOperation") => {
-                let hulls = match (
-                    read(db, instance, "PhysicalConfigData"),
-                    read(db, instance, "InitialSize"),
-                ) {
-                    (Some(Variant::Unknown { raw, .. }), Some(Variant::Vector3(made))) => {
-                        super::union::hulls(raw).map(|hulls| (hulls, *made))
-                    }
+                let made = vector(db, instance, &["InitialSize"]);
+                let saved = match read(db, instance, "PhysicalConfigData") {
+                    Some(Variant::Unknown { raw, .. }) => Saved::read(raw),
                     _ => None,
                 };
-                match hulls {
-                    Some((hulls, made)) => Shape::Union(hulls, made),
+                let solid = match saved {
+                    Some(Saved::Hulls(hulls)) => Solid::Pieces(hulls, made),
+                    Some(Saved::Box) => Solid::Box,
                     None => match super::mesh::operation(instance.referent(), instance) {
-                        Some(geometry) => {
-                            let (volume, centroid, extent) = geometry.mass();
-                            Shape::Operation {
-                                volume,
-                                centroid,
-                                extent,
-                            }
-                        }
-                        None => Shape::Block,
+                        Some(_) => Solid::Mesh,
+                        None => Solid::Box,
                     },
-                }
+                };
+                Shape::Operation(solid, Weight::read(db, instance, made))
             }
             _ if db.is_subclass_of(class, "Part") => match read(db, instance, "Shape") {
                 Some(Variant::Enum(0)) => Shape::Ball,
@@ -181,7 +227,7 @@ impl PartData {
             _ => "Default".to_owned(),
         };
         // The only shapes made from an asset.
-        let meshed = matches!(shape, Shape::Mesh | Shape::Operation { .. });
+        let meshed = matches!(shape, Shape::Mesh | Shape::Operation(Solid::Mesh, _));
         Some(PartData {
             referent: instance.referent(),
             shape,
@@ -225,10 +271,10 @@ impl PartData {
         let [x, y, z] = [self.size.x, self.size.y, self.size.z].map(f64::from);
         match self.shape {
             Shape::Mesh if self.mesh_id.ends_with(BLOCK_HEAD.0) => x * y * z * BLOCK_HEAD.1,
-            Shape::Block | Shape::Mesh | Shape::Union(..) => x * y * z,
-            Shape::Operation { volume, extent, .. } => {
-                let scale = self.operation_scale(extent);
-                volume * scale[0] * scale[1] * scale[2]
+            Shape::Block | Shape::Mesh | Shape::Operation(_, None) => x * y * z,
+            Shape::Operation(_, Some(weight)) => {
+                let scale = weight.scale(self.size);
+                weight.volume * scale.x * scale.y * scale.z
             }
             Shape::Wedge => x * y * z / 2.0,
             Shape::CornerWedge => x * y * z / 3.0,
@@ -288,31 +334,25 @@ impl PartData {
                 super::mesh::mass_centre(self),
                 Mat3::from_diagonal(box_inertia(mass)),
             ),
-            Shape::Operation {
-                centroid, extent, ..
-            } => {
-                let scale = self.operation_scale(extent);
-                let at = Vector::new(
-                    centroid[0] * scale[0],
-                    centroid[1] * scale[1],
-                    centroid[2] * scale[2],
+            Shape::Operation(_, Some(weight)) => {
+                let scale = weight.scale(self.size);
+                // Per unit of volume, so the stretched volume cancels out.
+                let per = mass / weight.volume;
+                let spread = weight.spread * scale * scale * per;
+                let [xy, xz, yz] = [
+                    weight.products.x * scale.x * scale.y * per,
+                    weight.products.y * scale.x * scale.z * per,
+                    weight.products.z * scale.y * scale.z * per,
+                ];
+                let inertia = Mat3::from_cols(
+                    Vector::new(spread.y + spread.z, xy, xz),
+                    Vector::new(xy, spread.x + spread.z, yz),
+                    Vector::new(xz, yz, spread.x + spread.y),
                 );
-                (at, Mat3::from_diagonal(box_inertia(mass)))
+                (weight.centre * scale, inertia)
             }
             _ => (Vector::ZERO, Mat3::from_diagonal(box_inertia(mass))),
         }
-    }
-
-    /// How far a carved mesh of `extent` stretches to fill `Size`.
-    fn operation_scale(&self, extent: [f64; 3]) -> [f64; 3] {
-        let size = [self.size.x, self.size.y, self.size.z].map(f64::from);
-        std::array::from_fn(|i| {
-            if extent[i] > 0.0 {
-                size[i] / extent[i]
-            } else {
-                1.0
-            }
-        })
     }
 
     pub(crate) fn shape_collider(&self) -> ColliderBuilder {
@@ -320,43 +360,14 @@ impl PartData {
         let (hx, hy, hz) = (half(self.size.x), half(self.size.y), half(self.size.z));
         let along_x = Pose::from_rotation(Rotation::from_rotation_z(std::f64::consts::FRAC_PI_2));
         match &self.shape {
-            Shape::Block => ColliderBuilder::cuboid(hx, hy, hz),
-            Shape::Union(hulls, made) => {
-                let scale = [
-                    self.size.x / made.x,
-                    self.size.y / made.y,
-                    self.size.z / made.z,
-                ]
-                .map(|s| {
-                    if s.is_finite() && s > 0.0 {
-                        Real::from(s)
-                    } else {
-                        1.0
-                    }
-                });
-                let pieces: Vec<_> = hulls
-                    .iter()
-                    .filter_map(|piece| {
-                        let points: Vec<Vector> = piece
-                            .iter()
-                            .map(|p| {
-                                Vector::new(
-                                    Real::from(p[0]) * scale[0],
-                                    Real::from(p[1]) * scale[1],
-                                    Real::from(p[2]) * scale[2],
-                                )
-                            })
-                            .collect();
-                        SharedShape::convex_hull(&points).map(|s| (Pose::IDENTITY, s))
-                    })
-                    .collect();
-                if pieces.is_empty() {
-                    ColliderBuilder::cuboid(hx, hy, hz)
-                } else {
-                    ColliderBuilder::compound(pieces)
+            Shape::Block | Shape::Operation(Solid::Box, _) => ColliderBuilder::cuboid(hx, hy, hz),
+            Shape::Operation(Solid::Pieces(hulls, made), _) => {
+                match hulls.shape(stretch(self.size, *made)) {
+                    Some(shape) => ColliderBuilder::new(shape),
+                    None => ColliderBuilder::cuboid(hx, hy, hz),
                 }
             }
-            Shape::Mesh | Shape::Operation { .. } => super::mesh::collider(self),
+            Shape::Mesh | Shape::Operation(Solid::Mesh, _) => super::mesh::collider(self),
             Shape::Ball => ColliderBuilder::ball(hx.min(hy).min(hz)),
             Shape::Cylinder => {
                 ColliderBuilder::compound(vec![(along_x, SharedShape::cylinder(hx, hy.min(hz)))])
@@ -519,5 +530,72 @@ impl Joint {
             part1: part("Attachment1")?,
             measures: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vec3(x: f32, y: f32, z: f32) -> Vector3Data {
+        Vector3Data { x, y, z }
+    }
+
+    fn union(size: Vector3Data, volume: f32) -> PartData {
+        let mut dom = rbx_dom::WeakDom::new();
+        let part = dom.new_instance("UnionOperation", "Union", None);
+        for (name, value) in [
+            ("Size", size),
+            ("InitialSize", vec3(8.0, 4.0, 8.0)),
+            ("UnscaledCofm", vec3(1.0, 0.0, 0.0)),
+            ("UnscaledVolInertiaDiags", vec3(700.0, 800.0, 900.0)),
+            ("UnscaledVolInertiaOffDiags", vec3(50.0, 60.0, 70.0)),
+        ] {
+            dom.set_property(part, name, Variant::Vector3(value))
+                .unwrap();
+        }
+        let still = CFrameData {
+            position: vec3(0.0, 0.0, 0.0),
+            rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        };
+        dom.set_property(part, "CFrame", Variant::CFrame(still))
+            .unwrap();
+        dom.set_property(part, "UnscaledVolume", Variant::Float32(volume))
+            .unwrap();
+        PartData::read(&ReflectionDatabase::embedded(), dom.get(part).unwrap()).unwrap()
+    }
+
+    /// Live Roblox, 2026-12-29: a union that says it is 100 studs³ weighs
+    /// and turns as that, whatever its mesh; one that says 0 is its box.
+    #[test]
+    fn a_union_weighs_and_turns_as_saved() {
+        let density = 0.7;
+        let turning = |part: &PartData| {
+            let (centre, inertia) = part.local_mass(part.volume() * density);
+            let row = |i: usize| inertia.row(i).to_array().map(|v| v.round());
+            (centre.to_array(), [row(0), row(1), row(2)])
+        };
+        let made = union(vec3(8.0, 4.0, 8.0), 100.0);
+        assert!((made.volume() - 100.0).abs() < 1e-6);
+        let expected = [
+            [490.0, 35.0, 42.0],
+            [35.0, 560.0, 49.0],
+            [42.0, 49.0, 630.0],
+        ];
+        assert_eq!(turning(&made), ([1.0, 0.0, 0.0], expected));
+
+        let wide = union(vec3(16.0, 4.0, 8.0), 100.0);
+        assert!((wide.volume() - 200.0).abs() < 1e-6);
+        let expected = [
+            [980.0, 140.0, 168.0],
+            [140.0, 3220.0, 98.0],
+            [168.0, 98.0, 3360.0],
+        ];
+        assert_eq!(turning(&wide), ([2.0, 0.0, 0.0], expected));
+
+        let unsaid = union(vec3(8.0, 4.0, 8.0), 0.0);
+        assert!((unsaid.volume() - 256.0).abs() < 1e-6);
+        let expected = [[1195.0, 0.0, 0.0], [0.0, 1911.0, 0.0], [0.0, 0.0, 1195.0]];
+        assert_eq!(turning(&unsaid), ([0.0; 3], expected));
     }
 }

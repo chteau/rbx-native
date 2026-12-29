@@ -546,7 +546,10 @@ mod tests {
     fn a_value_hashed_as_text_hashes_what_debug_prints() {
         let dom = WeakDom::new();
         let paths = Paths::new(&dom);
-        let raw = |raw: Vec<u8>| Variant::Unknown { type_id: 32, raw };
+        let raw = |raw: Vec<u8>| Variant::Unknown {
+            type_id: 32,
+            raw: raw.into(),
+        };
         for v in [
             raw(vec![]),
             raw(vec![7]),

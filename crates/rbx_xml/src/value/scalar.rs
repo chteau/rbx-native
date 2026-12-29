@@ -15,7 +15,7 @@ pub(crate) fn string_value(bytes: &[u8]) -> Variant {
         Ok(text) => Variant::String(text.to_owned()),
         Err(_) => Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: bytes.to_vec(),
+            raw: bytes.to_vec().into(),
         },
     }
 }
@@ -27,7 +27,7 @@ pub(crate) fn binary_string(node: &Node) -> Variant {
         // losing the property entirely.
         None => Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: node.text_trim().as_bytes().to_vec(),
+            raw: node.text_trim().as_bytes().to_vec().into(),
         },
     }
 }

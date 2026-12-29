@@ -59,7 +59,10 @@ const MAX_STEPS: u32 = 3;
 const POSE_SYNC_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Whole terrain chunks, `None` for one emptied.
-pub(crate) type TerrainChunks = Vec<(rbx_terrain::ChunkKey, Option<Box<[rbx_terrain::Cell]>>)>;
+pub(crate) type TerrainChunks = Vec<(
+    rbx_terrain::ChunkKey,
+    Option<std::sync::Arc<[rbx_terrain::Cell]>>,
+)>;
 
 /// What a capture answers with: width, height and RGBA8 rows.
 pub(crate) type Captured = Result<(u32, u32, Vec<u8>), String>;

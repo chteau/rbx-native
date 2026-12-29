@@ -8,7 +8,7 @@ fn only_a_wrap_with_data_or_an_asset_has_hidden_surfaces() {
     let wrap = dom.new_instance("WrapTarget", "UpperTorsoWrapTarget", None);
     let empty = Variant::Unknown {
         type_id: 0x1c,
-        raw: Vec::new(),
+        raw: Default::default(),
     };
     dom.set_property(wrap, "HSRData", empty).unwrap();
     dom.set_property(

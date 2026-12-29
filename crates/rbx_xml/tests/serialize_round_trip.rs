@@ -156,7 +156,7 @@ fn original_parent(dom: &WeakDom, referent: Ref) -> Option<Ref> {
 fn unknown_blob_with_string_type_id_round_trips_losslessly() {
     let mut dom = WeakDom::new();
     dom.insert(Instance::new(Ref::new(1), "Terrain", "Terrain"));
-    let raw = vec![0xDE, 0xAD, 0xBE, 0xEF];
+    let raw = rbx_dom::Blob::from(vec![0xDE, 0xAD, 0xBE, 0xEF]);
     dom.set_property(
         Ref::new(1),
         "SmoothGrid",
@@ -189,7 +189,7 @@ fn unknown_blob_with_other_type_id_is_rejected_instead_of_corrupted() {
         "MadeUp",
         Variant::Unknown {
             type_id: 0x7E,
-            raw: vec![0x01, 0x02, 0x03],
+            raw: vec![0x01, 0x02, 0x03].into(),
         },
     )
     .unwrap();
@@ -208,7 +208,7 @@ fn a_binary_only_kind_is_left_out_rather_than_failing_the_save() {
     // The value Studio 0.744 saves on an empty place's Terrain.
     let map = Variant::Unknown {
         type_id: 0x23,
-        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0],
+        raw: vec![2, 0, 0, 0, 0, 0, 0, 0, 0].into(),
     };
     dom.set_property(terrain, "VoxelGridAssetContentMap", map)
         .unwrap();
@@ -255,8 +255,8 @@ fn a_studio_saved_terrain_reads_and_saves_again() {
         Variant::Unknown { raw, .. } => raw.clone(),
         other => panic!("{name}: {other:?}"),
     };
-    assert_eq!(raw("SmoothGrid"), blob);
-    assert_eq!(raw("Materials"), blob);
+    assert_eq!(raw("SmoothGrid")[..], blob[..]);
+    assert_eq!(raw("Materials")[..], blob[..]);
     assert!(!props.contains_key("VoxelGridAssetContentMap"));
     rbx_xml::serialize(&dom).unwrap();
 }

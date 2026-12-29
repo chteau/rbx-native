@@ -12,7 +12,7 @@ fn terrain_blob(dom: &rbx_dom::WeakDom, property: &str) -> Vec<u8> {
         if instance.class() == "Terrain" {
             return match instance.properties().get(property) {
                 Some(Variant::String(text)) => text.as_bytes().to_vec(),
-                Some(Variant::Unknown { raw, .. }) => raw.clone(),
+                Some(Variant::Unknown { raw, .. }) => raw.to_vec(),
                 other => panic!("{property} is {other:?}"),
             };
         }
