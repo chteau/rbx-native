@@ -271,6 +271,13 @@ fn ground_mask(cells: &Cells, local: [i32; 3]) -> u8 {
     mask
 }
 
+/// Whether the upper half of a voxel is all air: empty, or a floor in its
+/// lower half with what stands on it above. The sky comes into that air as
+/// into an empty voxel's, and only stops below it.
+fn open_above(mask: u8) -> bool {
+    mask & HALVES[1][1] == 0
+}
+
 impl Occupancy {
     /// Adds the ground that reaches into the grid at `origin`, whose corner
     /// is always on a voxel's.
@@ -549,8 +556,12 @@ fn coming_down(
                 let mixed = own * rows[1][x] + side * sides + corner * corners;
                 let at = index(x, y, z);
                 let filled = f32::from(occupancy.filled[at]) / 255.0;
-                open[at] = mixed * (1.0 - (1.0 - through) * filled);
-                layer[z * DIMS[0] + x] = open[at];
+                let under = mixed * (1.0 - (1.0 - through) * filled);
+                open[at] = match open_above(occupancy.masks[at]) {
+                    true => mixed,
+                    false => under,
+                };
+                layer[z * DIMS[0] + x] = under;
             }
         }
         std::mem::swap(&mut above, &mut layer);
@@ -579,7 +590,7 @@ fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32
                         1.0
                     } else {
                         let n = index(nx as usize, y, nz as usize);
-                        if occupancy.masks[n] != 0 {
+                        if !open_above(occupancy.masks[n]) {
                             continue;
                         }
                         beside[n]
@@ -604,9 +615,9 @@ pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
         if walls[i] < 1.0 {
             // A part's own voxel keeps more of that shade, the air beside it
             // only what the alleys' leaves out.
-            *value *= match occupancy.masks[i] {
-                0 => walls[i].powf(WALL_FALL),
-                _ => walls[i].max(WALL_LEAST),
+            *value *= match open_above(occupancy.masks[i]) {
+                true => walls[i].powf(WALL_FALL),
+                false => walls[i].max(WALL_LEAST),
             };
         }
     }

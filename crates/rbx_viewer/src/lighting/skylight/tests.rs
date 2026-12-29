@@ -122,6 +122,26 @@ fn the_sky_hardly_gets_into_a_narrow_alley() {
     }
 }
 
+/// The air over a floor is as open wherever the floor's top is in the grid's
+/// layer, and what stands there isn't dark up to the next one.
+#[test]
+fn a_floor_off_the_grid_does_not_darken_the_air_over_it() {
+    let origin = origin_for(Vec3::ZERO);
+    for top in [0.0, 0.5, 1.0, 1.9] {
+        let slab = block(Vec3::new(0.0, top - 1.0, 0.0), Vec3::new(200.0, 2.0, 200.0));
+        let noob = block(Vec3::new(0.0, top + 2.5, 0.0), Vec3::new(4.0, 5.0, 2.0));
+        let texels = texels(&Occupancy::build(origin, &[slab, noob]), SUN);
+        for x in [6.0, 40.0] {
+            let (sky, sun) = at(&texels, origin, Vec3::new(x, 2.0, 0.0));
+            assert!(sky > 245, "{sky} at {x} over a floor at {top}");
+            assert_eq!(sun, 255, "at {x} over a floor at {top}");
+        }
+        // Under it, it is as dark as ever.
+        let (sky, _) = at(&texels, origin, Vec3::new(40.0, -6.0, 0.0));
+        assert!(sky < 20, "{sky} under a floor at {top}");
+    }
+}
+
 #[test]
 fn a_thin_post_hardly_shades_the_air_beside_it() {
     let origin = origin_for(Vec3::ZERO);
@@ -258,9 +278,9 @@ fn a_city_fills_byte_for_byte_as_it_always_has() {
             fnv(&channel(low, 1))
         ],
         [
-            0x6514_8cc7_6978_64ec,
-            0x35cd_37f6_3f17_483c,
-            0x084e_2c61_f366_ef30,
+            0x0d7e_fed3_a946_967a,
+            0x0028_060c_be54_2414,
+            0x1cb1_d6b3_b3e5_0810,
         ]
     );
 }
