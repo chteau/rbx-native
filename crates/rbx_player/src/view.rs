@@ -14,13 +14,11 @@ use rbx_sim::mix::Mix;
 use rbx_sim::{shown, Input, MouseBehavior};
 use rbx_viewer::{Applied, FrameRateManager, Headless, QualityLevel, SafeInsets, WindowGpu};
 
-use crate::game::{Frame, Game, Start};
+use crate::game::{Frame, Game, Start, MOST_AHEAD};
 use crate::store::Shut;
 
 /// Between two pictures, one of them missed the screen at [`TARGET_HZ`].
 const LATE: Duration = Duration::from_millis(20);
-/// Longer than this between two pictures, there was nothing new to draw.
-const STILL: Duration = Duration::from_millis(500);
 /// The rate the picture's quality is traded for.
 const TARGET_HZ: f32 = 60.;
 
@@ -64,6 +62,9 @@ pub struct View {
     times_gpu: bool,
     /// Something changed since the last picture.
     stale: bool,
+    /// There was always something new to draw since the last picture, so the
+    /// time it took is all its own.
+    moving: bool,
     ended: Option<String>,
     output: Vec<String>,
 }
@@ -93,6 +94,7 @@ impl View {
             work: Duration::ZERO,
             times_gpu: false,
             stale: false,
+            moving: false,
             ended: None,
             output: Vec::new(),
         })
@@ -114,8 +116,9 @@ impl View {
     }
 
     /// Holds the game still and silent, or lets it go on.
-    pub fn pause(&self, paused: bool) {
+    pub fn pause(&mut self, paused: bool) {
         self.game.pause(paused);
+        self.moving = false;
         if let Ok(mut mix) = self.mix.lock() {
             mix.muted = paused;
         }
@@ -153,7 +156,10 @@ impl View {
     /// A world just joined is drawn on `gpu`, the window's.
     pub fn advance(&mut self, gpu: &WindowGpu) -> Result<bool, String> {
         let mut stepped = false;
-        while let Some(frame) = self.game.frame() {
+        for _ in 0..MOST_AHEAD {
+            let Some(frame) = self.game.frame() else {
+                break;
+            };
             self.take(frame, gpu)?;
             stepped = true;
         }
@@ -248,6 +254,7 @@ impl View {
         let moved = picture.tick(now.duration_since(self.ticked));
         self.ticked = now;
         self.stale |= moved || picture.animating();
+        self.moving &= self.stale;
         self.stale
     }
 
@@ -263,12 +270,12 @@ impl View {
         let took = started.duration_since(self.drawn);
         self.drawn = started;
         let cost = match (picture.gpu_time(), self.times_gpu) {
+            // A picture later than both ends account for was held up in the
+            // driver, where neither clock looks: weak phones above all.
+            _ if self.moving && took > LATE => Some(took),
             (Some(gpu), _) => Some(gpu.max(self.work)),
             // Its answer is still on the way.
             (None, true) => None,
-            // It never answers: a late picture is all there is to go by. A
-            // still game draws none, which says nothing.
-            (None, false) if took > LATE && took < STILL => Some(took),
             (None, false) => Some(self.work),
         };
         if let Some(cost) = cost {
@@ -278,6 +285,7 @@ impl View {
             picture.set_quality(QualityLevel::Level(level));
         }
         self.stale = false;
+        self.moving = true;
         let drawn = picture.draw_frame(self.screen.width, self.screen.height);
         self.work = started.elapsed();
         drawn

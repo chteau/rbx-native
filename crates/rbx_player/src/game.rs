@@ -2,7 +2,7 @@
 //! in, and what changed comes out sixty times a second. Knows nothing of
 //! windows or drawing.
 
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,6 +21,10 @@ const PLAYER_ID: i64 = -1;
 /// Steps the game may owe its clock before it lets the time go, so a slow
 /// one doesn't bring on more.
 const MOST_OWED: u32 = 4;
+/// Steps the game may be ahead of what is shown. Past them it waits: on a
+/// machine too slow for both, the window only ever caught up, and never got
+/// round to its keys and fingers.
+pub(crate) const MOST_AHEAD: usize = 8;
 /// A thread's default 2 MB is little for scripts that call deep.
 const STACK: usize = 16 << 20;
 const US: Peer = Peer::Client(0);
@@ -63,7 +67,8 @@ enum Job {
 /// A running game. Dropping it stops it, letting scripts save first.
 pub struct Game {
     jobs: Sender<Job>,
-    frames: Receiver<Frame>,
+    /// Always there, until the game is being stopped.
+    frames: Option<Receiver<Frame>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -72,7 +77,7 @@ impl Game {
     /// come back as a frame that ended.
     pub fn start(place: Vec<u8>, start: Start) -> Result<Game, String> {
         let (jobs, orders) = mpsc::channel();
-        let (send, frames) = mpsc::channel();
+        let (send, frames) = mpsc::sync_channel(MOST_AHEAD);
         let thread = std::thread::Builder::new()
             .name("game".into())
             .stack_size(STACK)
@@ -94,7 +99,7 @@ impl Game {
             .map_err(|err| format!("could not start the game: {err}"))?;
         Ok(Game {
             jobs,
-            frames,
+            frames: Some(frames),
             thread: Some(thread),
         })
     }
@@ -117,7 +122,7 @@ impl Game {
 
     /// The next step's frame, if one is ready.
     pub fn frame(&self) -> Option<Frame> {
-        self.frames.try_recv().ok()
+        self.frames.as_ref()?.try_recv().ok()
     }
 
     // A game that ended has nobody left to tell, which is fine.
@@ -129,6 +134,8 @@ impl Game {
 impl Drop for Game {
     fn drop(&mut self) {
         let _ = self.jobs.send(Job::Stop);
+        // It may be waiting for room among these.
+        self.frames = None;
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -156,7 +163,7 @@ fn open(place: &[u8], start: Start) -> Result<Session, String> {
 }
 
 /// Steps `session` until it is told to stop, or ends by itself with a reason.
-fn run(mut session: Session, orders: &Receiver<Job>, frames: &Sender<Frame>) -> Option<String> {
+fn run(mut session: Session, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> Option<String> {
     let step = Duration::from_secs_f64(1. / FRAME_HZ);
     let mut due = Instant::now();
     let mut paused = false;
@@ -299,6 +306,30 @@ mod tests {
             greeted |= frame.output.iter().any(|l| l.contains("hello Player"));
             joined && greeted
         }));
+    }
+
+    // A window that is slow, or hidden, takes nothing for a while. The game
+    // waits for it, and closing it then doesn't leave both waiting.
+    #[test]
+    fn a_game_nobody_shows_waits_and_still_stops() {
+        let place = rbx_binary::serialize(&rbx_sim::conformance::bare_place()).unwrap();
+        let game = Game::start(place, Start::default()).unwrap();
+        assert!(wait(&game, |frame| frame.world.is_some()));
+        std::thread::sleep(Duration::from_secs(1));
+        let mut ahead = 0;
+        while game.frame().is_some() {
+            ahead += 1;
+        }
+        // One more comes in for the first that is taken.
+        assert!((1..=MOST_AHEAD + 2).contains(&ahead), "{ahead} steps ahead");
+
+        std::thread::sleep(Duration::from_millis(500));
+        let (done, stopped) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(game);
+            let _ = done.send(());
+        });
+        assert!(stopped.recv_timeout(Duration::from_secs(20)).is_ok());
     }
 
     #[test]
