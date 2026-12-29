@@ -7287,6 +7287,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbx_look"
+version = "0.1.0"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "rbx_loren"
 version = "0.1.0"
 dependencies = [
@@ -7377,6 +7384,7 @@ dependencies = [
  "rbx_assets",
  "rbx_binary",
  "rbx_dom",
+ "rbx_look",
  "rbx_materials",
  "rbx_sim",
  "serde_json",
@@ -7691,8 +7699,10 @@ dependencies = [
  "rbx_cloud",
  "rbx_csg",
  "rbx_dom",
+ "rbx_look",
  "rbx_materials",
  "rbx_mesh",
+ "rbx_net",
  "rbx_reflection",
  "rbx_terrain",
  "rbx_xml",

@@ -103,7 +103,7 @@ pub fn is_roblox(reference: &AssetRef) -> bool {
 }
 
 fn is_own(path: &str) -> bool {
-    path.starts_with(OWN_PREFIX) && replace::own_file(path).is_some()
+    replace::own_licence(path).is_some()
 }
 
 /// Whether a bundle may hold `reference` at all: a plain asset id that
@@ -115,7 +115,9 @@ pub fn may_be_packed(reference: &AssetRef) -> bool {
 
 pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
     match reference {
-        AssetRef::Native(path) if is_own(path) => Verdict::Ours(replace::OWN_LICENCE),
+        AssetRef::Native(path) if is_own(path) => {
+            Verdict::Ours(replace::own_licence(path).unwrap_or_default())
+        }
         AssetRef::Thumb(_) => Verdict::Blocked(Reason::RobloxWeb),
         _ if is_roblox(reference) => Verdict::Blocked(Reason::Roblox),
         AssetRef::Id(id) if claims.files.contains_key(id) => Verdict::Yours,
@@ -127,9 +129,6 @@ pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
 /// What an export packs, and what it says about everything else.
 pub struct Sorted {
     pub packed: Vec<(AssetRef, Vec<u8>)>,
-    /// The panels of the place's skies left out, and which of the default
-    /// sky's shows for each: a sky missing one draws nothing at all.
-    pub sky: BTreeMap<u64, &'static str>,
     pub report: Report,
 }
 
@@ -147,7 +146,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
             return;
         }
         if instance.class() == "Sky" {
-            sky.extend(sky_panels(instance));
+            sky.extend(sky_pictures(instance));
         }
         let found = refs::in_instance(dom, at);
         let material = builtin_material(instance.properties().get("Material"));
@@ -189,7 +188,6 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         }
     }
     packed.sort_by(|a, b| a.0.cmp(&b.0));
-    sky.retain(|id, _| judge(&AssetRef::Id(*id), claims) != Verdict::Yours);
     for (reference, users) in users {
         entries.push(Entry {
             name: reference.uri(),
@@ -199,7 +197,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
                 _ => None,
             },
             replacement: match &reference {
-                AssetRef::Id(id) => sky.get(id).map(|side| AssetRef::Native((*side).into())),
+                AssetRef::Id(id) => sky.get(id).map(|file| AssetRef::Native((*file).into())),
                 _ => None,
             }
             .as_ref()
@@ -227,7 +225,6 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
         .collect();
     Sorted {
         packed,
-        sky,
         report: Report {
             entries,
             unused,
@@ -236,16 +233,17 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
     }
 }
 
-/// The uploads `sky` draws its panels with, and the default panel each is in
-/// the place of.
-fn sky_panels(sky: &Instance) -> impl Iterator<Item = (u64, &'static str)> + '_ {
+/// The uploads `sky` is drawn with, and the default sky's file that each is
+/// in the place of. The renderer shows our whole sky when any panel of a
+/// place's own is left out.
+fn sky_pictures(sky: &Instance) -> impl Iterator<Item = (u64, &'static str)> + '_ {
     sky.properties().iter().filter_map(|(name, value)| {
-        let side = replace::sky_side(name)?;
+        let file = replace::sky_file(name)?;
         let (Variant::Content(Content::Uri(uri)) | Variant::String(uri)) = value else {
             return None;
         };
         match AssetRef::parse(uri) {
-            Ok(AssetRef::Id(id)) => Some((id, side)),
+            Ok(AssetRef::Id(id)) => Some((id, file)),
             _ => None,
         }
     })

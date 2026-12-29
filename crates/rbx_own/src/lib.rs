@@ -14,11 +14,9 @@ use rbx_sim::character::animate;
 /// outright (`rbxasset://rbxnative/fonts/Manrope.json`).
 pub const OWN_PREFIX: &str = "rbxnative/";
 
-/// The licence of the only files we ship as they are, the fonts.
-pub const OWN_LICENCE: &str = "SIL Open Font License 1.1";
-/// How a part wearing one of Roblox's materials looks: the renderer draws
-/// it as smooth plastic once none of the material's maps can be had.
-pub const MATERIAL: &str = "a plain surface in the part's colour";
+/// What a part wearing one of Roblox's materials is drawn with, see
+/// `rbx_look`.
+pub const MATERIAL: &str = "RbxNative's own material of that name";
 
 /// The default sky's six panels, its sun and its moon.
 pub const SKY_FILES: [&str; 8] = [
@@ -77,13 +75,33 @@ static MONO: [FontFile; 2] = [
     font!("JetBrainsMono-Medium.ttf", 500),
 ];
 
-/// One of our own files, by its path under `rbxasset://`.
+/// The licence of our own file at `path` under `rbxasset://`, `None` when we
+/// have none there.
+pub fn own_licence(path: &str) -> Option<&'static str> {
+    let name = path.strip_prefix(OWN_PREFIX)?;
+    if name.starts_with("icons/") {
+        return own_file(path).map(|_| "MIT License");
+    }
+    match name.strip_prefix("fonts/") {
+        Some(font) => font_file(font).map(|_| "SIL Open Font License 1.1"),
+        None => rbx_look::has(name).then_some("MIT License"),
+    }
+}
+
+/// One of our own files, by its path under `rbxasset://`. A material is
+/// painted on the spot: ask [`own_licence`] whether there is one.
 pub fn own_file(path: &str) -> Option<Vec<u8>> {
-    let path = path.strip_prefix(OWN_PREFIX)?;
-    if let Some(icon) = path.strip_prefix("icons/") {
+    let name = path.strip_prefix(OWN_PREFIX)?;
+    if let Some(icon) = name.strip_prefix("icons/") {
         return icons::png(icon.strip_suffix(".png")?);
     }
-    let name = path.strip_prefix("fonts/")?;
+    match name.strip_prefix("fonts/") {
+        Some(font) => font_file(font),
+        None => images::look(path),
+    }
+}
+
+fn font_file(name: &str) -> Option<Vec<u8>> {
     match name {
         "Manrope.json" => Some(family("Manrope", &MANROPE)),
         "JetBrainsMono.json" => Some(family("JetBrains Mono", &MONO)),
@@ -113,11 +131,17 @@ fn family(name: &str, files: &[FontFile]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The default sky's panel for the side `property` of a `Sky` names.
-pub fn sky_side(property: &str) -> Option<&'static str> {
-    let side = property.strip_prefix("Skybox")?.to_ascii_lowercase();
-    let is_it = |path: &&&str| path.strip_prefix("sky/sky512_") == Some(&format!("{side}.tex"));
-    SKY_FILES.iter().find(is_it).copied()
+/// The default sky's file for what `property` of a `Sky` names.
+pub fn sky_file(property: &str) -> Option<&'static str> {
+    let file = match property {
+        "SunTextureId" => "sky/sun.jpg".to_owned(),
+        "MoonTextureId" => "sky/moon.jpg".to_owned(),
+        _ => {
+            let side = property.strip_prefix("Skybox")?.to_ascii_lowercase();
+            format!("sky/sky512_{side}.tex")
+        }
+    };
+    SKY_FILES.iter().find(|path| **path == file).copied()
 }
 
 /// `path` as the tables here write it: Roblox's paths are case-blind and
@@ -152,7 +176,8 @@ pub fn describe(reference: &AssetRef) -> Option<&'static str> {
 }
 
 /// The stand-in's bytes, made on the spot. `None` for one that is the
-/// absence of the file (silence, a plain material) and for no stand-in.
+/// absence of the file (silence, a map our material does without) and for no
+/// stand-in.
 pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
     match reference {
         AssetRef::Native(path) => {
@@ -166,7 +191,12 @@ pub fn bytes(reference: &AssetRef) -> Option<Vec<u8>> {
                     false => family("Manrope", &MANROPE),
                 });
             }
-            images::png(&path)
+            images::file(&path)
+        }
+        AssetRef::Id(id) if rbx_materials::is_builtin_map(*id) => {
+            let (name, kind) = rbx_materials::builtin_map(*id)?;
+            let map = rbx_look::materials::Map::ALL[kind.index()];
+            images::look(&rbx_look::materials::material_named(name)?.path(map))
         }
         AssetRef::Id(id) => {
             let (state, r15) = animate::stock_animation(*id)?;
@@ -225,6 +255,47 @@ mod tests {
         assert!(describe(&AssetRef::Id(id)).is_some());
         let dance = animate::r15_animation("dance").unwrap();
         assert_eq!(describe(&AssetRef::Id(dance)), None);
+    }
+
+    #[test]
+    fn a_material_map_is_answered_with_ours() {
+        use rbx_materials::{material, MapKind, Set};
+        let brick = material("Brick", Set::Current).unwrap();
+        let id = AssetRef::Id(brick.map(MapKind::Color).unwrap());
+        let theirs = bytes(&id).unwrap();
+        assert_eq!(
+            Some(&theirs),
+            own_file("rbxnative/materials/brick/color").as_ref()
+        );
+        let kind = sniff(&theirs);
+        assert_eq!(
+            decode_image(&Asset {
+                bytes: theirs,
+                kind
+            })
+            .unwrap()
+            .width(),
+            512
+        );
+        assert_eq!(describe(&id), Some(MATERIAL));
+    }
+
+    #[test]
+    fn our_own_files_say_their_licence_and_nothing_else_has_one() {
+        for (path, licence) in [
+            (
+                "rbxnative/fonts/Manrope.json",
+                Some("SIL Open Font License 1.1"),
+            ),
+            ("rbxnative/sky/up", Some("MIT License")),
+            ("rbxnative/materials/grass/normal", Some("MIT License")),
+            ("rbxnative/materials/grass/other", None),
+            ("rbxnative/materials/plastic/color", None),
+            ("rbxnative/fonts/Arial.json", None),
+            ("materials/grass/color", None),
+        ] {
+            assert_eq!(own_licence(path), licence, "{path}");
+        }
     }
 
     #[test]

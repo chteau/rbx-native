@@ -173,13 +173,14 @@ impl Catalog {
         };
         // The mode describes the colour map's alpha, so without that map
         // (not downloaded yet, or never named) there is nothing for it to do.
-        let colored = def.maps[MapKind::Color.index()]
-            .as_ref()
-            .is_some_and(|reference| self.images.contains_key(reference));
+        let color = def.maps[MapKind::Color.index()].as_ref();
+        let colored = color.is_some_and(|reference| self.images.contains_key(reference));
         Slot {
             layer,
             kind,
-            studs_per_tile: def.studs_per_tile,
+            studs_per_tile: color
+                .and_then(crate::look::stood_in)
+                .unwrap_or(def.studs_per_tile),
             alpha: match kind {
                 Kind::Textured if colored => def.alpha,
                 _ => VariantAlpha::Ignored,
@@ -343,6 +344,15 @@ fn builtin(name: &str, set: Set) -> Def {
         rbx_materials::Flavor::Solid if material.map(MapKind::Color).is_none() => Kind::Plastic,
         rbx_materials::Flavor::Solid => Kind::Textured,
     };
+
+    if let Some(own) = crate::look::material(material.name()) {
+        return Def {
+            kind,
+            studs_per_tile: own.studs_per_tile,
+            maps: MapKind::ALL.map(|map| crate::look::map_of(own, map)),
+            alpha: VariantAlpha::Ignored,
+        };
+    }
 
     Def {
         kind,

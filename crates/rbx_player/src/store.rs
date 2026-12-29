@@ -1,6 +1,6 @@
 //! The only assets a running game has, and the door shut behind them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rbx_assets::sealed::{self, SealedStore};
@@ -12,8 +12,6 @@ use rbx_own as replace;
 /// The bundle's assets, then our own stand-ins, then nothing.
 pub struct Store {
     packed: HashMap<AssetRef, Vec<u8>>,
-    /// Sky panels left out, see [`crate::policy::Sorted::sky`].
-    sky: BTreeMap<u64, &'static str>,
 }
 
 impl Store {
@@ -23,33 +21,28 @@ impl Store {
                 .assets()
                 .map(|(reference, bytes)| (reference.clone(), bytes.to_vec()))
                 .collect(),
-            sky: bundle.meta.sky.clone(),
         }
     }
 }
 
 impl SealedStore for Store {
     fn get(&self, reference: &AssetRef) -> Option<Vec<u8>> {
-        let panel = || match reference {
-            AssetRef::Id(id) => replace::bytes(&AssetRef::Native((*self.sky.get(id)?).into())),
-            _ => None,
-        };
         self.packed
             .get(reference)
             .cloned()
-            .or_else(panel)
             .or_else(|| replace::bytes(reference))
     }
 }
 
 /// Shuts this process in with `bundle`'s assets, for good: no network of any
 /// kind, no asset cache, no Roblox install or package, no stored key or
-/// sign-in. Before anything else of a game runs; it can't be undone, so an
+/// sign-in. What it is drawn with is ours. Before anything else of a game runs; it can't be undone, so an
 /// editor must never call it. `false` when the process was closed off
 /// already, with another game's assets.
 #[must_use]
 pub fn close_off(bundle: &Bundle) -> bool {
     rbx_net::seal();
+    rbx_viewer::set_look(rbx_viewer::Look::Own);
     sealed::seal(Arc::new(Store::new(bundle)))
 }
 

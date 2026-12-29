@@ -166,7 +166,6 @@ pub fn export(request: &Request) -> Result<(PathBuf, Report), ExportError> {
     let meta = Meta {
         title: title.clone(),
         icon: request.icon.to_vec(),
-        sky: sorted.sky.clone(),
         style: request.style,
     };
     let game = bundle::write(&meta, request.place, &sorted.packed)?;

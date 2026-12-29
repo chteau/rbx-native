@@ -11,7 +11,6 @@ use std::sync::{Mutex, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::DeviceKey;
 
-use rbx_assets::AssetRef;
 use rbx_materials::MapKind;
 
 use super::texture::{self, Chain, Upload};
@@ -347,7 +346,7 @@ fn array(
                     .get(layer as usize)
                     .and_then(|maps| maps[kind.index()].as_ref());
                 let grade = match (kind, map) {
-                    (MapKind::Color, Some(AssetRef::Id(id))) => rbx_materials::grade_for(*id),
+                    (MapKind::Color, Some(reference)) => crate::look::grade(reference),
                     _ => None,
                 };
                 let upload = Upload::Layer {

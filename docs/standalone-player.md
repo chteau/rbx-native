@@ -38,6 +38,17 @@ A file you hand over for an id we know is Roblox's is refused too. What's saved 
 
 A game that runs only sees the files packed with it. It never opens a Roblox or Studio install, never downloads anything, never calls Roblox, and never reads your keys or your sign-in.
 
+## Our sky and materials
+
+They have the same names as Roblox's, not the same pictures, so a brick wall is still a brick wall but its bricks sit elsewhere. A material tints with the part's color like on Roblox. `Plastic`, `SmoothPlastic`, `Neon` and `ForceField` never had a picture and look as they did.
+
+A place can use them on purpose, in the editor too:
+
+- `rbxasset://rbxnative/materials/brick/color`, and `normal`, `roughness` or `metalness` for the other maps. Any material name in lower case works. Only metals have `metalness`.
+- `rbxasset://rbxnative/sky/up`, `dn`, `lf`, `rt`, `ft` and `bk`, plus `sun` and `moon`. They fit the properties of a `Sky`.
+
+In the editor and in Local Run you still see Roblox's sky and materials. Ours only fill in when Roblox's can't be had, for example offline with nothing downloaded yet.
+
 ## What doesn't work yet
 
 - Gamepads on a phone. On a computer, plug one in and play, also halfway through.

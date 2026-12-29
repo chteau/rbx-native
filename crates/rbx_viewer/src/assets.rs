@@ -349,6 +349,14 @@ fn fetch_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, 
             pixels: pixels.rgba.clone(),
         });
     }
+    if let Some(own) = crate::look::picture(reference) {
+        return Ok(own);
+    }
+    fetch_file_image(resolver, reference)
+        .or_else(|failure| crate::look::instead_of(reference).ok_or(failure))
+}
+
+fn fetch_file_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, Failure> {
     let failed = |err: AssetError| Failure::resolving(reference, &err);
 
     let mut asset = resolver.resolve(reference).map_err(failed)?;
