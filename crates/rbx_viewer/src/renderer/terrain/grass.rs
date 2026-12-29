@@ -21,7 +21,7 @@ use super::buffer;
 use crate::quality::QualityProfile;
 use crate::scene::terrain::Terrain;
 use scatter::{density_at, BladeRaw, Tile};
-pub(super) use scatter::{patches, Patch};
+pub(super) use scatter::{patches, Patches};
 
 /// The blade: three tapering segments, a strip of two-vertex rows and a tip.
 const BLADE: [[f32; 2]; 7] = [
@@ -75,7 +75,7 @@ pub(in crate::renderer) struct Grass {
     blade: wgpu::Buffer,
     blade_indices: wgpu::Buffer,
     /// Each chunk's grassy triangles, for every chunk that has any.
-    patches: HashMap<ChunkKey, Vec<Patch>>,
+    patches: HashMap<ChunkKey, Patches>,
     /// The chunks near enough the eye to have blades right now.
     blades: HashMap<ChunkKey, Blades>,
     raw: LookRaw,
@@ -196,7 +196,7 @@ impl Grass {
 
     /// Takes `key`'s freshly meshed grassy triangles; its blades, if it had
     /// any, are scattered again the next frame.
-    pub(super) fn set_patches(&mut self, key: ChunkKey, patches: Vec<Patch>) {
+    pub(super) fn set_patches(&mut self, key: ChunkKey, patches: Patches) {
         self.blades.remove(&key);
         if patches.is_empty() {
             self.patches.remove(&key);
@@ -368,7 +368,7 @@ fn due(
     (due.into_iter().map(|(_, key)| key).collect(), more)
 }
 
-fn upload(device: &wgpu::Device, key: ChunkKey, patches: &[Patch]) -> Blades {
+fn upload(device: &wgpu::Device, key: ChunkKey, patches: &Patches) -> Blades {
     let (blades, tiles) = scatter::scatter(patches, chunk_origin(key));
     Blades {
         instances: (!blades.is_empty()).then(|| {

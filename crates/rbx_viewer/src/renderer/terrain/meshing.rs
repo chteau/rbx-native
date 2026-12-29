@@ -21,7 +21,7 @@ const AT_ONCE: usize = 8;
 /// its grass grows on, which need the voxels above them (for water).
 pub(super) struct Made {
     pub(super) chunk: Option<ChunkGpu>,
-    pub(super) patches: Vec<grass::Patch>,
+    pub(super) patches: grass::Patches,
 }
 
 fn make(device: &wgpu::Device, grid: &VoxelGrid, key: ChunkKey) -> Made {

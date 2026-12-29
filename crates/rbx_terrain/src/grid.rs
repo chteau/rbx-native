@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::{Cell, Material};
+use crate::{Cell, Cells, Material};
 
 /// Voxels along one chunk edge (`SmoothGrid`'s header stores log2 of it: 5).
 pub const CHUNK: i32 = 32;
@@ -66,7 +66,7 @@ pub(crate) fn local_of_index(index: usize) -> [i32; 3] {
 struct Chunk {
     /// Shared by every grid read from the same place, and by chunks that
     /// are the same (open sea, solid ground), until one is written to.
-    cells: Arc<[Cell]>,
+    cells: Arc<Cells>,
     filled: u32,
     water: u32,
     wet: u32,
@@ -87,12 +87,14 @@ fn next_revision() -> u64 {
 }
 
 impl Chunk {
-    fn new(cells: Arc<[Cell]>) -> Chunk {
+    fn new(cells: Arc<Cells>) -> Chunk {
         let (mut filled, mut water, mut wet) = (0, 0, 0);
-        for &cell in &*cells {
-            filled += u32::from(!cell.is_air());
-            water += u32::from(is_water(cell));
-            wet += u32::from(is_wet(cell));
+        for (row, times) in cells.counted() {
+            for &cell in row {
+                filled += times * u32::from(!cell.is_air());
+                water += times * u32::from(is_water(cell));
+                wet += times * u32::from(is_wet(cell));
+            }
         }
         Chunk {
             cells,
@@ -107,8 +109,8 @@ impl Chunk {
 /// A sparse grid of voxels. Chunks that are all Air are never kept, so an
 /// empty grid is an empty map and serializes to the two header bytes.
 ///
-/// Memory: a stored chunk is 32³ three-byte cells (96 KiB) whatever it holds,
-/// one of them between every chunk read from the same bytes.
+/// Memory: a stored chunk is its different rows of voxels ([`Cells`]), one
+/// of them between every chunk read from the same bytes.
 #[derive(Clone, Debug, Default)]
 pub struct VoxelGrid {
     chunks: BTreeMap<ChunkKey, Chunk>,
@@ -148,7 +150,7 @@ impl Voxels for VoxelGrid {
 /// aiming at, or restore, the old terrain without copying the whole map.
 pub struct Before<'a> {
     pub grid: &'a VoxelGrid,
-    pub chunks: &'a std::collections::HashMap<ChunkKey, Option<Arc<[Cell]>>>,
+    pub chunks: &'a std::collections::HashMap<ChunkKey, Option<Arc<Cells>>>,
 }
 
 impl Voxels for Before<'_> {
@@ -156,7 +158,7 @@ impl Voxels for Before<'_> {
         match self.chunks.get(&ChunkKey::containing(voxel)) {
             Some(original) => original
                 .as_ref()
-                .map_or(Cell::AIR, |cells| cells[index_in_chunk(voxel)]),
+                .map_or(Cell::AIR, |cells| cells.get(index_in_chunk(voxel))),
             None => self.grid.get(voxel),
         }
     }
@@ -222,7 +224,7 @@ impl VoxelGrid {
     pub fn get(&self, voxel: [i32; 3]) -> Cell {
         self.chunks
             .get(&ChunkKey::containing(voxel))
-            .map_or(Cell::AIR, |chunk| chunk.cells[index_in_chunk(voxel)])
+            .map_or(Cell::AIR, |chunk| chunk.cells.get(index_in_chunk(voxel)))
     }
 
     /// Emptying a chunk this way leaves it stored (checking every write for
@@ -233,7 +235,7 @@ impl VoxelGrid {
         let index = index_in_chunk(voxel);
         match self.chunks.get_mut(&key) {
             Some(chunk) => {
-                let old = chunk.cells[index];
+                let old = chunk.cells.get(index);
                 if old == cell {
                     return;
                 }
@@ -242,13 +244,13 @@ impl VoxelGrid {
                 chunk.water = chunk.water + is - was;
                 self.water = self.water + u64::from(is) - u64::from(was);
                 chunk.wet = chunk.wet + u32::from(is_wet(cell)) - u32::from(is_wet(old));
-                Arc::make_mut(&mut chunk.cells)[index] = cell;
+                Arc::make_mut(&mut chunk.cells).set(index, cell);
                 chunk.revision = next_revision();
             }
             None if cell.is_air() => return,
             None => {
-                let mut cells = vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice();
-                cells[index] = cell;
+                let mut cells = Cells::full_of(Cell::AIR);
+                cells.set(index, cell);
                 self.store(key, Some(Chunk::new(cells.into())));
             }
         }
@@ -325,9 +327,7 @@ impl VoxelGrid {
 
     /// Stores a whole chunk read from a file. All-Air chunks are dropped, the
     /// same as an edit that empties one.
-    pub(crate) fn insert_chunk(&mut self, key: ChunkKey, cells: impl Into<Arc<[Cell]>>) {
-        let cells = cells.into();
-        debug_assert_eq!(cells.len(), CHUNK_CELLS);
+    pub(crate) fn insert_chunk(&mut self, key: ChunkKey, cells: Arc<Cells>) {
         self.store(key, Some(Chunk::new(cells)));
         self.mark_with_neighbours(key);
     }
@@ -351,10 +351,10 @@ impl VoxelGrid {
     /// exactly the chunks whose meshes read a voxel that changed, what a
     /// renderer holding a copy of a grid needs to follow an editor's edits
     /// one chunk at a time.
-    pub fn replace_chunk(&mut self, key: ChunkKey, cells: Option<Arc<[Cell]>>) {
+    pub fn replace_chunk(&mut self, key: ChunkKey, cells: Option<Arc<Cells>>) {
         let old = self.store(key, None);
-        let before = |i: usize| old.as_ref().map_or(Cell::AIR, |c| c.cells[i]);
-        let after = |i: usize| cells.as_ref().map_or(Cell::AIR, |c| c[i]);
+        let before = |i: usize| old.as_ref().map_or(Cell::AIR, |c| c.cells.get(i));
+        let after = |i: usize| cells.as_ref().map_or(Cell::AIR, |c| c.get(i));
         self.mark_changed(key, |i| before(i) != after(i));
         if let Some(cells) = cells {
             self.store(key, Some(Chunk::new(cells)));
@@ -362,8 +362,8 @@ impl VoxelGrid {
     }
 
     /// One chunk's voxels, in `SmoothGrid`'s order, if it is stored.
-    pub fn chunk(&self, key: ChunkKey) -> Option<&[Cell]> {
-        self.chunks.get(&key).map(|c| &c.cells[..])
+    pub fn chunk(&self, key: ChunkKey) -> Option<&Arc<Cells>> {
+        self.chunks.get(&key).map(|c| &c.cells)
     }
 
     /// A stamp that changes whenever the chunk's voxels do (see `Chunk`).
@@ -376,19 +376,19 @@ impl VoxelGrid {
     }
 
     /// Stored chunks that hold any terrain.
-    pub(crate) fn chunks(&self) -> impl Iterator<Item = (ChunkKey, &[Cell])> {
+    pub(crate) fn chunks(&self) -> impl Iterator<Item = (ChunkKey, &Cells)> {
         self.chunks
             .iter()
             .filter(|(_, c)| c.filled > 0)
-            .map(|(k, c)| (*k, &c.cells[..]))
+            .map(|(k, c)| (*k, &*c.cells))
     }
 
     /// [`VoxelGrid::chunks`] with each one's revision.
-    pub(crate) fn revised_chunks(&self) -> impl Iterator<Item = (ChunkKey, &[Cell], u64)> {
+    pub(crate) fn revised_chunks(&self) -> impl Iterator<Item = (ChunkKey, &Cells, u64)> {
         self.chunks
             .iter()
             .filter(|(_, c)| c.filled > 0)
-            .map(|(k, c)| (*k, &c.cells[..], c.revision))
+            .map(|(k, c)| (*k, &*c.cells, c.revision))
     }
 
     /// Whether any voxel is Water, without looking at them.
@@ -425,8 +425,7 @@ impl VoxelGrid {
                             let source = index_in_chunk([from[0], vy, vz]);
                             let at = (from[0] - min[0])
                                 + size[0] * ((vz - min[2]) + size[2] * (vy - min[1]));
-                            out[at as usize..][..run]
-                                .copy_from_slice(&chunk.cells[source..source + run]);
+                            out[at as usize..][..run].copy_from_slice(chunk.cells.run(source, run));
                         }
                     }
                 }
@@ -454,7 +453,7 @@ impl VoxelGrid {
             let d = [i & 1, (i >> 1) & 1, (i >> 2) & 1];
             let voxel = [0, 1, 2].map(|a| low[a] + d[a]);
             let cell = match chunk {
-                Some(chunk) if together => chunk.cells[index_in_chunk(voxel)],
+                Some(chunk) if together => chunk.cells.get(index_in_chunk(voxel)),
                 _ => self.get(voxel),
             };
             let w = cell.water_fraction();
@@ -477,7 +476,7 @@ impl VoxelGrid {
                 .cells
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| !c.is_air())
+                .filter(|(_, c): &(usize, Cell)| !c.is_air())
                 .map(move |(index, cell)| {
                     let local = local_of_index(index);
                     (
@@ -486,7 +485,7 @@ impl VoxelGrid {
                             origin[1] + local[1],
                             origin[2] + local[2],
                         ],
-                        *cell,
+                        cell,
                     )
                 })
         })
@@ -497,8 +496,8 @@ impl VoxelGrid {
     /// walking the whole grid after an edit that touched a few chunks.
     pub fn materials_in(&self, keys: Option<&BTreeSet<ChunkKey>>) -> [bool; 23] {
         let mut present = [false; 23];
-        let mut mark = |cells: &[Cell]| {
-            for cell in cells {
+        let mut mark = |cells: &Cells| {
+            for cell in cells.counted().flat_map(|(row, _)| row) {
                 present[usize::from(cell.material.slot())] = true;
             }
         };
@@ -552,11 +551,11 @@ impl VoxelGrid {
             if a.map(|c| c.revision) == b.map(|c| c.revision) {
                 continue;
             }
-            let (a, b) = (a.map(|c| &c.cells[..]), b.map(|c| &c.cells[..]));
+            let (a, b) = (a.map(|c| &c.cells), b.map(|c| &c.cells));
             if a == b {
                 continue;
             }
-            let cell = |cells: Option<&[Cell]>, i: usize| cells.map_or(Cell::AIR, |c| c[i]);
+            let cell = |cells: Option<&Arc<Cells>>, i: usize| cells.map_or(Cell::AIR, |c| c.get(i));
             marks.mark_changed(key, |i| cell(a, i) != cell(b, i));
         }
         marks.dirty
@@ -653,7 +652,7 @@ mod tests {
         // An edit on the chunk's face, shipped as the whole chunk.
         grid.set([0, 3, 3], Cell::full(Material::Sand));
         let expected = grid.take_dirty();
-        copy.replace_chunk(key, grid.chunk(key).map(Arc::from));
+        copy.replace_chunk(key, grid.chunk(key).cloned());
         assert_eq!(copy.take_dirty(), expected);
         assert_eq!(copy, grid);
         copy.replace_chunk(key, None);
@@ -691,16 +690,16 @@ mod tests {
         // Whole chunks: in, over themselves, out.
         let key = ChunkKey { x: 0, y: 0, z: 0 };
         for _ in 0..2 {
-            grid.replace_chunk(key, copy.chunk(key).map(Arc::from));
+            grid.replace_chunk(key, copy.chunk(key).cloned());
             check(&grid, true);
         }
         grid.replace_chunk(key, None);
         check(&grid, false);
         for _ in 0..2 {
-            grid.insert_chunk(key, copy.chunk(key).map(Box::from).unwrap());
+            grid.insert_chunk(key, copy.chunk(key).cloned().unwrap());
             check(&grid, true);
         }
-        grid.insert_chunk(key, vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice());
+        grid.insert_chunk(key, Arc::new(Cells::full_of(Cell::AIR)));
         check(&grid, false);
         let mut cleared = copy;
         cleared.clear();
@@ -777,7 +776,7 @@ mod tests {
                 one_by_one.set(voxel, Cell::full(Material::Rock));
             }
             let mut replaced = VoxelGrid::new();
-            replaced.replace_chunk(key, one_by_one.chunk(key).map(Arc::from));
+            replaced.replace_chunk(key, one_by_one.chunk(key).cloned());
             let meshes = VoxelGrid::new().changed_meshes(&one_by_one);
             let expected = one_by_one.take_dirty();
             assert_eq!(replaced.take_dirty(), expected, "{corner}");

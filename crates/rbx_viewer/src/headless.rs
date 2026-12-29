@@ -997,7 +997,7 @@ impl Headless {
         &mut self,
         chunks: Vec<(
             rbx_terrain::ChunkKey,
-            Option<std::sync::Arc<[rbx_terrain::Cell]>>,
+            Option<std::sync::Arc<rbx_terrain::Cells>>,
         )>,
     ) {
         let Some(keys) = self.loaded.scene_mut().preview_terrain(chunks) else {

@@ -25,6 +25,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
     mesh::share(parts, vertices, triangles);
 }
 pub(crate) mod part;
+mod pieces;
 mod pool;
 mod posed;
 #[cfg(test)]

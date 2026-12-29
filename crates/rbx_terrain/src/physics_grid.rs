@@ -79,16 +79,16 @@ fn regions(grid: &VoxelGrid) -> BTreeSet<[i32; 3]> {
 /// since a voxel on a region's face reaches the one beside it) any of its
 /// voxels touches. A flag per region rather than a set insert per voxel: a
 /// large map is tens of millions of voxels and a few thousand regions.
-fn chunk_regions(key: crate::ChunkKey, cells: &[crate::Cell]) -> Vec<[i32; 3]> {
+fn chunk_regions(key: crate::ChunkKey, cells: &crate::Cells) -> Vec<[i32; 3]> {
     const SIDE: usize = 6;
     let mut touched = [false; SIDE * SIDE * SIDE];
-    let mut index = 0;
+    let mut cells = cells.iter();
     for y in 0..crate::CHUNK {
         let ys = reach(y);
         for z in 0..crate::CHUNK {
             let zs = reach(z);
             for x in 0..crate::CHUNK {
-                if !cells[index].is_air() {
+                if cells.next().is_some_and(|cell| !cell.is_air()) {
                     let xs = reach(x);
                     for ry in ys.0..=ys.1 {
                         for rz in zs.0..=zs.1 {
@@ -98,7 +98,6 @@ fn chunk_regions(key: crate::ChunkKey, cells: &[crate::Cell]) -> Vec<[i32; 3]> {
                         }
                     }
                 }
-                index += 1;
             }
         }
     }

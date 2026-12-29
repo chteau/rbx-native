@@ -61,7 +61,7 @@ const POSE_SYNC_INTERVAL: Duration = Duration::from_millis(200);
 /// Whole terrain chunks, `None` for one emptied.
 pub(crate) type TerrainChunks = Vec<(
     rbx_terrain::ChunkKey,
-    Option<std::sync::Arc<[rbx_terrain::Cell]>>,
+    Option<std::sync::Arc<rbx_terrain::Cells>>,
 )>;
 
 /// What a capture answers with: width, height and RGBA8 rows.

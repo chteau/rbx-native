@@ -203,7 +203,7 @@ mod tests {
         let mut grid = floor();
         let mut chunks = std::collections::HashMap::new();
         let key = crate::ChunkKey::containing([0, 5, 0]);
-        chunks.insert(key, grid.chunk(key).map(std::sync::Arc::from));
+        chunks.insert(key, grid.chunk(key).cloned());
         // The edit raises a pillar the ray would otherwise hit first.
         grid.set([0, 5, 0], Cell::full(Material::Rock));
         let before = crate::Before {

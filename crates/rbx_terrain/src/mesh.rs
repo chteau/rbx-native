@@ -84,7 +84,7 @@ impl Block {
                         for z in sz.0..=sz.1 {
                             for x in sx.0..=sx.1 {
                                 let world = [origin[0] + x, origin[1] + y, origin[2] + z];
-                                cells[Self::index([x, y, z])] = source[index_in_chunk(world)];
+                                cells[Self::index([x, y, z])] = source.get(index_in_chunk(world));
                             }
                         }
                     }

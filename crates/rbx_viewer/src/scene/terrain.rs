@@ -157,7 +157,7 @@ impl Terrain {
     /// which then finds those chunks already in place.
     pub(crate) fn preview(
         &mut self,
-        chunks: Vec<(ChunkKey, Option<std::sync::Arc<[rbx_terrain::Cell]>>)>,
+        chunks: Vec<(ChunkKey, Option<std::sync::Arc<rbx_terrain::Cells>>)>,
     ) -> BTreeSet<ChunkKey> {
         for (key, cells) in chunks {
             self.grid.replace_chunk(key, cells);
@@ -325,7 +325,7 @@ impl super::Scene {
     /// See [`Terrain::preview`]; `None` with no terrain to preview into.
     pub(crate) fn preview_terrain(
         &mut self,
-        chunks: Vec<(ChunkKey, Option<std::sync::Arc<[rbx_terrain::Cell]>>)>,
+        chunks: Vec<(ChunkKey, Option<std::sync::Arc<rbx_terrain::Cells>>)>,
     ) -> Option<BTreeSet<ChunkKey>> {
         let keys = self.terrain.as_mut()?.preview(chunks);
         if !keys.is_empty() {

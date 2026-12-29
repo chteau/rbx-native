@@ -159,7 +159,7 @@ fn the_index_finds_each_chunk_and_its_bytes_decode_alone() {
     assert_eq!(key, ChunkKey { x: 1, y: 0, z: 0 });
     let cells = decode_chunk(&bytes, range).unwrap();
     assert_eq!(
-        cells[crate::grid::index_in_chunk([40, 2, 3])],
+        cells.get(crate::grid::index_in_chunk([40, 2, 3])),
         Cell::full(Material::Sand)
     );
     assert!(super::index(&bytes[..bytes.len() - 1]).is_err());
