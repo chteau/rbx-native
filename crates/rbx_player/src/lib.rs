@@ -39,6 +39,9 @@ pub mod policy;
 mod profile;
 pub mod report;
 pub mod shop;
+// Without a window only the steps are counted.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+mod stats;
 pub mod store;
 pub mod together;
 #[cfg(feature = "view")]

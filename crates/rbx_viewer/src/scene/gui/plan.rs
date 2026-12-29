@@ -166,7 +166,7 @@ fn gather(
         if !shows_screen(dom, database, referent) {
             return;
         }
-        let properties = styles.properties_of(instance);
+        let properties = &styles.properties_of(instance);
         let (roots, groups) = elements(dom, database, styles, materials, instance.children());
         into.push(Screen {
             referent,
@@ -191,7 +191,7 @@ fn gather(
     }
     let billboard = database.is_subclass_of(instance.class(), BILLBOARD_CLASS);
     if billboard || database.is_subclass_of(instance.class(), SURFACE_CLASS) {
-        let properties = styles.properties_of(instance);
+        let properties = &styles.properties_of(instance);
         let (roots, groups) = elements(dom, database, styles, materials, instance.children());
         // Without a part to measure, a `SurfaceGui` in its default
         // `PixelsPerStud` mode has no face to count pixels over, and falls
@@ -286,7 +286,7 @@ fn element(
         return None;
     }
 
-    let properties = styles.properties_of(instance);
+    let properties = &styles.properties_of(instance);
     // Roblox hides a whole subtree behind an invisible ancestor, so the
     // children never have to be read at all.
     if !flag(properties, "Visible", true) {
@@ -340,7 +340,7 @@ fn element(
         blur: blur::read(dom, database, styles, instance.children()),
         gradient: gradient::read(dom, database, styles, instance.children()),
         particles: modifiers(dom, database, instance.children(), flat::CLASS)
-            .map(|emitter| flat::read(styles.properties_of(emitter), emitter.referent()))
+            .map(|emitter| flat::read(&styles.properties_of(emitter), emitter.referent()))
             .collect(),
         viewport: viewport::read(dom, database, instance, properties, materials),
         scrolling: database

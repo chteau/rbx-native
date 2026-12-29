@@ -78,6 +78,10 @@ pub struct View {
     drawn: Instant,
     /// How long this thread took over the last picture.
     work: Duration,
+    /// What the last picture timed took the graphics card.
+    card: Option<Duration>,
+    /// When the last picture was out of hand, on its way to the screen.
+    back: Option<Instant>,
     /// Whether the graphics card says how long it takes over one.
     times_gpu: bool,
     /// Something changed since the last picture.
@@ -129,6 +133,8 @@ impl View {
             ticked: Instant::now(),
             drawn: Instant::now(),
             work: Duration::ZERO,
+            card: None,
+            back: None,
             times_gpu: false,
             stale: false,
             moving: false,
@@ -265,6 +271,7 @@ impl View {
     ///
     /// A world just joined is drawn on `gpu`, the window's.
     pub fn advance(&mut self, gpu: &WindowGpu) -> Result<bool, String> {
+        self.back.get_or_insert_with(Instant::now);
         let mut stepped = false;
         for _ in 0..MOST_AHEAD {
             let Some(frame) = self.game.frame() else {
@@ -364,6 +371,16 @@ impl View {
         });
     }
 
+    /// The graphics level the game is drawn at.
+    pub fn level(&self) -> u8 {
+        chosen(self.kept.settings.saved_quality, &self.quality).resolved()
+    }
+
+    /// What the last picture timed took the graphics card, where it says.
+    pub fn gpu_time(&self) -> Option<Duration> {
+        self.card
+    }
+
     /// Moves the picture on to now, and says whether it changed: when to
     /// call [`View::draw`].
     pub fn tick(&mut self) -> bool {
@@ -391,7 +408,9 @@ impl View {
         self.drawn = started;
         // A screen slower than the target can't be asked for more.
         let late = Duration::from_secs_f32(LATE / self.screen.hz.clamp(1., TARGET_HZ));
-        let cost = match (picture.gpu_time(), self.times_gpu) {
+        let card = picture.gpu_time();
+        self.card = card.or(self.card);
+        let cost = match (card, self.times_gpu) {
             // Far later than both ends account for, it was held up in the
             // driver, where neither clock looks.
             _ if self.moving && took > late * VERY_LATE => Some(took),
@@ -402,7 +421,12 @@ impl View {
             (None, false) if self.moving && took > late => Some(took),
             (None, false) => Some(self.work),
         };
-        if let Some(cost) = cost {
+        // The game took longer than the screen's turn, to make a step or to
+        // have it taken in: that says nothing about the card, which slows down
+        // when it has nothing to do. A place being read in made every level
+        // look as slow as the next.
+        let held_up = (self.back.take()).is_some_and(|back| started - back > late);
+        if let Some(cost) = cost.filter(|_| !held_up) {
             self.quality.record(cost);
         }
         let automatic = self.kept.settings.saved_quality == 0;

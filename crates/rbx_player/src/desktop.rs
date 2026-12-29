@@ -27,6 +27,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 use crate::bundle::Bundle;
 use crate::game::{SellingSetup, Start};
+use crate::stats::{self, Stats};
 use crate::together::Together;
 use crate::view::{Screen as Shape, View};
 use clipboard::Clipboard;
@@ -116,6 +117,8 @@ struct Open {
     /// Whether the cursor is held in place for the game.
     locked: bool,
     clipboard: Clipboard,
+    /// With [`stats::VARIABLE`] set.
+    stats: Option<Stats>,
     _sound: sound::Output,
 }
 
@@ -188,6 +191,7 @@ impl ApplicationHandler for Host {
         for input in open.pads.take(open.window.has_focus()) {
             open.view.input(input);
         }
+        let started = Instant::now();
         let stepped = match open.view.advance(open.screen.gpu()) {
             Ok(stepped) => stepped,
             Err(why) => return self.fail(events, why),
@@ -215,8 +219,13 @@ impl ApplicationHandler for Host {
             open.fill_screen(on);
         }
         open.hold_mouse();
-        if stepped && open.view.tick() {
-            open.window.request_redraw();
+        if stepped {
+            if open.view.tick() {
+                open.window.request_redraw();
+            }
+            if let Some(stats) = open.stats.as_mut() {
+                stats.stepped(started.elapsed());
+            }
         }
         events.set_control_flow(ControlFlow::WaitUntil(Instant::now() + POLL));
     }
@@ -270,6 +279,7 @@ impl Host {
             cursor: [0.; 2],
             locked: false,
             clipboard: Clipboard::default(),
+            stats: Stats::asked(),
         })
     }
 
@@ -281,10 +291,21 @@ impl Host {
 
 impl Open {
     fn draw(&mut self) -> Result<(), String> {
-        match self.view.draw()? {
-            Some(picture) => self.screen.show(picture),
-            None => Ok(()),
+        let started = Instant::now();
+        let Some(picture) = self.view.draw()? else {
+            return Ok(());
+        };
+        let drawn = Instant::now();
+        self.screen.show(picture)?;
+        if let Some(stats) = self.stats.as_mut() {
+            stats.shown(&stats::Picture {
+                started,
+                drawn,
+                card: self.view.gpu_time(),
+                level: self.view.level(),
+            });
         }
+        Ok(())
     }
 
     fn refit(&mut self) {

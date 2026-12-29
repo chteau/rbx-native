@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
-use rbx_dom::{Ref, Variant, WeakDom};
+use rbx_dom::{Blob, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 use rbx_terrain::{ChunkKey, Material, MaterialColors, VoxelGrid, VOXEL_STUDS};
 
@@ -44,7 +44,7 @@ pub(crate) struct Terrain {
     pub(crate) referent: Ref,
     /// The `SmoothGrid` bytes `grid` was decoded from, so a write that left
     /// them alone (a colour edit) skips the decode and the diff.
-    source: Vec<u8>,
+    source: Blob,
     /// Where each chunk sits in `source`, so the next write decodes only the
     /// chunks whose bytes changed (see [`Terrain::resync`]).
     index: rbx_terrain::smooth_grid::Index,
@@ -84,6 +84,14 @@ pub(crate) fn blob<'a>(properties: &'a Properties, key: &str) -> Option<&'a [u8]
     }
 }
 
+/// The voxels, sharing the DOM's own bytes where it can.
+fn ground(properties: &Properties) -> Blob {
+    match properties.get("SmoothGrid") {
+        Some(Variant::Unknown { raw, .. }) => raw.clone(),
+        _ => blob(properties, "SmoothGrid").unwrap_or_default().into(),
+    }
+}
+
 impl Terrain {
     /// The terrain `dom` has, or `None` without one. `before` is the ground
     /// an earlier scene of the same place held: what is still the same in
@@ -104,7 +112,7 @@ impl Terrain {
             terrain.claim_slots(catalog, database, None);
             return Some(terrain);
         }
-        let source = blob(properties, "SmoothGrid").unwrap_or_default().to_vec();
+        let source = ground(properties);
         let mut grid = VoxelGrid::new();
         let (index, error) = match apply_blob(&mut grid, &source, &[], &[]) {
             Ok(index) => (index, None),
@@ -132,11 +140,17 @@ impl Terrain {
         self.colors = read_colors(properties);
         self.water = read_water(properties);
         self.grass = read_grass(properties, self.grass.wind);
-        let bytes = blob(properties, "SmoothGrid").unwrap_or_default();
-        if bytes == self.source.as_slice() {
+        let source = ground(properties);
+        // The very same bytes for as long as nobody touches the ground: a big
+        // map's are megabytes, and a game may change the water every frame.
+        if source.shares(&self.source) {
             return BTreeSet::new();
         }
-        match apply_blob(&mut self.grid, bytes, &self.source, &self.index) {
+        if source == self.source {
+            self.source = source;
+            return BTreeSet::new();
+        }
+        match apply_blob(&mut self.grid, &source, &self.source, &self.index) {
             Ok(index) => {
                 self.index = index;
                 self.error = None;
@@ -147,7 +161,7 @@ impl Terrain {
                 self.error = Some(error);
             }
         }
-        self.source = bytes.to_vec();
+        self.source = source;
         self.grid.take_dirty()
     }
 

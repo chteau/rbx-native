@@ -75,8 +75,8 @@ pub(super) fn read(
     children: &[Ref],
 ) -> Option<Gradient> {
     let instance = modifiers(dom, database, children, CLASS)
-        .find(|instance| flag(styles.properties_of(instance), "Enabled", true))?;
-    let properties = styles.properties_of(instance);
+        .find(|instance| flag(&styles.properties_of(instance), "Enabled", true))?;
+    let properties = &styles.properties_of(instance);
     let color = match properties.get("Color") {
         Some(Variant::ColorSequence(sequence)) if !sequence.keypoints.is_empty() => {
             sequence.clone()

@@ -40,9 +40,9 @@ pub(super) fn read(
     children: &[Ref],
 ) -> Vec<Shadow> {
     let mut shadows: Vec<(i32, Shadow)> = modifiers(dom, database, children, CLASS)
-        .filter(|instance| flag(styles.properties_of(instance), "Enabled", true))
+        .filter(|instance| flag(&styles.properties_of(instance), "Enabled", true))
         .map(|instance| {
-            let properties = styles.properties_of(instance);
+            let properties = &styles.properties_of(instance);
             let shadow = Shadow {
                 color: color(properties, "Color", [0.0, 0.0, 0.0]),
                 alpha: alpha(properties, "Transparency"),

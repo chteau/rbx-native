@@ -19,6 +19,7 @@ use rbx_sim::own::{HostRequest, Own, Together as Ask};
 use rbx_sim::replay::Action;
 use rbx_sim::{shown, Burst, Input, MouseBehavior, Session, Shelf, FRAME_HZ};
 
+use crate::stats::Steps;
 use crate::store::Shut;
 use crate::together::{Mode, Together};
 use net::Net;
@@ -275,6 +276,7 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
     let mut due = Instant::now();
     let mut paused = false;
     let mut joined = false;
+    let mut timed = Steps::asked();
     loop {
         loop {
             let job = match paused {
@@ -309,16 +311,24 @@ fn run(running: Running, orders: &Receiver<Job>, frames: &SyncSender<Frame>) -> 
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }
-        match &mut net {
-            None => world.step(),
-            Some(net) => match net.step(&mut world, &mut home) {
-                Ok(None) => {}
-                Ok(Some(next)) => {
-                    world = next;
-                    joined = false;
-                }
-                Err(why) => return Some(why),
-            },
+        let mut step_on = || match &mut net {
+            None => {
+                world.step();
+                Ok(None)
+            }
+            Some(net) => net.step(&mut world, &mut home),
+        };
+        let stepped = match &mut timed {
+            None => step_on(),
+            Some(timed) => timed.time(step_on),
+        };
+        match stepped {
+            Ok(None) => {}
+            Ok(Some(next)) => {
+                world = next;
+                joined = false;
+            }
+            Err(why) => return Some(why),
         }
         due += step;
         if due.elapsed() > step * MOST_OWED {

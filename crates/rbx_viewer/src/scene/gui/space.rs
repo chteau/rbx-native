@@ -299,7 +299,7 @@ fn read(
     parent: Option<Ref>,
     billboard: bool,
 ) -> Result<SpaceGui, Unlisted> {
-    let properties = context.styles.properties_of(instance);
+    let properties = &context.styles.properties_of(instance);
     if !flag(properties, "Enabled", true) {
         return Err(Unlisted::Blank);
     }
