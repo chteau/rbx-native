@@ -73,12 +73,6 @@ impl Origin {
             * Mat4::from_mat3(Mat3::from_cols(axis(Vec3::X), axis(Vec3::Y), axis(Vec3::Z)))
     }
 
-    /// The emitter's own up: where a `Fire`'s flames rise and a `Smoke`'s
-    /// plume drifts, both documented as the parent's **+Y**.
-    pub(super) fn up(&self) -> Vec3 {
-        world_axis(self.frame, Vec3::Y)
-    }
-
     /// Where a preconfigured effect spawns. `Fire`, `Smoke` and `Sparkles`
     /// all document emission from the *centre* of the parent part rather
     /// than from anywhere inside it, so the volume collapses to that point,
