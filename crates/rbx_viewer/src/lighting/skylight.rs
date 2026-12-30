@@ -10,24 +10,23 @@
 //! CPU from what parts occupy each voxel, and none of that is published, so
 //! everything below is this renderer's own:
 //!
-//! - occupancy is kept at half a voxel (eight octants each), so a one-stud
-//!   roof still closes a room off, while a ray that only grazes the empty half
-//!   of a voxel a wall sits in still gets through;
-//! - a part under half a stud thick blocks nothing, as a room of 0.4-stud
-//!   walls stays open to the sky in the real client;
-//! - a voxel's sky value is whether straight up reaches the top of the grid,
-//!   raised by the same spread sideways over a couple of voxels. That is what
-//!   Studio shows in a closed room of one-stud walls: the middle of the floor
-//!   and the ceiling go dark, while a band along the walls, and the walls
-//!   themselves, still take some `OutdoorAmbient` through them;
-//! - out in the open the sky also thins toward a wall, a few percent beside a
-//!   low one and close to half at the foot of a tower (see [`beside_walls`]),
-//!   and is mostly gone between two close to each other (see [`in_alleys`]);
+//! - the sky comes down through the grid one layer at a time, every voxel
+//!   taking the mean of the nine over it, and each letting on only what the
+//!   parts in it leave open (see [`coming_down`]). That one rule gives all the
+//!   real client shows: black right under a roof and lighter further down, a
+//!   room lit through its one-stud walls, a pillar's soft skirt, a wall that
+//!   darkens the air beside it more the higher it is, and a dark alley;
+//! - a voxel is as closed as the largest silhouette of what is in it, seen
+//!   along any of the three axes: a thin wall or roof right across it closes
+//!   it, a post hardly does;
+//! - for the lamps, occupancy is kept at half a voxel (eight octants each), so
+//!   a one-stud roof closes a room off, while a ray that only grazes the empty
+//!   half of a voxel a wall sits in still gets through;
 //! - its sun value is a walk toward the lamp, bilinear between the voxels the
 //!   ray crosses, which softens the shadow over a voxel or so the way the
 //!   engine's coarse one is soft;
-//! - a voxel a part sits in takes the open air beside it, so the filtered
-//!   read at the foot of a part doesn't dip into the part's own dark cell.
+//! - a voxel a part sits in takes the sun of the open air beside it, so the
+//!   filtered read at the foot of a part doesn't dip into the part's own.
 //!
 //! Smooth terrain shares the light grid's own four-stud voxels, so each of
 //! them says straight away which of its halves are ground. Filmed on the real client, the underside of
@@ -55,57 +54,29 @@ const SNAP: f32 = 16.0;
 /// own cut-off is not documented.
 const OPAQUE_ALPHA: f32 = 0.5;
 
-/// Below this a part is too thin to block anything. The real client leaves a
-/// room of 0.4-stud walls and roof as open to the sky as the floor outside
-/// (the `game_retro_room` fidelity scene) and closes one of 1-stud walls.
+/// Below this a part is too thin to stop a lamp, or the sky coming down on it
+/// as a roof. The real client leaves a room of 0.4-stud walls and roof as open
+/// to the sky as the floor outside (the `game_retro_room` fidelity scene) and
+/// closes one of 1-stud walls. A thin wall does dim the sky beside it.
 const MIN_THICKNESS: f32 = 0.5;
 
 /// A component of a direction smaller than this, against its largest one,
 /// counts as travelling along the voxel's middle plane rather than through
-/// one half of it. Only the sky's straight-up walk does: the sun's, however
-/// steep, crosses the half its slant points into, which is what stops a
-/// one-stud wall from letting a high sun through sideways.
+/// one half of it.
 const ALONG_PLANE: f32 = 1e-3;
 
 /// Keeps a part that only touches a cell's face out of it.
 const TOUCH: f32 = 1e-3;
 
-/// The tent the sky value is spread sideways with, one voxel a step: what
-/// lights the band along a closed room's walls in Studio, some eight studs
-/// wide.
-const SKY_SPREAD: [f32; 5] = [1.0 / 9.0, 2.0 / 9.0, 3.0 / 9.0, 2.0 / 9.0, 1.0 / 9.0];
+/// How soon a surface is fully lit: what gets down to it goes into its light
+/// as `1 - (1 - sky)^this`, so a third of the sky is most of it already.
+/// Fitted on the real client with the rest of the rule: roofs 4 to 32 studs
+/// wide and 0.6 to 16 thick, one over another, walls, posts and a cut-open
+/// room, at 8,600 points on a screen behind them.
+const FILLING: f32 = 4.4;
 
-/// What a layer of air takes from each of the four columns beside it, and
-/// from each of the four at its corners, as the sky comes down through it.
-/// These three are fitted on the real client: walls 8 to 432 studs high and 8
-/// to 400 wide, at 13 distances.
-const SIDE_SHARE: f32 = 0.025;
-const CORNER_SHARE: f32 = 0.0125;
-/// What a layer of a part's own cells lets through of that.
-const THROUGH_PART: f32 = 0.8;
-/// How many layers from the grid's bottom that starts: 64 studs over the eye,
-/// where a taller wall stops making a difference in the real client.
-const SHADING_LAYERS: usize = 32;
-
-/// The same three for light that spreads a lot more and hardly gets through a
-/// part. One wall doesn't show in it, for there is open air beside it, but
-/// between two it goes with the height over the square of the width: 16 studs
-/// between two walls of 128 are close to black at the foot, 48 are as light as
-/// beside one of them. Fitted to 36 walls and alleys filmed on the real
-/// client, 8 to 48 studs wide, 8 to 256 high and 8 to 160 long.
-const ALLEY_SIDE_SHARE: f32 = 0.1659;
-const ALLEY_CORNER_SHARE: f32 = 0.0818;
-const ALLEY_THROUGH_PART: f32 = 0.037;
-/// How much more of it there is than it takes to light a place fully, how it
-/// falls off from there, and what the darkest alley keeps.
-const ALLEY_GAIN: f32 = 2.45;
-const ALLEY_FALL: f32 = 0.663;
-const ALLEY_LEAST: f32 = 0.052;
-/// How much of [`beside_walls`]'s own shade goes on top, as a power of it.
-const WALL_FALL: f32 = 0.289;
-/// What a part's own voxel keeps at least, for the ground beside one that
-/// only takes a bit of it.
-const WALL_LEAST: f32 = 0.3;
+/// How many rays across a voxel find a turned part's silhouette in it.
+const SILHOUETTE_RAYS: usize = 4;
 
 /// One part's box, as far as blocking light goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,13 +91,15 @@ pub(crate) struct Blocker {
     /// Whether the box lines up with the world axes, where its bounds are
     /// already exact and no cell needs testing against the axes.
     aligned: bool,
+    /// Too thin to stop a lamp, see [`MIN_THICKNESS`].
+    thin: bool,
 }
 
 impl Blocker {
     /// The box `model` places a unit shape of `size` in, or `None` for a part
-    /// too transparent or too thin to block anything.
+    /// too transparent to block anything.
     pub(crate) fn new(model: Mat4, size: Vec3, alpha: f32) -> Option<Self> {
-        if alpha < OPAQUE_ALPHA || size.min_element() < MIN_THICKNESS {
+        if alpha < OPAQUE_ALPHA || size.min_element() <= 0.0 {
             return None;
         }
         let axes = [model.x_axis, model.y_axis, model.z_axis]
@@ -148,6 +121,7 @@ impl Blocker {
             min: center - reach,
             max: center + reach,
             aligned,
+            thin: size.min_element() < MIN_THICKNESS,
         })
     }
 
@@ -156,14 +130,10 @@ impl Blocker {
         self.min.cmplt(max).all() && self.max.cmpgt(min).all()
     }
 
-    /// Adds how much of each voxel of the grid at `origin` the box takes, 255
-    /// being a quarter: a one-stud wall darkens the air beside it as much as a
-    /// thick one in the real client, and a thin post hardly at all.
+    /// Adds how far the box closes each voxel of the grid at `origin`, 255
+    /// being right across it.
     fn fill(&self, origin: Vec3, filled: &mut [u8]) {
         let (min, max) = ((self.min - origin) / VOXEL, (self.max - origin) / VOXEL);
-        // A turned box takes only its share of its bounds.
-        let bounds = (self.max - self.min).max(Vec3::splat(f32::EPSILON));
-        let share = (self.half * 2.0 / bounds).element_product().min(1.0);
         let range = |axis: usize| {
             let low = min[axis].floor().max(0.0) as usize;
             low..(max[axis].ceil().max(0.0) as usize).min(DIMS[axis])
@@ -171,15 +141,81 @@ impl Blocker {
         let along = |axis: usize, at: usize| {
             (max[axis].min(at as f32 + 1.0) - min[axis].max(at as f32)).max(0.0)
         };
+        let roof = !self.thin || self.max.y - self.min.y >= MIN_THICKNESS;
         for z in range(2) {
             for y in range(1) {
-                let slab = along(2, z) * along(1, y) * share * 4.0 * 255.0;
                 for x in range(0) {
+                    let closed = if self.aligned {
+                        let [w, h, d] = [along(0, x), along(1, y), along(2, z)];
+                        let side = (w * h).max(d * h);
+                        if roof {
+                            side.max(w * d)
+                        } else {
+                            side
+                        }
+                    } else {
+                        let cell = Vec3::new(x as f32, y as f32, z as f32);
+                        self.silhouette(origin + (cell + 0.5) * VOXEL)
+                    };
                     let filled = &mut filled[index(x, y, z)];
-                    *filled = filled.saturating_add((slab * along(0, x)) as u8);
+                    *filled = filled.saturating_add((closed * 255.0).round() as u8);
                 }
             }
         }
+    }
+
+    /// How much of the voxel centred at `centre` the box covers, seen along
+    /// whichever axis shows the most of it.
+    fn silhouette(&self, centre: Vec3) -> f32 {
+        let offset = centre - self.center;
+        let (mut inside, mut outside) = (true, false);
+        for (axis, half) in self.axes.iter().zip(self.half.to_array()) {
+            let radius = VOXEL * 0.5 * (axis.x.abs() + axis.y.abs() + axis.z.abs());
+            let away = offset.dot(*axis).abs();
+            inside &= away + radius <= half;
+            outside |= away - radius >= half;
+        }
+        if inside || outside {
+            return f32::from(u8::from(inside));
+        }
+        let step = VOXEL / SILHOUETTE_RAYS as f32;
+        let place = |i: usize| (i as f32 + 0.5) * step - VOXEL * 0.5;
+        let mut most = 0;
+        for along in 0..3 {
+            let mut hits = 0;
+            for i in 0..SILHOUETTE_RAYS * SILHOUETTE_RAYS {
+                let mut from = offset;
+                from[(along + 1) % 3] += place(i % SILHOUETTE_RAYS);
+                from[(along + 2) % 3] += place(i / SILHOUETTE_RAYS);
+                let through = self.crossing(from, along);
+                let thick = (through[1] - through[0]).max(0.0);
+                let here = through[1].min(VOXEL * 0.5) > through[0].max(-VOXEL * 0.5);
+                if here && (along != 1 || thick >= MIN_THICKNESS) {
+                    hits += 1;
+                }
+            }
+            most = most.max(hits);
+        }
+        most as f32 / (SILHOUETTE_RAYS * SILHOUETTE_RAYS) as f32
+    }
+
+    /// Where the line through `from` (from the box's centre) along a world
+    /// axis goes into the box and out of it, in that order if it does at all.
+    fn crossing(&self, from: Vec3, along: usize) -> [f32; 2] {
+        let mut through = [f32::NEG_INFINITY, f32::INFINITY];
+        for (axis, half) in self.axes.iter().zip(self.half.to_array()) {
+            let (at, slope) = (from.dot(*axis), axis[along]);
+            if slope.abs() < 1e-5 {
+                if at.abs() >= half {
+                    return [0.0, 0.0];
+                }
+                continue;
+            }
+            let ends = [(-half - at) / slope, (half - at) / slope];
+            through[0] = through[0].max(ends[0].min(ends[1]));
+            through[1] = through[1].min(ends[0].max(ends[1]));
+        }
+        through
     }
 
     /// Whether the box overlaps a cube of half-size `extent` at `point`: the
@@ -217,8 +253,8 @@ pub(crate) fn extent() -> Vec3 {
 /// (`x | y << 1 | z << 2`, a set bit for the upper half along that axis).
 pub(crate) struct Occupancy {
     masks: Vec<u8>,
-    /// How far each voxel counts as a part for the air beside it, from 0 to
-    /// 255 at a quarter full (see [`beside_walls`]).
+    /// How far each voxel is closed to the sky coming down, from 0 to 255 for
+    /// right across (see [`coming_down`]).
     filled: Vec<u8>,
 }
 
@@ -271,9 +307,19 @@ fn ground_mask(cells: &Cells, local: [i32; 3]) -> u8 {
     mask
 }
 
+/// How far ground in these octants closes its voxel, 255 being right across.
+fn ground_silhouette(mask: u8) -> u8 {
+    let most = (0..3).map(|axis| {
+        let [low, high] = HALVES[axis];
+        let folded = (mask & low) | ((mask & high) >> (1 << axis));
+        folded.count_ones()
+    });
+    (most.max().unwrap_or(0) * 64).saturating_sub(1) as u8
+}
+
 /// Whether the upper half of a voxel is all air: empty, or a floor in its
-/// lower half with what stands on it above. The sky comes into that air as
-/// into an empty voxel's, and only stops below it.
+/// lower half with what stands on it above. The sun comes into that air as
+/// into an empty voxel's.
 fn open_above(mask: u8) -> bool {
     mask & HALVES[1][1] == 0
 }
@@ -299,7 +345,8 @@ impl Occupancy {
                                 (base[axis] + at[axis] - corner[axis]) as usize
                             });
                             self.masks[index(x, y, z)] |= mask;
-                            self.filled[index(x, y, z)] = u8::MAX;
+                            let filled = &mut self.filled[index(x, y, z)];
+                            *filled = (*filled).max(ground_silhouette(mask));
                         }
                     }
                 }
@@ -314,6 +361,9 @@ impl Occupancy {
         let cells = DIMS.map(|n| (n * 2) as i64);
         for blocker in blockers {
             blocker.fill(origin, &mut filled);
+            if blocker.thin {
+                continue;
+            }
             let range = |axis: usize| {
                 let low = ((blocker.min[axis] - origin[axis]) / cell + TOUCH).floor() as i64;
                 let high = ((blocker.max[axis] - origin[axis]) / cell - TOUCH).ceil() as i64;
@@ -467,115 +517,48 @@ fn walled_off(mask: u8, toward: Vec3) -> bool {
     wall(0, 2) || wall(2, 0)
 }
 
-/// `values` blurred along x (`axis` 0) or z (2) with [`SKY_SPREAD`], what
-/// lies past the grid's side counting as open sky.
-fn spread(values: &[f32], axis: usize) -> Vec<f32> {
-    let reach = SKY_SPREAD.len() / 2;
-    let stride = if axis == 0 { 1 } else { DIMS[0] * DIMS[1] };
-    let mut out = vec![0.0; values.len()];
-    for z in 0..DIMS[2] {
-        for y in 0..DIMS[1] {
-            for x in 0..DIMS[0] {
-                let i = index(x, y, z);
-                let along = if axis == 0 { x } else { z };
-                let mut sum = 0.0;
-                for (k, weight) in SKY_SPREAD.iter().enumerate() {
-                    sum += match (along + k).checked_sub(reach) {
-                        Some(at) if at < DIMS[axis] => {
-                            weight * values[i + at * stride - along * stride]
-                        }
-                        _ => *weight,
-                    };
-                }
-                out[i] = sum;
+/// The sky as it comes down: each voxel gets the mean of the nine over it, of
+/// what those let through. A closed voxel's own value is still what comes down
+/// on it, so a surface reading the air over a floor doesn't dip into the
+/// floor.
+fn coming_down(occupancy: &Occupancy) -> Vec<f32> {
+    let [width, height, depth] = DIMS;
+    let mut sky = vec![1.0f32; occupancy.filled.len()];
+    // What the layer above lets through, with its nearest columns again past
+    // the grid's sides.
+    let stride = width + 2;
+    let mut above = vec![1.0f32; stride * (depth + 2)];
+    let mut across = above.clone();
+    for y in (0..height).rev() {
+        for z in 0..depth + 2 {
+            let from = z.clamp(1, depth) * stride;
+            above[from] = above[from + 1];
+            above[from + width + 1] = above[from + width];
+            for x in 1..=width {
+                across[z * stride + x] =
+                    above[from + x - 1] + above[from + x] + above[from + x + 1];
+            }
+        }
+        for z in 0..depth {
+            let row = index(0, y, z);
+            let sums: [&[f32]; 3] =
+                std::array::from_fn(|i| &across[(z + i) * stride + 1..][..width]);
+            let next = &mut above[(z + 1) * stride + 1..][..width];
+            for x in 0..width {
+                let light = (sums[0][x] + sums[1][x] + sums[2][x]) * (1.0 / 9.0);
+                sky[row + x] = light;
+                next[x] = light * (1.0 - f32::from(occupancy.filled[row + x]) / 255.0);
             }
         }
     }
-    out
-}
-
-/// The sky channel from the straight-up walk: the sky leaks sideways in
-/// past a wall but never darkens open air, so a voxel keeps the brighter of
-/// its own walk and the spread one.
-fn open_sideways(occupancy: &Occupancy, vertical: &[f32]) -> Vec<f32> {
-    let spread = spread(&spread(vertical, 0), 2);
-    let lit: Vec<f32> = vertical
-        .iter()
-        .zip(&spread)
-        .map(|(a, b)| a.max(*b))
-        .collect();
-    open_beside(occupancy, &lit, vertical)
-}
-
-/// How much of the open sky each voxel keeps for what stands around it.
-/// Coming down, every layer mixes a little of the columns beside it, and
-/// parts dim their own, so the air beside a wall gets darker with every layer
-/// of wall over it.
-fn beside_walls(occupancy: &Occupancy) -> Vec<f32> {
-    let shares = [SIDE_SHARE, CORNER_SHARE, THROUGH_PART];
-    coming_down(occupancy, SHADING_LAYERS, shares)
-}
-
-/// The most of the open sky each voxel can have between walls close to each
-/// other, 1 anywhere else.
-fn in_alleys(occupancy: &Occupancy) -> Vec<f32> {
-    let shares = [ALLEY_SIDE_SHARE, ALLEY_CORNER_SHARE, ALLEY_THROUGH_PART];
-    let light = coming_down(occupancy, DIMS[1], shares);
-    let mut light = spread(&spread(&light, 0), 2);
-    for value in &mut light {
-        let lit = *value * ALLEY_GAIN;
-        *value = match lit < 1.0 {
-            true => ALLEY_LEAST + (1.0 - ALLEY_LEAST) * lit.powf(ALLEY_FALL),
-            false => 1.0,
-        };
-    }
-    light
-}
-
-/// The sky as it comes down through the lowest `layers`, each voxel taking
-/// `side` from the four columns beside the one over it and `corner` from the
-/// four at its corners, and a part's own keeping `through` of that.
-fn coming_down(
-    occupancy: &Occupancy,
-    layers: usize,
-    [side, corner, through]: [f32; 3],
-) -> Vec<f32> {
-    let mut open = vec![1.0f32; occupancy.masks.len()];
-    let own = 1.0 - 4.0 * (side + corner);
-    let mut above = vec![1.0f32; DIMS[0] * DIMS[2]];
-    let mut layer = above.clone();
-    for y in (0..layers.min(DIMS[1])).rev() {
-        for z in 0..DIMS[2] {
-            // Past the grid's side the nearest column stands in.
-            let rows = [z.saturating_sub(1), z, (z + 1).min(DIMS[2] - 1)]
-                .map(|z| &above[z * DIMS[0]..(z + 1) * DIMS[0]]);
-            for x in 0..DIMS[0] {
-                let (west, east) = (x.saturating_sub(1), (x + 1).min(DIMS[0] - 1));
-                let sides = rows[1][west] + rows[1][east] + rows[0][x] + rows[2][x];
-                let corners = rows[0][west] + rows[0][east] + rows[2][west] + rows[2][east];
-                let mixed = own * rows[1][x] + side * sides + corner * corners;
-                let at = index(x, y, z);
-                let filled = f32::from(occupancy.filled[at]) / 255.0;
-                let under = mixed * (1.0 - (1.0 - through) * filled);
-                open[at] = match open_above(occupancy.masks[at]) {
-                    true => mixed,
-                    false => under,
-                };
-                layer[z * DIMS[0] + x] = under;
-            }
-        }
-        std::mem::swap(&mut above, &mut layer);
-    }
-    open
+    sky
 }
 
 /// `values` with every voxel holding a part raised to the brightest open
-/// voxel beside it, as `beside` has that one. A surface reads the grid
+/// voxel beside it. A surface reads the grid
 /// filtered, and otherwise the ground at the foot of every part would dip
-/// toward the part's own dark cell. The sky passes on only its own straight-up
-/// walk, so a table in a dark room doesn't pass the band of sky along the
-/// wall on to the middle of the room.
-fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32> {
+/// toward the part's own dark cell.
+fn open_beside(occupancy: &Occupancy, values: &[f32]) -> Vec<f32> {
     let mut out = values.to_vec();
     for z in 0..DIMS[2] {
         for y in 0..DIMS[1] {
@@ -593,7 +576,7 @@ fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32
                         if !open_above(occupancy.masks[n]) {
                             continue;
                         }
-                        beside[n]
+                        values[n]
                     };
                     out[i] = out[i].max(open);
                 }
@@ -606,24 +589,10 @@ fn open_beside(occupancy: &Occupancy, values: &[f32], beside: &[f32]) -> Vec<f32
 /// The grid's two channels for one placement, as the texture stores them:
 /// red the sky, green the lamp `toward` points at.
 pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
-    let mut sky = open_sideways(occupancy, &propagate(occupancy, Vec3::Y));
-    let alleys = in_alleys(occupancy);
-    let alleys = open_beside(occupancy, &alleys, &alleys);
-    let walls = beside_walls(occupancy);
-    for (i, value) in sky.iter_mut().enumerate() {
-        *value = value.min(alleys[i]);
-        if walls[i] < 1.0 {
-            // A part's own voxel keeps more of that shade, the air beside it
-            // only what the alleys' leaves out.
-            *value *= match open_above(occupancy.masks[i]) {
-                true => walls[i].powf(WALL_FALL),
-                false => walls[i].max(WALL_LEAST),
-            };
-        }
-    }
+    let sky = coming_down(occupancy);
     let toward = if toward.y > 0.0 { toward } else { Vec3::Y };
     let sun = propagate(occupancy, toward);
-    let mut sun = open_beside(occupancy, &sun, &sun);
+    let mut sun = open_beside(occupancy, &sun);
     for (value, &mask) in sun.iter_mut().zip(&occupancy.masks) {
         if walled_off(mask, toward) {
             *value = 0.0;
@@ -632,7 +601,7 @@ pub(crate) fn texels(occupancy: &Occupancy, toward: Vec3) -> Vec<u8> {
     let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     sky.iter()
         .zip(&sun)
-        .flat_map(|(&sky, &sun)| [byte(sky), byte(sun)])
+        .flat_map(|(&sky, &sun)| [byte(1.0 - (1.0 - sky).max(0.0).powf(FILLING)), byte(sun)])
         .collect()
 }
 

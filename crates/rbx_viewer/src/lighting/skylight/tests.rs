@@ -52,19 +52,16 @@ fn a_closed_room_of_one_stud_walls_is_dark_in_the_middle_and_lit_outside() {
 }
 
 #[test]
-fn the_sky_reaches_a_little_way_in_past_the_walls() {
+fn the_sky_reaches_into_a_wall_and_no_further() {
     let center = Vec3::new(-142.0, 0.0, -330.0);
     let origin = origin_for(center);
     let texels = texels(&Occupancy::build(origin, &room(center)), SUN);
-    // The wall's own cell keeps about half of the open side's sky, as one of
-    // 16 studs does in the real client (0.46), the first one in from it some
-    // of that, and further in less again.
+    // The wall's own cell keeps about half of the open side's sky (one of 16
+    // studs has 0.46 of it in the real client), and nothing gets past it.
     let (wall, _) = at(&texels, origin, center + Vec3::new(19.5, 3.0, 0.0));
-    let (edge, _) = at(&texels, origin, center + Vec3::new(14.0, 3.0, 0.0));
-    let (middle, _) = at(&texels, origin, center + Vec3::new(6.0, 3.0, 0.0));
-    assert!((100..135).contains(&wall), "{wall}");
-    assert!(edge > 10 && edge < 200, "{edge}");
-    assert!(middle < edge, "{middle} against {edge}");
+    let (inside, _) = at(&texels, origin, center + Vec3::new(14.0, 3.0, 0.0));
+    assert!((100..165).contains(&wall), "{wall}");
+    assert_eq!(inside, 0);
 }
 
 #[test]
@@ -173,10 +170,34 @@ fn a_turned_roof_still_closes_the_room() {
 }
 
 #[test]
-fn a_part_thinner_than_half_a_stud_blocks_nothing() {
-    let model = Mat4::from_translation(Vec3::new(0.0, 8.2, 0.0));
-    assert!(Blocker::new(model, Vec3::new(16.0, 0.4, 20.0), 1.0).is_none());
-    assert!(Blocker::new(model, Vec3::new(16.0, 1.0, 20.0), 1.0).is_some());
+fn a_part_thinner_than_half_a_stud_only_dims_the_sky_beside_it() {
+    let origin = origin_for(Vec3::ZERO);
+    let filled = |center, size| texels(&Occupancy::build(origin, &[block(center, size)]), Vec3::Y);
+    let under = Vec3::new(2.0, 14.0, 2.0);
+
+    let roof = |thick| filled(Vec3::new(0.0, 18.0, 0.0), Vec3::new(32.0, thick, 32.0));
+    assert_eq!(at(&roof(0.4), origin, under), (255, 255));
+    assert_eq!(at(&roof(1.0), origin, under), (0, 0));
+
+    let wall = filled(Vec3::new(2.0, 10.0, 2.0), Vec3::new(0.4, 20.0, 40.0));
+    let (sky, sun) = at(&wall, origin, Vec3::new(6.0, 2.0, 2.0));
+    assert!((215..250).contains(&sky), "{sky}");
+    assert_eq!(sun, 255);
+}
+
+/// A roof is darkest right under itself, and the sky comes back in from the
+/// sides further down, more on the ones nearer its edge.
+#[test]
+fn the_sky_comes_back_below_a_roof() {
+    let origin = origin_for(Vec3::ZERO);
+    let roof = [block(Vec3::new(0.0, 18.0, 0.0), Vec3::new(32.0, 1.0, 32.0))];
+    let texels = texels(&Occupancy::build(origin, &roof), Vec3::Y);
+    let sky = |x: f32, y: f32| at(&texels, origin, Vec3::new(x, y, 2.0)).0;
+    assert_eq!(sky(2.0, 14.0), 0);
+    let down = [6.0, 2.0, -2.0, -6.0, -10.0].map(|y| sky(2.0, y));
+    assert!(down.windows(2).all(|pair| pair[0] <= pair[1]), "{down:?}");
+    assert!(down[0] < 10 && down[4] > 60, "{down:?}");
+    assert!(sky(10.0, 6.0) > sky(2.0, 6.0) + 40);
 }
 
 #[test]
@@ -256,8 +277,9 @@ fn city() -> Vec<Blocker> {
     blockers
 }
 
-// Pinned to what the grid held before its walk was made faster: a fill
-// may get quicker, never different, a byte anywhere would show as a seam.
+// Pinned, so a fill may get quicker and never different: a byte anywhere
+// would show as a seam. The sky's moved once, when it started coming down
+// the grid a layer at a time.
 #[test]
 fn a_city_fills_byte_for_byte_as_it_always_has() {
     let occupancy = Occupancy::build(origin_for(Vec3::new(10.0, 5.0, 10.0)), &city());
@@ -278,7 +300,7 @@ fn a_city_fills_byte_for_byte_as_it_always_has() {
             fnv(&channel(low, 1))
         ],
         [
-            0x0d7e_fed3_a946_967a,
+            0xab7f_5632_4451_b9f2,
             0x0028_060c_be54_2414,
             0x1cb1_d6b3_b3e5_0810,
         ]

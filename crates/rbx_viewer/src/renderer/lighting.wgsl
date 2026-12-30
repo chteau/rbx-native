@@ -290,6 +290,9 @@ const SKY_GRID_LIFT: f32 = 4.0;
 // The same for a wall's sky alone, which the real client reads a little
 // further out: walls at every half stud of the grid agree on it.
 const SKY_WALL_LIFT: f32 = 6.3;
+// And for a face turned down, which reads the middle of the layer under it:
+// the darkest there is, right under a roof.
+const SKY_ROOF_LIFT: f32 = 2.0;
 // How far out of a surface that lift starts, in studs. Most ceilings and floors
 // sit exactly on a line of the grid, where rounding alone would pick the layer
 // above for one pixel and the one below for the next: from here all of them
@@ -308,55 +311,80 @@ fn sky_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec2<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec2<f32>(1.0);
     }
-    let near = sky_grid_before(world_position, normal).xy;
     let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let surface = world_position + normal * SKY_GRID_NUDGE;
+    let lamp = max(
+        layer_at(surface + normal * SKY_GRID_LIFT).y,
+        layer_at(surface + level * SKY_GRID_LIFT).y,
+    );
+    let ahead = sky_before(surface, normal);
     let upright = dot(level, level);
     if upright < 0.01 {
-        return near;
+        return vec2<f32>(ahead, lamp);
     }
-    let surface = world_position + normal * SKY_GRID_NUDGE;
     let far = sky_grid_at(surface + level * SKY_WALL_LIFT).x;
-    return vec2<f32>(mix(near.x, far, upright), near.y);
+    return vec2<f32>(mix(ahead, far, upright), lamp);
 }
 
-/// The grid in front of a surface: lifted along the normal, and along its
-/// level part alone, keeping the brighter. A face turned down still reads the
-/// room's air under a roof, but the underside of a ball on the baseplate
-/// doesn't read the baseplate's own cells.
-fn sky_grid_before(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    let level = vec3<f32>(normal.x, 0.0, normal.z);
-    let surface = world_position + normal * SKY_GRID_NUDGE;
-    return max(
-        sky_grid_at(surface + normal * SKY_GRID_LIFT),
-        sky_grid_at(surface + level * SKY_GRID_LIFT),
-    );
+/// The sky in front of a surface along its normal.
+fn sky_before(surface: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let lift = mix(SKY_GRID_LIFT, SKY_ROOF_LIFT, saturate(-normal.y));
+    return sky_grid_at(surface + normal * lift).x;
 }
 
 /// How much of the voxel-lit local lights reaches this surface, read from the
 /// air in front of it the way `sky_access` reads the sky: a face turned away
 /// from a lamp reads air the lamp still reaches, a wall's far side the air
-/// past it, which the wall keeps dark.
+/// past it, which the wall keeps dark. A wall's is blended up it, or it would
+/// have a step every four studs; a floor's comes from one layer, or it would
+/// take in the shade of what stands higher (`local_lights`).
 fn light_share(world_position: vec3<f32>, normal: vec3<f32>) -> f32 {
     if lighting.sky_grid_min.w < 0.5 {
         return 1.0;
     }
-    return sky_grid_before(world_position, normal).z;
+    let level = vec3<f32>(normal.x, 0.0, normal.z);
+    let surface = world_position + normal * SKY_GRID_NUDGE;
+    let ahead = surface + normal * SKY_GRID_LIFT;
+    if normal.y > 0.99 {
+        return layer_at(ahead).z;
+    }
+    let share = max(sky_grid_at(ahead).y, sky_grid_at(surface + level * SKY_GRID_LIFT).y);
+    let up = max(normal.y, 0.0);
+    return mix(share, layer_at(ahead).z, up * up);
 }
 
-fn sky_grid_at(point: vec3<f32>) -> vec3<f32> {
+/// The sky (x) and the local lights (y) at a point, filtered all three ways as
+/// the real client has them: read from one layer at a time, walls had a step
+/// every four studs.
+fn sky_grid_at(point: vec3<f32>) -> vec2<f32> {
     let uvw = (point - lighting.sky_grid_min.xyz) * lighting.sky_grid_scale.xyz;
-    if any(uvw <= vec3<f32>(0.0)) || any(uvw >= vec3<f32>(1.0)) {
+    let inside = in_grid(uvw);
+    if inside <= 0.0 {
+        return vec2<f32>(1.0);
+    }
+    return mix(vec2<f32>(1.0), textureSampleLevel(sky_grid, env_sampler, uvw, 0.0).rb, inside);
+}
+
+/// The sky (x), the casting lamp (y) and the local lights (z) at a point,
+/// filtered across, but read from the one layer the point is in. With the
+/// lamp blended up and down, the bottom two studs of every part would take in
+/// the dark of the baseplate's own layer under it.
+fn layer_at(point: vec3<f32>) -> vec3<f32> {
+    let uvw = (point - lighting.sky_grid_min.xyz) * lighting.sky_grid_scale.xyz;
+    let inside = in_grid(uvw);
+    if inside <= 0.0 {
         return vec3<f32>(1.0);
     }
-    let edge = min(uvw, vec3<f32>(1.0) - uvw) / (SKY_GRID_FADE * lighting.sky_grid_scale.xyz);
-    let inside = saturate(min(edge.x, min(edge.y, edge.z)));
-    // Filtered across, but read from the one layer the point is in: blended
-    // up and down, the bottom two studs of every part would take in the dark
-    // of the baseplate's own layer under it.
     let layers = f32(textureDimensions(sky_grid).y);
     let layer = (floor(uvw.y * layers) + 0.5) / layers;
     let access = textureSampleLevel(sky_grid, env_sampler, vec3<f32>(uvw.x, layer, uvw.z), 0.0).rgb;
     return mix(vec3<f32>(1.0), access, inside);
+}
+
+/// How much the grid counts at `uvw`: 1 well inside, 0 at its edges and out.
+fn in_grid(uvw: vec3<f32>) -> f32 {
+    let edge = min(uvw, vec3<f32>(1.0) - uvw) / (SKY_GRID_FADE * lighting.sky_grid_scale.xyz);
+    return saturate(min(edge.x, min(edge.y, edge.z)));
 }
 
 /// How much of the casting lamp reaches this point, 0 (fully shadowed) to 1.

@@ -22,19 +22,28 @@ struct LeanLight {
     distance: f32,
 }
 
-/// `sky_access` and `light_share` in one: the lamp channel comes with the
-/// other two, and in the open the second read cannot find any more light.
+/// `sky_access` and `light_share` in one, with fewer reads: one for a floor,
+/// which is most of a frame, and a wall's sky from one place instead of two.
 fn lean_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec3<f32>(1.0);
     }
     let surface = world_position + normal * SKY_GRID_NUDGE;
-    let near = sky_grid_at(surface + normal * SKY_GRID_LIFT);
-    if near.x >= 1.0 && near.y >= 1.0 && (near.z >= 1.0 || lighting.locals.x < 0.5) {
+    let near = layer_at(surface + normal * SKY_GRID_LIFT);
+    if normal.y > 0.99 {
         return near;
     }
-    let level = vec3<f32>(normal.x, 0.0, normal.z);
-    return max(near, sky_grid_at(surface + level * SKY_GRID_LIFT));
+    let beside = surface + vec3<f32>(normal.x, 0.0, normal.z) * SKY_GRID_LIFT;
+    let ahead = sky_grid_at(beside);
+    var sky = ahead.x;
+    if normal.y < -0.01 {
+        sky = sky_before(surface, normal);
+    }
+    var sun = near.y;
+    if sun < 1.0 {
+        sun = max(sun, layer_at(beside).y);
+    }
+    return vec3<f32>(sky, sun, mix(ahead.y, near.z, normal.y * normal.y));
 }
 
 fn lean_sky_ambient(normal: vec3<f32>) -> vec3<f32> {
