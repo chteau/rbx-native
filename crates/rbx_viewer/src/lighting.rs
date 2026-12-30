@@ -63,14 +63,17 @@ const FILMIC_AMBIENT: f32 = 0.75;
 /// The sky picture under the same look.
 const FILMIC_SKY: f32 = 0.757;
 const VOXEL_SUN: f32 = 0.528;
-/// Night under Voxel (and Retro), measured on a room at midnight
-/// (`game_voxel_night`, `_bright`, `_dark`): the moon is 0.14 of what the
-/// filmic look gives it (a floor outside reads sRGB 3 at Brightness 0.607
-/// with no ambient, 20 with ambient at Brightness 3), and `Ambient` and
-/// `OutdoorAmbient` light at 0.3 of their face value (walls and floors
-/// alike, inside and out), back to full by day (`tone_ambient_voxel`).
-const VOXEL_MOON: f32 = 0.14;
-const VOXEL_NIGHT_AMBIENT: f32 = 0.3;
+/// The moon under Voxel, of what the filmic look gives it. Measured on a room
+/// at midnight (`game_voxel_night`, `_bright`, `_dark`): a floor outside reads
+/// sRGB 11 at Brightness 0.607 and 20 at 3.
+///
+/// The same room shows the light runs through the filmic curve at night, with
+/// that look's own [`FILMIC_AMBIENT`]: it sets a dark floor, a grey wall and a
+/// white block (8, 24 and 51) further apart than any clamp can. By day it
+/// clamps, with ambient at face value (`tone_ambient_voxel`).
+const VOXEL_MOON: f32 = 0.227;
+/// `Ambient` and `OutdoorAmbient` at night under Retro, which always clamps.
+const RETRO_NIGHT_AMBIENT: f32 = 0.3;
 /// `Enum.Technology.ShadowMap`, the first value lit the filmic way, and
 /// `Future`, the only one whose local lights are drawn per pixel rather than
 /// kept in the voxel grid (`renderer/lights.wgsl`).
@@ -488,7 +491,15 @@ impl Lighting {
             }
             (FILMIC_SUN, FILMIC_AMBIENT, FILMIC_SKY)
         } else {
-            let ambient = VOXEL_NIGHT_AMBIENT + (1.0 - VOXEL_NIGHT_AMBIENT) * day;
+            let night = if effects.tonemap == Tonemap::Default {
+                if day < 1.0 {
+                    effects.tonemap = Tonemap::Night(1.0 - day);
+                }
+                FILMIC_AMBIENT
+            } else {
+                RETRO_NIGHT_AMBIENT
+            };
+            let ambient = night + (1.0 - night) * day;
             (VOXEL_SUN, ambient, ambient)
         };
         let lamp = sun_base * read.brightness.max(0.0);

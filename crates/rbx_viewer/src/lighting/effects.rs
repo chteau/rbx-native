@@ -138,7 +138,7 @@ pub(crate) struct SunRays {
 /// look under any `Technology`: the real client's ramps under it match its
 /// Voxel ones to the step, sun and ambient scales included (the
 /// `tone_*_retro` fidelity scenes). `Default` is the Technology's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) enum Tonemap {
     #[default]
     Default,
@@ -147,6 +147,9 @@ pub(crate) enum Tonemap {
     /// (see `crate::lighting`'s `FILMIC_SUN`): the real client's own curve,
     /// fitted to its frames.
     Filmic,
+    /// What `Default` resolves to under `Voxel` once the sun is setting: this
+    /// share of that curve, 1 at night.
+    Night(f32),
 }
 
 /// `DepthOfFieldEffect`: where the sharp zone is, and how blurred each side of

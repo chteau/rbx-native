@@ -62,6 +62,7 @@
 - **Fire, Smoke and Sparkles look like Roblox's.** Ours were a lot thinner and dimmer. I filmed 15 of them in the real client, at different sizes, heats and colors, and matched the light, the width and the height of each (@chteau)
 - **Narrow alleys are dark, like on Roblox.** Between two tall walls 16 studs apart it's nearly black at the bottom, and we showed it as bright as an open street. Matched to 36 walls and alleys filmed in the real client (@chteau)
 - **Rooms are lit like on Roblox.** Walls were too dark near the ceiling and had visible steps every 4 studs. The light from the sky now comes down through the map the way it does there: dark right under a roof, lighter further down, and soft in the corners. Fitted to pictures of 9 rooms and walls in Studio (@chteau)
+- **Nights under Voxel lighting have Roblox's contrast.** Dark floors were too light and white things too grey at night in places with `Technology` Voxel (@chteau)
 - **The night sky keeps its blue glow after sunset and before dawn**, at the hours Roblox has it (@chteau)
 - **Grass has Roblox's brightness and green from above, from far away and with a low sun** (@chteau)
 - **Maps stream in without hitches.** New parts and landed assets go in a bit per frame instead of all at once, and particles and see-through meshes you can't see cost nothing (@chteau)

@@ -22,7 +22,8 @@ struct PostUniform {
     tint: vec4<f32>,
     // x: the tone curve: 0 a clamp (Default under Voxel or Compatibility, and
     // a ColorGradingEffect's TonemapperPreset.Retro under any), 2 `filmic`
-    // (Default under ShadowMap or Future). y: 1 where a BlurEffect is enabled, 0
+    // (Default under ShadowMap or Future), up to 1 that share of it (Voxel or
+    // Compatibility as night falls). y: 1 where a BlurEffect is enabled, 0
     // otherwise. z: the camera's near plane in studs, which is the whole of what
     // view_distance needs. w: 1 where a DepthOfFieldEffect is enabled.
     misc: vec4<f32>,
@@ -419,11 +420,14 @@ fn fs_resolve(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // A plain clamp under Voxel and Compatibility, and under Retro whatever
     // the Technology (the real client's Retro ramps match its Voxel ones to
-    // the step); the fitted filmic curve under ShadowMap and Future.
+    // the step); the fitted filmic curve under ShadowMap and Future, and under
+    // Voxel at night.
     let hdr = max(color, vec3<f32>(0.0));
     var mapped = clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0));
     if post.misc.x > 1.5 {
         mapped = min(filmic(hdr), vec3<f32>(TONE_CAP) + glow * GLOW_PAST_CAP);
+    } else if post.misc.x > 0.0 {
+        mapped = mix(mapped, filmic(hdr), post.misc.x);
     }
 
     let layer = textureLoad(adornments, vec2<i32>(in.clip_position.xy), 0);

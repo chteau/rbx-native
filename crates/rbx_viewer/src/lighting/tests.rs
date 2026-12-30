@@ -307,6 +307,24 @@ fn voxel_keeps_the_plain_clamp() {
     assert_eq!(lighting.effects.tonemap, Tonemap::Default);
 }
 
+// Its nights do, with that look's own ambient: the rooms of `game_voxel_night`.
+#[test]
+fn voxel_nights_are_lit_the_filmic_way() {
+    let at = |clock: f32| {
+        let dom = dom_with(&[("ClockTime", Variant::Float32(clock))], &[]);
+        Lighting::from_dom(&dom, &database(), None)
+    };
+    let (noon, midnight) = (at(12.0), at(0.0));
+    assert_eq!(noon.effects.tonemap, Tonemap::Default);
+    assert_eq!(midnight.effects.tonemap, Tonemap::Night(1.0));
+    assert!(close(midnight.ambient, noon.ambient * FILMIC_AMBIENT));
+    // On its way there as the sun sets, so nothing pops.
+    let Tonemap::Night(share) = at(18.0).effects.tonemap else {
+        panic!("dusk");
+    };
+    assert!(share > 0.2 && share < 0.8, "{share}");
+}
+
 #[test]
 fn a_clock_time_override_beats_both_serialized_forms() {
     let dom = dom_with(

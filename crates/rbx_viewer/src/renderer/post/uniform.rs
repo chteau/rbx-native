@@ -92,6 +92,7 @@ impl Post {
             misc: [
                 match self.effects.tonemap {
                     Tonemap::Default | Tonemap::Retro => 0.0,
+                    Tonemap::Night(share) => share,
                     Tonemap::Filmic => 2.0,
                 },
                 f32::from(u8::from(self.effects.blur.is_some())),
