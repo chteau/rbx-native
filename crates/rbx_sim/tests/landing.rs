@@ -173,3 +173,56 @@ print("done")
     );
     assert_eq!(lines, ["true true", "done"]);
 }
+
+/// Sixteen balls dropped from slightly different heights, sideways on a flat
+/// floor and onto a ramp that throws them forward: a ball rubs on the ground
+/// halfway up how deep it went in, so it rolls off slower than one bounced
+/// right at the surface (which went 8% too far). Studio's average distance
+/// after 4 s is 108.35 and 156.55.
+#[test]
+fn balls_roll_as_far_as_studios_after_landing() {
+    let lines = printed(
+        r#"
+local RunService = game:GetService("RunService")
+local function part(size, cframe, anchored, ball)
+	local part = Instance.new("Part")
+	part.Size, part.CFrame, part.Anchored = size, cframe, anchored
+	if ball then
+		part.Shape = Enum.PartType.Ball
+	end
+	part.Parent = workspace
+	return part
+end
+local flat, thrown = {}, {}
+for i = 0, 15 do
+	local up = i * 0.13
+	local at = Vector3.new(i * 60, 1000, 0)
+	part(Vector3.new(40, 4, 700), CFrame.new(at + Vector3.new(0, -2, 250)), true)
+	local ball = part(Vector3.one * 4, CFrame.new(at + Vector3.new(0, 22 + up, 0)), false, true)
+	ball.AssemblyLinearVelocity = Vector3.new(0, 0, 40)
+	table.insert(flat, ball)
+	at += Vector3.new(0, 0, 2000)
+	part(Vector3.new(40, 4, 700), CFrame.new(at + Vector3.new(0, -2, 250)), true)
+	local tilt = CFrame.Angles(math.rad(25), 0, 0)
+	part(Vector3.new(20, 2, 60), CFrame.new(at + Vector3.new(0, 14, 0)) * tilt, true)
+	table.insert(thrown, part(Vector3.one * 4, CFrame.new(at + Vector3.new(0, 32 + up, 20)), false, true))
+end
+for _ = 1, 240 do
+	RunService.Heartbeat:Wait()
+end
+local function mean(balls, from)
+	local sum = 0
+	for _, ball in balls do
+		sum += ball.Position.Z - from
+	end
+	return sum / #balls
+end
+print(mean(flat, 0))
+print(mean(thrown, 2000))
+print("done")
+"#,
+    );
+    let far = |line: usize| lines[line].parse::<f64>().unwrap();
+    assert!((far(0) - 108.35).abs() < 2.5, "{lines:?}");
+    assert!((far(1) - 156.55).abs() < 3.5, "{lines:?}");
+}
