@@ -329,11 +329,22 @@ impl Resident {
     /// and on a bad connection the file may be minutes away or never come.
     pub(crate) fn in_flight(&self) -> usize {
         let images = &self.images;
-        let waiting = images.retry.iter().map(|(reference, ..)| reference);
-        let ours = (images.in_flight.iter().chain(waiting))
+        let ours = (images.awaited())
             .filter(|reference| crate::look::stands_in(reference))
             .count();
         images.outstanding() - ours + self.meshes.outstanding() + self.bytes.outstanding()
+    }
+
+    /// What [`Resident::in_flight`] counts, by name.
+    pub(crate) fn awaited(&self) -> Vec<String> {
+        let images = (self.images.awaited()).filter(|r| !crate::look::stands_in(r));
+        let mut names: Vec<String> = images
+            .chain(self.meshes.awaited())
+            .chain(self.bytes.awaited())
+            .map(|reference| format!("{reference:?}"))
+            .collect();
+        names.sort();
+        names
     }
 
     /// Blocks until nothing is in flight or `timeout` runs out, filing
@@ -485,6 +496,11 @@ impl<T> Table<T> {
 
     fn outstanding(&self) -> usize {
         self.in_flight.len() + self.retry.len()
+    }
+
+    fn awaited(&self) -> impl Iterator<Item = &AssetRef> {
+        let waiting = self.retry.iter().map(|(reference, ..)| reference);
+        self.in_flight.iter().chain(waiting)
     }
 }
 

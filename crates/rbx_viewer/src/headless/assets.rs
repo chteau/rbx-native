@@ -195,6 +195,11 @@ impl Headless {
             + usize::from(!self.remade.is_empty())
     }
 
+    /// The assets still being fetched, by name.
+    pub fn assets_awaited(&self) -> Vec<String> {
+        self.resident.awaited()
+    }
+
     /// [`Headless::tick`]'s asset half on its own, without advancing the
     /// camera: `true` when a landing was folded into the picture.
     ///
