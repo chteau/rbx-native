@@ -41,6 +41,7 @@ appexport-why-by = Criado por { $maker }
 appexport-why-others = Criado por outra pessoa
 appexport-why-roblox = Da Roblox
 appexport-why-unknown = Criador desconhecido
+appexport-why-not-loaded = Seu, não foi baixado
 appexport-doing-asking = Perguntando à Roblox quem criou os ativos…
 appexport-doing-loading = Baixando seus ativos: { $done } de { $total }
 appexport-doing-player = Buscando o player para { $system }…

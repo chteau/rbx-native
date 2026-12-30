@@ -41,6 +41,7 @@ appexport-why-by = Erstellt von { $maker }
 appexport-why-others = Von jemand anderem erstellt
 appexport-why-roblox = Von Roblox
 appexport-why-unknown = Ersteller unbekannt
+appexport-why-not-loaded = Deins, nicht geladen
 appexport-doing-asking = Roblox wird gefragt, wer die Assets erstellt hat…
 appexport-doing-loading = Deine Assets werden geladen: { $done } von { $total }
 appexport-doing-player = Der Player für { $system } wird geholt…

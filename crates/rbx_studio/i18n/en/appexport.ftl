@@ -41,6 +41,7 @@ appexport-why-by = Made by { $maker }
 appexport-why-others = Made by somebody else
 appexport-why-roblox = Roblox’s own
 appexport-why-unknown = Maker unknown
+appexport-why-not-loaded = Yours, didn’t download
 appexport-doing-asking = Asking Roblox who made the assets…
 appexport-doing-loading = Downloading your assets: { $done } of { $total }
 appexport-doing-player = Getting the { $system } player…

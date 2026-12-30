@@ -10,6 +10,8 @@ rbxnative export MyPlace.rbxl --out games --title "My Game" --target windows --u
 
 It uses the sign-in stored by the editor to find out which assets are yours. `--universe` is the experience the place belongs to, so its group's assets count.
 
+`rbxplayer export` takes the same options but can't sign in, so everything uploaded to Roblox stays out unless you hand it over with `--mine`. The list at the end says why each asset is left out: not looked up, not downloaded, made by somebody else, made by Roblox, or something Roblox says nothing about.
+
 - `--target` is `windows`, `linux`, `macos`, `android` or `ios`.
 - `--check` only tells you what would be left out. `--strict` stops when the place needs something that has nothing in its place. `--report file.json` saves the whole list.
 - `--style classic` picks the other interface.

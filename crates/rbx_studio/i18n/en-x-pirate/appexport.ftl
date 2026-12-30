@@ -41,6 +41,7 @@ appexport-why-by = Forged by { $maker }
 appexport-why-others = Forged by another hand
 appexport-why-roblox = Roblox’s own
 appexport-why-unknown = Maker unknown
+appexport-why-not-loaded = Yers, but never came aboard
 appexport-doing-asking = Askin’ Roblox who forged the booty…
 appexport-doing-loading = Haulin’ yer booty: { $done } o’ { $total }
 appexport-doing-player = Fetchin’ the { $system } player…

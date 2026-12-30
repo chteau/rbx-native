@@ -114,7 +114,8 @@ fn why(entry: &Entry) -> String {
         (Reason::Others, Some(maker)) => t!("appexport-why-by", maker = maker),
         (Reason::Others, None) => t!("appexport-why-others").to_owned(),
         (Reason::Roblox | Reason::RobloxWeb, _) => t!("appexport-why-roblox").to_owned(),
-        (Reason::Unconfirmed, _) => t!("appexport-why-unknown").to_owned(),
+        (Reason::Unconfirmed | Reason::Unanswered, _) => t!("appexport-why-unknown").to_owned(),
+        (Reason::NotLoaded, _) => t!("appexport-why-not-loaded").to_owned(),
         (Reason::Gone, _) => t!("assetmanager-local-gone").to_owned(),
     }
 }

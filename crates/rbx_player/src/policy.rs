@@ -28,11 +28,15 @@ pub use rbx_own::OWN_PREFIX;
 /// from, and its instances are in the place already.
 const NOT_LOADED: &[&str] = &["PackageLink"];
 
-/// Files that may go along, by asset id, and who made the ones that may not.
+/// Files that may go along, by asset id, and why the others may not.
 #[derive(Debug, Default)]
 pub struct Claims {
     files: BTreeMap<u64, Vec<u8>>,
     others: BTreeMap<u64, String>,
+    /// Asked about, and Roblox named no maker.
+    unanswered: BTreeSet<u64>,
+    /// They may go along, but didn't download, with what went wrong.
+    failed: BTreeMap<u64, String>,
     beside: BTreeMap<String, Vec<u8>>,
 }
 
@@ -43,6 +47,8 @@ impl Claims {
     /// an id alone: that it can be downloaded says nothing.
     pub fn confirm(&mut self, id: u64, bytes: Vec<u8>) {
         self.others.remove(&id);
+        self.unanswered.remove(&id);
+        self.failed.remove(&id);
         self.files.insert(id, bytes);
     }
 
@@ -51,6 +57,22 @@ impl Claims {
         if !self.files.contains_key(&id) {
             self.others.insert(id, maker.to_owned());
         }
+    }
+
+    /// Roblox was asked about asset `id` and didn't say who made it.
+    pub fn not_answered(&mut self, id: u64) {
+        self.unanswered.insert(id);
+    }
+
+    /// Asset `id` may go along, but its file couldn't be had.
+    pub fn not_loaded(&mut self, id: u64, why: &str) {
+        self.failed.insert(id, why.to_owned());
+    }
+
+    /// Forgets what went wrong last time, so it is asked again.
+    pub fn try_again(&mut self) {
+        self.unanswered.clear();
+        self.failed.clear();
     }
 
     /// Takes the files kept beside the place, from `folder`: the user put
@@ -91,7 +113,11 @@ pub enum Reason {
     RobloxWeb,
     /// Uploaded by somebody the game doesn't belong to.
     Others,
-    /// Somebody's upload, and nobody said whose.
+    /// Theirs, but its file couldn't be downloaded.
+    NotLoaded,
+    /// Roblox was asked who made it and didn't say.
+    Unanswered,
+    /// Somebody's upload, and nobody asked whose.
     Unconfirmed,
     /// A file that should be beside the place and isn't.
     Gone,
@@ -103,7 +129,11 @@ impl Reason {
             Reason::Roblox => "made by Roblox",
             Reason::RobloxWeb => "only Roblox's servers have it",
             Reason::Others => "made by somebody else",
-            Reason::Unconfirmed => "not confirmed as yours",
+            Reason::NotLoaded => "yours, but didn't download",
+            Reason::Unanswered => {
+                "Roblox doesn't say who made it (deleted, or private to somebody else)"
+            }
+            Reason::Unconfirmed => "not looked up, so it isn't known whose it is",
             Reason::Gone => "its file isn't beside the place",
         }
     }
@@ -144,6 +174,8 @@ pub fn judge(reference: &AssetRef, claims: &Claims) -> Verdict {
         _ if claims.file(reference).is_some() => Verdict::Yours,
         AssetRef::Native(_) => Verdict::Blocked(Reason::Gone),
         AssetRef::Id(id) if claims.others.contains_key(id) => Verdict::Blocked(Reason::Others),
+        AssetRef::Id(id) if claims.failed.contains_key(id) => Verdict::Blocked(Reason::NotLoaded),
+        AssetRef::Id(id) if claims.unanswered.contains(id) => Verdict::Blocked(Reason::Unanswered),
         _ => Verdict::Blocked(Reason::Unconfirmed),
     }
 }
@@ -223,6 +255,10 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
                 AssetRef::Id(id) => claims.others.get(id).cloned(),
                 _ => None,
             },
+            problem: match &reference {
+                AssetRef::Id(id) => claims.failed.get(id).cloned(),
+                _ => None,
+            },
             replacement: match &reference {
                 AssetRef::Id(id) => sky.get(id).map(|file| AssetRef::Native((*file).into())),
                 _ => None,
@@ -238,6 +274,7 @@ pub fn sort(dom: &WeakDom, claims: &Claims) -> Sorted {
             name: format!("the {name} material"),
             verdict: Verdict::Blocked(Reason::Roblox),
             maker: None,
+            problem: None,
             replacement: Some(replace::MATERIAL),
             users,
         });

@@ -42,6 +42,8 @@ pub struct Entry {
     pub verdict: Verdict,
     /// Who made it, when that is why it stays out.
     pub maker: Option<String>,
+    /// What went wrong with its download, when that is why.
+    pub problem: Option<String>,
     /// What a player shows or plays instead of a blocked one, if anything.
     pub replacement: Option<&'static str>,
     pub users: Users,
@@ -95,6 +97,7 @@ impl Report {
                     "status": status,
                     "why": why,
                     "maker": e.maker,
+                    "problem": e.problem,
                     "replacement": e.replacement,
                     "users": e.users.first,
                     "user_count": e.users.total,
@@ -114,8 +117,10 @@ impl fmt::Display for Report {
             .count();
         writeln!(f, "{packed} of your assets are in the game.")?;
         for reason in [
-            Reason::Others,
+            Reason::NotLoaded,
             Reason::Unconfirmed,
+            Reason::Unanswered,
+            Reason::Others,
             Reason::Roblox,
             Reason::RobloxWeb,
         ] {
@@ -124,12 +129,19 @@ impl fmt::Display for Report {
                 .filter(|e| e.verdict == Verdict::Blocked(reason))
                 .peekable();
             if listed.peek().is_some() {
-                writeln!(f, "\nLeft out, {}:", reason.text())?;
+                let count = self
+                    .blocked()
+                    .filter(|e| e.verdict == Verdict::Blocked(reason))
+                    .count();
+                writeln!(f, "\n{count} left out, {}:", reason.text())?;
             }
             for entry in listed {
                 write!(f, "  {}", entry.name)?;
                 if let Some(maker) = &entry.maker {
                     write!(f, " by {maker}")?;
+                }
+                if let Some(problem) = &entry.problem {
+                    write!(f, " ({problem})")?;
                 }
                 writeln!(f, " -> {}", entry.replacement.unwrap_or("nothing"))?;
                 let shown = entry.users.first.len().min(SHOWN);
@@ -166,6 +178,7 @@ mod tests {
             verdict,
             replacement,
             maker: None,
+            problem: None,
             users: users.clone(),
         };
         Report {
@@ -191,6 +204,7 @@ mod tests {
     fn the_text_names_what_is_left_out_and_who_uses_it() {
         let text = report().to_string();
         assert!(text.contains("1 of your assets"));
+        assert!(text.contains("1 left out, not looked up"));
         assert!(text.contains("rbxassetid://2 -> nothing"));
         assert!(text.contains("the Grass material -> plain"));
         assert!(text.contains("Workspace.Part4 and 25 more"));

@@ -52,6 +52,7 @@ pub(crate) fn gather(
     claims: &mut Claims,
     said: &mut dyn FnMut(Step),
 ) -> Result<Vec<Failed>, String> {
+    claims.try_again();
     let mut asked: BTreeSet<u64> = claims.ids().collect();
     let mut failed = Vec::new();
     let mut names: HashMap<Owner, String> = HashMap::new();
@@ -66,7 +67,11 @@ pub(crate) fn gather(
         }
         said(Step::Asking(new.len()));
         let mut wanted = Vec::new();
-        for (id, made) in library.made(&new)? {
+        let made = library.made(&new)?;
+        for id in new.iter().filter(|id| !made.contains_key(id)) {
+            claims.not_answered(*id);
+        }
+        for (id, made) in made {
             if library.covers(made.by)? {
                 wanted.push(id);
             } else {
@@ -97,7 +102,10 @@ pub(crate) fn gather(
             for (id, file) in files {
                 match file {
                     Ok(bytes) => claims.confirm(id, bytes),
-                    Err(why) => failed.push(Failed { id, why }),
+                    Err(why) => {
+                        claims.not_loaded(id, &why);
+                        failed.push(Failed { id, why });
+                    }
                 }
             }
         }
@@ -297,6 +305,27 @@ mod tests {
             assert_eq!(found(id).verdict, Verdict::Blocked(Reason::Others));
             assert_eq!(found(id).maker.as_deref(), Some("@them"));
         }
-        assert_eq!(found(9004).verdict, Verdict::Blocked(Reason::Unconfirmed));
+        // Refused is not unknown, and neither is one Roblox says nothing of.
+        assert_eq!(found(9003).verdict, Verdict::Blocked(Reason::NotLoaded));
+        assert_eq!(found(9003).problem.as_deref(), Some("HTTP 403"));
+        assert_eq!(found(9004).verdict, Verdict::Blocked(Reason::Unanswered));
+    }
+
+    #[test]
+    fn looking_again_asks_again_for_what_failed() {
+        let place = model(&[9003, 9004]);
+        let mut claims = Claims::default();
+        let mut shelf = Shelf {
+            assets: BTreeMap::from([(9003, (US, None))]),
+            loaded: Mutex::default(),
+        };
+        let failed = gather(&place, &shelf, &mut claims, &mut |_| {}).unwrap();
+        assert_eq!(failed.len(), 1);
+
+        shelf.assets.insert(9003, (US, Some(b"ours".to_vec())));
+        shelf.assets.insert(9004, (US, Some(b"too".to_vec())));
+        let failed = gather(&place, &shelf, &mut claims, &mut |_| {}).unwrap();
+        assert!(failed.is_empty());
+        assert_eq!(claims.ids().collect::<Vec<_>>(), [9003, 9004]);
     }
 }

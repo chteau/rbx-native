@@ -238,6 +238,23 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))
 }
 
+/// Why nobody knows whose `count` assets are, and what to do about it. It says
+/// nothing about who made them: a game whose assets are all its owner's gets
+/// it too.
+fn not_looked_up(count: usize, offline: bool) -> String {
+    let what_now = match offline {
+        true => "--offline was given. Without it",
+        false => {
+            "this program can't sign in. Sign in to RbxNative and run `rbxnative export` with \
+             the same options, or use File > Export > Export as App there:"
+        }
+    };
+    format!(
+        "Nobody asked Roblox who made {count} assets: {what_now} the ones that are yours or your \
+         group's go in. Or hand files over with --mine and --mine-dir."
+    )
+}
+
 /// Runs `export` with `args`, the ones after the word itself.
 pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String> {
     let options = Options::parse(args)?;
@@ -253,6 +270,10 @@ pub fn run(args: impl Iterator<Item = String>, host: Host) -> Result<(), String>
     }
     let checked = export::check(&place, &claims).map_err(|err| err.to_string())?;
     print!("{checked}");
+    let unknown = checked.unconfirmed().count();
+    if unknown > 0 {
+        println!("\n{}", not_looked_up(unknown, options.offline));
+    }
     if let Some(path) = &options.report {
         std::fs::write(path, format!("{:#}\n", checked.to_json()))
             .map_err(|err| format!("{}: {err}", path.display()))?;
@@ -370,6 +391,14 @@ mod tests {
         assert_eq!(options.place, Path::new("p.rbxl"));
         assert!(parse(&["p.rbxl", "--mine", "12"]).is_err());
         assert!(parse(&["p.rbxl", "--mine", "x=a.png"]).is_err());
+    }
+
+    #[test]
+    fn a_missing_lookup_says_what_to_do_about_it() {
+        let text = not_looked_up(127, false);
+        assert!(text.contains("127 assets") && text.contains("rbxnative export"));
+        let text = not_looked_up(127, true);
+        assert!(text.contains("--offline") && !text.contains("rbxnative export"));
     }
 
     #[test]

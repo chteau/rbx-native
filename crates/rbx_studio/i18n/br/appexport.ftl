@@ -41,6 +41,7 @@ appexport-why-by = Krouet gant { $maker }
 appexport-why-others = Krouet gant unan all
 appexport-why-roblox = Da Roblox
 appexport-why-unknown = Krouer dianav
+appexport-why-not-loaded = Deoc'h, n'eo ket pellgarget
 appexport-doing-asking = O c'houlenn gant Roblox piv en deus krouet an danvezioù…
 appexport-doing-loading = O pellgargañ ho tanvezioù: { $done } diwar { $total }
 appexport-doing-player = O tapout al lenner evit { $system }…
