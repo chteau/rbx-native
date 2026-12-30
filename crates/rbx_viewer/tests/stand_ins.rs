@@ -85,6 +85,14 @@ fn ground_is_ours_until_the_real_texture_is_there() {
     let file = cache.path().join(format!("rbx-native/assets/ids/{id}"));
     write_picture(&file, [200, 30, 30, 255]);
     headless.reload(&dom).unwrap();
-    let [r, g, b] = ground(&mut headless);
-    assert!(r > g + 40. && r > b + 40., "the file is red: {r} {g} {b}");
+    // Nothing waits for it, since ours is there to show, but it comes.
+    let started = Instant::now();
+    loop {
+        let [r, g, b] = ground(&mut headless);
+        if r > g + 40. && r > b + 40. {
+            break;
+        }
+        let waited = started.elapsed() < Duration::from_secs(60);
+        assert!(waited, "the file is red: {r} {g} {b}");
+    }
 }

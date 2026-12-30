@@ -225,6 +225,11 @@ fn stand_in_of(reference: &AssetRef) -> Option<StandIn> {
     stood_in.as_ref()?.get(reference).copied()
 }
 
+/// Whether ours is what a look at `reference` shows for now.
+pub(crate) fn stands_in(reference: &AssetRef) -> bool {
+    stand_in_of(reference).is_some()
+}
+
 /// The material of ours that stands in for the map `reference`, `None` when
 /// `reference` was had itself.
 pub(crate) fn stood_in(reference: &AssetRef) -> Option<&'static materials::Material> {

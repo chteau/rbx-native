@@ -324,8 +324,16 @@ impl Resident {
     /// A reference waiting out its [`RETRY_DELAY`] counts: it has not been
     /// answered, and a caller that stops when nothing is in flight would
     /// stop just short of the answer.
+    ///
+    /// A file ours already stands in for doesn't: there is a picture to show,
+    /// and on a bad connection the file may be minutes away or never come.
     pub(crate) fn in_flight(&self) -> usize {
-        self.images.outstanding() + self.meshes.outstanding() + self.bytes.outstanding()
+        let images = &self.images;
+        let waiting = images.retry.iter().map(|(reference, ..)| reference);
+        let ours = (images.in_flight.iter().chain(waiting))
+            .filter(|reference| crate::look::stands_in(reference))
+            .count();
+        images.outstanding() - ours + self.meshes.outstanding() + self.bytes.outstanding()
     }
 
     /// Blocks until nothing is in flight or `timeout` runs out, filing
