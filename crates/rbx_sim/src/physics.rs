@@ -3153,6 +3153,11 @@ impl World {
                 // a free frame gives (TouchedOrder: 0.49 stud the second
                 // frame up).
                 let impact = -body.linvel().dot(out.normalize());
+                // What a corner went in by turning isn't the fall's to take
+                // back: lifted out of that too, a rocking block gains
+                // height at every tap and never lies still, and a character
+                // let go on its feet topples (HumanoidPosture `stand_up`).
+                let out = out.clamp_length_max(impact.max(0.0) * FRAME + RESTING_DEPTH);
                 body.set_translation(body.translation() + out, false);
                 landed.insert(assembly.body, out);
                 if impact > KICKED_IMPACT {

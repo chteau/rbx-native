@@ -226,3 +226,44 @@ print("done")
     assert!((far(0) - 108.35).abs() < 2.5, "{lines:?}");
     assert!((far(1) - 156.55).abs() < 3.5, "{lines:?}");
 }
+
+/// Sixteen blocks tumbling off a ramp all lie still after 6 s, as every one
+/// does in Studio. Some rocked from corner to corner for good: each landing
+/// lifted them by what the corner went in by turning as well.
+#[test]
+fn a_tumbling_block_comes_to_rest() {
+    let lines = printed(
+        r#"
+local RunService = game:GetService("RunService")
+local function part(size, cframe, anchored)
+	local part = Instance.new("Part")
+	part.Size, part.CFrame, part.Anchored = size, cframe, anchored
+	part.Parent = workspace
+	return part
+end
+local blocks = {}
+for i = 0, 15 do
+	local at = Vector3.new(i * 60, 1000, 0)
+	part(Vector3.new(50, 4, 700), CFrame.new(at + Vector3.new(0, -2, 250)), true)
+	local tilt = CFrame.Angles(math.rad(25), 0, 0)
+	part(Vector3.new(20, 2, 60), CFrame.new(at + Vector3.new(0, 14, 0)) * tilt, true)
+	table.insert(blocks, part(Vector3.new(4, 2, 4), CFrame.new(at + Vector3.new(0, 32 + i * 0.13, 20)), false))
+end
+for _ = 1, 360 do
+	RunService.Heartbeat:Wait()
+end
+local turning = 0
+for _ = 1, 30 do
+	RunService.Heartbeat:Wait()
+	for _, block in blocks do
+		if block.AssemblyAngularVelocity.Magnitude > 0.05 then
+			turning += 1
+		end
+	end
+end
+print(turning)
+print("done")
+"#,
+    );
+    assert_eq!(lines, ["0", "done"]);
+}
