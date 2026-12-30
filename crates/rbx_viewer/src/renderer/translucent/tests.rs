@@ -10,6 +10,7 @@ fn plastic() -> crate::scene::Slot {
         studs_per_tile: 10.0,
         alpha: crate::scene::VariantAlpha::Ignored,
         organic: false,
+        stands_in: false,
     }
 }
 

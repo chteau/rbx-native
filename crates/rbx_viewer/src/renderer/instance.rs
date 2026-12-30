@@ -173,6 +173,7 @@ mod tests {
             studs_per_tile: 10.0,
             alpha: VariantAlpha::Ignored,
             organic: false,
+            stands_in: false,
         }
     }
 
@@ -184,6 +185,7 @@ mod tests {
             studs_per_tile: 4.0,
             alpha: VariantAlpha::Ignored,
             organic: false,
+            stands_in: false,
         };
         let instance = InstanceRaw::new([[0.0; 4]; 4], [1.0; 3], 1.0, 0.0, material);
 
@@ -200,6 +202,7 @@ mod tests {
             studs_per_tile: 4.0,
             alpha: VariantAlpha::TintMask,
             organic: false,
+            stands_in: false,
         };
         let instance = InstanceRaw::new([[0.0; 4]; 4], [1.0; 3], 1.0, 0.0, material);
 
