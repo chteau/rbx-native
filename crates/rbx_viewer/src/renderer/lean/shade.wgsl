@@ -22,28 +22,32 @@ struct LeanLight {
     distance: f32,
 }
 
-/// `sky_access` and `light_share` in one, with fewer reads: one for a floor,
-/// which is most of a frame, and a wall's sky from one place instead of two.
-fn lean_access(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+/// `sky_access` and `light_share` in one, with fewer reads of the grid: one for
+/// a floor, one for anything else no lamp shines on (not `lit`, whose lamp
+/// share is left at 1), and one or two more only for a face that needs them.
+fn lean_access(world_position: vec3<f32>, normal: vec3<f32>, lit: bool) -> vec3<f32> {
     if lighting.sky_grid_min.w < 0.5 {
         return vec3<f32>(1.0);
     }
     let surface = world_position + normal * SKY_GRID_NUDGE;
-    let near = layer_at(surface + normal * SKY_GRID_LIFT);
     if normal.y > 0.99 {
-        return near;
+        return layer_at(surface + normal * SKY_GRID_LIFT);
     }
     let beside = surface + vec3<f32>(normal.x, 0.0, normal.z) * SKY_GRID_LIFT;
-    let ahead = sky_grid_at(beside);
-    var sky = ahead.x;
-    if normal.y < -0.01 {
-        sky = sky_before(surface, normal);
+    let below = surface + normal * mix(SKY_GRID_LIFT, SKY_ROOF_LIFT, saturate(-normal.y));
+    let ahead = sky_grid_at(select(beside, below, normal.y < -0.01));
+    var sun = 1.0;
+    var lamps = ahead.y;
+    let leans = abs(normal.y) > 0.01;
+    if lit || (leans && lighting.locals.x > 0.5) {
+        let near = layer_at(surface + normal * SKY_GRID_LIFT);
+        sun = near.y;
+        lamps = mix(lamps, near.z, normal.y * normal.y);
+        if lit && leans && sun < 1.0 {
+            sun = max(sun, layer_at(beside).y);
+        }
     }
-    var sun = near.y;
-    if sun < 1.0 {
-        sun = max(sun, layer_at(beside).y);
-    }
-    return vec3<f32>(sky, sun, mix(ahead.y, near.z, normal.y * normal.y));
+    return vec3<f32>(ahead.x, sun, lamps);
 }
 
 fn lean_sky_ambient(normal: vec3<f32>) -> vec3<f32> {
@@ -99,10 +103,12 @@ fn lean_light(world_position: vec3<f32>, normal: vec3<f32>, shininess: f32) -> L
     let sun = lighting.lean_sun.xyz;
     let facing = saturate(dot(normal, sun));
 
-    let access = lean_access(world_position, normal);
+    let direct = lighting.sun_color.rgb * facing
+        + lighting.fill_color.rgb * saturate(dot(normal, lighting.lean_fill.xyz));
+
+    let access = lean_access(world_position, normal, any(direct > vec3<f32>(0.0)));
     let lamp = mix(1.0, access.y, lighting.sky_grid_scale.w);
-    let aimed = (lighting.sun_color.rgb * facing
-        + lighting.fill_color.rgb * saturate(dot(normal, lighting.lean_fill.xyz))) * lamp
+    let aimed = direct * lamp
         + lean_sky_ambient(normal) * access.x;
     var even = mix(lighting.indoor_ambient.rgb, lighting.ambient.rgb, access.x);
     let half_vector = normalize(sun + to_eye);
