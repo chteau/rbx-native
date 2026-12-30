@@ -287,6 +287,10 @@ impl Resident {
         for landed in fetcher.drain() {
             let landed = match landed {
                 Landed::Image(reference, result) => {
+                    // Ours is up already; the file itself may be a try away.
+                    if crate::look::worth_another_try(&reference) {
+                        self.images.retry_later(&reference, Want::Image);
+                    }
                     self.images.land(reference, result, Want::Image)
                 }
                 Landed::Mesh(reference, result) => self.meshes.land(reference, result, Want::Mesh),
@@ -380,8 +384,25 @@ impl Resident {
     /// module doc.
     pub(crate) fn forget_failures(&mut self) {
         self.images.forget_failures();
+        self.renew_stand_ins();
         self.meshes.forget_failures();
         self.bytes.forget_failures();
+    }
+}
+
+impl Resident {
+    /// Has the files ours stand in for asked for again where they may be had
+    /// by now, back online say. Ours stay up until those land.
+    fn renew_stand_ins(&mut self) {
+        let worth_it = (self.images.entries.keys())
+            .filter(|reference| crate::look::worth_another_try(reference));
+        let again: Vec<AssetRef> = worth_it.cloned().collect();
+        match self.fetcher {
+            Some(_) => self.images.renew.extend(again),
+            None => again.iter().for_each(|reference| {
+                self.images.entries.remove(reference);
+            }),
+        }
     }
 }
 
@@ -418,6 +439,9 @@ struct Table<T> {
     /// How often each reference has already been asked again this load,
     /// against [`RETRIES`].
     retried: HashMap<AssetRef, u32>,
+    /// References to ask for once more though `entries` has something for
+    /// them, see [`Resident::renew_stand_ins`].
+    renew: HashSet<AssetRef>,
     /// How many results have gone into `entries`, and that count with the
     /// editables' generation at the last stale sweep: nothing turns stale
     /// unless an editable moved on or a result came in, and a game moving a
@@ -435,6 +459,7 @@ impl<T> Default for Table<T> {
             skipped: Vec::new(),
             retry: Vec::new(),
             retried: HashMap::new(),
+            renew: HashSet::new(),
             added: 0,
             swept: None,
         }
@@ -513,7 +538,10 @@ impl<T: Clone> Table<T> {
         for reference in distinct(references) {
             match self.entries.get(&reference) {
                 Some(Ok(value)) => {
-                    found.insert(reference, value.clone());
+                    found.insert(reference.clone(), value.clone());
+                    if self.renew.remove(&reference) {
+                        self.request(reference, want, fetcher);
+                    }
                 }
                 // Tried and failed: asking again would fail again.
                 Some(Err(_)) => {}
@@ -552,14 +580,9 @@ impl<T: Clone> Table<T> {
     ) -> Option<(AssetRef, Option<String>)> {
         self.in_flight.retain(|held| *held != reference);
 
-        if matches!(&result, Err(failure) if failure.transient) {
-            let used = self.retried.entry(reference.clone()).or_insert(0);
-            if *used < RETRIES {
-                *used += 1;
-                self.retry
-                    .push((reference, want, Instant::now() + RETRY_DELAY));
-                return None;
-            }
+        let passing = matches!(&result, Err(failure) if failure.transient);
+        if passing && self.retry_later(&reference, want) {
+            return None;
         }
 
         let warning = match &result {
@@ -572,6 +595,19 @@ impl<T: Clone> Table<T> {
         self.entries.insert(reference.clone(), result);
         self.added += 1;
         Some((reference, warning))
+    }
+
+    /// Has `reference` asked for again after [`RETRY_DELAY`], `false` once it
+    /// has no tries left.
+    fn retry_later(&mut self, reference: &AssetRef, want: Want) -> bool {
+        let used = self.retried.entry(reference.clone()).or_insert(0);
+        if *used >= RETRIES {
+            return false;
+        }
+        *used += 1;
+        let due = Instant::now() + RETRY_DELAY;
+        self.retry.push((reference.clone(), want, due));
+        true
     }
 
     /// Puts every retry that has come due back on the fetcher's queue.

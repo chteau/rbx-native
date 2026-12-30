@@ -59,6 +59,8 @@ pub(crate) struct Slot {
     pub(crate) alpha: VariantAlpha,
     /// Tiled without a visible repeat, `Enum.MaterialPattern.Organic`.
     pub(crate) organic: bool,
+    /// Drawn with our picture because Roblox's couldn't be had.
+    pub(crate) stands_in: bool,
 }
 
 /// Set in the kind's own byte for an organic slot, `KIND_ORGANIC` in
@@ -128,6 +130,7 @@ impl Slot {
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             alpha: VariantAlpha::Ignored,
             organic: false,
+            stands_in: false,
         }
     }
 }
@@ -210,17 +213,20 @@ impl Catalog {
         // (not downloaded yet, or never named) there is nothing for it to do.
         let color = def.maps[MapKind::Color.index()].as_ref();
         let colored = color.is_some_and(|reference| self.images.contains_key(reference));
+        let ours = color.and_then(crate::look::stood_in);
         Slot {
             layer,
             kind,
-            studs_per_tile: color
-                .and_then(crate::look::stood_in)
-                .unwrap_or(def.studs_per_tile),
+            studs_per_tile: ours.map_or(def.studs_per_tile, |ours| ours.studs_per_tile),
+            // Ours are pale and take the whole of the part's colour, whatever
+            // the picture they stand in for does with it: ground of before
+            // 2022 is a finished picture, and ours came out white as one.
             alpha: match kind {
-                Kind::Textured if colored => def.alpha,
+                Kind::Textured if colored && ours.is_none() => def.alpha,
                 _ => VariantAlpha::Ignored,
             },
-            organic: def.organic,
+            organic: ours.map_or(def.organic, |ours| ours.organic),
+            stands_in: ours.is_some(),
         }
     }
 
@@ -292,7 +298,8 @@ impl Catalog {
     }
 
     /// Every layer's maps in layer order, `None` where a layer has no such map
-    /// or its download failed, which is exactly, and only, what
+    /// or its download failed, and ours where that stands in for it. This is
+    /// exactly, and only, what
     /// `renderer::material` reads through [`Catalog::image`] when it uploads
     /// the texture arrays. Two catalogs answering the same thing would upload
     /// identical texels, so a scene rebuild compares this before deciding
@@ -307,6 +314,7 @@ impl Catalog {
                 def.maps
                     .clone()
                     .map(|map| map.filter(|reference| self.images.contains_key(reference)))
+                    .map(|map| map.map(crate::look::drawn_from))
             })
             .collect()
     }

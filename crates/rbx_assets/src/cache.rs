@@ -247,6 +247,18 @@ pub fn out_of_reach(reference: &AssetRef) -> bool {
         && AssetCache::new(None).is_ok_and(|cache| !cache.contains(reference))
 }
 
+/// Whether there is any point in asking for `reference` now: there is a
+/// network, or it is an upload already on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn may_be_had(reference: &AssetRef) -> bool {
+    !rbx_net::is_offline() || (matches!(reference, AssetRef::Id(_)) && !out_of_reach(reference))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn may_be_had(_: &AssetRef) -> bool {
+    true
+}
+
 /// A browser asks the server the page came from, whatever the asset.
 #[cfg(target_arch = "wasm32")]
 pub fn out_of_reach(_: &AssetRef) -> bool {

@@ -224,14 +224,23 @@ impl Terrain {
         let Some(claimed) = self.slots.get(&material) else {
             return [catalog.slot(0); 3];
         };
-        claimed.map(|claimed| {
+        let slots = claimed.map(|claimed| {
             let mut slot = catalog.slot(claimed.layer);
             // Roblox's own materials never show their repeat on terrain,
             // though they do on parts. A variant's pattern is its author's.
             slot.organic |=
                 Self::is_loose(material) && catalog.is_ground(claimed.layer, material.name());
             slot
-        })
+        });
+        // All three are coloured the way the top is, which goes wrong for one
+        // whose picture is ours, or not there yet, where the top's isn't.
+        let top = slots[0];
+        slots.map(
+            |slot| match top.stands_in || slot.stands_in || slot.kind != top.kind {
+                true => top,
+                false => slot,
+            },
+        )
     }
 
     /// The slot water draws with: no texture pack (Roblox's water is
@@ -243,6 +252,7 @@ impl Terrain {
             studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
             alpha: VariantAlpha::Ignored,
             organic: false,
+            stands_in: false,
         }
     }
 
@@ -250,7 +260,7 @@ impl Terrain {
     /// how to turn a picture of its own to the place's colour.
     pub(crate) fn tint_for(&self, material: Material, slot: Slot) -> [f32; 3] {
         if slot.alpha != VariantAlpha::Recolored {
-            let gain = crate::look::on_ground(material.name(), self.set);
+            let gain = crate::look::on_ground(material.name(), self.set, slot.stands_in);
             let tint = self.tint(material);
             return std::array::from_fn(|c| tint[c] * gain[c]);
         }

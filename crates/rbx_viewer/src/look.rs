@@ -54,9 +54,13 @@ pub(crate) fn material(name: &str) -> Option<&'static materials::Material> {
 }
 
 /// What the colour of ground made of `name` is multiplied by: nothing but
-/// where it is drawn with ours.
-pub(crate) fn on_ground(name: &str, set: Set) -> [f32; 3] {
-    match material(name) {
+/// where it is drawn with ours, for the whole place or because ours `stands_in`.
+pub(crate) fn on_ground(name: &str, set: Set, stands_in: bool) -> [f32; 3] {
+    let ours = match stands_in {
+        true => materials::material_named(name),
+        false => material(name),
+    };
+    match ours {
         Some(ours) => materials::on_ground(ours.name, set == Set::Legacy),
         None => [1.0; 3],
     }
@@ -168,38 +172,77 @@ fn side() -> u32 {
     crate::gpu::material_resolution()
 }
 
-/// Which of Roblox's colour maps ours were handed out for, and how many
-/// studs each covers.
-static STOOD_IN: Mutex<Option<HashMap<AssetRef, f32>>> = Mutex::new(None);
+/// One of ours, handed out for a file of Roblox's.
+#[derive(Clone, Copy)]
+struct StandIn {
+    /// The material the file is a map of.
+    material: Option<&'static materials::Material>,
+    /// Whether the file may be had another time: it was missing for want of
+    /// a network, say, not for good.
+    passing: bool,
+}
+
+/// The files of Roblox's ours were handed out for.
+static STOOD_IN: Mutex<Option<HashMap<AssetRef, StandIn>>> = Mutex::new(None);
 static ANY_STOOD_IN: AtomicBool = AtomicBool::new(false);
 
-/// Ours for `reference`, which could not be had, if the look allows that.
-pub(crate) fn instead_of(reference: &AssetRef) -> Option<Image> {
+/// Ours for `reference`, which could not be had, for now if `passing`, if the
+/// look allows that.
+pub(crate) fn instead_of(reference: &AssetRef, passing: bool) -> Option<Image> {
     if look() != Look::RobloxOrOwn {
         return None;
     }
     let image = picture(&stand_in(reference)?)?;
-    if let AssetRef::Id(id) = reference {
-        let studs = rbx_materials::builtin_map(*id)
-            .and_then(|(name, _)| materials::material_named(name))
-            .map_or(rbx_materials::DEFAULT_STUDS_PER_TILE, |m| m.studs_per_tile);
-        let mut stood_in = STOOD_IN.lock().unwrap_or_else(|e| e.into_inner());
-        stood_in
-            .get_or_insert_default()
-            .insert(reference.clone(), studs);
-        ANY_STOOD_IN.store(true, Ordering::Release);
-    }
+    let material = match reference {
+        AssetRef::Id(id) => {
+            rbx_materials::builtin_map(*id).and_then(|(name, _)| materials::material_named(name))
+        }
+        _ => None,
+    };
+    let mut stood_in = STOOD_IN.lock().unwrap_or_else(|e| e.into_inner());
+    stood_in
+        .get_or_insert_default()
+        .insert(reference.clone(), StandIn { material, passing });
+    ANY_STOOD_IN.store(true, Ordering::Release);
     Some(image)
 }
 
-/// How many studs the picture that stands in for `reference` covers, `None`
-/// when `reference` was had itself.
-pub(crate) fn stood_in(reference: &AssetRef) -> Option<f32> {
+/// `reference` itself was had: nothing stands in for it any more.
+pub(crate) fn had(reference: &AssetRef) {
+    if ANY_STOOD_IN.load(Ordering::Acquire) {
+        let mut stood_in = STOOD_IN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stood_in) = stood_in.as_mut() {
+            stood_in.remove(reference);
+        }
+    }
+}
+
+fn stand_in_of(reference: &AssetRef) -> Option<StandIn> {
     if !ANY_STOOD_IN.load(Ordering::Acquire) {
         return None;
     }
     let stood_in = STOOD_IN.lock().unwrap_or_else(|e| e.into_inner());
     stood_in.as_ref()?.get(reference).copied()
+}
+
+/// The material of ours that stands in for the map `reference`, `None` when
+/// `reference` was had itself.
+pub(crate) fn stood_in(reference: &AssetRef) -> Option<&'static materials::Material> {
+    stand_in_of(reference)?.material
+}
+
+/// Whether ours stands in for `reference` and the file is worth asking for
+/// again: whatever kept it away then may be over.
+pub(crate) fn worth_another_try(reference: &AssetRef) -> bool {
+    stand_in_of(reference).is_some_and(|ours| ours.passing) && rbx_assets::may_be_had(reference)
+}
+
+/// The file `reference` is drawn from: ours while that stands in for it.
+pub(crate) fn drawn_from(reference: AssetRef) -> AssetRef {
+    match stand_in_of(&reference) {
+        Some(_) => stand_in(&reference).unwrap_or(reference),
+        None => reference,
+    }
 }
 
 /// The regrade `reference` is uploaded with: Roblox's maps have one, and ours

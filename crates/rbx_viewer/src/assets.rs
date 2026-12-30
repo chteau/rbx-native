@@ -366,8 +366,13 @@ fn fetch_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, 
     if let Some(own) = crate::look::picture(reference) {
         return Ok(own);
     }
-    fetch_file_image(resolver, reference)
-        .or_else(|failure| crate::look::instead_of(reference).ok_or(failure))
+    match fetch_file_image(resolver, reference) {
+        Ok(image) => {
+            crate::look::had(reference);
+            Ok(image)
+        }
+        Err(failure) => crate::look::instead_of(reference, failure.transient).ok_or(failure),
+    }
 }
 
 fn fetch_file_image(resolver: &AssetResolver, reference: &AssetRef) -> Result<Image, Failure> {
