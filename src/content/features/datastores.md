@@ -24,4 +24,4 @@ File › Data Stores (also on Home's ribbon) browses the experience's data throu
 
 - Studio has no DataStore browser, you'd need a plugin or the Creator Hub.
 
-More in the docs: [Signing in](/docs/open-cloud/#the-few-things-that-still-need-an-open-cloud-key). {.see}
+More in the docs: [Signing in](/docs/open-cloud/#the-two-things-that-still-need-an-open-cloud-key). {.see}
