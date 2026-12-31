@@ -2,8 +2,10 @@
 
 A minor or major release (`v0.3.0`, `v1.0.0`, `v1.1.0`) also gets a post in
 Discord #announcements that pings Release ping and links to its #releases
-post. A patch (`v0.2.1`) or a pre-release only gets the #releases post, with
-no ping. `discord-release.yml` does both.
+post. It's a regular message, not an embed. A patch (`v0.2.1`) or a pre-release
+gets one too if it has a `post.md`, otherwise only the #releases post, with no
+ping. `discord-release.yml` does both, so don't send a release with
+`discord-announce.yml`: that one is for other news.
 
 To dress up the announcement, add a folder named after the tag here on dev
 before you push the tag:
