@@ -289,7 +289,7 @@ fn build() -> WeakDom {
         "unk",
         Variant::Unknown {
             type_id: 0x1D,
-            raw: vec![0xDE, 0xAD, 0xBE, 0xEF],
+            raw: vec![0xDE, 0xAD, 0xBE, 0xEF].into(),
         },
     );
 

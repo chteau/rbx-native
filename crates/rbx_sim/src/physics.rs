@@ -25,6 +25,7 @@ pub fn share_mesh(parts: &[Ref], vertices: Vec<[f32; 3]>, triangles: Vec<[u32; 3
     mesh::share(parts, vertices, triangles);
 }
 pub(crate) mod part;
+mod pieces;
 mod pool;
 mod posed;
 #[cfg(test)]
@@ -49,7 +50,7 @@ use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub(crate) use apart::is_no_collision;
-pub use character::{Drive, DriveMode, Floor, SwimDrive};
+pub use character::{Drive, DriveMode, Floor, SwimDrive, FLOOR_REACH};
 pub(crate) use constraints::is_constraint;
 pub use part::Shape;
 use part::{Joint, PartData};
@@ -118,6 +119,9 @@ struct Surface {
     conveyor: Vector,
     /// A terrain chunk's collider.
     terrain: bool,
+    /// Its part's, as Roblox counts it: what `Mass` goes by, and what the
+    /// part displaces in water.
+    volume: Real,
 }
 
 struct Placed {
@@ -140,8 +144,9 @@ struct Assembly {
     holder: Option<Ref>,
     /// Another peer simulates it: this one moves it where it is told.
     remote: bool,
-    /// Largest `Size` component of its parts: the adaptive thresholds scale
-    /// with it.
+    /// The smallest `Size` component of its thickest part: the adaptive
+    /// thresholds scale with it (Studio moves a falling 4x2x4 block to
+    /// 120 Hz where it does a 2 stud cube).
     size: Real,
     /// Substeps per gravity kick while free: 4 (60 Hz), 2 (120), 1 (240).
     rate: std::cell::Cell<u32>,
@@ -772,8 +777,9 @@ impl EventHandler for Events {
 
 /// The contact hook: surfaces by collider, and the bodies that are free
 /// (on adaptive stepping) this frame, and last the ones a humanoid holds up,
-/// which don't land as a block does, where hard landings are noted, and the
-/// parts that pass through each other.
+/// which don't land as a block does, where hard landings are noted, the parts
+/// that pass through each other, and how far the bodies that land on this
+/// substep were taken out of what they went into.
 struct Mixer<'a>(
     &'a [Surface],
     &'a HashSet<RigidBodyHandle>,
@@ -783,6 +789,7 @@ struct Mixer<'a>(
     &'a bounce::Hits,
     &'a HashSet<RigidBodyHandle>,
     apart::Through<'a>,
+    &'a HashMap<RigidBodyHandle, Vector>,
 );
 
 /// What a sleeping assembly doesn't notice: an anchored part a script
@@ -996,6 +1003,16 @@ impl PhysicsHooks for Mixer<'_> {
                 _ => None,
             }
         };
+        // A ball that falls freely is well inside the floor by the time it
+        // lands, and rubs on it halfway down to its lowest point: Studio's
+        // slows down more than one rubbing at its lowest point would, and
+        // spins as fast (two of a ball's bounces, to 0.05 studs/s).
+        let sunk = |body: Option<RigidBodyHandle>, collider: ColliderHandle| {
+            let out = *self.8.get(&body?)?;
+            let shape = context.colliders.get(collider)?.shape();
+            shape.as_ball().map(|_| out * 0.5)
+        };
+        let sunk = sunk(body1, collider1).or_else(|| sunk(body2, collider2));
         let Some(rigid) = context.rigid_mut() else {
             return;
         };
@@ -1014,6 +1031,12 @@ impl PhysicsHooks for Mixer<'_> {
             b.elasticity,
             b.elasticity_weight,
         ));
+        if let Some(up) = sunk {
+            for contact in rigid.solver_contacts.iter_mut() {
+                contact.anchor1 += up;
+                contact.anchor2 += up;
+            }
+        }
         let count = rigid.solver_contacts.len();
         let held_up = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.4.contains(&b));
         let block = !held_up(body1) && !held_up(body2);
@@ -1142,6 +1165,9 @@ pub struct World {
     /// whichever is let go back (Studio).
     welded: HashMap<Ref, Pose>,
     posed: posed::Posed,
+    /// Parts given an offset in their body since the last step, see
+    /// [`World::apply_offsets`].
+    shifted: Vec<Ref>,
     apart: apart::Apart,
     /// Pairs [`Unnoticed`] left out that still overlap: they end their
     /// touch once apart.
@@ -1227,6 +1253,7 @@ impl World {
             reheld: HashSet::default(),
             welded: HashMap::default(),
             posed: posed::Posed::default(),
+            shifted: Vec::new(),
             apart: apart::Apart::default(),
             ghosts: Mutex::default(),
             ground: None,
@@ -1322,6 +1349,7 @@ impl World {
                         elasticity_weight: p[4],
                         conveyor: Vector::ZERO,
                         terrain: true,
+                        volume: 0.0,
                     });
                     surfaces.len() - 1
                 });
@@ -1413,12 +1441,32 @@ impl World {
         }
     }
 
+    /// The anchored parts scripts moved since the last step, where they are
+    /// now: colliders follow their bodies in the step, and a character
+    /// looks for its floor before that (HumanoidPlatform `_passenger`: off
+    /// the lift the very frame its edge passes).
+    fn ready_moved(&mut self) {
+        for &handle in self.moved_anchored.keys() {
+            let Some(collider) = self.colliders.get_mut(handle) else {
+                continue;
+            };
+            let body = collider.parent().and_then(|body| self.bodies.get(body));
+            let (Some(body), Some(offset)) = (body, collider.position_wrt_parent()) else {
+                continue;
+            };
+            collider.set_position(*body.position() * offset);
+            let aabb = collider.compute_aabb();
+            self.broad.set_aabb(&self.params, handle, aabb);
+        }
+    }
+
     /// Before anything asks this world what is under a character that looks
     /// up to `sight` below its root: the terrain there, wherever scripts or
     /// replication put it since the last step.
     pub(crate) fn ready_terrain(&mut self, sight: Real) {
         self.terrain.sight = sight;
         self.reach_terrain(false);
+        self.ready_moved();
     }
 
     /// Lifts every free body with a part's centre inside terrain onto its
@@ -1516,7 +1564,8 @@ impl World {
                 if points.is_empty() {
                     continue;
                 }
-                let dv = collider.volume() / points.len() as Real;
+                let volume = self.surfaces[collider.user_data as usize].volume;
+                let dv = volume / points.len() as Real;
                 let edge = dv.cbrt();
                 let pose = collider.position();
                 for local_p in points {
@@ -2105,6 +2154,7 @@ impl World {
                     Vector::ZERO
                 },
                 terrain: false,
+                volume: part.volume(),
             });
             // A massless part adds no mass, unless it is the root (docs).
             let density = if part.massless && i != root {
@@ -2119,10 +2169,9 @@ impl World {
                 .enumerate()
                 .filter(|(_, other)| groups.collides(&part.collision_group, other))
                 .fold(0u32, |bits, (j, _)| bits | (1 << j));
-            let collider = part
-                .shape_collider()
-                .position(offset)
-                .density(density.into())
+            let mut collider = part.shape_collider().position(offset);
+            collider.mass_properties = part.body_mass(density.into());
+            let collider = collider
                 .sensor(!part.can_collide)
                 .user_data(surface as u128)
                 .active_hooks(hooks(remote, client) | self.apart.hooks(part.referent))
@@ -2138,9 +2187,10 @@ impl World {
                 ))
                 .active_collision_types(collision_types(remote, client))
                 .build();
-            let handle = self
-                .colliders
-                .insert_with_parent(collider, body, &mut self.bodies);
+            let handle = pieces::standing(|| {
+                self.colliders
+                    .insert_with_parent(collider, body, &mut self.bodies)
+            });
             self.by_collider.insert(handle, part.referent);
             self.parts.insert(
                 part.referent,
@@ -2153,13 +2203,7 @@ impl World {
                 },
             );
         }
-        let volume = self.bodies.get(body).map_or(0.0, |b| {
-            b.colliders()
-                .iter()
-                .filter_map(|c| self.colliders.get(*c))
-                .map(|c| c.volume())
-                .sum()
-        });
+        let volume = member.iter().map(|&i| parts[i].volume()).sum();
         if !anchored {
             self.free.push(self.assemblies.len());
         }
@@ -2178,7 +2222,7 @@ impl World {
                 .iter()
                 .map(|&i| {
                     let s = parts[i].size;
-                    Real::from(s.x.max(s.y).max(s.z))
+                    Real::from(s.x.min(s.y).min(s.z))
                 })
                 .fold(0.0, Real::max),
             rate: std::cell::Cell::new(4),
@@ -2419,8 +2463,28 @@ impl World {
         };
         placed.offset = offset;
         self.posed.forget(part);
-        if let Some(collider) = self.colliders.get_mut(placed.collider) {
-            collider.set_position_wrt_parent(offset);
+        self.shifted.push(part);
+    }
+
+    /// Hands the engine the offsets given since the last step, now that every
+    /// body is where it stays until it. A script drives a model of anchored
+    /// parts by writing each of them, each moved in its body on its own.
+    fn apply_offsets(&mut self) {
+        for part in std::mem::take(&mut self.shifted) {
+            let Some(placed) = self.parts.get(&part) else {
+                continue;
+            };
+            let Some(body) = self.bodies.get(self.assemblies[placed.assembly].body) else {
+                continue;
+            };
+            let Some(collider) = self.colliders.get_mut(placed.collider) else {
+                continue;
+            };
+            match body.is_fixed() {
+                true => collider.shift_in_parent(placed.offset, body.position()),
+                // Its mass moves with it.
+                false => collider.set_position_wrt_parent(placed.offset),
+            }
         }
     }
 
@@ -2616,20 +2680,29 @@ impl World {
             let Some(collider) = self.colliders.get(handle) else {
                 continue;
             };
-            for pair in self.narrow.contact_pairs_with(handle) {
-                let other = if pair.collider1 == handle {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
-                let Some(other) = self.colliders.get(other) else {
+            let mut met: Vec<ColliderHandle> = self
+                .narrow
+                .contact_pairs_with(handle)
+                .map(|pair| {
+                    if pair.collider1 == handle {
+                        pair.collider2
+                    } else {
+                        pair.collider1
+                    }
+                })
+                .collect();
+            for fixed in self.fixed_around(collider) {
+                if !met.contains(&fixed) {
+                    met.push(fixed);
+                }
+            }
+            for met in met {
+                let Some(other) = self.colliders.get(met) else {
                     continue;
                 };
                 if other.parent() == Some(body)
                     || other.is_sensor()
-                    || (self.apart)
-                        .pair(&self.by_collider, pair.collider1, pair.collider2)
-                        .is_some()
+                    || (self.apart).pair(&self.by_collider, handle, met).is_some()
                 {
                     continue;
                 }
@@ -2932,6 +3005,9 @@ impl World {
         let Some(body) = self.bodies.get(assembly.body) else {
             return false;
         };
+        if assembly.was_free.get() && self.reached(body) {
+            return true;
+        }
         body.colliders().iter().any(|&collider| {
             self.narrow.contact_pairs_with(collider).any(|pair| {
                 pair.has_any_active_contact()
@@ -2941,6 +3017,52 @@ impl World {
                         .any(|m| m.points.iter().any(|p| p.dist < 0.0))
             })
         })
+    }
+
+    /// Whether a falling body went into something fixed on the very last
+    /// substep, which the contacts, worked out before it moved, don't know
+    /// yet. Studio bounces it on this frame, not the next.
+    fn reached(&self, body: &RigidBody) -> bool {
+        let ahead = body.linvel() * self.params.dt;
+        if body.is_sleeping() || ahead.length_squared() < 1.0e-4 {
+            return false;
+        }
+        body.colliders().iter().any(|&handle| {
+            let Some(collider) = self.colliders.get(handle).filter(|c| !c.is_sensor()) else {
+                return false;
+            };
+            self.fixed_around(collider).into_iter().any(|other| {
+                self.apart.pair(&self.by_collider, handle, other).is_none()
+                    && self.colliders.get(other).is_some_and(|fixed| {
+                        rapier3d::parry::query::contact(
+                            collider.position(),
+                            collider.shape(),
+                            fixed.position(),
+                            fixed.shape(),
+                            0.0,
+                        )
+                        .is_ok_and(|c| c.is_some_and(|c| c.dist < 0.0))
+                    })
+            })
+        })
+    }
+
+    /// The fixed, solid colliders whose bounds reach into `collider`'s,
+    /// where it is now.
+    fn fixed_around(&self, collider: &Collider) -> Vec<ColliderHandle> {
+        let filter = rapier3d::pipeline::QueryFilter::only_fixed()
+            .exclude_sensors()
+            .groups(collider.collision_groups());
+        self.broad
+            .as_query_pipeline(
+                self.narrow.query_dispatcher(),
+                &self.bodies,
+                &self.colliders,
+                filter,
+            )
+            .intersect_aabb_conservative(collider.compute_aabb())
+            .map(|(handle, _)| handle)
+            .collect()
     }
 
     /// This thread's CPU time in the solver since the last call, see
@@ -2971,6 +3093,7 @@ impl World {
         self.moved_loose.clear();
         self.posed.clear();
         self.shared.borrow_mut().generation += 1;
+        self.apply_offsets();
         self.sync_terrain();
         self.reach_terrain(false);
         self.wake_touched();
@@ -3004,6 +3127,7 @@ impl World {
         let g = Vector::new(0.0, -gravity, 0.0);
         let h = self.params.dt;
         let mut kicked: Vec<(RigidBodyHandle, u32, bool)> = Vec::new();
+        let mut landed: HashMap<RigidBodyHandle, Vector> = HashMap::default();
         for &i in &self.free {
             let assembly = &self.assemblies[i];
             if assembly.remote {
@@ -3029,7 +3153,13 @@ impl World {
                 // a free frame gives (TouchedOrder: 0.49 stud the second
                 // frame up).
                 let impact = -body.linvel().dot(out.normalize());
+                // What a corner went in by turning isn't the fall's to take
+                // back: lifted out of that too, a rocking block gains
+                // height at every tap and never lies still, and a character
+                // let go on its feet topples (HumanoidPosture `stand_up`).
+                let out = out.clamp_length_max(impact.max(0.0) * FRAME + RESTING_DEPTH);
                 body.set_translation(body.translation() + out, false);
+                landed.insert(assembly.body, out);
                 if impact > KICKED_IMPACT {
                     let kick = g * (h * assembly.rate.get() as Real * IMPACT_KICK);
                     body.set_linvel(body.linvel() + kick, false);
@@ -3163,6 +3293,7 @@ impl World {
                     by_collider: &self.by_collider,
                     entered: &entered,
                 },
+                &landed,
             );
             self.turns.run(|| {
                 self.pipeline.step(
@@ -3185,6 +3316,7 @@ impl World {
             let hits = hits.into_inner().unwrap_or_else(|e| e.into_inner());
             bounce::carry(hits, &before, &mut self.bodies, &self.impulse_joints);
             self.push_water(&wet, -1.0);
+            landed.clear();
         }
         for (collider, had) in moved_anchored {
             if let (Some(c), false) = (self.colliders.get_mut(collider), had) {
@@ -3295,17 +3427,16 @@ impl World {
     }
 }
 
-/// Whether two CFrames are the same place, to a part in ten thousand of
-/// the larger coordinate (rounding between the DOM's floats and physics').
+/// Whether two CFrames are the same place, to the rounding between the
+/// DOM's floats and physics': a thousandth of a stud, a few float steps far
+/// from the origin. Any more and a lift a script moves a little each frame
+/// stands still there, then jumps.
 pub(crate) fn same_place(a: &CFrameData, b: &CFrameData) -> bool {
-    let near = |a: f32, b: f32| (a - b).abs() <= 1e-4 * a.abs().max(1.0);
+    let near = |a: f32, b: f32| (a - b).abs() <= (1e-6 * a.abs()).max(1e-3);
     near(a.position.x, b.position.x)
         && near(a.position.y, b.position.y)
         && near(a.position.z, b.position.z)
-        && a.rotation
-            .iter()
-            .zip(&b.rotation)
-            .all(|(a, b)| near(*a, *b))
+        && (a.rotation.iter().zip(&b.rotation)).all(|(a, b)| (a - b).abs() <= 1e-4)
 }
 
 /// The names each part class stores its assembly's velocities under,

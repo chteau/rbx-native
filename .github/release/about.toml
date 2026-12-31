@@ -1,10 +1,14 @@
 # cargo-about's config for THIRD-PARTY-LICENSES.html, the notices for every
-# crate compiled into rbxstudio (release.yml generates it into each package).
+# crate compiled into rbxstudio, and of PLAYER-LICENSES.html, the same for the
+# player of exported games, which runs on phones too (release.yml generates
+# them into each package).
 # The programs build.rs embeds are in THIRD-PARTY-EMBEDDED.txt instead.
 targets = [
     "x86_64-unknown-linux-gnu",
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
+    "aarch64-linux-android",
+    "aarch64-apple-ios",
 ]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true

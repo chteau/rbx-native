@@ -240,7 +240,7 @@ fn identities_and_stored_defaults_are_not_changes() {
             "Tags",
             Variant::Unknown {
                 type_id: 0x1d,
-                raw: Vec::new(),
+                raw: Default::default(),
             },
         )
         .unwrap();

@@ -5,6 +5,7 @@
 
 mod align;
 mod animation;
+mod app_window;
 mod argon_diff_window;
 mod argon_sync;
 mod asset_manager;
@@ -374,6 +375,8 @@ pub(crate) struct Shell {
     ugc_validator: Option<WindowHandle<gpui_kit::component::Root>>,
     ugc_face: Option<WindowHandle<gpui_kit::component::Root>>,
     ugc_upload: Option<WindowHandle<gpui_kit::component::Root>>,
+    /// Export as App, while open, see `app_window`.
+    app_export: Option<WindowHandle<gpui_kit::component::Root>>,
     /// The Accessory Fitting Tool, while open, see `ugc::fitting`.
     ugc_fitting: Option<WindowHandle<gpui_kit::component::Root>>,
     /// Undo and redo steps installed so far, for windows that keep instances
@@ -803,6 +806,7 @@ impl Shell {
             output_timestamps,
             output_rich_text,
             output_display,
+            asset_browser,
             optimize_graph_on_open,
             // The app-wide switch, applied once at launch (`main`): a window
             // opened later must not put back the value it was booted with.
@@ -1074,6 +1078,9 @@ impl Shell {
         let ui = ui_editor::UiEditor::new(window, cx);
         let recovery = recovery::Recovery::new(auto_recovery, recovery_minutes, &path);
         let settings_only = launch.settings_only;
+        if !settings_only {
+            rbx_assets::beside::open(Some(&path));
+        }
         let window_activated = cx.observe_window_activation(window, move |shell, window, cx| {
             let active = window.is_window_active();
             shell.discord_window_activation(active, cx);
@@ -1154,6 +1161,7 @@ impl Shell {
             ugc_validator: None,
             ugc_face: None,
             ugc_upload: None,
+            app_export: None,
             ugc_fitting: None,
             history_installs: 0,
             theme_install: settings_window::ThemeInstall::Idle,
@@ -1194,7 +1202,7 @@ impl Shell {
             tests: tests_dock::TestsDock::default(),
             bytecode: bytecode_dock::BytecodeDock::default(),
             toolbox: toolbox::ToolboxDock::default(),
-            asset_manager: asset_manager::AssetManager::default(),
+            asset_manager: asset_manager::AssetManager::new(asset_browser),
             find_place: find_in_place::FindInPlace::default(),
             profiler: profiler_dock::ProfilerDock::default(),
             remote_inspector: Default::default(),
@@ -1511,6 +1519,11 @@ impl Shell {
                 _ if spec == "upload" => shell.open_ugc_upload(None, None, cx),
                 _ => shell.open_ugc_validator(None, kind, cx),
             }
+        }
+
+        // `RBX_STUDIO_APP_EXPORT=1` opens Export as App, for a screenshot.
+        if std::env::var_os("RBX_STUDIO_APP_EXPORT").is_some() {
+            shell.open_app_export(cx);
         }
 
         // `RBX_STUDIO_FACE=1` opens Face Preview on the selection, for a
@@ -2488,6 +2501,7 @@ impl Shell {
             output_timestamps: self.output_show_timestamps,
             output_rich_text: self.output_rich_text,
             output_display: self.output_display,
+            asset_browser: self.asset_manager.prefs(),
             optimize_graph_on_open: self.optimize_graph_on_open,
             offline: rbx_net::forced(),
             mcp_server: self.mcp_enabled,
@@ -2545,9 +2559,8 @@ impl Shell {
         let measure = canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
             .absolute()
             .inset_0();
-        div()
-            .relative()
-            .size_full()
+        let view = div().relative().size_full();
+        self.takes_assets(view, cx)
             // A Server & Clients window's view is framed as Studio frames
             // it: green for the server's, blue for a client's.
             .when_some(self.local_run_frame(), |this, color| {
@@ -2653,6 +2666,8 @@ impl Render for Shell {
             self.close_place_dialog(cx),
             self.playtests_export_dialog(cx),
             self.toolbox_notice_dialog(cx),
+            self.replace_asset_dialog(cx),
+            self.upload_local_dialog(cx),
             self.video_upload_dialog(cx),
             self.rig_dialog_overlay(cx),
             self.animation_publish_overlay(cx),

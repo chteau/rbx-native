@@ -410,7 +410,7 @@ impl CoreGuiView {
     /// A picks, B backs out and the bumpers switch tabs. Whether the menu
     /// took it (the game never sees what it took).
     pub(crate) fn gamepad(&mut self, code: &str) -> bool {
-        if self.state.is_none() {
+        if self.state.is_none() || self.own() {
             return false;
         }
         if !self.menu {
@@ -523,6 +523,9 @@ impl CoreGuiView {
         }
         if pressed && self.authority.key(keystroke) {
             return true;
+        }
+        if self.own() && matches!(key, "escape" | "tab") {
+            return false;
         }
         if self.top.open && key == "escape" {
             if pressed {
@@ -680,6 +683,12 @@ impl CoreGuiView {
         if !state.chat_bar {
             self.draft = None;
         }
+        for request in std::mem::take(&mut state.asked) {
+            self.own_asked(request);
+        }
+        if state.own {
+            self.menu = false;
+        }
         self.load_icons(state.hotbar.as_deref().unwrap_or_default());
         self.page.dev_camera = state.dev_camera_mode;
         self.page.dev_movement = state.dev_movement_mode;
@@ -689,6 +698,34 @@ impl CoreGuiView {
         self.state = Some(state);
         self.update_wheel();
         self.load_wheel_pictures();
+    }
+
+    /// Whether an exported app's interface is over the game: Escape, Tab
+    /// and the pad's Start are its own then, not this menu's.
+    fn own(&self) -> bool {
+        self.state.as_ref().is_some_and(|state| state.own)
+    }
+
+    fn own_asked(&mut self, request: rbx_sim::own::HostRequest) {
+        use rbx_sim::own::HostRequest;
+        match request {
+            HostRequest::Leave => self.actions.push(CoreAction::Leave),
+            HostRequest::Settings(user) => {
+                let settings = crate::game_settings::get().with_user(&user);
+                if crate::game_settings::set(settings.clone()) {
+                    self.actions.push(CoreAction::Settings(settings));
+                }
+            }
+            HostRequest::Save(kept) => crate::game_settings::keep(kept),
+            // The editor's window isn't the game's to change, and Local Run
+            // has its own way to add players and its own test purchases.
+            HostRequest::Fullscreen(_)
+            | HostRequest::Copy(_)
+            | HostRequest::Paste
+            | HostRequest::Open(_)
+            | HostRequest::Together(_)
+            | HostRequest::Selling(_) => {}
+        }
     }
 
     /// Starts loading the hotbar's icons not asked for yet, and takes in the

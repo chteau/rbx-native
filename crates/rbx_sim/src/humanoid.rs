@@ -12,12 +12,10 @@ use rbx_lua::server::{Arg, CallReply, Event};
 use rbx_reflection::ReflectionDatabase;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use crate::physics::{Drive, DriveMode, SwimDrive, World};
+use crate::physics::{Drive, DriveMode, SwimDrive, World, FLOOR_REACH};
 
-/// Floor sensor reach past the standing height: the frames Landed comes on
-/// after 3, 5 and 8 stud drops (HumanoidSensor `d3`, `d5`, `d8`, five
-/// passes) bound it to 0.99 to 1.2 studs.
-const SENSOR_REACH: f64 = 1.1;
+pub(crate) mod wire;
+
 /// Frames without a floor before Running turns to Freefall (HumanoidDrop and
 /// HumanoidSensor: `Running>Freefall@7`, the ledge 7 frames after the floor
 /// went).
@@ -299,6 +297,8 @@ pub struct Character {
     wading: bool,
     /// The floor's velocity under the root, zero with no floor.
     floor_velocity: [f64; 3],
+    /// The normal of the last floor it walked on, straight up in the air.
+    plane: [f64; 3],
     walk_to: Option<WalkTo>,
     /// The speed `Running` last fired with, and the root's ground speed
     /// after the last physics step.
@@ -524,6 +524,11 @@ pub(crate) fn set(dom: &mut WeakDom, db: &ReflectionDatabase, r: Ref, name: &str
         Some((key, old)) => {
             let value = match (old, &value) {
                 (Variant::Float32(_), Variant::Float64(v)) => Variant::Float32(*v as f32),
+                // The renderer reads a part's colour as the bytes it is saved as.
+                (Variant::Color3uint8 { .. }, Variant::Color3(c)) => {
+                    let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8);
+                    Variant::Color3uint8 { r, g, b }
+                }
                 _ => value.clone(),
             };
             let key = key.to_owned();
@@ -893,6 +898,7 @@ impl Humanoids {
                 rising: false,
                 wading: false,
                 floor_velocity: [0.0; 3],
+                plane: [0.0, 1.0, 0.0],
                 walk_to: None,
                 running: 0.0,
                 speed: 0.0,
@@ -1058,14 +1064,7 @@ impl Humanoids {
     ) -> Option<crate::physics::Floor> {
         const AIR: u32 = 1792;
         let c = self.characters.get(&id)?;
-        let floor = world.floor_under(
-            c.root,
-            &c.own,
-            c.stand,
-            [c.half[0], c.half[2]],
-            c.yaw,
-            SENSOR_REACH,
-        );
+        let floor = world.floor_under(c.root, &c.own, c.stand, c.half, c.yaw);
         let material = floor
             .filter(|_| c.state != State::Swimming)
             .map_or(AIR, |f| {
@@ -1079,7 +1078,7 @@ impl Humanoids {
     /// How far below its root any character looks for the floor, at most.
     pub(crate) fn sight(&self) -> f64 {
         (self.characters.values())
-            .map(|c| c.stand + SENSOR_REACH)
+            .map(|c| c.stand + FLOOR_REACH)
             .fold(0.0, f64::max)
     }
 
@@ -1518,7 +1517,14 @@ impl Humanoids {
         // this one (SwimMove `_r15_jumphold_states`: Freefall>Swimming@68,
         // Swimming>Jumping@69).
         let swim_ready = c.surfacing && c.age > 0;
-        if !can || !self.enabled(id, State::Jumping) || (state == State::Swimming && !swim_ready) {
+        // Nor on the frame Running starts (SwimMove `_*_ledge3_states`:
+        // Landed>Running@149, Running>Jumping@150).
+        let ready = match state {
+            State::Swimming => swim_ready,
+            State::Running => c.age > 0,
+            _ => true,
+        };
+        if !can || !ready || !self.enabled(id, State::Jumping) {
             return;
         }
         if state == State::Seated {
@@ -1631,7 +1637,14 @@ impl Humanoids {
             own: c.own.clone(),
             mode,
             stand: c.stand,
-            half: [c.half[0], c.half[2]],
+            half: c.half,
+            floor: None,
+            // Not for ever: with Freefall turned off it never leaves Running.
+            plane: if c.no_floor < FREEFALL_FRAMES {
+                c.plane
+            } else {
+                [0.0, 1.0, 0.0]
+            },
             walk,
             max_slope: number(dom, db, id, "MaxSlopeAngle").to_radians(),
             yaw: c.yaw,
@@ -1667,6 +1680,7 @@ impl Humanoids {
                     c.yaw = drive.yaw;
                     c.spin = drive.spin;
                     c.tilt = drive.tilt;
+                    c.plane = drive.plane;
                 }
             }
             let v = world.part_velocity(drive.root).unwrap_or_default();
@@ -1802,6 +1816,15 @@ impl Humanoids {
                 self.destroy.push(weld);
             }
             let _ = dom.remove_property(seat, "Occupant");
+            // Nobody drives it any more, whatever keys are still held.
+            if dom.get(seat).is_some_and(|i| i.class() == "VehicleSeat") {
+                for name in ["ThrottleFloat", "SteerFloat"] {
+                    set(dom, db, seat, name, Variant::Float32(0.0));
+                }
+                for name in ["Throttle", "Steer"] {
+                    set(dom, db, seat, name, Variant::Int32(0));
+                }
+            }
             self.events
                 .push(signal(humanoid, "Seated", vec![Arg::Bool(false), Arg::Nil]));
         }

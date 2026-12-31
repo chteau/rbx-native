@@ -12,6 +12,8 @@
 //! through the tone curve to light. Nothing of the client's own textures
 //! is in here, only those two numbers per material.
 
+use crate::Set;
+
 /// A regrade of one colour map, in linear light: every texel pulled toward
 /// (or pushed away from) the map's own mean by `contrast`, then scaled by
 /// `gain` per channel.
@@ -38,9 +40,12 @@ const fn grade(name: &'static str, gain: [f32; 3], contrast: f32) -> (&'static s
     (name, Grade { gain, contrast })
 }
 
-/// One row per 2022 material the scenes measured; a material missing here is
-/// drawn from its map as published.
-const GRADES: [(&str, Grade); 37] = [
+/// The same for a place with them.
+const CURRENT: [(&str, Grade); 0] = [];
+
+/// How a place without the 2022 materials draws them, one row per material
+/// measured; one missing here is drawn from its map as published.
+const LEGACY: [(&str, Grade); 37] = [
     grade("Asphalt", [0.329, 0.349, 0.341], 0.121),
     grade("Basalt", [1.407, 1.455, 1.433], 0.397),
     grade("Brick", [0.900, 1.071, 1.181], 0.712),
@@ -80,13 +85,18 @@ const GRADES: [(&str, Grade); 37] = [
     grade("WoodPlanks", [0.992, 1.023, 0.986], 0.536),
 ];
 
-/// The regrade for the 2022 pack whose colour map is asset `color_map`, or
-/// `None` for any other image (a `MaterialVariant`'s own map, a legacy pack).
-pub fn grade_for(color_map: u64) -> Option<Grade> {
+/// The regrade a place on `set` gives the 2022 pack whose colour map is asset
+/// `color_map`, or `None` for any other image (a `MaterialVariant`'s own map,
+/// a legacy pack).
+pub fn grade_for(color_map: u64, set: Set) -> Option<Grade> {
     let row = crate::table::CURRENT
         .iter()
         .find(|material| material.color == color_map)?;
-    GRADES
+    let grades: &[(&str, Grade)] = match set {
+        Set::Current => &CURRENT,
+        Set::Legacy => &LEGACY,
+    };
+    grades
         .iter()
         .find(|(name, _)| *name == row.name)
         .map(|(_, grade)| *grade)

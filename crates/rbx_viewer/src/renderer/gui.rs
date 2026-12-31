@@ -157,6 +157,9 @@ pub(super) struct Gui {
     /// the scale its glyphs were rasterized at (bits of an `f32`); a
     /// different answer to any rebuilds it.
     built: Option<((u32, u32), Option<Ref>, u32)>,
+    /// The images and the glyph atlas the overlay was built from, see
+    /// [`Gui::sources`].
+    built_from: (u64, u32, u32),
     /// The screen the overlay is laid out as, when it is not the frame: a
     /// device emulated in a smaller view (see [`Gui::set_screen`]).
     screen_size: Option<(u32, u32)>,
@@ -248,6 +251,7 @@ impl Gui {
             overlay_overflows: Vec::new(),
             canvas_overflows: Vec::new(),
             built: None,
+            built_from: (0, 0, 0),
             screen_size: None,
             scale: 1.0,
             safe_insets: SafeInsets::default(),
@@ -282,6 +286,25 @@ impl Gui {
     /// again here.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn rebuild(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        trees: (&[GuiScreen], &[SpaceGui]),
+        materials: &wgpu::BindGroup,
+        images: &Answered,
+        fonts: &Library,
+        quality: &QualityProfile,
+    ) {
+        self.built = None;
+        self.refresh(device, queue, trees, materials, images, fonts, quality);
+    }
+
+    /// [`Gui::rebuild`] after an edit to some of the trees: an overlay none
+    /// of it shows on stays laid out. A game writes to menus it hides and to
+    /// the name tags in its world all the time, and a layout is every label
+    /// on the screen measured and shaped again.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn refresh(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -322,18 +345,19 @@ impl Gui {
         for gui in spaces {
             gui.fonts(&mut faces);
         }
-        if self.text.adopt(fonts, &faces) {
+        let adopted = self.text.adopt(fonts, &faces);
+        if adopted {
             self.space.forget_bakes();
         }
         text::share_faces(fonts, &faces);
 
+        let kept = !adopted && same_overlay(&self.planned, screens);
         self.planned = screens.to_vec();
         self.screens = pseudo::localized(&self.planned, self.translations.as_deref(), self.pseudo);
         self.space_canvases = spaces
             .iter()
             .map(|gui| (gui.referent, gui.canvas))
             .collect();
-        self.built = None;
         // The wheel's hit list is deliberately left standing: the draw below
         // replaces it wholesale, and until then one layout's worth of stale
         // windows is far better than none. A scroll writes `CanvasPosition`
@@ -348,6 +372,18 @@ impl Gui {
             materials,
             spaces,
         );
+        // After the canvases above, whose glyphs may have repacked the atlas
+        // the overlay's quads point into.
+        let overlay = matches!(self.built, Some((_, None, _)));
+        if !(kept && overlay && self.built_from == self.sources()) {
+            self.built = None;
+        }
+    }
+
+    /// What a laid-out overlay samples, by the numbers that change with it.
+    fn sources(&self) -> (u64, u32, u32) {
+        let glyphs = &self.text.atlas;
+        (self.atlas.revision(), glyphs.side(), glyphs.generation())
     }
 
     /// See `Renderer::rehang_gui_spaces`.
@@ -358,8 +394,19 @@ impl Gui {
     /// Rebuilds the in-world pipelines for a new sample count, see
     /// `renderer::switch`. The overlay's own pipeline draws after the resolve
     /// and so never multisamples.
-    pub(super) fn set_target(&mut self, device: &wgpu::Device, target: Target) {
-        self.space.set_target(device, target);
+    pub(super) fn set_target(&mut self, target: Target) {
+        self.space.set_target(target);
+    }
+
+    /// Lays the `AlwaysOnTop` canvases over the finished picture, after the
+    /// resolve and the rest of what is always on top.
+    pub(super) fn draw_space_on_top(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) {
+        self.space.draw_on_top(device, encoder, target);
     }
 
     /// Draws every `BillboardGui`/`SurfaceGui` canvas into the scene, before
@@ -371,6 +418,7 @@ impl Gui {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         targets: &Targets,
+        frame: (&wgpu::BindGroupLayout, &wgpu::BindGroup),
         eye: Vec3,
         view_projection: Mat4,
         frame_height: u32,
@@ -389,6 +437,7 @@ impl Gui {
             queue,
             encoder,
             targets,
+            frame,
             eye,
             view_projection,
             screen_height,
@@ -764,6 +813,7 @@ impl Gui {
             self.text.raster = 1.0;
             self.atlas.sync_glyphs(device, queue, &mut self.text.atlas);
             self.bindings = self.baked.bindings(&self.atlas);
+            self.built_from = self.sources();
         }
     }
 
@@ -797,6 +847,20 @@ fn points((width, height): (u32, u32), scale: f32) -> (u32, u32) {
 /// a `BillboardGui`/`SurfaceGui`'s tree, which the scene draws in the world.
 fn on_overlay(screen: &GuiScreen) -> bool {
     screen.enabled && screen.space.is_none()
+}
+
+/// Whether the overlay `planned` was laid out as draws the same from
+/// `screens`. Never with a `ViewportFrame` on it, whose materials and meshes
+/// land without its tree being planned again.
+fn same_overlay(planned: &[GuiScreen], screens: &[GuiScreen]) -> bool {
+    overlay(planned).count() == overlay(screens).count()
+        && overlay(planned)
+            .zip(overlay(screens))
+            .all(|(was, is)| was.same_planning(is) && !is.has_viewport())
+}
+
+fn overlay(screens: &[GuiScreen]) -> impl Iterator<Item = &GuiScreen> {
+    screens.iter().filter(|screen| on_overlay(screen))
 }
 
 #[cfg(test)]
@@ -981,19 +1045,32 @@ mod tests {
         draw(&mut gui);
         assert!(gui.scroll_target([50.0, 50.0], 1).is_none());
 
-        // An overlay that goes away takes them with it, since a screenless
-        // draw has no layout to replace them with.
-        gui.rebuild(
-            &device,
-            &queue,
-            (&screens(&dom), &[]),
-            &materials.bind_group,
-            &images,
-            &fonts,
-            &quality,
-        );
+        // The very trees it is laid out as leave it standing, new ones for
+        // the same screen do not.
+        let planned = screens(&dom);
+        let refresh = |gui: &mut Gui, screens: &[GuiScreen]| {
+            gui.refresh(
+                &device,
+                &queue,
+                (screens, &[]),
+                &materials.bind_group,
+                &images,
+                &fonts,
+                &quality,
+            );
+        };
+        refresh(&mut gui, &planned);
+        assert!(gui.built.is_none(), "another canvas size");
         draw(&mut gui);
         assert!(gui.scroll_target([50.0, 50.0], 1).is_some());
+        refresh(&mut gui, &planned);
+        assert!(gui.built.is_some());
+        refresh(&mut gui, &screens(&dom));
+        assert!(gui.built.is_none());
+        draw(&mut gui);
+
+        // An overlay that goes away takes them with it, since a screenless
+        // draw has no layout to replace them with.
         gui.rebuild(
             &device,
             &queue,
@@ -1005,6 +1082,34 @@ mod tests {
         );
         draw(&mut gui);
         assert!(gui.scroll_target([50.0, 50.0], 1).is_none());
+    }
+
+    // What decides whether a layout is kept: the screens it shows, in order,
+    // and nothing about the ones it does not.
+    #[test]
+    fn only_a_shown_screen_planned_again_changes_the_overlay() {
+        let (mut dom, _) = place((200, 300));
+        let hidden = dom.new_instance("ScreenGui", "Hidden", None);
+        dom.set_property(hidden, "Enabled", Variant::Bool(false))
+            .unwrap();
+        dom.new_instance("Frame", "Menu", Some(hidden));
+        let was = screens(&dom);
+        let again = screens(&dom);
+        let with = |index: usize| {
+            let mut now = was.clone();
+            now[index] = again[index].clone();
+            now
+        };
+        let at = |shown: bool| was.iter().position(|s| s.enabled == shown).unwrap();
+
+        assert!(same_overlay(&was, &was.clone()));
+        assert!(same_overlay(&was, &with(at(false))));
+        assert!(!same_overlay(&was, &with(at(true))));
+
+        let mut opened = was.clone();
+        opened[at(false)].enabled = true;
+        assert!(!same_overlay(&was, &opened));
+        assert!(!same_overlay(&was, &[]));
     }
 
     // The canvas is one screen on its own, disabled or not; the overlay is

@@ -152,57 +152,87 @@ struct Receiver {
     spec_strength: f32,
 }
 
-/// How far past `Range` a voxel-lit light still reaches, as a multiple of it.
-const VOXEL_REACH: f32 = 1.3;
-/// Each class's strength under voxel lighting, relative to the radiance
-/// `crate::lighting::local` packs (`RADIANCE_SCALE` a unit of Brightness):
-/// measured 0.79 and 0.46 a unit of Brightness for a point and a surface light
-/// on the real client. A spot has [`voxel_spot`].
-const VOXEL_POINT: f32 = 1.13;
-const VOXEL_SURFACE: f32 = 0.65;
+/// A voxel-lit light's strength over the radiance `crate::lighting::local`
+/// packs (`RADIANCE_SCALE` a unit of Brightness): one unit lights a face just
+/// as `FRAME_WHITE` does, whatever the class.
+const VOXEL_LAMP: f32 = 1.03;
+/// A surface reads the grid this far out in front of itself.
+const VOXEL_LIFT: f32 = 6.3;
 
-/// The voxel falloff at `u`, the distance over the stretched range: flat
-/// for the first quarter, then down to nothing, fitted to the real client's
-/// floor under a point light to within 0.05 of its plateau.
-fn voxel_falloff(u: f32) -> f32 {
-    let open = saturate(1.0 - u * u);
-    return min(1.0, 1.1 * open * open);
+/// How much of a voxel-lit point light is left `distance` studs from it: all of
+/// it out to three quarters of `Range`, less the grid's own blur, which takes
+/// some sixteen studs to go from everything to nothing and leaves little of a
+/// lamp that is smaller than that. Fitted to 1802 readings of a wall in the
+/// real client (Range 16 to 60, Brightness 1 to 5, 3 to 16 studs off): 0.014
+/// off on average. Ranges 2 to 8 are from a second film.
+fn voxel_point(distance: f32, range: f32) -> f32 {
+    let width = 16.0 + 0.057 * range;
+    let out = saturate((distance - (0.4 + 0.776 * range)) / width + 0.5);
+    return smoothstep(1.0, 12.0, range) * (1.0 - out * out * (3.0 - 2.0 * out));
 }
 
-/// How much of a voxel-lit spot light reaches a point `distance` studs from
-/// it, `along` the cosine of how far off its axis. The grid is too coarse for
-/// the thin end of the cone, so the light builds up with the cone's width: a
-/// lamp six studs up barely shows on the floor and one thirty up is ten times
-/// as strong. Fitted to 1056 readings of a floor in Studio 0.751 (Angle 40 to
-/// 120, Range 20 to 60, 3 to 34 studs up, 0 to 42 studs out): 2 levels of 255
-/// off on average.
-fn voxel_spot(distance: f32, along: f32, edge: f32, range: f32) -> f32 {
-    let half_sine = sqrt(max(1.0 - edge * edge, 0.0));
+/// How far a voxel-lit light goes, before the size of the face it is on:
+/// `LocalLight::voxel_reach` is the same.
+fn voxel_reach(range: f32, pointed: bool, faced: bool) -> f32 {
+    return select(
+        select(14.7 + 0.805 * range, 6.4 + 0.84 * range, pointed),
+        18.3 + 0.583 * range,
+        faced
+    );
+}
+
+/// How much of a voxel-lit light reaches a surface.
+///
+/// A spot and a surface light are the same thing, a cone that starts at the
+/// light's own size. The grid is too coarse for its thin end, so the light
+/// builds up with the cone's width: a lamp six studs off barely shows and one
+/// thirty off is twenty times as strong. Fitted to 1140 readings of walls and
+/// floors in the real client (Angle 30 to 150, 4 to 30 studs off, faces of 1 to
+/// 30 studs) and to `light_spot` and `light_surface`: 0.026 off on average,
+/// most of it where in its voxel the lamp happens to be.
+fn voxel_strength(light: LocalLight, position: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let axis = light.direction_cone.xyz;
+    let range = light.position_range.w;
+    let read = position - light.position_range.xyz + normal * VOXEL_LIFT;
+    if dot(axis, axis) < 0.5 {
+        return voxel_point(length(read), range);
+    }
+    let depth = dot(read, axis);
+    if depth <= -VOXEL_LIFT {
+        return 0.0;
+    }
+    let edge = clamp(light.direction_cone.w, 0.0175, 0.99995);
+    let half_sine = sqrt(1.0 - edge * edge);
+    let extent = vec2<f32>(length(light.cone_face.yzw), light.color_face.w);
+    let beside = read - axis * depth;
+    let across = dot(beside, light.cone_face.yzw) / max(extent.x, 1e-6);
+    let off = vec2<f32>(abs(across), sqrt(max(dot(beside, beside) - across * across, 0.0)));
+
+    let size = extent * (edge / half_sine) + vec2<f32>(max(depth + 3.06, 0.1));
+    let slant = off / size;
+    let along = inverseSqrt(1.0 + dot(slant, slant));
+    let wide = sqrt(size.x * size.y);
     // The grid leaks a little past the cone's edge.
-    let leak = 2.7 * half_sine / max(distance, 1.0) + 0.02;
+    let leak = 3.116 * half_sine * along / max(wide, 1.0) + 0.022;
     let inside = saturate((along - edge + leak) / (1.0 - edge + leak));
-    let width = distance * max(along, 0.0) * pow(half_sine, 0.89);
-    let built = 1.0 - exp2(-pow(width / 11.4, 2.66));
-    let ends = smoothstep(0.0, 1.0, (voxel_spot_reach(range) - distance) / 18.0);
-    return 0.672 * built * pow(inside, 2.68) * ends;
+    let built = 1.0 - exp2(-pow(wide * half_sine / 6.566, 1.909));
+
+    let near = length(vec3<f32>(max(off - extent, vec2<f32>(0.0)), max(depth, 0.0)));
+    let left = select(
+        (0.84 * range - near) / 32.8,
+        (11.9 + 0.583 * range - near) / 15.2,
+        extent.x > 0.0
+    );
+    return built * pow(inside, 1.34) * smoothstep(0.0, 1.0, left)
+        * saturate((depth + VOXEL_LIFT) / 3.0);
 }
 
-/// How far a voxel-lit spot light goes: it fades over the grid's own width,
-/// whatever its `Range`.
-fn voxel_spot_reach(range: f32) -> f32 {
-    return 0.82 * range + 13.0;
-}
-
-const VOXEL_SURFACE_REACH: f32 = 0.8;
 /// How much a face turned straight away from a voxel-lit light loses of it.
 /// Measured in Studio 0.751 (a white SmoothPlastic box beside a PointLight in
 /// a closed room, ShadowMap, levels 1 to 21 alike): the box's far faces, 0.65
 /// turned away, read 184 where this gives 183; a face side-on or toward the
 /// light takes it whole.
 const VOXEL_BACK: f32 = 0.86;
-/// How far out along its normal a face the surface light points along reads
-/// it: one voxel of the grid, the lift `sky_access` reads with too.
-const SURFACE_FACE_LIFT: f32 = 4.0;
 
 /// Under Future (the `light_*_future` fidelity scenes): the floor under a
 /// point light, over its Lambert term, holds flat to 0.7 of `Range` and is
@@ -246,6 +276,14 @@ struct LocalTerms {
     specular: vec3<f32>,
 }
 
+/// Future's curves were read off white plates as decoded light: the same on the
+/// frame's own square, the lamp's colour kept.
+fn squared_lamp(light: vec3<f32>) -> vec3<f32> {
+    let peak = max(max(light.r, light.g), max(light.b, 1e-6));
+    let written = to_frame(vec3<f32>(peak)).x;
+    return light * (written * written * FRAME_WHITE / peak);
+}
+
 /// Every local light, summed. No clustering and no culling beyond the range
 /// test: a place is expected to have tens of these, not thousands, and the
 /// count is capped on the CPU (see `crate::lighting::local`).
@@ -256,17 +294,12 @@ struct LocalTerms {
 /// under it is lit however wide its Angle.
 ///
 /// Under every other `Technology` (`locals.y` 1) Roblox keeps local light in
-/// its voxel grid, and the real client shows what that means (the `light_*`
-/// fidelity scenes, a white floor at night under one light): no Lambert term
+/// its voxel grid, and the real client shows what that means: no Lambert term
 /// at all (a floor eight studs out from under a point light two studs up is
-/// as lit as the floor right below it), a face turned away from the light
-/// still lit, only less ([`VOXEL_BACK`]), only as much of
-/// the light as the grid lets reach the air in front of the surface
-/// ([`light_share`]: a wall keeps the far side dark), a falloff that holds
-/// flat near the light and
-/// reaches past `Range` ([`voxel_falloff`]), a spot that grows with its
-/// cone's width ([`voxel_spot`]), a surface light as a glow out in front of its face, and very
-/// different strengths per class ([`VOXEL_POINT`]).
+/// as lit as the floor right below it), no highlight on anything, a face turned
+/// away from the light still lit, only less ([`VOXEL_BACK`]), and only as much
+/// of the light as the grid lets reach the air in front of the surface
+/// (`light_share`: a wall keeps the far side dark). See [`voxel_strength`].
 fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
     let voxel = lighting.locals.y > 0.5;
     var terms: LocalTerms;
@@ -280,12 +313,11 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
         // than the centre the distance is taken from.
         let position_range = local_lights[index].position_range;
         let apart = receiver.position - position_range.xyz;
-        let reach_out = select(
-            position_range.w,
-            max(position_range.w * VOXEL_REACH, voxel_spot_reach(position_range.w)),
-            voxel
-        )
-            + length(local_lights[index].cone_face.yzw)
+        let cone_axis = local_lights[index].direction_cone.xyz;
+        let pointed = dot(cone_axis, cone_axis) > 0.5;
+        let extent = length(local_lights[index].cone_face.yzw);
+        let reach_out = select(position_range.w, voxel_reach(position_range.w, pointed, extent > 0.0), voxel)
+            + extent
             + local_lights[index].color_face.w;
         if dot(apart, apart) >= reach_out * reach_out {
             continue;
@@ -299,114 +331,58 @@ fn local_terms(receiver: Receiver, count: u32) -> LocalTerms {
         let source = light.position_range.xyz
             + across_u * clamp(dot(from_centre, across_u), -extent_u, extent_u)
             + across_v * clamp(dot(from_centre, across_v), -light.color_face.w, light.color_face.w);
-        // Under Future the distance, the falloff and the Lambert term are
-        // taken from the light's own position, a surface light's included;
-        // only the cone is the nearest point's (see `future_falloff`).
         let to_source = source - receiver.position;
-        let offset = select(light.position_range.xyz - receiver.position, to_source, voxel);
-        let distance = length(offset);
-        let pointed = dot(light.direction_cone.xyz, light.direction_cone.xyz) > 0.5;
-        // A voxel-lit spot takes its cone from its own position; a surface
-        // light keeps the nearest point.
-        let centred = voxel && extent_u <= 0.0;
-        var range = light.position_range.w * select(1.0, VOXEL_REACH, voxel);
-        if centred && pointed {
-            range = voxel_spot_reach(light.position_range.w);
+        if voxel {
+            let toward = dot(receiver.normal, to_source) / max(length(to_source), 1e-4);
+            terms.diffuse += light.color_face.rgb * (VOXEL_LAMP
+                * voxel_strength(light, receiver.position, receiver.normal)
+                * (1.0 - VOXEL_BACK * saturate(-toward)));
+            continue;
         }
-        if distance >= range {
+        // The distance, the falloff and the Lambert term are taken from the
+        // light's own position, a surface light's included; only the cone is
+        // the nearest point's (see `future_falloff`).
+        let offset = light.position_range.xyz - receiver.position;
+        let distance = length(offset);
+        if distance >= light.position_range.w {
             continue;
         }
         let to_light = offset / max(distance, 1e-4);
         let facing = dot(receiver.normal, to_light);
-        if !voxel && extent_u > 0.0 && dot(receiver.normal, light.direction_cone.xyz) > 0.0 {
+        if extent_u > 0.0 && dot(receiver.normal, light.direction_cone.xyz) > 0.0 {
             let out = dot(from_centre, light.direction_cone.xyz);
             let beside = length(source + light.direction_cone.xyz * out - receiver.position);
             let near = light.color_face.rgb * own_face(out, beside);
             let half_vector = normalize(light.direction_cone.xyz + receiver.to_eye);
-            terms.diffuse += near;
+            terms.diffuse += squared_lamp(near);
             terms.specular += near * (OWN_FACE_SPECULAR * receiver.spec_strength
                 * exp2(receiver.shininess * (dot(receiver.normal, half_vector) - 1.0)));
         }
-        if !voxel && facing <= 0.0 {
+        if facing <= 0.0 {
             continue;
         }
 
         let nearest = to_source / max(length(to_source), 1e-4);
-        let cone_from = select(nearest, normalize(light.position_range.xyz - receiver.position), centred);
-        let along = dot(-cone_from, light.direction_cone.xyz);
+        let along = dot(-nearest, light.direction_cone.xyz);
         var cone = smoothstep(light.direction_cone.w, light.cone_face.x, along);
-        if !voxel && pointed {
+        if pointed {
             let inner = cos(acos(clamp(light.direction_cone.w, -1.0, 1.0)) * FUTURE_CONE_INNER);
             cone = smoothstep(light.direction_cone.w, inner, along);
             cone *= cone;
         }
-        // The voxel grid's occlusion is four studs coarse: the real client
-        // shows no crisp shadow from a block standing next to a voxel-lit
-        // light, so none is drawn.
-        var shadow = 1.0;
-        if !voxel {
-            shadow = local_light_visibility(receiver.position, facing, index);
-        }
-        var radiance = light.color_face.rgb * (cone * shadow);
-        if centred && pointed {
-            // Read a voxel out from the surface, but not along the beam: the
-            // readings behind `voxel_spot` were taken square to it.
-            let axis = light.direction_cone.xyz;
-            let lift = receiver.normal - axis * dot(receiver.normal, axis);
-            let read = from_centre + lift * SURFACE_FACE_LIFT;
-            let away = length(read);
-            radiance = light.color_face.rgb * voxel_spot(
-                away,
-                dot(read, axis) / max(away, 1e-4),
-                light.direction_cone.w,
-                light.position_range.w
-            );
-        }
-        var diffuse = facing;
-        let surface = extent_u > 0.0;
-        if voxel {
-            diffuse = 1.0 - VOXEL_BACK * saturate(-facing);
-            let class_scale = select(VOXEL_POINT, VOXEL_SURFACE, surface);
-            if surface || !pointed {
-                radiance *= class_scale * voxel_falloff(distance / range);
-            }
-            if surface {
-                // The grid keeps a surface light as a glow the shape of its face
-                // standing half its Range out in front of it, reaching 0.8 of
-                // it, with no cone: the floor in front of the wall peaks eight
-                // studs out and fades evenly to either side (`light_surface`).
-                let glow = source + light.direction_cone.xyz * (0.5 * light.position_range.w);
-                let reach = VOXEL_SURFACE_REACH * light.position_range.w;
-                // A receiver reads the grid a voxel out along its own
-                // normal, so the lit face itself takes the glow that far in
-                // front of it (`local_lights`, `light_surface`: the face is
-                // nearly as bright as the floor a few studs out), and the
-                // face behind it none. Only the part of the normal along the
-                // light's own axis counts, so the floor in front is still
-                // read where it lies, as the falloff was fitted on it.
-                let toward = max(dot(receiver.normal, light.direction_cone.xyz), 0.0);
-                let read = receiver.position + light.direction_cone.xyz * (toward * SURFACE_FACE_LIFT);
-                let out = dot(read - light.position_range.xyz, light.direction_cone.xyz);
-                radiance = light.color_face.rgb * class_scale
-                    * voxel_falloff(length(read - glow) / reach)
-                    * select(0.0, 1.0, out > 0.0);
-            }
-        } else {
-            let class_scale = select(FUTURE_POINT, select(FUTURE_SPOT, FUTURE_SURFACE, surface), pointed);
-            radiance *= class_scale * future_falloff(distance / range);
-        }
-
-        terms.diffuse += radiance * diffuse;
+        let shadow = local_light_visibility(receiver.position, facing, index);
+        let class_scale = select(FUTURE_POINT, select(FUTURE_SPOT, FUTURE_SURFACE, extent_u > 0.0), pointed);
+        let radiance = light.color_face.rgb
+            * (cone * shadow * class_scale * future_falloff(distance / light.position_range.w));
+        terms.diffuse += squared_lamp(radiance * facing);
         let half_vector = normalize(to_light + receiver.to_eye);
         terms.specular += radiance
             * (receiver.spec_strength
                 * exp2(receiver.shininess * (dot(receiver.normal, half_vector) - 1.0))
-                * max(facing, 0.0));
+                * facing);
     }
     if voxel && count > 0u {
-        let share = light_share(receiver.position, receiver.normal);
-        terms.diffuse *= share;
-        terms.specular *= share;
+        terms.diffuse *= light_share(receiver.position, receiver.normal);
     }
     return terms;
 }

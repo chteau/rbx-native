@@ -90,6 +90,15 @@ impl Template {
             }
         }
         let lighting = lighting.expect("Lighting is in the list");
+        // Off unless a place says otherwise, and Roblox then draws every
+        // material as it did before 2022.
+        let materials = service(&mut dom, "MaterialService");
+        set(
+            &mut dom,
+            materials,
+            "Use2022MaterialsXml",
+            Variant::Bool(true),
+        );
         let player = service(&mut dom, "StarterPlayer");
         dom.new_instance("StarterPlayerScripts", "StarterPlayerScripts", Some(player));
         dom.new_instance(

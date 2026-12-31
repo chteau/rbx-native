@@ -5,9 +5,13 @@
 //! attributes (`"rbxassetid://123"`, `require(123)`,
 //! `InsertService:LoadAsset(123)`).
 
+mod named;
+
 use std::collections::BTreeSet;
 
-use rbx_dom::{Content, Ref, Variant, WeakDom};
+use rbx_dom::{Ref, Variant, WeakDom};
+
+pub use named::{named, replaced};
 
 use crate::AssetRef;
 
@@ -64,56 +68,43 @@ pub fn in_subtree(dom: &WeakDom, root: Ref) -> BTreeSet<AssetRef> {
     found
 }
 
+/// Every asset `at` refers to itself, its children's left out: for telling
+/// which instance asks for what.
+pub fn in_instance(dom: &WeakDom, at: Ref) -> BTreeSet<AssetRef> {
+    let mut found = BTreeSet::new();
+    if let Some(instance) = dom.get(at) {
+        instance_refs(instance, &mut found);
+    }
+    found
+}
+
+fn instance_refs(instance: &rbx_dom::Instance, into: &mut BTreeSet<AssetRef>) {
+    let class = instance.class();
+    for (name, value) in instance.properties() {
+        value_refs(class, name, value, into);
+    }
+    for value in instance.attributes().values() {
+        value_refs("", "", value, into);
+    }
+}
+
 fn collect(dom: &WeakDom, root: Ref, into: &mut BTreeSet<AssetRef>) {
     let mut stack = vec![root];
     while let Some(at) = stack.pop() {
         let Some(instance) = dom.get(at) else {
             continue;
         };
-        let class = instance.class();
-        for (name, value) in instance.properties() {
-            value_refs(class, name, value, into);
-        }
-        for value in instance.attributes().values() {
-            value_refs("", "", value, into);
-        }
+        instance_refs(instance, into);
         stack.extend(instance.children().iter().copied());
     }
 }
 
 fn value_refs(class: &str, name: &str, value: &Variant, into: &mut BTreeSet<AssetRef>) {
-    let id = |n: f64| (n >= 1.0).then_some(AssetRef::Id(n as u64));
-    let numbered = (class == "HumanoidDescription" && DESCRIPTION_IDS.contains(&name))
-        || (matches!(class, "AccessoryDescription" | "BodyPartDescription") && name == "AssetId");
-    let found = match value {
-        Variant::Content(Content::Uri(uri)) => AssetRef::parse(uri).ok(),
-        Variant::Font(font) => AssetRef::parse(&font.family).ok(),
-        Variant::String(list)
-            if class == "HumanoidDescription" && DESCRIPTION_LISTS.contains(&name) =>
-        {
-            into.extend(
-                list.split(',')
-                    .filter_map(|n| n.trim().parse::<f64>().ok())
-                    .filter_map(id),
-            );
-            None
-        }
-        // A value that is one asset string as a whole keeps its spaces
-        // (`rbxasset://sounds/Rocket shot.wav`); other text is scanned.
-        Variant::String(text) => match AssetRef::parse(text) {
-            Ok(found) if !text.contains('\n') => Some(found),
-            _ => {
-                in_text(text, into);
-                None
-            }
-        },
-        Variant::Int64(n) if numbered => id(*n as f64),
-        Variant::Int32(n) if numbered => id(f64::from(*n)),
-        Variant::Float64(n) if numbered => id(*n),
-        Variant::Float32(n) if numbered => id(f64::from(*n)),
-        _ => None,
-    };
-    into.extend(found.filter(|r| *r != AssetRef::Empty));
+    let whole = named(class, name, value);
+    match value {
+        Variant::String(text) if whole.is_empty() => in_text(text, into),
+        _ => into.extend(whole),
+    }
 }
 
 /// The asset strings and literal ids in `text` (a script's source, a
@@ -203,7 +194,7 @@ fn quoted(text: &str, quote: char) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbx_dom::Font;
+    use rbx_dom::{Content, Font};
 
     fn text_refs(text: &str) -> Vec<AssetRef> {
         let mut found = BTreeSet::new();
@@ -347,5 +338,7 @@ mod tests {
             .collect();
         assert_eq!(found, (10..=18).collect::<Vec<_>>());
         assert_eq!(in_subtree(&dom, sound), BTreeSet::from([AssetRef::Id(13)]));
+        assert_eq!(in_instance(&dom, sound), BTreeSet::from([AssetRef::Id(13)]));
+        assert!(in_instance(&dom, workspace).is_empty());
     }
 }

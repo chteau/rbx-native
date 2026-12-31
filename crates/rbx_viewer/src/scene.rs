@@ -44,7 +44,7 @@ pub(crate) use effects::EffectKind;
 // everything else reaches one through `Beam::curve`.
 #[cfg(test)]
 pub(crate) use beam::Curve;
-pub(crate) use bounds::{of_box, of_part, Bounds};
+pub(crate) use bounds::{of_box, of_part, of_transform, Bounds};
 use canvases::Canvases;
 pub(crate) use filemesh::join::Reached as MeshReach;
 pub(crate) use filemesh::skinned::key as skinned_mesh_key;
@@ -93,7 +93,7 @@ pub(crate) use particles::flat::read as read_gui_emitter;
 pub(crate) use particles::flat::{FlatFrame, GuiEmitter};
 pub(crate) use particles::flat::{FlatParticle, FlatSim};
 pub(crate) use particles::layers::{Layer as ParticleLayer, LayerFrame, LayerState};
-pub(crate) use particles::sequence::{eval_color, eval_number};
+pub(crate) use particles::sequence::{eval_color, eval_number, written_color};
 pub use particles::set_particle_layers;
 #[cfg(test)]
 pub(crate) use particles::Manner;
@@ -118,20 +118,13 @@ const PART_ANCESTOR: &str = "BasePart";
 // Terrain is a BasePart whose `size` covers the whole voxel region, so drawing it as a
 // box would swallow the rest of the scene and wreck the camera framing.
 pub(crate) const EXCLUDED_CLASS: &str = "Terrain";
-/// How solid a `ForceField` part is drawn, whatever its `Transparency`.
+/// What a `ForceField` part's own opacity is halved by, see [`alpha`].
 const FORCE_FIELD_ALPHA: f32 = 0.5;
 
-/// Whether a surface reads the opaque scene behind it: `Glass` bends it,
-/// and anything else see-through but a `ForceField` blends over it the way
-/// the real client does, in the square root of radiance, which no
-/// fixed-function blend can (see `material.wgsl`'s `see_through` and
-/// `NEON_SEE_THROUGH_CAP`).
+/// Whether a surface reads the opaque scene behind it, which only
+/// see-through `Glass` does, to bend it.
 pub(crate) fn reads_behind(material: &Slot, alpha: f32) -> bool {
-    match material.kind {
-        Kind::Glass => true,
-        Kind::ForceField => false,
-        _ => alpha < 1.0,
-    }
+    material.kind == Kind::Glass && alpha < 1.0
 }
 
 /// One BasePart reduced to a unit mesh instance.
@@ -368,18 +361,23 @@ pub(crate) struct Scene {
 const EMPTY_EXTENT: f32 = 32.0;
 
 impl Scene {
-    /// Extracts drawable parts from a DOM.
+    /// Extracts drawable parts from a DOM, with the ground of the scene this
+    /// one replaces, if any (see [`terrain::Terrain::plan`]).
     ///
     /// A place with no parts and no terrain frames an [`EMPTY_EXTENT`] box
     /// round the origin. The `Result` is kept for the callers' sake.
-    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+    pub(crate) fn from_dom_on(
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        ground: Option<terrain::Terrain>,
+    ) -> Result<Self, String> {
         let mut materials = Catalog::new(dom, database);
         let parts: Vec<Part> = workspace_descendants(dom, database)
             .filter(|&referent| is_drawable(dom, database, referent))
             .filter_map(|referent| build_part(dom, database, referent, &mut materials))
             .collect();
 
-        let terrain = terrain::Terrain::plan(dom, database, &mut materials);
+        let terrain = terrain::Terrain::plan(dom, database, &mut materials, ground);
         let bounds = [
             bounds::of(&parts),
             terrain.as_ref().and_then(terrain::Terrain::extent),
@@ -432,7 +430,11 @@ impl Scene {
         // Needs the parts placed, which they only are once `parts` is set,
         // an emitter's spawn volume is its parent's own placement, and a
         // `SurfaceGui`'s canvas covers one face of the part as drawn.
-        scene.emitters = particles::plan(dom, database, &scene.emitter_placements());
+        let standings = Standings {
+            parts: &scene.parts,
+            standing: &scene.standing,
+        };
+        scene.emitters = particles::plan(dom, database, &standings);
         let placements = Standings {
             parts: &scene.parts,
             standing: &scene.standing,
@@ -456,6 +458,11 @@ impl Scene {
         // the same placements the emitters did.
         scene.adornments = adornment::plan(dom, database, &placements);
         Ok(scene)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_dom(dom: &WeakDom, database: &ReflectionDatabase) -> Result<Self, String> {
+        Scene::from_dom_on(dom, database, None)
     }
 
     pub(crate) fn parts(&self) -> &[Part] {
@@ -664,20 +671,22 @@ impl Scene {
         viewports_of(&mut self.gui, &mut self.gui_spaces, apply);
     }
 
-    /// `referent`, which a game only moved inside the `ViewportFrame`
-    /// `frame`, drawn where it is now, see `Viewport::repose`.
+    /// `moved`, which a game only moved inside the `ViewportFrame` `frame`,
+    /// drawn where they are now, see `Viewport::repose`. All of a frame's at
+    /// once: finding the frame is a walk of every interface, and a loading
+    /// screen turning a model of hundreds of parts walked it for each.
     pub(crate) fn repose_viewport(
         &mut self,
         dom: &WeakDom,
         database: &ReflectionDatabase,
         frame: Ref,
-        referent: Ref,
+        moved: &[(Ref, Ref)],
     ) -> Option<bool> {
         let materials = &mut self.materials;
         let viewport = (self.gui.iter_mut())
             .find_map(|screen| screen.viewport_mut(frame))
             .or_else(|| (self.gui_spaces.iter_mut()).find_map(|gui| gui.viewport_mut(frame)))?;
-        viewport.repose(dom, database, materials, frame, referent)
+        viewport.repose(dom, database, materials, moved)
     }
 
     /// The mesh and texture assets the `ViewportFrame`s want, see
@@ -789,22 +798,8 @@ impl Scene {
             .collect()
     }
 
-    /// Where each emitter's parent part stands: [`Scene::placements`] with
-    /// suppressed parts kept. An emitter spawns from its part's box whatever
-    /// draws that box, a `MeshPart` whose mesh landed is suppressed, yet its
-    /// sparks still fly from its `Size` and `CFrame`. Planning off
-    /// [`Scene::placements`] instead lost every such emitter on the first
-    /// re-plan after the mesh arrived, which a pose triggers on every frame.
-    pub(crate) fn emitter_placements(&self) -> FastMap<Ref, Placement> {
-        self.parts
-            .iter()
-            .filter(|part| part.id.is_whole() && !part.isolated_out)
-            .map(|part| (part.referent(), part.placement()))
-            .collect()
-    }
-
-    /// The same, suppressed parts included, what the selection outline and
-    /// the transform gizmo stand on.
+    /// [`Scene::placements`] with suppressed parts included, what the selection
+    /// outline and the transform gizmo stand on.
     ///
     /// The opposite call from [`Scene::placements`]' for the opposite reason:
     /// a `MeshPart` or a union whose real mesh replaced its box is still a
@@ -894,6 +889,7 @@ impl Scene {
                 part.suppressed = true;
             }
         }
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.resolved_file_meshes = resolved;
         self.apply_resolved_unions();
         // A landing mid-pose rebuilt every rig at rest; put each back where
@@ -1060,6 +1056,7 @@ impl Scene {
             &mut self.materials,
             evaluations,
         );
+        self.unions_resolved.refresh(&self.resolved_file_meshes);
         self.unions_resolved.absorb(resolution);
         // `push_part`, not a raw extend: `self.standing` has to know every
         // one of these by referent too, the same as any other part, or a
@@ -1222,12 +1219,12 @@ pub(crate) fn opacity(properties: &rbx_dom::Properties) -> f32 {
 }
 
 /// The [`opacity`] a part is drawn with, except on a ForceField: Roblox draws one as a shell however solid the part claims
-/// to be, so it is capped at half-opaque, which also routes it through the
+/// to be, so it is halved, which `material.wgsl` undoes and which also routes it through the
 /// renderer's blended pass, a file mesh's as much as a box's.
 pub(super) fn alpha(properties: &rbx_dom::Properties, kind: Kind) -> f32 {
     let alpha = opacity(properties);
     match kind {
-        Kind::ForceField => alpha.min(FORCE_FIELD_ALPHA),
+        Kind::ForceField => alpha * FORCE_FIELD_ALPHA,
         _ => alpha,
     }
 }

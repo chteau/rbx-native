@@ -141,6 +141,8 @@ fn file_menu(betas: Betas) -> Vec<MenuItem> {
         submenu(
             t!("menubar-export"),
             vec![
+                // A program of its own, without Roblox (`shell::app_window`).
+                Some(MenuItem::action(t!("menubar-export-app"), MenuExportApp)),
                 Some(MenuItem::action(t!("menubar-export-gltf"), MenuExportGltf)),
                 Some(MenuItem::action(t!("menubar-export-fbx"), MenuExportFbx)),
                 // A folder Argon or Rojo syncs from; Open from File reads one

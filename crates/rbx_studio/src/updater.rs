@@ -356,6 +356,50 @@ fn run() -> Result<Status, String> {
     Ok(Status::Installed(version))
 }
 
+/// Downloads `name`, another file of this very version's release, and
+/// unpacks what is in its one top folder into `folder`. Checked against the
+/// signed list like an update.
+pub(crate) fn fetch_companion(name: &str, folder: &Path) -> Result<(), String> {
+    let version = current().ok_or(t!("updater-error-not-release"))?;
+    let agent = agent();
+    let release = release::Release::parse(&get_text(
+        &agent,
+        &format!(
+            "{}/repos/{}/releases/tags/v{version}",
+            api_root(),
+            release::REPO
+        ),
+    )?)?;
+    let package = release.asset(name)?;
+    let sums = get_text(&agent, &release.asset(release::SUMS)?.browser_download_url)?;
+    let signature = get_text(
+        &agent,
+        &release.asset(release::SIGNATURE)?.browser_download_url,
+    )?;
+    verify::signature(verify::PUBLIC_KEY, sums.as_bytes(), &signature)?;
+    let expected = verify::sum_for(&sums, name)?;
+
+    let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let parent = folder.parent().unwrap_or(folder);
+    std::fs::create_dir_all(parent).map_err(failed)?;
+    let staging = install::Staging::new(parent)?;
+    let archive = staging.path().join(name);
+    if download(&agent, &package.browser_download_url, &archive)? != expected {
+        return Err(t!("updater-error-checksum", name = name));
+    }
+    let unpacked = staging.path().join("unpacked");
+    install::unpack(&archive, &unpacked)?;
+    let top = std::fs::read_dir(&unpacked)
+        .map_err(failed)?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .unwrap_or(unpacked);
+    // Whole or not at all: a half-copied player must never be found.
+    let _ = std::fs::remove_dir_all(folder);
+    std::fs::rename(&top, folder).map_err(failed)
+}
+
 /// A package bigger than this is not ours, whatever the server says.
 const MAX_PACKAGE: u64 = 512 << 20;
 

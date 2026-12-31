@@ -191,6 +191,36 @@ fn the_middle_of_a_closed_room_is_dark_with_the_lamp_off() {
     }
 }
 
+/// The light grid's layers are four studs apart. A ceiling right on the line
+/// between two of them reads the room's air whichever way rounding goes: it
+/// used to read the daylight on top of the roof for some pixels, in stripes.
+#[test]
+fn a_ceiling_on_a_line_of_the_light_grid_is_lit_from_its_own_side() {
+    let hall = |ceiling: f32| {
+        room_with(false, 0.8, |place| {
+            let mut wall = |at: [f32; 3], size| {
+                place.part([at[0] + 100.0, at[1], at[2]], size, [204, 204, 204], 272);
+            };
+            wall([0.0, ceiling + 0.5, 0.0], [40.0, 1.0, 40.0]);
+            for side in [-19.5, 19.5] {
+                wall([side, ceiling / 2.0, 0.0], [1.0, ceiling, 40.0]);
+                wall([0.0, ceiling / 2.0, side], [40.0, ceiling, 1.0]);
+            }
+        })
+    };
+    let (eye, look_at) = ([90.0, 4.0, -10.0], [102.0, 12.0, 4.0]);
+    for level in [1, 4, 21] {
+        let mut seen = Vec::new();
+        for ceiling in [11.999, 12.001] {
+            let Some(pixels) = render_from(&hall(ceiling), level, eye, look_at) else {
+                return;
+            };
+            seen.push(patch(&pixels, project(eye, look_at, look_at))[0]);
+        }
+        assert!((seen[0] - seen[1]).abs() < 2.0, "level {level}: {seen:?}");
+    }
+}
+
 /// Where `point` (from the room's centre) lands in a frame from `eye` toward
 /// `look_at`, in pixels.
 fn project(eye: [f32; 3], look_at: [f32; 3], point: [f32; 3]) -> (u32, u32) {

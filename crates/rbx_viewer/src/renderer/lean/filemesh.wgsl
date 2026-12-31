@@ -16,5 +16,5 @@ fn fs_lean(in: VertexOutput) -> @location(0) vec4<f32> {
     if surface.kind != KIND_PLASTIC {
         surface.uv = lean_axis_uv(in.object_studs, in.object_normal, in.studs_per_tile);
     }
-    return lean_surface(surface);
+    return framed(lean_surface(surface));
 }

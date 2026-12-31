@@ -140,6 +140,34 @@ pub(crate) fn plan(
     })
 }
 
+/// `mesh` as it is, ready for `rbx_viewer::export::gltf`.
+pub(crate) fn as_export(name: &str, mesh: &rbx_mesh::Mesh) -> Export {
+    let (vertices, indices) = lod0(mesh);
+    Export {
+        meshes: vec![ExportMesh {
+            name: name.to_owned(),
+            positions: vertices.iter().map(|v| v.position).collect(),
+            normals: vertices.iter().map(|v| v.normal).collect(),
+            tangents: Vec::new(),
+            indices,
+            color: [1.0; 4],
+            uvs: vertices.iter().map(|v| v.uv).collect(),
+            maps: Default::default(),
+            blend: false,
+            finish: Default::default(),
+        }],
+        textures: Vec::new(),
+        nodes: vec![ExportNode {
+            name: name.to_owned(),
+            class: MESH_PART.to_string(),
+            parent: None,
+            placement: None,
+            meshes: vec![0],
+            material: None,
+        }],
+    }
+}
+
 /// Whether the uploaded mesh, whose own extent is `native`, has the bake's
 /// proportions, anything but a uniform rescale is refused.
 pub(crate) fn same_shape(baked: Vec3, native: Vec3) -> bool {

@@ -100,6 +100,19 @@ fn content(uri: &str) -> Variant {
     Variant::Content(Content::Uri(uri.into()))
 }
 
+/// The default sky and the picture of an `ImageLabel` that has none yet.
+const SHIPPED: [&str; 9] = [
+    "sky/moon.jpg",
+    "sky/sun.jpg",
+    "sky/sky512_bk.tex",
+    "sky/sky512_dn.tex",
+    "sky/sky512_ft.tex",
+    "sky/sky512_lf.tex",
+    "sky/sky512_rt.tex",
+    "sky/sky512_up.tex",
+    "textures/ui/GuiImagePlaceholder.png",
+];
+
 /// A resolver over `fetcher` and a cache of the test's own, so nothing
 /// reaches the real asset cache or the network.
 fn resolver(fetcher: MemoryFetcher) -> (AssetResolver, std::path::PathBuf) {
@@ -109,6 +122,11 @@ fn resolver(fetcher: MemoryFetcher) -> (AssetResolver, std::path::PathBuf) {
         std::thread::current().id()
     ));
     let cache = AssetCache::new(Some(dir.clone())).expect("a cache");
+    // What every place asks Roblox's content packages for by itself: with the
+    // cache empty they are tens of MiB, minutes away on a slow connection.
+    for path in SHIPPED {
+        cache.put_native(path, &png([128, 128, 128])).expect("kept");
+    }
     let native = NativeContent::new(dir.join("packages"));
     (AssetResolver::new(cache, Box::new(fetcher), native), dir)
 }
@@ -196,10 +214,12 @@ fn viewport_frames_and_uploaded_images_draw_their_assets() {
         let _ = std::fs::remove_dir_all(&dir);
         return;
     }
-    // The materials come out of Roblox's content packages, which this cache
-    // of its own has yet to download: a slow connection takes a few waits.
     let landed = (0..6).any(|_| settle(&mut viewer, &[screen]) == Ok(0));
-    assert!(landed, "every asset lands");
+    assert!(
+        landed,
+        "every asset lands: {:?} didn't",
+        viewer.assets_awaited()
+    );
     let (cells, _) = draw(&mut viewer, &dom, &[screen]).expect("draws");
     let _ = std::fs::remove_dir_all(&dir);
     // The tablet: the phone lays the screen out clear of its notch.

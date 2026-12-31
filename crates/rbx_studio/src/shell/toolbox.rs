@@ -350,12 +350,17 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let roots = self.insert_contents(contents, &name, None, false, cx)?;
-        let scripts = count_scripts(&self.dom, &roots);
+        self.review_scripts(name, &roots, cx);
+        Ok(())
+    }
+
+    /// Asks about the scripts under `roots`, just inserted, if there are any.
+    pub(super) fn review_scripts(&mut self, name: String, roots: &[Ref], cx: &mut Context<Self>) {
+        let scripts = count_scripts(&self.dom, roots);
         if scripts > 0 {
             self.toolbox.notice = Some(ScriptNotice { name, scripts });
             cx.notify();
         }
-        Ok(())
     }
 
     /// Grafts `content`'s roots under `parent` as one undo step, placed
@@ -370,12 +375,26 @@ impl Shell {
         apart: bool,
         cx: &mut Context<Self>,
     ) -> Result<Vec<Ref>, String> {
+        self.insert_along(None, contents, name, parent, apart, cx)
+    }
+
+    /// [`Shell::insert_contents`] where `ray` meets the place, for a drop
+    /// on the view, instead of where the view looks.
+    pub(super) fn insert_along(
+        &mut self,
+        ray: Option<Ray>,
+        contents: &[&WeakDom],
+        name: &str,
+        parent: Option<Ref>,
+        apart: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<Ref>, String> {
         if self.live_shown() {
             return Err(t!("toolbox-insert-live").to_owned());
         }
         let workspace = export::workspace(&self.dom).ok_or(t!("toolbox-insert-no-workspace"))?;
         // Aimed before grafting, so the ray can't find the asset itself.
-        let aim = self.toolbox_aim(cx);
+        let aim = self.aim_along(ray, &[], cx);
         let parent = match (parent, all_decals(contents), aim.part) {
             (Some(parent), _, _) => parent,
             (None, true, Some(part)) => part,
@@ -413,18 +432,19 @@ impl Shell {
         Ok(roots)
     }
 
-    /// The view's centre line and what it meets first.
-    pub(super) fn toolbox_aim(&self, cx: &App) -> Aim {
-        self.aim_past(&[], cx)
+    /// The view's centre line and what it meets first, looking through
+    /// `skipped`.
+    pub(super) fn aim_past(&self, skipped: &[Ref], cx: &App) -> Aim {
+        self.aim_along(None, skipped, cx)
     }
 
-    /// [`Shell::toolbox_aim`] looking through `skipped`.
-    pub(super) fn aim_past(&self, skipped: &[Ref], cx: &App) -> Aim {
+    /// `ray`, else the view's centre line, and what it meets first.
+    fn aim_along(&self, ray: Option<Ray>, skipped: &[Ref], cx: &App) -> Aim {
         let view = self.viewport.read(cx);
         let Some(pose) = view.pose() else {
             return Aim::default();
         };
-        let ray = Ray::new(pose.position, pose.basis().0);
+        let ray = ray.unwrap_or_else(|| Ray::new(pose.position, pose.basis().0));
         let meshes = view.meshes().clone();
         let hit = pick::parts_along(&self.dom, &self.database, &meshes, ray)
             .into_iter()

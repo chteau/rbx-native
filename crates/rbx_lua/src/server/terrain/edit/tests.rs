@@ -29,7 +29,7 @@ fn an_edit_follows_the_place_between_runs() {
         "SmoothGrid",
         Variant::Unknown {
             type_id: 1,
-            raw: Vec::new(),
+            raw: Default::default(),
         },
     )
     .unwrap();

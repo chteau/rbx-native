@@ -783,8 +783,8 @@ fn terrain_a_script_edits_mid_run_reaches_the_clients_view() {
             .unwrap();
         let bytes = match dom.get(terrain).unwrap().properties().get("SmoothGrid") {
             Some(Variant::Unknown { raw, .. }) => raw.clone(),
-            Some(Variant::String(text)) => text.clone().into_bytes(),
-            _ => Vec::new(),
+            Some(Variant::String(text)) => text.clone().into_bytes().into(),
+            _ => Default::default(),
         };
         let grid = rbx_terrain::smooth_grid::decode(&bytes).unwrap_or_default();
         (terrain, grid.get(at).water_fraction() > 0.0)

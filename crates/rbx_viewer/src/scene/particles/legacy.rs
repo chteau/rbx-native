@@ -9,10 +9,10 @@
 //! emitters, its inner one longer-lived, faster-rising and at
 //! `LightEmission` 1; a `Smoke`'s particles are "more than twice" their
 //! `Size` in studs; a `Sparkles`' colour "very faintly animate[s] between a
-//! subtle green and red", but not the underlying emitter parameters. What
-//! the docs state is applied here as stated and marked as such; every other
-//! number is this renderer's own, picked to read as the effect at its
-//! documented ranges, and marked as that instead.
+//! subtle green and red", but not the underlying emitter parameters. Those
+//! are fitted here to fifteen of these effects filmed in the real client, at
+//! several sizes, heats, speeds and colours: how much light each adds at each
+//! height, how wide it is there and how far up it goes.
 //!
 //! `Explosion` is the fourth class of this family and is deliberately not
 //! among them: it is a one-shot that plays when it is parented into the
@@ -52,25 +52,22 @@ const FIRE_SIZE_RANGE: (f32, f32) = (2.0, 30.0);
 /// `Smoke.Size`'s documented range.
 const SMOKE_SIZE_RANGE: (f32, f32) = (0.1, 100.0);
 
-/// Studs per unit of `Fire.Size`, for the outer flame: the docs say only that
-/// the flames come out "somewhat smaller" than the size in studs, so the
-/// figure itself is this renderer's.
-const FIRE_STUDS: f32 = 0.6;
-/// The inner flame, which the docs describe as the "smaller, secondary"
-/// emitter, how much smaller is not published.
+/// How wide a flame starts out, in studs: this much per unit of `Fire.Size`,
+/// on top of this.
+const FIRE_STUDS: (f32, f32) = (0.72, 0.5);
+/// How wide the inner flame, which the docs describe as the "smaller,
+/// secondary" emitter, is next to the outer one.
 const FIRE_INNER_SCALE: f32 = 0.55;
-/// Studs per unit of `Smoke.Size`. The docs pin this one down twice over:
-/// "more than twice as large" as the size in studs, and "at the largest size"
-/// 100, "smoke particles can render larger than 200 studs wide".
-const SMOKE_STUDS: f32 = 2.2;
-/// How much brighter than `Color` a flame draws, see [`Emitter::gain`],
-/// which explains why one is needed at all. Chosen so a default `Fire` over
-/// Roblox's own dark flame image reads as a flame; the inner one is brighter
-/// still, being the hotter of the two.
-const FIRE_GAIN: (f32, f32) = (5.0, 7.0);
+/// How much brighter than `Color` the outer and the inner flame draw, see
+/// [`Emitter::gain`].
+const FIRE_GAIN: (f32, f32) = (1.1, 1.6);
+
+/// How wide a puff of smoke is before `Smoke.Size` starts to show, and how
+/// much of `Size` it has from there on: 1 looks a lot like 5.
+const SMOKE_STUDS: (f32, f32) = (10.4, 2.08);
 
 /// How wide a sparkle is drawn. Nothing in `Sparkles` sizes its particles at
-/// all, so this is a fixed figure of this renderer's own.
+/// all.
 const SPARKLE_STUDS: f32 = 1.5;
 
 /// Whether a class is one of the three this module reads. An exact match
@@ -128,56 +125,52 @@ fn fire(
     let size = float_of_any(properties, &["size_xml", "Size", "size"], 5.0)
         .clamp(FIRE_SIZE_RANGE.0, FIRE_SIZE_RANGE.1);
     let heat = float_of_any(properties, &["heat_xml", "Heat"], 9.0).clamp(-MAX_RISE, MAX_RISE);
-    // Positive `Heat` is up, negative is down, documented, and how fast is
-    // "the velocity at which particles are emit", with no studs-per-second
-    // conversion published. This renderer reads it as a fraction of a stud
-    // per unit: enough that a default `Heat` lifts the flame clear of the
-    // part it is emitted from the centre of, without shooting off it.
-    let rise = origin.up() * heat.signum();
-    let speed = heat.abs() * 0.35;
+    // Positive `Heat` is up, negative is down, documented. How far a flame
+    // gets goes with its `Size` more than with `Heat`, which only tells well
+    // over its default: one of 0 still burns upward.
+    let hot = (heat / 20.0).powi(2);
+    let speed = size.mul_add(0.4, 0.8) + hot * size.mul_add(0.12, 2.4);
 
     let inner = flame == Flame::Inner;
-    let studs = size * FIRE_STUDS * if inner { FIRE_INNER_SCALE } else { 1.0 };
-    let lifetime = if inner { (1.2, 1.8) } else { (0.6, 0.9) };
-    let rate = if inner { 16.0 } else { 26.0 };
+    let outer = size.mul_add(FIRE_STUDS.0, FIRE_STUDS.1);
+    let lifetime = if inner { (1.2, 1.6) } else { (1.0, 1.0) };
+    let rate = if inner { 40.0 } else { 65.0 };
 
     Emitter {
         rate,
         lifetime,
-        // The inner flame is the one that "rise[s] farther", so it leaves
-        // faster as well as living longer.
+        // The inner flame is the one that "rise[s] farther".
         speed: if inner {
-            (speed * 1.1, speed * 1.6)
+            (speed, speed * 1.15)
         } else {
-            (speed * 0.7, speed * 1.1)
+            (speed * 0.95, speed * 1.05)
         },
-        spread_degrees: if inner { (8.0, 8.0) } else { (14.0, 14.0) },
-        // Documented: `Heat` "also affects the `ParticleEmitter.Acceleration`
-        // of the inner particles". The outer ones are left to coast.
-        acceleration: if inner {
-            rise * heat.abs() * 0.25
-        } else {
-            Vec3::ZERO
-        },
+        spread_degrees: if inner { (2.0, 2.0) } else { (3.0, 3.0) },
+        acceleration: Vec3::ZERO,
         drag: 0.0,
-        // A flame narrows as it burns out.
-        size: number_sequence(&[(0.0, studs * 0.55), (0.35, studs), (1.0, studs * 0.3)]),
-        transparency: number_sequence(&[(0.0, 0.0), (0.6, 0.3), (1.0, 1.0)]),
+        // A flame narrows as it burns out, which is what makes it a drop.
+        size: if inner {
+            let studs = outer * FIRE_INNER_SCALE;
+            number_sequence(&[(0.0, studs), (1.0, studs * 0.1)])
+        } else {
+            number_sequence(&[(0.0, outer * 1.05), (0.45, outer * 0.62), (1.0, 0.0)])
+        },
+        transparency: number_sequence(&[(0.0, 0.0), (1.0, if inner { 0.5 } else { 0.0 })]),
         color: flat_color(color3_of_any(
             properties,
             &[if inner { "SecondaryColor" } else { "Color" }],
             if inner {
-                [1.0, 0.0, 0.0]
+                [0.545, 0.314, 0.216]
             } else {
-                [1.0, 0.68, 0.0]
+                [0.925, 0.545, 0.275]
             },
         )),
         texture: texture(FIRE_TEXTURE),
         // Documented for the inner particles: "the inner particles use a
         // `ParticleEmitter.LightEmission` of 1, so darker colors will instead
-        // cause the particles to appear transparent". The outer flame's is
-        // not published; it is given some, so a flame still glows.
-        light_emission: if inner { 1.0 } else { 0.5 },
+        // cause the particles to appear transparent". Over grey the outer
+        // ones add up just the same.
+        light_emission: 1.0,
         rotation_degrees: (-180.0, 180.0),
         rot_speed_degrees: (-25.0, 25.0),
         z_offset: 0.0,
@@ -189,7 +182,7 @@ fn fire(
         slot: inner as u8,
         volume: origin.centre(),
         pose: origin.pose(),
-        manner: Manner::plain(Vec3::Y * heat.signum()),
+        manner: Manner::plain(if heat < 0.0 { Vec3::NEG_Y } else { Vec3::Y }),
         layers: None,
     }
 }
@@ -198,32 +191,28 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
     // Stored spellings first, the same as `fire`'s.
     let size = float_of_any(properties, &["size_xml", "Size"], 1.0)
         .clamp(SMOKE_SIZE_RANGE.0, SMOKE_SIZE_RANGE.1);
-    let studs = size * SMOKE_STUDS;
+    let studs = SMOKE_STUDS.0.hypot(size * SMOKE_STUDS.1);
     // Documented as behaving like `ParticleEmitter.Speed`, so it is read as
     // studs per second directly; negative emits downward.
     let rise = float_of_any(properties, &["riseVelocity_xml", "RiseVelocity"], 1.0)
         .clamp(-MAX_RISE, MAX_RISE);
     // Documented as the inverse of `Transparency`: 0 invisible, 1 visible.
-    // The plume still thins out as it disperses, which is this renderer's.
+    // The plume comes in and thins out over that.
     let opacity = float_of_any(properties, &["opacity_xml", "Opacity"], 0.5).clamp(0.0, 1.0);
-    let rate = 14.0;
-    let lifetime = (2.5, 4.0);
+    let rate = 20.0;
+    let lifetime = (4.0, 5.0);
 
     Emitter {
         rate,
         lifetime,
-        speed: (rise.abs() * 0.8, rise.abs() * 1.2),
-        spread_degrees: (10.0, 10.0),
+        speed: (rise.abs() * 0.9, rise.abs() * 1.1),
+        spread_degrees: (28.0, 28.0),
         acceleration: Vec3::ZERO,
         drag: 0.0,
         // Smoke spreads as it rises.
-        size: number_sequence(&[(0.0, studs * 0.7), (1.0, studs * 1.6)]),
-        transparency: number_sequence(&[
-            (0.0, 1.0 - opacity),
-            (0.7, 1.0 - opacity * 0.6),
-            (1.0, 1.0),
-        ]),
-        color: flat_color(color3_of_any(properties, &["Color"], [0.7, 0.7, 0.7])),
+        size: number_sequence(&[(0.0, studs * 0.6), (1.0, studs * 1.7)]),
+        transparency: number_sequence(&[(0.0, 1.0), (0.3, 1.0 - opacity * 0.5), (1.0, 1.0)]),
+        color: flat_color(color3_of_any(properties, &["Color"], [1.0, 1.0, 1.0])),
         texture: texture(SMOKE_TEXTURE),
         light_emission: 0.0,
         rotation_degrees: (-180.0, 180.0),
@@ -239,7 +228,11 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
         slot: 0,
         volume: origin.centre(),
         pose: origin.pose(),
-        manner: Manner::plain(if rise < 0.0 { Vec3::NEG_Y } else { Vec3::Y }),
+        // Smoke takes the place's light, unlike the other two.
+        manner: Manner {
+            light_influence: 1.0,
+            ..Manner::plain(if rise < 0.0 { Vec3::NEG_Y } else { Vec3::Y })
+        },
         layers: None,
     }
 }
@@ -247,39 +240,33 @@ fn smoke(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u3
 fn sparkles(properties: &Properties, origin: Origin, referent: Ref, budget: &mut u32) -> Emitter {
     // `SparkleColor` is the live name; `Color` is its deprecated twin, which
     // the docs say "functions identically", and older files carry that one.
-    let tint = color3_of_any(properties, &["SparkleColor", "Color"], [1.0, 1.0, 1.0]);
+    let tint = color3_of_any(properties, &["SparkleColor", "Color"], [0.565, 0.098, 1.0]);
     let rate = 40.0;
-    // Long enough, and quick enough, to carry a sparkle clear of the part
-    // it spawns in the middle of, every one of these classes emits from
-    // the centre, so an effect that travels less than half a part never
-    // shows at all.
-    let lifetime = (1.0, 1.6);
+    let lifetime = (0.8, 1.6);
 
     Emitter {
         rate,
         lifetime,
-        speed: (2.0, 4.0),
-        // Sparkles surround the object rather than streaming off one face.
-        spread_degrees: (180.0, 180.0),
-        acceleration: Vec3::ZERO,
+        speed: (2.0, 6.0),
+        // A fountain: all around, but none below.
+        spread_degrees: (85.0, 85.0),
+        acceleration: Vec3::Y * 1.5,
         drag: 0.0,
         size: number_sequence(&[
-            (0.0, 0.0),
-            (0.3, SPARKLE_STUDS),
-            (0.7, SPARKLE_STUDS),
-            (1.0, 0.0),
+            (0.0, SPARKLE_STUDS * 0.5),
+            (0.2, SPARKLE_STUDS),
+            (1.0, SPARKLE_STUDS * 0.8),
         ]),
-        transparency: number_sequence(&[(0.0, 0.0), (1.0, 0.0)]),
+        transparency: number_sequence(&[(0.0, 0.0), (0.6, 0.3), (1.0, 1.0)]),
         color: twinkle(tint),
         texture: texture(SPARKLES_TEXTURE),
-        // Documented: "sparkles have a partial `ParticleEmitter.LightEmission`
-        // effect, so dark colors tend to render more transparent and white
-        // colors look very bright". How partial is not published.
-        light_emission: 0.5,
+        // Documented as "partial"; the real ones add up over grey as over
+        // black.
+        light_emission: 1.0,
         rotation_degrees: (-180.0, 180.0),
         rot_speed_degrees: (-60.0, 60.0),
         z_offset: 0.0,
-        gain: 1.0,
+        gain: 1.5,
         time_scale: time_scale(properties),
         cap: spend(rate, lifetime.1, budget),
         seed: seed_of(referent.value(), 0),

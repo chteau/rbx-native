@@ -19,6 +19,7 @@ use rbx_dom::Ref;
 
 use crate::explorer::reparent;
 
+use super::asset_manager::drag::DraggedAssets;
 use super::Shell;
 
 /// What a dragged Explorer row hands to GPUI, and what a drop target reads
@@ -94,6 +95,12 @@ fn narrows_on_click(selected: &[Ref], target: Ref, modifiers: Modifiers) -> bool
 /// at the cursor itself, so this only has to say what it looks like.
 pub(super) struct DragPreview {
     label: SharedString,
+}
+
+impl DragPreview {
+    pub(super) fn new(label: SharedString) -> Self {
+        DragPreview { label }
+    }
 }
 
 impl Render for DragPreview {
@@ -186,12 +193,14 @@ pub(super) fn draggable_row(
         .can_drop({
             let shell = shell.clone();
             move |payload, _, cx| {
-                payload
-                    .downcast_ref::<DraggedInstances>()
-                    .is_some_and(|dragged| shell.read(cx).accepts_drop(dragged, target))
+                payload.is::<DraggedAssets>()
+                    || payload
+                        .downcast_ref::<DraggedInstances>()
+                        .is_some_and(|dragged| shell.read(cx).accepts_drop(dragged, target))
             }
         })
         .drag_over::<DraggedInstances>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+        .drag_over::<DraggedAssets>(|style, _, _, cx| style.bg(cx.theme().drop_target))
         // Double-click opens a script, the way Studio's own Explorer does.
         // It rides on this wrapper rather than on the tree widget's row,
         // which offers no click handler of its own; the row's mouse-down has
@@ -244,6 +253,16 @@ pub(super) fn draggable_row(
                 let dragged = dragged.clone();
                 shell.update(cx, |shell, cx| {
                     shell.reparent_dropped(&dragged, target, cx);
+                });
+            }
+        })
+        // Assets from the Asset Manager go in under the row.
+        .on_drop({
+            let shell = shell.clone();
+            move |dragged: &DraggedAssets, _, cx| {
+                let assets = dragged.assets.to_vec();
+                shell.update(cx, |shell, cx| {
+                    shell.insert_assets(assets, Some(target), None, cx);
                 });
             }
         })

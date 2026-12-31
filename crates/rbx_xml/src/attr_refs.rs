@@ -58,7 +58,7 @@ pub(crate) fn fold(properties: &mut rbx_dom::Properties) {
         Ok(text) => Variant::String(text),
         Err(e) => Variant::Unknown {
             type_id: STRING_TYPE_ID,
-            raw: e.into_bytes(),
+            raw: e.into_bytes().into(),
         },
     };
     properties.insert(BLOB.into(), blob);

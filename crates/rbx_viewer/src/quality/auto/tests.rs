@@ -14,14 +14,14 @@ fn frame(share: f32) -> Duration {
     budget().mul_f32(share)
 }
 
-/// Feeds frames of a fixed cost until `span` of them has been recorded, and
-/// reports every level the manager moved to along the way.
+/// Feeds frames of a fixed cost until they have been on a 60 Hz screen for
+/// `span`, and reports every level the manager moved to along the way.
 fn feed(manager: &mut FrameRateManager, span: Duration, share: f32) -> Vec<u8> {
     let mut trail = Vec::new();
     let mut spent = Duration::ZERO;
     while spent < span {
         manager.record(frame(share));
-        spent += frame(share);
+        spent += frame(share).max(budget());
         if let Some(level) = manager.changed() {
             trail.push(level);
         }
@@ -38,7 +38,7 @@ fn drive(manager: &mut FrameRateManager, span: Duration, cost: impl Fn(u8) -> f3
     while spent < span {
         let took = frame(cost(manager.level()));
         manager.record(took);
-        spent += took;
+        spent += took.max(budget());
         if let Some(level) = manager.changed() {
             trail.push(level);
         }
@@ -136,6 +136,17 @@ fn a_slideshow_is_over_within_four_seconds() {
     assert_eq!(trail, [2, 1]);
 }
 
+// At two seconds a frame there is never a second one in the window: it went
+// down one level every four frames, for minutes.
+#[test]
+fn a_picture_every_two_seconds_is_enough_to_leap() {
+    let mut manager = FrameRateManager::new(60.0);
+    for _ in 0..4 {
+        manager.record(Duration::from_secs(2));
+    }
+    assert_eq!(manager.level(), LOW_END + 1);
+}
+
 // The CPU keeps two thirds of the frame at any level: the third the GPU gives
 // back is still ten frames a second becoming fifteen.
 #[test]
@@ -218,6 +229,24 @@ fn a_step_down_holds_a_climb_back_for_five_seconds() {
 
     let released = feed(&mut manager, Duration::from_millis(1_500), 0.1);
     assert!(!released.is_empty(), "the hysteresis never expired");
+}
+
+// Loading had it at the bottom, then the scene was light: what it takes to be
+// back is time on the screen, not the few milliseconds each frame worked.
+#[test]
+fn a_light_scene_is_back_up_in_seconds_however_little_its_frames_cost() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 12);
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        if level > 2 {
+            9.0
+        } else {
+            0.8
+        }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
+
+    feed(&mut manager, Duration::from_secs(15), 0.1);
+    assert!(manager.level() >= 6, "{}", manager.level());
 }
 
 // A single frame reported as taking longer than the whole window is a stall, not
@@ -316,6 +345,40 @@ fn a_stall_the_level_does_not_touch_does_not_leap_to_the_bottom() {
 
     assert_eq!(manager.level(), QualityLevel::MAX, "{trail:?}");
     assert!(!trail.contains(&QualityLevel::MIN), "{trail:?}");
+}
+
+// Walking out of a building in the middle of a descent: the levels below look
+// useless for as long as the street is drawn, unless its cost is seen to be
+// another one.
+#[test]
+fn a_floor_found_in_one_scene_is_none_in_a_heavier_one() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 6);
+    // Slow for its own reasons: lowering buys nothing.
+    drive(&mut manager, Duration::from_secs(8), |_| 1.6);
+    assert_eq!(manager.level(), 6);
+
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        if level > 2 {
+            4.0
+        } else {
+            0.8
+        }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
+}
+
+// A map streaming in gets heavier while the level comes down: the steps look
+// as if they bought nothing, but the bottom is still far cheaper.
+#[test]
+fn a_scene_growing_heavier_does_not_stop_a_descent_half_way() {
+    let mut manager = FrameRateManager::starting(TARGET_HZ, 7);
+    let frames = std::cell::Cell::new(0);
+    drive(&mut manager, Duration::from_secs(6), |level| {
+        frames.set(frames.get() + 1);
+        let grown = 1.0 + (frames.get() as f32 / 60.0).min(1.5);
+        grown * if level > 2 { 2.2 } else { 0.35 }
+    });
+    assert!(manager.level() <= 2, "{}", manager.level());
 }
 
 // A floor only lasts a while: a scene that turns GPU-bound later still gets

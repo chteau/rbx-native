@@ -47,6 +47,7 @@ mod input;
 mod joints;
 mod lighting;
 mod load;
+mod look;
 mod pacing;
 pub mod pick;
 mod quality;
@@ -73,6 +74,8 @@ pub use gizmo::Gizmo;
 pub use renderer::submitted::{Drawn, Submitted};
 // Only so a report (`examples/bench`) can label its numbers with the GPU that
 // produced them; nothing in the render path itself asks for this.
+#[cfg(not(target_arch = "wasm32"))]
+pub use gpu::WindowGpu;
 pub use gpu::{adapters_report, chosen_adapter, describe_adapter, prefer_level, Unavailable};
 #[cfg(not(target_arch = "wasm32"))]
 pub use headless::{GuiCanvas, Headless, Parked};
@@ -85,6 +88,7 @@ pub use assets::asset_bytes;
 pub use lighting::sun;
 pub use lighting::Calibration;
 pub use load::{parse_place, read_place, read_place_repairing};
+pub use look::{look, set_look, Look};
 pub use quality::{valid_band_ends, FrameRateManager, QualityLevel, TUNED_BAND_ENDS};
 pub use renderer::{
     gui_particle_burst, hold_effects, measure_text, particle_burst, text_faces_generation,

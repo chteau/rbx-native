@@ -32,6 +32,8 @@ mod gui_tests;
 mod join;
 #[cfg(test)]
 mod join_tests;
+#[cfg(test)]
+mod landing_tests;
 mod park;
 #[cfg(test)]
 mod posed_tests;
@@ -39,6 +41,9 @@ mod posed_tests;
 mod tests;
 #[cfg(test)]
 mod vram_tests;
+mod waiting;
+#[cfg(test)]
+mod waiting_tests;
 mod warm;
 
 pub use park::Parked;
@@ -85,6 +90,14 @@ pub struct Headless {
     /// The clothing a patch left to join again, spaced like an asset
     /// swap-in (see `Headless::redress`) instead of run on every batch.
     dressing: join::Dressing,
+    /// New parts a game's frames had no time for yet.
+    waiting: waiting::Waiting,
+    /// Whether a game on screen hands its changes in, see
+    /// [`Headless::apply_changes_until`]: what lands is folded in a little
+    /// each frame then.
+    playing: bool,
+    /// Parts still to be drawn with the material that landed for them.
+    remade: std::collections::VecDeque<Ref>,
     /// How many meshes the last whole swap-in or sweep left, see
     /// `Headless::join`.
     meshes_kept: usize,
@@ -194,6 +207,15 @@ fn undrawn_toggles() -> Toggles {
     }
 }
 
+/// The device a [`Headless`] is built on, when not one of its own.
+enum On {
+    /// Shared with others, or never drawn on: taken as it is.
+    Given((wgpu::Device, wgpu::Queue)),
+    /// A window's, which has to fit the place like one of its own does.
+    #[cfg(not(target_arch = "wasm32"))]
+    Window(wgpu::Device, wgpu::Queue),
+}
+
 /// wgpu's no-op device: no adapter, no driver, nothing drawn.
 fn noop_device() -> (wgpu::Device, wgpu::Queue) {
     wgpu::Device::noop(&wgpu::DeviceDescriptor::default())
@@ -240,7 +262,7 @@ impl Headless {
             ReflectionDatabase::embedded(),
             View::default(),
             QualityLevel::MAX,
-            Some(noop_device()),
+            Some(On::Given(noop_device())),
             false,
         )
         .map_err(|err| format!("{err} in {}", path.display()))
@@ -270,6 +292,31 @@ impl Headless {
         Headless::shared(dom, &|| Resident::fed_by(std::sync::Arc::clone(&source)))
     }
 
+    /// [`Headless::from_dom_shared_resolved`] on a window's own device, for
+    /// [`Headless::draw_frame`] to leave its pictures on.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_dom_in_window(
+        dom: &WeakDom,
+        resolver: rbx_assets::AssetResolver,
+        gpu: &gpu::WindowGpu,
+    ) -> Result<Self, String> {
+        let toggles = Toggles {
+            textures: true,
+            materials: true,
+            ..undrawn_toggles()
+        };
+        Headless::build_fed(
+            dom,
+            toggles,
+            ReflectionDatabase::embedded(),
+            View::default(),
+            QualityLevel::MAX,
+            Some(On::Window(gpu.device.clone(), gpu.queue.clone())),
+            false,
+            Resident::fed_by(crate::assets::resolved(resolver)),
+        )
+    }
+
     fn shared(dom: &WeakDom, resident: &dyn Fn() -> Resident) -> Result<Self, String> {
         static SHARED: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> =
             std::sync::OnceLock::new();
@@ -294,7 +341,7 @@ impl Headless {
                 ReflectionDatabase::embedded(),
                 View::default(),
                 QualityLevel::MAX,
-                Some(device),
+                Some(On::Given(device)),
                 true,
                 resident(),
             )
@@ -340,7 +387,7 @@ impl Headless {
                 if !or_undrawn {
                     return Err(reason);
                 }
-                let mut headless = build(Some(noop_device()))?;
+                let mut headless = build(Some(On::Given(noop_device())))?;
                 headless.unavailable = Some(gpu::Unavailable {
                     found: gpu::chosen_adapter().into_iter().collect(),
                     reason,
@@ -368,7 +415,7 @@ impl Headless {
         database: ReflectionDatabase,
         view: View,
         cap: u8,
-        device: Option<(wgpu::Device, wgpu::Queue)>,
+        device: Option<On>,
         or_undrawn: bool,
     ) -> Result<Self, String> {
         let resident = Resident::streaming();
@@ -385,7 +432,7 @@ impl Headless {
         database: ReflectionDatabase,
         view: View,
         cap: u8,
-        device: Option<(wgpu::Device, wgpu::Queue)>,
+        device: Option<On>,
         or_undrawn: bool,
         mut resident: Resident,
     ) -> Result<Self, String> {
@@ -410,7 +457,14 @@ impl Headless {
         // out-of-memory rungs: only a GPU of our own does.
         let mut unavailable = None;
         let built = match device {
-            Some(device) => Err(device),
+            Some(On::Given(device)) => Err(device),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(On::Window(device, queue)) => Ok(Offscreen::fitted(
+                (device, queue),
+                loaded.world(),
+                cap,
+                &view,
+            )?),
             None => match Offscreen::new(loaded.world(), cap, &view) {
                 Err(why) if !or_undrawn => return Err(why.to_string()),
                 built => built.map_err(|why| {
@@ -430,6 +484,9 @@ impl Headless {
             gui_owed: false,
             unsent: 0,
             dressing: Default::default(),
+            waiting: Default::default(),
+            playing: false,
+            remade: Default::default(),
             meshes_kept: 0,
             offscreen,
             quality: QualityLevel::Level(built.level),
@@ -524,7 +581,17 @@ impl Headless {
     /// place never showed before is asked for rather than waited for, exactly
     /// as at load: a reload never blocks on the network either.
     pub fn reload(&mut self, dom: &WeakDom) -> Result<(), String> {
-        let mut loaded = Loaded::from_dom(dom, &self.database, self.toggles, &mut self.resident)?;
+        // All of `dom` is drawn from here on.
+        self.waiting = Default::default();
+        self.remade.clear();
+        let ground = self.loaded.scene_mut().take_terrain();
+        let mut loaded = Loaded::from_dom_on(
+            dom,
+            &self.database,
+            self.toggles,
+            &mut self.resident,
+            ground,
+        )?;
         self.warnings.extend(loaded.take_warnings());
         // The scene is new and knows nothing of an isolation; the roots are
         // `self.view`'s, and the DOM is right here to place every part
@@ -947,7 +1014,10 @@ impl Headless {
     /// when the reload that fetches its pack runs.
     pub fn preview_terrain(
         &mut self,
-        chunks: Vec<(rbx_terrain::ChunkKey, Option<Box<[rbx_terrain::Cell]>>)>,
+        chunks: Vec<(
+            rbx_terrain::ChunkKey,
+            Option<std::sync::Arc<rbx_terrain::Cells>>,
+        )>,
     ) {
         let Some(keys) = self.loaded.scene_mut().preview_terrain(chunks) else {
             return;
@@ -1362,6 +1432,39 @@ impl Headless {
         if self.unavailable.is_some() {
             return Ok(None);
         }
+        self.ready(width, height);
+        self.offscreen
+            .queue_frame((width, height), self.from, self.deadline.take())
+    }
+
+    /// Draws the current view and leaves it on the GPU: the texture is the
+    /// frame, encoded sRGB, until the next call. For a host whose window is
+    /// on the same device (see [`Headless::from_dom_in_window`]).
+    ///
+    /// `None` when no GPU can draw this place.
+    pub fn draw_frame(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<&wgpu::Texture>, String> {
+        if self.unavailable.is_some() {
+            return Ok(None);
+        }
+        self.ready(width, height);
+        self.offscreen
+            .draw_frame((width, height), self.from)
+            .map(Some)
+    }
+
+    /// How long the GPU took over the last [`Headless::draw_frame`] it has
+    /// answered for, a few frames late and once each. `None` for good on a
+    /// GPU that can't say.
+    pub fn gpu_time(&mut self) -> Option<Duration> {
+        self.offscreen.gpu_time()
+    }
+
+    /// What every frame needs seen to before it is drawn.
+    fn ready(&mut self, width: u32, height: u32) {
         self.settle_gui();
         if self.ooms != gpu::ooms() {
             self.recover();
@@ -1370,8 +1473,6 @@ impl Headless {
         self.size = (width, height);
         self.offscreen.set_elapsed(self.clock());
         self.sync_underwater(self.from);
-        self.offscreen
-            .queue_frame((width, height), self.from, self.deadline.take())
     }
 
     /// Until when the next [`Headless::render_frame`] may wait for the GPU

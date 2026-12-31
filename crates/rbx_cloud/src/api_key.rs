@@ -57,6 +57,9 @@ impl ApiKey {
     /// The plaintext key file's key alone, ignoring `RBX_API_KEY` and any
     /// installed key.
     pub fn from_plaintext_file() -> Option<Self> {
+        if rbx_net::sealed() {
+            return None;
+        }
         read_key_file(&Self::plaintext_file_path()?)
     }
 
@@ -79,6 +82,9 @@ impl ApiKey {
     }
 
     fn resolve_current() -> Option<(Self, &'static str)> {
+        if rbx_net::sealed() {
+            return None;
+        }
         let installed = INSTALLED.read().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(key) = installed.filter(|_| non_empty_env("RBX_API_KEY").is_none()) {
             return Some((key, "the credential store"));

@@ -23,6 +23,7 @@ use rbx_reflection::ReflectionDatabase;
 
 use super::props::{alpha, color, float};
 use crate::camera::NEAR_PLANE;
+use crate::hash::FastMap;
 use crate::scene::{self, cframe_matrix, Catalog, Part, Resolved};
 pub(crate) use meshes::ViewportMeshes;
 pub(crate) use unions::ViewportUnions;
@@ -108,28 +109,16 @@ pub(in crate::scene::gui) fn read(
     database: &ReflectionDatabase,
     instance: &Instance,
     properties: &rbx_dom::Properties,
-    materials: &mut Catalog,
+    making: &mut super::Making,
 ) -> Option<Viewport> {
     if !database.is_subclass_of(instance.class(), FRAME_CLASS) {
         return None;
     }
 
-    let parts: Vec<Part> = scene::descendants_of(dom, instance.referent())
-        .filter(|&referent| scene::is_drawable(dom, database, referent))
-        .filter_map(|referent| scene::build_part(dom, database, referent, materials))
-        .collect();
-    let meshes = ViewportMeshes::new(scene::filemesh::plan_under(
-        dom,
-        database,
-        instance.referent(),
-        materials,
-    ));
-    let unions = ViewportUnions::new(scene::union::plan_among(
-        dom,
-        database,
-        parts.iter().map(Part::referent),
-        materials,
-    ));
+    let (parts, meshes, unions) = match making.kept.remove(&instance.referent()) {
+        Some(before) => (before.parts, before.meshes, before.unions),
+        None => contents(dom, database, instance, making.materials),
+    };
 
     // "The direction of the light source from position (0, 0, 0)": the docs
     // never say which way round, but read as the direction the light *travels*
@@ -152,6 +141,32 @@ pub(in crate::scene::gui) fn read(
     })
 }
 
+/// Everything the frame `instance` shows.
+fn contents(
+    dom: &WeakDom,
+    database: &ReflectionDatabase,
+    instance: &Instance,
+    materials: &mut Catalog,
+) -> (Vec<Part>, ViewportMeshes, ViewportUnions) {
+    let parts: Vec<Part> = scene::descendants_of(dom, instance.referent())
+        .filter(|&referent| scene::is_drawable(dom, database, referent))
+        .filter_map(|referent| scene::build_part(dom, database, referent, materials))
+        .collect();
+    let meshes = ViewportMeshes::new(scene::filemesh::plan_under(
+        dom,
+        database,
+        instance.referent(),
+        materials,
+    ));
+    let unions = ViewportUnions::new(scene::union::plan_among(
+        dom,
+        database,
+        parts.iter().map(Part::referent),
+        materials,
+    ));
+    (parts, meshes, unions)
+}
+
 impl Viewport {
     /// Whether anything draws through the mesh pipelines.
     pub(crate) fn has_meshes(&self) -> bool {
@@ -165,8 +180,8 @@ impl Viewport {
         resolved
     }
 
-    /// What a game only moved inside the frame `frame` (a part's `CFrame`,
-    /// the `Camera`), drawn where it is now without planning the frame
+    /// What a game only moved inside the frame, each with that frame (a
+    /// part's `CFrame`, the `Camera`), drawn where it is now without planning the frame
     /// again: an animated avatar in a frame moves every part every step,
     /// and a whole plan of its tree each time, its meshes joined anew,
     /// held the render thread for seconds with twenty of them. `Some(true)`
@@ -177,19 +192,36 @@ impl Viewport {
         dom: &WeakDom,
         database: &ReflectionDatabase,
         materials: &mut Catalog,
+        moved: &[(rbx_dom::Ref, rbx_dom::Ref)],
+    ) -> Option<bool> {
+        // Looked up rather than searched for: a frame showing a map holds
+        // thousands of parts, and all of them turn.
+        let mut slots = FastMap::default();
+        for (slot, part) in self.parts.iter().enumerate() {
+            slots.entry(part.referent()).or_insert(slot);
+        }
+        let mut rejoin = false;
+        for &(frame, referent) in moved {
+            let slot = slots.get(&referent).copied();
+            rejoin |= self.repose_one(dom, database, materials, frame, (referent, slot))?;
+        }
+        Some(rejoin)
+    }
+
+    fn repose_one(
+        &mut self,
+        dom: &WeakDom,
+        database: &ReflectionDatabase,
+        materials: &mut Catalog,
         frame: rbx_dom::Ref,
-        referent: rbx_dom::Ref,
+        (referent, slot): (rbx_dom::Ref, Option<usize>),
     ) -> Option<bool> {
         let instance = dom.get(referent)?;
         if database.is_subclass_of(instance.class(), CAMERA_CLASS) {
             self.camera = camera(dom, database, dom.get(frame)?.properties());
             return Some(false);
         }
-        if let Some(slot) = self
-            .parts
-            .iter()
-            .position(|part| part.referent() == referent)
-        {
+        if let Some(slot) = slot {
             let mut part = scene::build_part(dom, database, referent, materials)?;
             part.suppressed = self.parts[slot].suppressed;
             self.parts[slot] = part;
@@ -317,24 +349,36 @@ fn find<'a>(
         })
 }
 
-/// Every `ViewportFrame` in `node`'s subtree, for what a scene joins to
+/// Whether [`each_viewport`] would find anything.
+pub(in crate::scene::gui) fn holds_viewport(
+    nodes: &[super::Node],
+    groups: &[super::Group],
+) -> bool {
+    nodes
+        .iter()
+        .any(|node| node.viewport.is_some() || holds_viewport(&node.children, &node.groups))
+        || groups
+            .iter()
+            .any(|group| holds_viewport(&group.children, &group.groups))
+}
+
+/// Every `ViewportFrame` under `nodes` and `groups`, for what a scene joins to
 /// them once assets land: the material re-read (see
 /// `Scene::resolve_materials`), a frame's parts pointing at the same
 /// layers the workspace's do, and its meshes (see
-/// `Scene::resolve_viewport_meshes`).
-/// Whether [`each_viewport`] would find anything under `node`.
-pub(in crate::scene::gui) fn holds_viewport(node: &super::Node) -> bool {
-    node.viewport.is_some() || node.children.iter().any(holds_viewport)
-}
-
+/// `Scene::resolve_viewport_meshes`), and for [`super::Screen`] to keep them.
 pub(in crate::scene::gui) fn each_viewport(
-    node: &mut super::Node,
-    apply: &mut impl FnMut(&mut Viewport),
+    nodes: &mut [super::Node],
+    groups: &mut [super::Group],
+    apply: &mut impl FnMut(rbx_dom::Ref, &mut Option<Viewport>),
 ) {
-    if let Some(viewport) = &mut node.viewport {
-        apply(viewport);
+    for node in nodes {
+        if node.viewport.is_some() {
+            apply(node.referent, &mut node.viewport);
+        }
+        each_viewport(&mut node.children, &mut node.groups, apply);
     }
-    for child in &mut node.children {
-        each_viewport(child, apply);
+    for group in groups {
+        each_viewport(&mut group.children, &mut group.groups, apply);
     }
 }

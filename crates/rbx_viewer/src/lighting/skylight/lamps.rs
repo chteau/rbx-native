@@ -27,10 +27,6 @@ use glam::{IVec3, Vec3};
 use super::{index, Occupancy, DIMS, VOXEL};
 use crate::lighting::LocalLight;
 
-/// How far past `Range` a voxel-lit light still reaches, as a multiple of it:
-/// `VOXEL_REACH` in `renderer/lights.wgsl`.
-const REACH: f32 = 1.3;
-
 /// How far past its reach a light is still followed, in studs: a surface
 /// reads the grid a voxel out in front of it, filtered over the next, so the
 /// air a lit fragment reads can lie that far past where its light ends.
@@ -99,7 +95,7 @@ fn follow(
     total: &mut [f32],
 ) {
     let strength = light.color.dot(Vec3::splat(1.0 / 3.0));
-    let reach = light.range * REACH + PAD;
+    let reach = light.voxel_reach() + PAD;
     if strength <= 0.0 || light.range <= 0.0 {
         return;
     }
@@ -118,8 +114,6 @@ fn follow(
     if start.cmplt(IVec3::ZERO).any() || start.cmpge(dims).any() {
         return;
     }
-    // A surface light's glow stands half its Range out in front of its face
-    // and reaches 0.8 of it past that, as far as a point light's.
     let radius = (reach / VOXEL).ceil() as i32;
     let low = (start - radius).max(IVec3::ZERO) - start;
     let high = (start + radius).min(dims - 1) - start;

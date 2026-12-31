@@ -27,14 +27,18 @@ const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 13] = wgpu::vertex_attr_array
     13 => Float32x3,
 ];
 
-const SHADER: &str = include_str!("../particles.wgsl");
+const SHADER: &str = concat!(
+    include_str!("../unlit.wgsl"),
+    include_str!("../particles.wgsl")
+);
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(super) struct CameraRaw {
     pub(super) view_projection: [[f32; 4]; 4],
     pub(super) eye: [f32; 3],
-    pub(super) _pad: f32,
+    /// See `pipeline::intersection_depth`.
+    pub(super) depth_scale: f32,
 }
 
 /// One particle's GPU footprint. `ZOffset` is folded into `position` on the CPU
@@ -113,7 +117,7 @@ pub(super) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         label: Some("rbxview particle camera"),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -131,10 +135,17 @@ pub(super) fn create_pipeline(
     image_layout: &wgpu::BindGroupLayout,
     layers_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
-    let shader = crate::gpu::shader(device, "rbxview particles", SHADER);
+    let source = crate::renderer::scene_depth::with_source(SHADER, true, target.samples);
+    let shader = crate::gpu::shader(device, "rbxview particles", &source);
+    let depth_layout = crate::renderer::scene_depth::layout(device, target.samples);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("rbxview particles"),
-        bind_group_layouts: &[Some(camera_layout), Some(image_layout), Some(layers_layout)],
+        bind_group_layouts: &[
+            Some(camera_layout),
+            Some(image_layout),
+            Some(layers_layout),
+            Some(&depth_layout),
+        ],
         immediate_size: 0,
     });
     let buffers = [

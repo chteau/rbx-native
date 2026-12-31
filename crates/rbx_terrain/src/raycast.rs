@@ -2,7 +2,7 @@
 //! under the cursor.
 
 use crate::grid::Voxels;
-use crate::{Material, VOXEL_STUDS};
+use crate::VOXEL_STUDS;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
@@ -15,8 +15,39 @@ pub struct Hit {
     pub voxel: [i32; 3],
 }
 
-/// The first voxel at least half full along the ray, stepping voxel by
-/// voxel (Amanatides–Woo). Water counts unless `ignore_water` is set.
+/// How finely a ray is walked, in studs, before a hit is narrowed down.
+const STEP: f32 = 0.5;
+
+/// The solid voxel whose ground `at` (in studs) is in, if any: its own, or a
+/// neighbour whose fill carries the surface out this far (see [`crate::mesh`]).
+fn ground_at<V: Voxels + ?Sized>(grid: &V, at: [f32; 3]) -> Option<[i32; 3]> {
+    let home = at.map(|v| (v / VOXEL_STUDS).floor() as i32);
+    let fill = |voxel| grid.voxel(voxel).solid_fraction();
+    // How far `at` is from the middle of `home` along each axis, in voxels.
+    let off: [f32; 3] = std::array::from_fn(|a| at[a] / VOXEL_STUDS - home[a] as f32 - 0.5);
+    let beside = |axis: usize, step: i32| {
+        let mut voxel = home;
+        voxel[axis] += step;
+        voxel
+    };
+    let own = fill(home);
+    for (axis, off) in off.into_iter().enumerate() {
+        for step in [-1, 1] {
+            let out = off * step as f32;
+            if own > 0.0 {
+                // Past its own surface, toward an empty voxel.
+                if out > own && fill(beside(axis, step)) == 0.0 {
+                    return None;
+                }
+            } else if 1.0 - out < fill(beside(axis, step)) {
+                return Some(beside(axis, step));
+            }
+        }
+    }
+    (own > 0.0).then_some(home)
+}
+
+/// The first ground or, unless `ignore_water` is set, water along the ray.
 pub fn raycast<V: Voxels + ?Sized>(
     grid: &V,
     origin: [f32; 3],
@@ -35,78 +66,51 @@ pub fn raycast<V: Voxels + ?Sized>(
     let (enter, exit) = slab(
         origin,
         dir,
-        min.map(|v| v as f32 * VOXEL_STUDS),
-        max.map(|v| v as f32 * VOXEL_STUDS),
+        // The ground reaches half a voxel out of its own.
+        min.map(|v| (v as f32 - 0.5) * VOXEL_STUDS),
+        max.map(|v| (v as f32 + 0.5) * VOXEL_STUDS),
     )?;
     let start = enter.max(0.0);
     let stop = exit.min(max_distance);
     if start > stop {
         return None;
     }
-    let p = std::array::from_fn::<f32, 3, _>(|a| (origin[a] + dir[a] * start) / VOXEL_STUDS);
-    let mut voxel = p.map(|v| v.floor() as i32);
-    let step = dir.map(|d| if d > 0.0 { 1 } else { -1 });
-    let delta = dir.map(|d| {
-        if d == 0.0 {
-            f32::INFINITY
-        } else {
-            VOXEL_STUDS / d.abs()
-        }
-    });
-    let mut next: [f32; 3] = std::array::from_fn(|a| {
-        if dir[a] == 0.0 {
-            return f32::INFINITY;
-        }
-        let edge = if dir[a] > 0.0 {
-            voxel[a] as f32 + 1.0
-        } else {
-            voxel[a] as f32
+    let point = |t: f32| std::array::from_fn(|a| origin[a] + dir[a] * t);
+    let hit = |t: f32| {
+        let at = point(t);
+        let wet = || {
+            let voxel = at.map(|v: f32| (v / VOXEL_STUDS).floor() as i32);
+            (!ignore_water && grid.voxel(voxel).water_fraction() >= 0.5).then_some(voxel)
         };
-        start + (edge - p[a]) * VOXEL_STUDS / dir[a]
-    });
-    let mut t = start;
+        ground_at(grid, at).or_else(wet)
+    };
     // A ray that starts inside terrain or water (a camera under the sea)
-    // looks out of it, not at it: hits only count once it has crossed an
-    // empty voxel.
+    // looks out of it, not at it: hits only count once it has crossed some
+    // air.
     let mut outside = start > 0.0;
+    let mut t = start;
     while t <= stop {
-        let cell = grid.voxel(voxel);
-        let fill = if cell.material == Material::Water {
-            if ignore_water {
-                0.0
-            } else {
-                cell.fraction()
+        match hit(t) {
+            None => outside = true,
+            Some(_) if !outside => {}
+            Some(mut voxel) => {
+                let (mut near, mut far) = ((t - STEP).max(start), t);
+                for _ in 0..12 {
+                    let middle = (near + far) * 0.5;
+                    match hit(middle) {
+                        Some(found) => (far, voxel) = (middle, found),
+                        None => near = middle,
+                    }
+                }
+                return Some(Hit {
+                    distance: far,
+                    position: point(far),
+                    normal: gradient_normal(grid, voxel, dir),
+                    voxel,
+                });
             }
-        } else if ignore_water {
-            cell.solid_fraction()
-        } else {
-            cell.solid_fraction() + cell.water_fraction()
-        };
-        if fill < 0.5 {
-            outside = true;
-        } else if outside {
-            let position = std::array::from_fn(|a| origin[a] + dir[a] * t);
-            return Some(Hit {
-                distance: t,
-                position,
-                normal: gradient_normal(grid, voxel, dir),
-                voxel,
-            });
         }
-        let axis = if next[0] < next[1] {
-            if next[0] < next[2] {
-                0
-            } else {
-                2
-            }
-        } else if next[1] < next[2] {
-            1
-        } else {
-            2
-        };
-        t = next[axis];
-        voxel[axis] += step[axis];
-        next[axis] += delta[axis];
+        t += STEP;
     }
     None
 }
@@ -151,7 +155,7 @@ fn gradient_normal<V: Voxels + ?Sized>(grid: &V, v: [i32; 3], dir: [f32; 3]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cell, VoxelGrid};
+    use crate::{Cell, Material, VoxelGrid};
 
     fn floor() -> VoxelGrid {
         let mut grid = VoxelGrid::new();
@@ -166,8 +170,8 @@ mod tests {
     #[test]
     fn a_ray_down_hits_the_floor_top_facing_up() {
         let hit = raycast(&floor(), [1.0, 50.0, 1.0], [0.0, -1.0, 0.0], 1000.0, false).unwrap();
-        assert!((hit.position[1] - 0.0).abs() < 1e-4);
-        assert!((hit.distance - 50.0).abs() < 1e-4);
+        assert!((hit.position[1] - 2.0).abs() < 1e-3);
+        assert!((hit.distance - 48.0).abs() < 1e-3);
         assert_eq!(hit.voxel, [0, -1, 0]);
         assert!(hit.normal[1] > 0.9);
     }
@@ -175,7 +179,7 @@ mod tests {
     #[test]
     fn slanted_rays_and_misses() {
         let grid = floor();
-        let hit = raycast(&grid, [-10.0, 10.0, 2.0], [1.0, -1.0, 0.0], 1000.0, false).unwrap();
+        let hit = raycast(&grid, [-10.0, 12.0, 2.0], [1.0, -1.0, 0.0], 1000.0, false).unwrap();
         assert_eq!(hit.voxel, [0, -1, 0]);
         assert!(raycast(&grid, [0.0, 10.0, 0.0], [0.0, 1.0, 0.0], 1000.0, false).is_none());
         assert!(raycast(&grid, [0.0, 50.0, 0.0], [0.0, -1.0, 0.0], 10.0, false).is_none());
@@ -203,7 +207,7 @@ mod tests {
         let mut grid = floor();
         let mut chunks = std::collections::HashMap::new();
         let key = crate::ChunkKey::containing([0, 5, 0]);
-        chunks.insert(key, grid.chunk(key).map(Box::from));
+        chunks.insert(key, grid.chunk(key).cloned());
         // The edit raises a pillar the ray would otherwise hit first.
         grid.set([0, 5, 0], Cell::full(Material::Rock));
         let before = crate::Before {

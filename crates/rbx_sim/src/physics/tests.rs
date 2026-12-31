@@ -257,3 +257,72 @@ fn threads_make_no_difference() {
         }
     }
 }
+
+// A car of anchored parts welded together, driven by a script that writes
+// every part's CFrame each frame, as `PivotTo` does, or as the server's come
+// in: each stands where it was written, in the body and for the queries, and
+// where the others stand doesn't change with one moved on its own.
+#[test]
+fn the_parts_of_an_anchored_model_stand_where_a_script_writes_them() {
+    use rbx_dom::{Variant, WeakDom};
+    use rbx_lua::server::CollisionGroups;
+    use rbx_reflection::ReflectionDatabase;
+
+    let db = ReflectionDatabase::embedded();
+    let at = |x: f32, z: f32| CFrameData {
+        position: Vector3Data { x, y: 7.3, z },
+        rotation: [0.6, 0.0, 0.8, 0.0, 1.0, 0.0, -0.8, 0.0, 0.6],
+    };
+    let mut dom = WeakDom::new();
+    let workspace = dom.new_instance("Workspace", "Workspace", None);
+    let parts: Vec<_> = (0..4)
+        .map(|i| {
+            let part = dom.new_instance("Part", "Part", Some(workspace));
+            let place = Variant::CFrame(at(900.7 + 3.1 * i as f32, 411.9));
+            dom.set_property(part, "CFrame", place).unwrap();
+            dom.set_property(part, "Anchored", Variant::Bool(true))
+                .unwrap();
+            part
+        })
+        .collect();
+    for part in &parts[1..] {
+        let weld = dom.new_instance("WeldConstraint", "Weld", Some(workspace));
+        dom.set_property(weld, "Part0", Variant::Ref(parts[0]))
+            .unwrap();
+        dom.set_property(weld, "Part1", Variant::Ref(*part))
+            .unwrap();
+    }
+    let mut world = super::World::new(Default::default());
+    world.rebuild(&dom, &db, &CollisionGroups::default());
+    world.step(196.2, 1, false, &mut []);
+    let expect = |world: &super::World, i: usize, x: f32, z: f32| {
+        let collider = &world.colliders[world.parts[&parts[i]].collider];
+        let body = &world.bodies[collider.parent().unwrap()];
+        let within = *body.position() * *collider.position_wrt_parent().unwrap();
+        for stands in [cframe_of(collider.position()), cframe_of(&within)] {
+            let (dx, dz) = (stands.position.x - x, stands.position.z - z);
+            assert!(dx.abs() < 1e-3 && dz.abs() < 1e-3, "{i}: {stands:?}");
+        }
+    };
+
+    for frame in 1..40 {
+        // The third turns away from the rest, like a wheel.
+        let z = |i: usize| 411.9 + (0.37 + f32::from(i == 2) * 0.05) * frame as f32;
+        for (i, part) in parts.iter().enumerate() {
+            let to = at(900.7 + 3.1 * i as f32, z(i));
+            match frame % 2 {
+                0 => drop(world.teleport(*part, &to)),
+                _ => world.place_alone(*part, &to),
+            }
+        }
+        world.step(196.2, 1, false, &mut []);
+        for i in 0..parts.len() {
+            expect(&world, i, 900.7 + 3.1 * i as f32, z(i));
+        }
+    }
+
+    world.teleport(parts[2], &at(950.0, 400.0));
+    world.step(196.2, 1, false, &mut []);
+    expect(&world, 2, 950.0, 400.0);
+    expect(&world, 3, 910.0, 411.9 + 0.37 * 39.0);
+}

@@ -15,5 +15,7 @@ impl Shell {
     /// the front and when the file is linked.
     pub(super) fn front_asset_place(&self) {
         rbx_cloud::asset_place::set_current(self.linked_asset_place());
+        // And its local only assets, the ones kept beside its file.
+        rbx_assets::beside::open(Some(&self.path));
     }
 }

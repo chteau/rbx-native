@@ -1,0 +1,111 @@
+[package]
+name = "rbx_player"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Runs an exported place as an app of its own: no editor, no Roblox, no network"
+
+[lib]
+name = "rbx_player"
+path = "src/lib.rs"
+# The shared library is what an Android app loads.
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "rbxplayer"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# The window, the sound output and the event loop of Linux, Windows and
+# macOS. A phone host builds the library with `view` alone and drives `View`
+# itself.
+desktop = ["view", "dep:winit", "dep:pollster", "dep:futures", "dep:pulseaudio", "dep:cpal", "dep:evdev", "dep:gilrs", "dep:arboard", "dep:open"]
+
+# Drawing the game. `rbxserver` builds without: a server has no screen.
+view = ["dep:rbx_viewer", "dep:wgpu"]
+
+# An iOS player with the Swift library in `ios/` linked in: the App Store,
+# and Google's ads on top. CI builds one of each beside the plain player.
+ios-store = []
+ios-ads = ["ios-store"]
+
+[dependencies]
+rbx_dom = { path = "../rbx_dom" }
+rbx_binary = { path = "../rbx_binary" }
+rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
+rbx_materials = { path = "../rbx_materials" }
+rbx_assets = { path = "../rbx_assets" }
+rbx_own = { path = "../rbx_own" }
+# `store`: closing the process off from the network.
+rbx_net = { path = "../rbx_net" }
+rbx_animation = { path = "../rbx_animation" }
+rbx_lua = { path = "../rbx_lua" }
+rbx_sim = { path = "../rbx_sim" }
+rbx_viewer = { path = "../rbx_viewer", optional = true }
+rbx_multiplayer = { path = "../rbx_multiplayer" }
+# The bundle's title and the asset report; already in Cargo.lock.
+serde_json = "1"
+# `shop::products` and `ads`: the lists a developer writes, with the versions
+# rbx_server and rbx_studio use.
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+thiserror = "2"
+# A bundle's checksum, the version rbx_lua and rbx_play use.
+sha2 = "0.10"
+# An Android app's zip and signature; all three already in Cargo.lock.
+crc32fast = "1"
+base64 = "0.22"
+ring = "0.17"
+# export/template.rs: reading the prebuilt Android app that has the store's
+# Java in it. The version rbx_studio uses.
+zip = { version = "8", default-features = false, features = ["deflate"] }
+# Writing the images drawn in code, and reading the window icon.
+png = "0.18"
+winit = { version = "0.30", optional = true }
+# The version rbx_viewer draws with, whose textures a host is handed.
+wgpu = { version = "30.0", optional = true }
+pollster = { version = "1.0", optional = true }
+futures = { version = "0.3", optional = true }
+
+# The same two outputs the editor plays through.
+[target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = { version = "0.3", optional = true }
+# Gamepads from the kernel: `gilrs` would need libudev to build and to run.
+evdev = { version = "0.13", optional = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = { version = "0.15", optional = true }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+gilrs = { version = "0.11", optional = true }
+
+# desktop/clipboard.rs: invites are copied and pasted, and winit has no
+# clipboard. Only its text half.
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+arboard = { version = "3", default-features = false, optional = true }
+# desktop/browser.rs: logins happen in the player's browser. The version
+# already in Cargo.lock.
+open = { version = "5", optional = true }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# desktop/browser.rs: only UIApplication opens a page there. The version
+# already in Cargo.lock.
+objc2 = "0.6"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# desktop/clipboard.rs: Android's clipboard is a Java class. The version
+# already in Cargo.lock.
+jni = "0.21"
+# Android's own activity, no Java of ours in the app.
+winit = { version = "0.30", features = ["android-native-activity"] }
+libc = "0.2"
+
+[dev-dependencies]
+# export/tests.rs: a players' copy written out as text, to look for secrets.
+rbx_xml = { path = "../rbx_xml" }
+tempfile = "3"
+# tests/sealed.rs: that a sealed process hands out no key and no session.
+rbx_cloud = { path = "../rbx_cloud" }

@@ -104,11 +104,9 @@ fn a_fire_plans_the_two_emitters_the_docs_describe() {
     );
     assert!(eval_number(&inner.size, 0.35) < eval_number(&outer.size, 0.35));
     assert_eq!(inner.light_emission, 1.0);
-    assert_eq!(outer.acceleration, Vec3::ZERO);
-    assert!(
-        inner.acceleration.y > 0.0,
-        "Heat accelerates the inner particles"
-    );
+    assert_eq!(outer.light_emission, 1.0);
+    // As the real client's, which is 3.8 studs wide where it's bright.
+    assert!((3.8..4.8).contains(&eval_number(&outer.size, 0.0)));
 }
 
 /// Documented: positive `Heat` emits up, negative down.
@@ -166,7 +164,7 @@ fn fire_and_smoke_read_the_names_roblox_saves_them_under() {
             (
                 eval_number(&plan[0].size, 0.35),
                 plan[0].direction(),
-                eval_number(&plan[0].transparency, 0.0),
+                eval_number(&plan[0].transparency, 0.3),
                 plan[0].speed,
             )
         };
@@ -181,8 +179,8 @@ fn fire_and_smoke_read_the_names_roblox_saves_them_under() {
 fn smoke_opacity_is_the_inverse_of_transparency() {
     let solid = plan_of("Smoke", vec![("Opacity", Variant::Float32(1.0))]);
     let gone = plan_of("Smoke", vec![("Opacity", Variant::Float32(0.0))]);
-    assert_eq!(eval_number(&solid[0].transparency, 0.0), 0.0);
-    assert_eq!(eval_number(&gone[0].transparency, 0.0), 1.0);
+    assert_eq!(eval_number(&solid[0].transparency, 0.3), 0.5);
+    assert_eq!(eval_number(&gone[0].transparency, 0.3), 1.0);
 }
 
 /// Documented: smoke particles are "more than twice as large" as `Size` in

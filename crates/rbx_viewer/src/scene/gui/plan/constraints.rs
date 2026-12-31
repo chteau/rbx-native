@@ -134,7 +134,7 @@ pub(in crate::scene::gui) fn constraints(
         let Some(instance) = dom.get(child) else {
             continue;
         };
-        let properties = styles.properties_of(instance);
+        let properties = &styles.properties_of(instance);
         // `UIComponent.Enabled` does not exist; a constraint is disabled by
         // being removed. Only the class matters.
         match instance.class() {

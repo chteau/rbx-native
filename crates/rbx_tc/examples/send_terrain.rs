@@ -61,7 +61,10 @@ fn main() {
     dom.set_property(
         terrain.expect("no Terrain"),
         "SmoothGrid",
-        Variant::Unknown { type_id: 1, raw },
+        Variant::Unknown {
+            type_id: 1,
+            raw: raw.into(),
+        },
     )
     .unwrap();
     println!("notes {:?}", rep.push(&dom));

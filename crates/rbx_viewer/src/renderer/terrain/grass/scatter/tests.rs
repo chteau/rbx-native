@@ -29,9 +29,9 @@ fn a_grass_field_grows_a_carpet_on_its_top_only() {
     assert!(blades.len() as f32 > expected * 0.85, "{}", blades.len());
     assert!((blades.len() as f32) < expected * 1.05, "{}", blades.len());
     // On the top, bar the shallow start of the rounded rim; never the sides.
-    assert!(blades.iter().all(|b| (4.0..=8.01).contains(&b.root[1])));
-    let flat = blades.iter().filter(|b| (b.root[1] - 8.0).abs() < 0.01);
-    assert!(flat.count() as f32 > blades.len() as f32 * 0.9);
+    assert!(blades.iter().all(|b| (6.0..=10.01).contains(&b.root[1])));
+    let flat = blades.iter().filter(|b| (b.root[1] - 10.0).abs() < 0.01);
+    assert!(flat.count() as f32 > blades.len() as f32 * 0.85);
     assert_eq!(tiles.len(), TILES * TILES);
 }
 

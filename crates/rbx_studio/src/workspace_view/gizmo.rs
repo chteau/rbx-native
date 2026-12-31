@@ -228,7 +228,7 @@ pub(super) struct Landing<'a> {
 impl WorkspaceView {
     /// The world-space ray under a window-space cursor position, or `None`
     /// before the panel has a size or the render thread has reported a camera.
-    pub(super) fn cursor_ray(&self, position: Point<Pixels>, scale: f32) -> Option<Ray> {
+    pub(crate) fn cursor_ray(&self, position: Point<Pixels>, scale: f32) -> Option<Ray> {
         let pose = self.view?;
         let viewport = self.viewport.get();
         if viewport.size.0 == 0 || viewport.size.1 == 0 {

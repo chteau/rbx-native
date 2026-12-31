@@ -14,6 +14,7 @@ lz4_flex = { version = "0.14", default-features = false, features = ["std", "saf
 rbx_xml = { path = "../rbx_xml" }
 rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
 rbx_lua = { path = "../rbx_lua" }
+rbx_csg = { path = "../rbx_csg" }
 # integration.rs: the integration specs' `LocalRun` on the server's VM; the
 # version rbx_lua builds.
 mlua = { version = "0.12", features = ["luau"] }
@@ -53,6 +54,19 @@ flite-rs = { version = "0.3", default-features = false, features = ["clustergen"
 # time (already in Cargo.lock through rbx_play).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# speech/system: each system's own voices. All in the versions already in
+# Cargo.lock.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Core", "Media_SpeechSynthesis", "Storage_Streams"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
 
 [dev-dependencies]
 # examples/record_goldens.rs: publish the suite over the sandbox place,

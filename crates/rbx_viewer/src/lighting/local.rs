@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3};
 use rbx_dom::{Instance, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-use super::{boolean, color, number};
+use super::{boolean, number, squared};
 use crate::scene::{cframe_matrix, is_drawable, workspace_descendants};
 use crate::textures::NormalId;
 
@@ -89,6 +89,21 @@ pub(crate) struct LocalLight {
     /// never shades its own light (Studio, Future). Zero on an attachment
     /// and for a `SurfaceLight`, whose map already starts at its face.
     pub(crate) holder: Vec3,
+}
+
+impl LocalLight {
+    /// How far a voxel-lit light goes from its position: `voxel_reach` in
+    /// `renderer/lights.wgsl`, and the size of its face.
+    pub(crate) fn voxel_reach(&self) -> f32 {
+        let own = if self.direction == Vec3::ZERO {
+            14.7 + 0.805 * self.range
+        } else if self.face_u == Vec3::ZERO {
+            6.4 + 0.84 * self.range
+        } else {
+            18.3 + 0.583 * self.range
+        };
+        own + self.face_u.length() + self.face_v.abs()
+    }
 }
 
 /// Every enabled light in the DOM whose parent is drawable, nearest the scene
@@ -242,7 +257,7 @@ fn read(
     let surface = database.is_subclass_of(class, SURFACE_CLASS);
     let range = range(value("Range"));
     let brightness = number(value("Brightness")).unwrap_or_default().max(0.0);
-    let color = color(value("Color")).unwrap_or(Vec3::ONE) * brightness * RADIANCE_SCALE;
+    let color = squared(value("Color")).unwrap_or(Vec3::ONE) * brightness * RADIANCE_SCALE;
 
     let mut light = LocalLight {
         position: frame.w_axis.truncate(),

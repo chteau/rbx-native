@@ -57,10 +57,11 @@ use crate::history::{History, DEFAULT_CAP};
 use crate::properties::Properties;
 use crate::workspace_view::core_gui::loading::Card;
 use crate::workspace_view::core_gui::CoreAction;
-pub(super) use frame::mirror_shown;
 use frame::{Frame, Step, View, ViewAsk};
 use rbx_sim::remote::Down;
 use rbx_sim::replay::Action;
+pub(super) use rbx_sim::shown::mirror_shown;
+use rbx_sim::shown::{dedupe, hidden};
 pub(crate) use worker::Status;
 use worker::{Slot, Worker};
 
@@ -721,12 +722,6 @@ fn mirror(from: &WeakDom, into: &mut WeakDom, changes: &[Change]) {
     }
 }
 
-/// Whether `referent` is parentless (an engine-made `InputObject`, a
-/// script's `Instance.new`) or under something that is.
-fn hidden(from: &WeakDom, referent: Ref) -> bool {
-    from.parent(referent).is_none() || !from.in_tree(referent)
-}
-
 /// Inserts `root` and everything under it that `into` lacks, parents as in
 /// `from`.
 fn copy_subtree(from: &WeakDom, into: &mut WeakDom, root: Ref) {
@@ -857,18 +852,6 @@ pub(super) fn changes_between(from: &WeakDom, to: &WeakDom) -> Vec<Change> {
         }
     }
     changes
-}
-
-/// `changes` without a repeated write to the same property.
-fn dedupe(changes: Vec<Change>) -> Vec<Change> {
-    let mut seen: HashSet<(Ref, String)> = HashSet::new();
-    changes
-        .into_iter()
-        .filter(|change| match change {
-            Change::Property { referent, name } => seen.insert((*referent, name.clone())),
-            _ => true,
-        })
-        .collect()
 }
 
 /// What each side of the run printed, as game rows like real Play's:
@@ -1183,6 +1166,7 @@ impl Shell {
             carried = arriving.carried;
         }
         let user_settings = crate::game_settings::get().user_settings();
+        let own = self.own_interface();
         let playing = player.is_some();
         let here = self.play.live.local.here.take();
         let spawn_here = here.filter(|_| playing && windows.is_none());
@@ -1203,6 +1187,9 @@ impl Shell {
         let joints = crate::shell::rig::JointStyle::of_place(&self.dom);
         let (worker, started) = Worker::spawn(move || {
             let mut session = rbx_sim::Session::new(place)?;
+            if let Some(own) = own {
+                session.set_own(own);
+            }
             // Every run is recorded, for Replay and Save recording.
             session.record_place(seed, held);
             session.warm_storages();
@@ -1674,6 +1661,20 @@ impl Shell {
     /// camera and control scripts pick it up); the run's sound takes the
     /// volume and device; the MicroProfiler row opens or shuts its dock.
     /// The view's own (quality, frame cap, fullscreen) apply as it draws.
+    /// The interface of an exported app, when the next run has that one.
+    fn own_interface(&self) -> Option<rbx_sim::own::Own> {
+        let style = crate::game_settings::get().interface.style()?;
+        let title = self.path.file_stem().unwrap_or_default();
+        Some(rbx_sim::own::Own {
+            title: title.to_string_lossy().into_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            platform: rbx_player::export::Target::here().name().to_owned(),
+            style,
+            kept: crate::game_settings::kept(),
+            ..Default::default()
+        })
+    }
+
     pub(super) fn local_run_settings(
         &mut self,
         settings: crate::game_settings::GameSettings,
@@ -1809,7 +1810,7 @@ impl Shell {
         windowed: bool,
         cx: &mut Context<Self>,
     ) {
-        crate::heap::trim_soon();
+        rbx_sim::heap::trim_soon();
         self.play.live.local.stopping = false;
         let after = self.play.live.local.after_stop.take();
         let mut carried = Vec::new();
@@ -2637,8 +2638,8 @@ mod tests {
         assert!(place.get(terrain).is_none());
         let grid = match shown.get(terrain).unwrap().properties().get("SmoothGrid") {
             Some(Variant::Unknown { raw, .. }) => raw.clone(),
-            Some(Variant::String(text)) => text.clone().into_bytes(),
-            _ => Vec::new(),
+            Some(Variant::String(text)) => text.clone().into_bytes().into(),
+            _ => Default::default(),
         };
         let grid = rbx_terrain::smooth_grid::decode(&grid).unwrap_or_default();
         assert!(

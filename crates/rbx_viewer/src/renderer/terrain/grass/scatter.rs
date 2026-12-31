@@ -12,9 +12,9 @@ use glam::Vec3;
 use rbx_terrain::mesh::{Blend, ChunkMesh};
 use rbx_terrain::{Material, VoxelGrid, CHUNK, VOXEL_STUDS};
 
-/// Blades per square stud of surface at full density. Roblox's grass is a
-/// carpet: at a few per stud the ground under it barely shows near the eye.
-const BLADES_PER_STUD: f32 = 7.0;
+/// Blades per square stud of surface at full density: about as many as show
+/// the ground in as much of a film of the real client from straight above.
+const BLADES_PER_STUD: f32 = 5.5;
 /// Below this upward component a slope grows nothing; full density from
 /// `FLAT` up. Roblox's grass thins out on hillsides and leaves cliffs bare.
 const STEEP: f32 = 0.6;
@@ -28,9 +28,35 @@ const BORDER: Range<f32> = 0.35..0.65;
 const TILE: f32 = 16.0;
 const TILES: usize = (CHUNK as f32 * VOXEL_STUDS / TILE) as usize;
 
-/// One grassy triangle of the solid surface.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(in crate::renderer::terrain) struct Patch {
+/// The grassy triangles of one chunk's solid surface: a big map's are kept
+/// for as long as it is open, so each corner once.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::renderer::terrain) struct Patches {
+    /// Corners and their Grass weight, 0 to 1.
+    points: Vec<(Vec3, f32)>,
+    /// Three of `points`, and how flat they lie ([`Patch::up`]).
+    triangles: Vec<([u32; 3], f32)>,
+}
+
+impl Patches {
+    pub(in crate::renderer::terrain) fn is_empty(&self) -> bool {
+        self.triangles.is_empty()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = Patch> + '_ {
+        self.triangles.iter().map(|&(corners, up)| {
+            let points = corners.map(|i| self.points[i as usize]);
+            Patch {
+                corners: points.map(|(at, _)| at),
+                grass: points.map(|(_, grass)| grass),
+                up,
+            }
+        })
+    }
+}
+
+/// One grassy triangle.
+struct Patch {
     corners: [Vec3; 3],
     /// Each corner's Grass weight, 0 to 1.
     grass: [f32; 3],
@@ -74,30 +100,42 @@ fn smoothstep(edge: Range<f32>, x: f32) -> f32 {
 
 /// The triangles of `mesh` that can grow grass. Water above a triangle
 /// drowns it: Roblox draws no grass on a lake bed.
-pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) -> Vec<Patch> {
+pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) -> Patches {
     let surface = &mesh.solid;
-    surface
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter_map(|triangle| {
-            let [a, b, c] = triangle.map(|i| i as usize);
-            let grass = [a, b, c].map(|i| grass_weight(&mesh.blends[i]));
-            let up = [a, b, c]
-                .iter()
-                .map(|&i| surface.normals[i][1])
-                .sum::<f32>()
-                / 3.0;
-            if grass.iter().all(|&w| w <= BORDER.start) || up <= STEEP {
-                return None;
+    let mut made = Patches::default();
+    // Where in `points` each of the surface's is.
+    let mut kept = vec![u32::MAX; surface.positions.len()];
+    let grassy = (surface.indices.as_chunks::<3>().0.iter()).filter_map(|triangle| {
+        let [a, b, c] = triangle.map(|i| i as usize);
+        let grass = [a, b, c].map(|i| grass_weight(&mesh.blends[i]));
+        let up = [a, b, c]
+            .iter()
+            .map(|&i| surface.normals[i][1])
+            .sum::<f32>()
+            / 3.0;
+        if grass.iter().all(|&w| w <= BORDER.start) || up <= STEEP {
+            return None;
+        }
+        let corners = [a, b, c].map(|i| Vec3::from(surface.positions[i]));
+        let above = (corners[0] + corners[1] + corners[2]) / 3.0 + Vec3::Y;
+        let voxel = (above / VOXEL_STUDS).floor().as_ivec3().to_array();
+        (grid.get(voxel).water_fraction() == 0.0).then_some((*triangle, grass, up))
+    });
+    for (triangle, grass, up) in grassy {
+        let mut corners = triangle;
+        for (corner, grass) in corners.iter_mut().zip(grass) {
+            let point = *corner as usize;
+            if kept[point] == u32::MAX {
+                kept[point] = made.points.len() as u32;
+                (made.points).push((Vec3::from(surface.positions[point]), grass));
             }
-            let corners = [a, b, c].map(|i| Vec3::from(surface.positions[i]));
-            let above = (corners[0] + corners[1] + corners[2]) / 3.0 + Vec3::Y * 2.0;
-            let voxel = (above / VOXEL_STUDS).floor().as_ivec3().to_array();
-            (grid.get(voxel).water_fraction() == 0.0).then_some(Patch { corners, grass, up })
-        })
-        .collect()
+            *corner = kept[point];
+        }
+        made.triangles.push((corners, up));
+    }
+    made.points.shrink_to_fit();
+    made.triangles.shrink_to_fit();
+    made
 }
 
 /// SplitMix64: tiny, and plenty for scattering.
@@ -136,9 +174,9 @@ fn seed(corners: &[Vec3; 3]) -> u64 {
 
 /// Every blade `patches` grows at full density, grouped into tiles of the
 /// chunk whose surface starts at `origin` (in studs).
-pub(super) fn scatter(patches: &[Patch], origin: Vec3) -> (Vec<BladeRaw>, Vec<Tile>) {
+pub(super) fn scatter(patches: &Patches, origin: Vec3) -> (Vec<BladeRaw>, Vec<Tile>) {
     let mut blades: Vec<(usize, BladeRaw)> = Vec::new();
-    for patch in patches {
+    for patch in patches.iter() {
         let [a, b, c] = patch.corners;
         let area = 0.5 * (b - a).cross(c - a).length();
         let mut rng = Rng(seed(&patch.corners));

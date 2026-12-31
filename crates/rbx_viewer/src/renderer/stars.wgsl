@@ -15,6 +15,7 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) corner: vec2<f32>,
     @location(1) magnitude: f32,
+    @location(2) direction: vec3<f32>,
 }
 
 // Angular radius of one star, in radians: a shade under a tenth of a degree,
@@ -44,6 +45,7 @@ fn vs_main(vertex: VertexInput) -> VertexOutput {
     out.clip_position = vec4<f32>(clip.xy, 0.0, clip.w);
     out.corner = vertex.corner;
     out.magnitude = vertex.magnitude;
+    out.direction = direction;
     return out;
 }
 
@@ -53,8 +55,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // across, the corners of a quad are the whole difference between a star and
     // a pixel of dust.
     let falloff = saturate(1.0 - dot(in.corner, in.corner));
-    let brightness = in.magnitude * falloff * falloff * lighting.sky_tint.w * lighting.tuning.x;
+    let brightness = in.magnitude * falloff * falloff * lighting.sky_tint.w * lighting.tuning.x
+        * exp(-2.0 * cloud_depth(in.direction));
 
     // Premultiplied for the additive blend, like the sun and moon discs.
-    return vec4<f32>(vec3<f32>(STAR_RADIANCE * brightness), 1.0);
+    return framed(vec4<f32>(vec3<f32>(STAR_RADIANCE * brightness), 1.0));
 }

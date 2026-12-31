@@ -242,8 +242,6 @@ pub fn build(
     manifest
 }
 
-/// The assets an asset's own bytes refer to: a model's (an accessory's
-/// mesh, a package's scripts, a decal id's image), a font family's faces.
 /// Whether `r` can lead to more references once fetched (see [`nested`]):
 /// any catalogue id, or a font family's JSON or a model among the files
 /// Studio ships. A texture or a sound path never does.
@@ -260,7 +258,9 @@ fn may_nest(r: &AssetRef) -> bool {
     }
 }
 
-fn nested(bytes: &[u8], kind: &AssetKind) -> BTreeSet<AssetRef> {
+/// The assets an asset's own bytes refer to: a model's (an accessory's
+/// mesh, a package's scripts, a decal id's image), a font family's faces.
+pub fn nested(bytes: &[u8], kind: &AssetKind) -> BTreeSet<AssetRef> {
     match kind {
         AssetKind::RobloxBinaryModel | AssetKind::RobloxXmlModel => crate::load::parse_place(bytes)
             .map(|model| rbx_assets::refs::in_dom(&model))

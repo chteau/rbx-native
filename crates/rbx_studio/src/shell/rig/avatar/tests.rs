@@ -1033,7 +1033,7 @@ fn a_package_parts_hidden_surface_data_reaches_the_rigs_wrap_target() {
     set(&mut package, target, "CageMeshId", uri("rbxassetid://778"));
     let blob = Variant::Unknown {
         type_id: 0x1c,
-        raw: vec![18, 1, 2, 3],
+        raw: vec![18, 1, 2, 3].into(),
     };
     set(&mut package, target, "HSRData", blob.clone());
     apply_packages(&mut options, &[worn_asset(10, 27, package)]);

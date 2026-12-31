@@ -813,3 +813,160 @@ end
     shown.sort();
     assert_eq!(shown, ["Held", "Modeled", "Near", "Wide"]);
 }
+
+/// Fingers on a phone: the lower left walks, the button jumps, the rest of
+/// the screen turns the camera and zooms.
+#[test]
+fn a_phone_walks_jumps_and_looks_with_fingers() {
+    let source = r#"
+local player = game:GetService("Players").LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+script.Parent.Button.Visible = false
+local controls = player.PlayerGui:WaitForChild("TouchGui"):WaitForChild("TouchControlFrame")
+print("up", controls.Parent.Enabled)
+local jump = controls.JumpButton
+local reached = 0
+game:GetService("RunService").Heartbeat:Connect(function()
+	local camera = workspace.CurrentCamera
+	local at, size = jump.AbsolutePosition, jump.AbsoluteSize
+	reached = math.max(reached, root.Position.Y)
+	local look = camera.CFrame.LookVector
+	local stick = controls.DynamicThumbstickFrame
+	for _, ring in { stick.ThumbstickStart, stick.ThumbstickEnd } do
+		local middle = ring.AbsolutePosition + ring.AbsoluteSize / 2
+		print("ring", ring.Visible, ring.AbsoluteSize.X, middle.X, middle.Y)
+	end
+	print(string.format("s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.1f %.1f", root.Position.X, root.Position.Z, reached,
+		look.X, look.Z, (camera.CFrame.Position - camera.Focus.Position).Magnitude,
+		player.Character.Humanoid.MoveDirection.Magnitude, at.X + size.X / 2, at.Y + size.Y / 2))
+end)
+"#;
+    let mut session = Session::new(place(source)).expect("the place runs");
+    session.set_services(rbx_lua::server::Services {
+        device: rbx_lua::server::Device {
+            touch: true,
+            keyboard: false,
+            mouse: false,
+            gamepad: false,
+        },
+        ..Default::default()
+    });
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let first = output(&mut session);
+    assert!(first.contains(&"up true".to_owned()), "{first:?}");
+    let now = |session: &mut Session, seconds: f64| -> Vec<f32> {
+        session.run_for(seconds);
+        let lines = output(session);
+        let last = lines.iter().rev().find_map(|l| l.strip_prefix("s "));
+        last.unwrap_or_else(|| panic!("{lines:?}"))
+            .split(' ')
+            .map(|n| n.parse().unwrap())
+            .collect()
+    };
+    let start = now(&mut session, 0.1);
+    assert_eq!(start[6], 0.0, "still: {start:?}");
+
+    // Half way up the stick walks, half speed, away from the camera.
+    session.input(0, touch(0, 120.0, 500.0, Phase::Began));
+    session.input(0, touch(0, 120.0, 480.0, Phase::Moved));
+    session.run_for(0.1);
+    let rings = output(&mut session);
+    // Where the finger landed and where it is, under the top bar's 58.
+    for ring in ["ring true 80 120 441", "ring true 40 120 421"] {
+        assert!(rings.iter().any(|line| line.starts_with(ring)), "{rings:?}");
+    }
+    let walked = now(&mut session, 1.0);
+    assert!((walked[6] - 0.5).abs() < 0.05, "half tilt: {walked:?}");
+    let gone = [walked[0] - start[0], walked[1] - start[1]];
+    assert!(gone[0] * start[3] + gone[1] * start[4] > 3.0, "{gone:?}");
+
+    // A second finger turns the camera without stopping the walk.
+    session.input(0, touch(1, 500.0, 200.0, Phase::Began));
+    session.input(0, touch(1, 600.0, 200.0, Phase::Moved));
+    let turned = now(&mut session, 0.1);
+    let along = turned[3] * walked[3] + turned[4] * walked[4];
+    assert!(along < 0.9, "{walked:?} {turned:?}");
+    assert!(turned[6] > 0.4, "{turned:?}");
+    session.input(0, touch(0, 120.0, 480.0, Phase::Ended));
+    assert_eq!(now(&mut session, 0.2)[6], 0.0);
+
+    // Two fingers closing in take the camera away by as much.
+    let far = now(&mut session, 0.1)[5];
+    session.input(0, touch(2, 500.0, 200.0, Phase::Began));
+    session.input(0, touch(2, 550.0, 200.0, Phase::Moved));
+    let zoomed = now(&mut session, 0.1)[5];
+    assert!((zoomed / far - 2.0).abs() < 0.1, "{far} {zoomed}");
+    session.input(0, touch(1, 600.0, 200.0, Phase::Ended));
+    session.input(0, touch(2, 550.0, 200.0, Phase::Ended));
+
+    // And the button jumps, once.
+    let before = now(&mut session, 0.1);
+    let at = [before[7], before[8] + 58.0];
+    session.input(0, touch(3, at[0], at[1], Phase::Began));
+    let risen = now(&mut session, 0.4);
+    assert!(risen[2] > before[2] + 3.0, "{before:?} {risen:?}");
+    session.input(0, touch(3, at[0], at[1], Phase::Ended));
+}
+
+/// A gamepad on a phone takes the touch controls off the screen for as long
+/// as it's played with.
+#[test]
+fn a_phones_gamepad_takes_over_from_the_fingers() {
+    let source = r#"
+local UIS = game:GetService("UserInputService")
+local player = game:GetService("Players").LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+script.Parent.Button.Visible = false
+local sticks = player.PlayerGui:WaitForChild("TouchGui")
+game:GetService("ContextActionService"):BindAction("Go", function() end, true, Enum.KeyCode.E)
+local buttons = player.PlayerGui:WaitForChild("ContextActionGui")
+game:GetService("RunService").Heartbeat:Connect(function()
+	print("s", sticks.Enabled, buttons.Enabled, UIS.GamepadEnabled, humanoid.MoveDirection.Magnitude > 0.9)
+end)
+"#;
+    let mut session = Session::new(place(source)).expect("the place runs");
+    session.set_services(rbx_lua::server::Services {
+        device: rbx_lua::server::Device {
+            touch: true,
+            keyboard: false,
+            mouse: false,
+            gamepad: false,
+        },
+        ..Default::default()
+    });
+    session.start();
+    session.join("Player1", 1, None).expect("joins");
+    session.run_for(2.0);
+    let mut now = |inputs: Vec<Input>| -> String {
+        for input in inputs {
+            session.input(0, input);
+        }
+        session.run_for(0.3);
+        let lines = output(&mut session);
+        let last = lines.iter().rev().find_map(|l| l.strip_prefix("s "));
+        last.unwrap_or_else(|| panic!("{lines:?}")).to_owned()
+    };
+    let pad = |connected| Input::Gamepad { pad: 1, connected };
+    let stick = |y| Input::GamepadAxis {
+        pad: 1,
+        code: "Thumbstick1".into(),
+        position: [0.0, y, 0.0],
+    };
+    let finger = |phase| touch(0, 500.0, 200.0, phase);
+
+    assert_eq!(now(vec![]), "true true false false");
+    // Only plugged in, it isn't played with yet.
+    assert_eq!(now(vec![pad(true)]), "true true true false");
+    assert_eq!(now(vec![stick(1.0)]), "false false true true");
+    assert_eq!(now(vec![stick(0.0)]), "false false true false");
+    assert_eq!(now(vec![finger(Phase::Began)]), "true true true false");
+    assert_eq!(now(vec![finger(Phase::Ended)]), "true true true false");
+    assert_eq!(now(vec![stick(1.0)]), "false false true true");
+    // One that goes away in the middle leaves the fingers something to
+    // play with.
+    assert_eq!(now(vec![stick(0.0), pad(false)]), "true true false false");
+}

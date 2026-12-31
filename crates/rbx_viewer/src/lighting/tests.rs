@@ -105,7 +105,7 @@ fn a_dom_without_a_lighting_service_still_lights_like_studio() {
     // no fog worth seeing.
     assert!(close(
         lighting.ambient,
-        Vec3::splat(srgb_to_linear(DEFAULT_AMBIENT) * FILMIC_AMBIENT)
+        Vec3::splat(DEFAULT_AMBIENT.powi(2) * FILMIC_AMBIENT)
     ));
     assert!(close(
         lighting.sun_direction,
@@ -136,7 +136,7 @@ fn a_missing_property_falls_back_one_at_a_time() {
         sun_direction(14.0, Defaults::class(&database()).latitude)
     ));
     assert!(lighting.voxel_locals);
-    assert!((lighting.ambient.x - srgb_to_linear(0.5)).abs() < 0.01);
+    assert!((lighting.ambient.x - 0.25).abs() < 0.01);
     assert!(!lighting.global_shadows);
 }
 
@@ -169,7 +169,7 @@ fn an_ambient_above_outdoor_ambient_lifts_the_outdoors_too() {
 
     let lighting = Lighting::from_dom(&dom, &database(), None);
 
-    let expected = Vec3::from([139.0, 70.0, 70.0].map(|c| srgb_to_linear(c / 255.0)));
+    let expected = Vec3::from([139.0, 70.0, 70.0].map(|c: f32| (c / 255.0).powi(2)));
     assert!(close(lighting.ambient, expected), "{:?}", lighting.ambient);
 }
 
@@ -207,6 +207,12 @@ fn lamps_at(clock: f32, latitude: f32, environment: f32) -> (Vec3, Vec3) {
     (lighting.sun_color / noon, lighting.fill_color / noon)
 }
 
+/// Light read off a white plate as decoded sRGB, in the units it is worked out
+/// in: the square of what the plate shows.
+fn as_squared(light: f32) -> f32 {
+    crate::scene::linear_to_srgb(light).powi(2)
+}
+
 // White plates facing the light in Studio 0.751, over the noon sun's.
 #[test]
 fn the_light_follows_the_hour_as_studio_s_does() {
@@ -225,7 +231,9 @@ fn the_light_follows_the_hour_as_studio_s_does() {
     ];
     for (clock, studio) in measured {
         let (sun, moon) = lamps_at(clock, 0.0, 0.0);
-        let apart = (sun - Vec3::from(studio)).abs().max_element();
+        let apart = (sun - Vec3::from(studio.map(as_squared)))
+            .abs()
+            .max_element();
         assert!(apart < 0.03, "{clock}: {sun} for {studio:?}");
         assert_eq!(moon, Vec3::ZERO, "{clock}");
     }
@@ -237,18 +245,22 @@ fn a_low_sun_at_noon_shines_whole() {
     assert!(close(sun, Vec3::ONE), "{sun}");
 }
 
-// The same plates with the environment lighting them too, less what that adds.
+// White plates facing the moon at midnight in the real client, over the noon
+// sun's and less what the environment adds; dusk and dawn from Studio.
 #[test]
 fn environment_light_keeps_the_night_from_going_dark() {
-    for (environment, studio) in [(0.6, 0.081), (0.8, 0.154), (1.0, 0.247)] {
+    for (environment, client) in [(0.75, 0.104), (1.0, 0.204)] {
         let (_, moon) = lamps_at(0.0, 0.0, environment);
-        assert!((moon.x - studio).abs() < 0.012, "{environment}: {moon}");
+        assert!(
+            (moon.x - as_squared(client)).abs() < 0.012,
+            "{environment}: {moon}"
+        );
     }
     let (_, half) = lamps_at(0.0, 0.0, 0.5);
     assert_eq!(half, lamps_at(0.0, 0.0, 0.0).1);
     for (clock, studio) in [(18.0, 0.208), (17.6, 0.413), (5.5, 0.215)] {
         let (sun, _) = lamps_at(clock, 0.0, 1.0);
-        assert!((sun.x - studio).abs() < 0.035, "{clock}: {sun}");
+        assert!((sun.x - as_squared(studio)).abs() < 0.035, "{clock}: {sun}");
     }
 }
 
@@ -264,7 +276,7 @@ fn the_moon_takes_the_light_over_well_after_sunset() {
 
 // The real client's tone ramp: a 136-grey top face under an overhead sun at
 // Brightness 2 in a ShadowMap place lands on 146 once the filmic curve has
-// run, which is the sun lamp at 0.774 of the face's own linear colour.
+// run, which is the sun lamp at 0.77 of the face's own colour squared.
 #[test]
 fn an_overhead_sun_at_brightness_two_is_the_measured_lamp() {
     let lighting = Lighting::from_dom(
@@ -283,7 +295,7 @@ fn an_overhead_sun_at_brightness_two_is_the_measured_lamp() {
 
     let lit = lighting.sun_color * lighting.sun_direction.y.max(0.0);
 
-    assert!((lit.x - 0.774).abs() < 0.01, "{lit:?}");
+    assert!((lit.x - 0.77).abs() < 0.01, "{lit:?}");
     assert_eq!(lighting.effects.tonemap, Tonemap::Filmic);
 }
 
@@ -293,6 +305,24 @@ fn voxel_keeps_the_plain_clamp() {
     let lighting = Lighting::from_dom(&dom_with(&[], &[]), &database(), None);
 
     assert_eq!(lighting.effects.tonemap, Tonemap::Default);
+}
+
+// Its nights do, with that look's own ambient: the rooms of `game_voxel_night`.
+#[test]
+fn voxel_nights_are_lit_the_filmic_way() {
+    let at = |clock: f32| {
+        let dom = dom_with(&[("ClockTime", Variant::Float32(clock))], &[]);
+        Lighting::from_dom(&dom, &database(), None)
+    };
+    let (noon, midnight) = (at(12.0), at(0.0));
+    assert_eq!(noon.effects.tonemap, Tonemap::Default);
+    assert_eq!(midnight.effects.tonemap, Tonemap::Night(1.0));
+    assert!(close(midnight.ambient, noon.ambient * FILMIC_AMBIENT));
+    // On its way there as the sun sets, so nothing pops.
+    let Tonemap::Night(share) = at(18.0).effects.tonemap else {
+        panic!("dusk");
+    };
+    assert!(share > 0.2 && share < 0.8, "{share}");
 }
 
 #[test]

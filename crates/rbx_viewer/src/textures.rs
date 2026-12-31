@@ -20,7 +20,7 @@ pub(crate) use part::{
 };
 pub(crate) use planned::Planned;
 pub(crate) use sky::stars::Star;
-pub(crate) use sky::Body;
+pub(crate) use sky::{Body, SkyFace};
 
 use crate::hash::{FastMap, FastSet};
 use crate::scene::{self, Placement, ShapeKind};
@@ -67,9 +67,6 @@ pub(crate) struct FaceInstance {
     pub(crate) projection: Projection,
     pub(crate) tint: [f32; 3],
     pub(crate) alpha: f32,
-    /// The part's own `Color`, sRGB bytes: what the image is mixed over. The
-    /// real client mixes the two gamma-encoded, see `textured.wgsl`.
-    pub(crate) base: [u8; 3],
     /// `ResampleMode.Pixelated`: sampled nearest instead of filtered, so its
     /// image lands in a batch of its own (see `renderer::textured`).
     pub(crate) pixelated: bool,

@@ -35,7 +35,7 @@ use super::mesh::Vertex as BoxVertex;
 use super::pipeline::{Bindings, Target};
 use super::rebuild::take_spare;
 use super::slots::keyed::Keyed;
-use super::slots::Roster;
+use super::slots::{Gather, Roster};
 use super::texture;
 use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
@@ -88,6 +88,9 @@ pub(super) struct FileMeshes {
     /// Which `blended` batch holds each translucent instance.
     blended_index: FastMap<Ref, usize>,
     order: Vec<usize>,
+    /// The instances of one batch in view, by how far they are: kept around
+    /// so the sort allocates nothing.
+    seen: Vec<(f32, usize)>,
     /// Whether the blended set reads the opaque scene's depth (group 3).
     scene_depth: bool,
     extents: Extents,
@@ -162,6 +165,7 @@ impl FileMeshes {
             blended: Vec::new(),
             blended_index: FastMap::default(),
             order: Vec::new(),
+            seen: Vec::new(),
             scene_depth,
             extents: Extents::default(),
         };
@@ -319,38 +323,41 @@ impl FileMeshes {
 
     /// Re-sorts what has to blend for this frame's camera, furthest first: the
     /// instances inside each batch, then the batches against each other.
-    /// Only what `cull` lets through is uploaded to be drawn (`None` draws
-    /// it all); the order is still worked out from every instance, so what
-    /// is drawn blends exactly as it did with nothing culled.
+    /// Only what `cull` lets through is sorted and uploaded to be drawn
+    /// (`None` draws it all); how far a batch reaches is still worked out
+    /// from every instance, so what is drawn blends exactly as it did with
+    /// nothing culled.
     ///
     /// Ordering whole batches by their furthest instance is coarse, two
     /// interleaved translucent meshes can still blend in the wrong order, but
     /// each batch is one mesh with one vertex buffer, and splitting those apart
     /// would cost a draw call per instance.
-    pub(super) fn prepare(&mut self, queue: &wgpu::Queue, eye: Vec3, cull: Option<&MainCull<'_>>) {
+    ///
+    /// The caller sends `owed` before the pass that draws them.
+    pub(super) fn prepare(&mut self, owed: &mut Gather, eye: Vec3, cull: Option<&MainCull<'_>>) {
         for blended in &mut self.blended {
-            blended
-                .items
-                .sort_by(|left, right| distance(right.1, eye).total_cmp(&distance(left.1, eye)));
-            blended.depth = blended
-                .items
-                .first()
-                .map_or(0.0, |(_, center, ..)| distance(*center, eye));
-
-            let instances: Vec<InstanceRaw> = blended
-                .items
-                .iter()
-                .filter(|(.., (center, radius))| {
-                    cull.is_none_or(|cull| cull.visible(*center, *radius))
-                })
-                .map(|(_, _, raw, _)| *raw)
+            blended.depth = 0.0;
+            self.seen.clear();
+            for (index, (_, center, _, sphere)) in blended.items.iter().enumerate() {
+                let far = distance(*center, eye);
+                blended.depth = blended.depth.max(far);
+                if cull.is_none_or(|cull| cull.visible(sphere.0, sphere.1)) {
+                    self.seen.push((far, index));
+                }
+            }
+            self.seen.sort_by(|left, right| right.0.total_cmp(&left.0));
+            let instances: Vec<InstanceRaw> = (self.seen.iter())
+                .map(|&(_, index)| blended.items[index].2)
                 .collect();
             blended.drawn = instances.len() as u32;
-            queue.write_buffer(&blended.instances, 0, bytemuck::cast_slice(&instances));
+            if !instances.is_empty() {
+                owed.write(&blended.instances, 0, bytemuck::cast_slice(&instances));
+            }
         }
 
         self.order.clear();
-        self.order.extend(0..self.blended.len());
+        let drawn = |index: &usize| self.blended[*index].drawn > 0;
+        self.order.extend((0..self.blended.len()).filter(drawn));
         let depth = |index: usize| self.blended[index].depth;
         self.order
             .sort_by(|&left, &right| depth(right).total_cmp(&depth(left)));
@@ -394,6 +401,11 @@ impl FileMeshes {
             },
         });
         self.run(pass, bindings, &self.opaque_pipelines, batches);
+    }
+
+    /// Whether [`FileMeshes::prepare`] left anything blended to draw.
+    pub(super) fn blends_in_view(&self) -> bool {
+        self.blended.iter().any(|blended| blended.drawn > 0)
     }
 
     /// Draws the translucent meshes in the order [`FileMeshes::prepare`] worked

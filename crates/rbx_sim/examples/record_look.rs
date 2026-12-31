@@ -11,6 +11,9 @@
 //! the client only joins the place as it is live, for comparing against a
 //! game that must stay untouched.
 //!
+//! `RECORD_LEVEL=21` draws it at that graphics level (1 to 21) instead of
+//! the client's own setting, for this run only.
+//!
 //! ```text
 //! cargo run -p rbx_sim --example record_look -- \
 //!     <universe_id> <place_id> <place file> <width> <height> <seconds>
@@ -67,8 +70,16 @@ fn main() {
         }
     }
     let launcher = Launcher::detect();
-    let game = ClientProcess::spawn_with(launcher, &join_uri(place, ""), &ClientOptions::default())
-        .expect("launch");
+    let level = std::env::var("RECORD_LEVEL").ok();
+    let options = ClientOptions {
+        sober_config: level
+            .map(|level| at_level(level.parse().expect("RECORD_LEVEL")))
+            .map(|flags| ("fflags".to_owned(), flags))
+            .into_iter()
+            .collect(),
+        ..ClientOptions::default()
+    };
+    let game = ClientProcess::spawn_with(launcher, &join_uri(place, ""), &options).expect("launch");
     println!("launched {launcher:?}");
 
     let fit = || -> Result<(), String> {
@@ -101,4 +112,26 @@ fn main() {
         std::thread::sleep(Duration::from_millis(500));
     }
     drop(game);
+    // Sober's own config is put back on a thread, once Sober is gone.
+    let left = rbx_play::sober_config::default_path().map(|p| p.with_extension("json.rbx-native"));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while left.as_ref().is_some_and(|p| p.exists()) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The person's own `fflags` with the graphics level held at `level`.
+#[cfg(target_os = "linux")]
+fn at_level(level: u32) -> serde_json::Value {
+    let mut flags = rbx_play::sober_config::default_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| {
+            let (_, body) = rbx_play::sober_config::split_header(&text);
+            serde_json::from_str::<serde_json::Value>(body).ok()
+        })
+        .and_then(|config| config.get("fflags").cloned())
+        .and_then(|flags| flags.as_object().cloned())
+        .unwrap_or_default();
+    flags.insert("DFIntDebugFRMQualityLevelOverride".to_owned(), level.into());
+    serde_json::Value::Object(flags)
 }

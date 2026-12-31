@@ -196,6 +196,24 @@ fn the_grid_keeps_every_unit_in_reach() {
             );
         }
     }
+
+    // And the other way about: one left out is surely within the radius.
+    for (foci, radius) in [
+        (vec![[0.0, 0.0, 0.0]], 1024.0),
+        (vec![[700.0, 20.0, -300.0], [-1500.0, 0.0, 10.0]], 700.0),
+        (vec![[2400.0, 0.0, 30.0]], 64.0),
+    ] {
+        let edge = grid.beyond(&foci, radius, |_| true);
+        let stays = |unit: &Unit| foci.iter().any(|f| unit.reach(*f) <= radius);
+        for (at, unit) in units.iter().enumerate() {
+            assert!(
+                stays(unit) || edge.contains(&at),
+                "unit {at} is past {radius} of {foci:?}"
+            );
+        }
+        let measured = units.iter().enumerate().filter(|(at, _)| edge.contains(at));
+        assert!(radius < 100.0 || measured.count() < units.len());
+    }
 }
 
 fn unit(at: [f32; 3]) -> Unit {

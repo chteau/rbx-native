@@ -6,12 +6,16 @@
 //! the CDN cannot serve a file, a local Sober or Windows Roblox install is
 //! read as a last resort (see [`crate::sober`] and [`crate::local_install`]).
 
+use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crate::error::AssetError;
 use crate::legacy::{self, LegacyIds};
 use crate::local_install::LocalInstall;
+use crate::sealed;
 use crate::sober::Sober;
 
 const SETUP_CDN: &str = "https://setup.rbxcdn.com";
@@ -31,6 +35,13 @@ const PLAYER_VERSION_ENDPOINT: &str =
 /// almost certainly a manifest pointing at the wrong URL, not a real package.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PACKAGE_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
+
+/// When a package's last download failed, and why.
+type Failed = Option<(Instant, String)>;
+
+/// Whose turn it is to download each package, by where it is kept: loads
+/// running side by side share a cache but not a [`NativeContent`].
+static DOWNLOADS: Mutex<BTreeMap<PathBuf, Arc<Mutex<Failed>>>> = Mutex::new(BTreeMap::new());
 
 /// Where a native file's bytes came from, which decides whether the caller
 /// may keep them.
@@ -98,6 +109,9 @@ impl NativeContent {
     /// Studio content package contains it, or failing that from a local
     /// install. The caller decides what to keep from [`Fetched::source`].
     pub(crate) fn fetch(&self, path: &str) -> Result<Fetched, AssetError> {
+        if sealed::is_sealed() {
+            return Err(AssetError::NativeFileNotFound(path.to_string()));
+        }
         self.fetch_from_cdn(path)
             .map(|bytes| Fetched {
                 bytes,
@@ -109,6 +123,9 @@ impl NativeContent {
     /// The public asset Roblox serves for a classic `path` no package
     /// holds any more (see [`crate::legacy`]).
     pub(crate) fn legacy_id(&self, path: &str) -> Option<u64> {
+        if sealed::is_sealed() {
+            return None;
+        }
         self.legacy.id_for(path, legacy::search_catalog)
     }
 
@@ -218,16 +235,51 @@ impl NativeContent {
     }
 
     fn package_zip_bytes(&self, version: &str, package: &str) -> Result<Vec<u8>, AssetError> {
+        self.package_zip_through(version, package, http_get_bytes)
+    }
+
+    /// The package from the cache, or through `download`, which one thread
+    /// runs while the others that want the same package wait for it: a place
+    /// asks for dozens of files at once, and each worker fetched the same tens
+    /// of MiB, six times as long on a slow connection.
+    fn package_zip_through(
+        &self,
+        version: &str,
+        package: &str,
+        download: impl Fn(&str) -> Result<Vec<u8>, AssetError>,
+    ) -> Result<Vec<u8>, AssetError> {
         let cache_path = self.packages_dir.join(format!("{version}-{package}"));
         if let Ok(bytes) = std::fs::read(&cache_path) {
             return Ok(bytes);
         }
+        let asked = Instant::now();
+        let turn = {
+            let mut turns = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
+            turns.entry(cache_path.clone()).or_default().clone()
+        };
+        let mut failed = turn.lock().unwrap_or_else(|e| e.into_inner());
+        if let Ok(bytes) = std::fs::read(&cache_path) {
+            return Ok(bytes);
+        }
+        // Whoever waited through a failure takes it for an answer, rather
+        // than one after the other waiting for the next.
+        if let Some((_, why)) = failed.as_ref().filter(|(when, _)| *when >= asked) {
+            return Err(AssetError::Network(why.clone()));
+        }
         // Note: `version` already carries the "version-" prefix returned by
         // versionQTStudio; don't prepend another one here.
         let url = format!("{SETUP_CDN}/{version}-{package}");
-        let bytes = http_get_bytes(&url)?;
-        write_atomic(&cache_path, &bytes)?;
-        Ok(bytes)
+        match download(&url) {
+            Ok(bytes) => {
+                *failed = None;
+                write_atomic(&cache_path, &bytes)?;
+                Ok(bytes)
+            }
+            Err(err) => {
+                *failed = Some((Instant::now(), err.to_string()));
+                Err(err)
+            }
+        }
     }
 
     /// Best-effort extra fallback through a Roblox/Studio install on this
@@ -655,5 +707,53 @@ mod tests {
             [b"new".to_vec(), b"old".to_vec()]
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Six threads after the same package, through a download that takes a
+    /// moment: how many downloads it took, and what each thread got.
+    fn six_at_once(
+        name: &str,
+        answer: impl Fn() -> Result<Vec<u8>, AssetError> + Sync,
+    ) -> (usize, Vec<Result<Vec<u8>, String>>) {
+        let dir = std::env::temp_dir().join(format!("{name}_{}", std::process::id()));
+        let downloads = std::sync::atomic::AtomicUsize::new(0);
+        let start = std::sync::Barrier::new(6);
+        let got = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..6)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let native = NativeContent::with_local_install(dir.clone(), None);
+                        start.wait();
+                        native
+                            .package_zip_through("version-a", "content-sky.zip", |_| {
+                                downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                std::thread::sleep(std::time::Duration::from_millis(300));
+                                answer()
+                            })
+                            .map_err(|e| e.to_string())
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let _ = std::fs::remove_dir_all(dir);
+        (downloads.into_inner(), got)
+    }
+
+    #[test]
+    fn threads_after_the_same_package_download_it_once() {
+        let (downloads, got) =
+            six_at_once("rbx_assets_one_download", || Ok(b"the package".to_vec()));
+        assert_eq!(downloads, 1);
+        assert!(got.iter().all(|g| g.as_deref() == Ok(b"the package")));
+    }
+
+    #[test]
+    fn threads_that_waited_through_a_failed_download_do_not_each_try_again() {
+        let (downloads, got) = six_at_once("rbx_assets_failed_download", || {
+            Err(AssetError::Network("no route".into()))
+        });
+        assert_eq!(downloads, 1);
+        assert!(got.iter().all(|g| g.is_err()), "{got:?}");
     }
 }

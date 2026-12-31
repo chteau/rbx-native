@@ -215,6 +215,11 @@ pub(super) fn install(shell: &Entity<Shell>, cx: &mut App) {
         }
     });
     on(cx, {
+        move |_: &MenuExportApp, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.open_app_export(cx));
+        }
+    });
+    on(cx, {
         move |_: &MenuExportGltf, cx| {
             let _ = shell.update(cx, |shell, cx| shell.export_place(Export::Gltf, cx));
         }

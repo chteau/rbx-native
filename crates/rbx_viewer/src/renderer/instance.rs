@@ -52,6 +52,7 @@ const INSTANCE_ATTRIBUTES_AFTER_TANGENT: [wgpu::VertexAttribute; 9] = wgpu::vert
 /// The material triple sits exactly where the padding to 16 bytes used to, so
 /// the stride still matches WGSL's default layout for `InstanceInput`.
 /// Where `material_kind` keeps the variant alpha mode, past the kind's byte.
+#[cfg(test)]
 const VARIANT_ALPHA_SHIFT: u32 = 8;
 /// Set in `material_kind` for every part shape but a truss, whose material
 /// tiles from a corner of each face rather than from the part's centre (see
@@ -74,7 +75,8 @@ pub(super) struct InstanceRaw {
     /// Layer of every material texture array (see `renderer::material`).
     material_layer: u32,
     studs_per_tile: f32,
-    /// `scene::Kind` as its discriminant in the low byte,
+    /// `scene::Kind` as its discriminant in the low byte, whose top bit is
+    /// `scene::Slot::organic` (`KIND_ORGANIC`),
     /// `scene::VariantAlpha` in the next two bits, the `FACE_*` bits above
     /// them and a block's packed `scene::Part::surfaces` from
     /// [`SURFACES_SHIFT`] up; `material.wgsl` names the same values and
@@ -122,7 +124,7 @@ impl InstanceRaw {
             reflectance,
             material_layer: material.layer,
             studs_per_tile: material.studs_per_tile,
-            material_kind: material.kind as u32 | (material.alpha as u32) << VARIANT_ALPHA_SHIFT,
+            material_kind: material.shading(),
         }
     }
 
@@ -170,6 +172,8 @@ mod tests {
             kind: Kind::Plastic,
             studs_per_tile: 10.0,
             alpha: VariantAlpha::Ignored,
+            organic: false,
+            stands_in: false,
         }
     }
 
@@ -180,6 +184,8 @@ mod tests {
             kind: Kind::Neon,
             studs_per_tile: 4.0,
             alpha: VariantAlpha::Ignored,
+            organic: false,
+            stands_in: false,
         };
         let instance = InstanceRaw::new([[0.0; 4]; 4], [1.0; 3], 1.0, 0.0, material);
 
@@ -195,6 +201,8 @@ mod tests {
             kind: Kind::Textured,
             studs_per_tile: 4.0,
             alpha: VariantAlpha::TintMask,
+            organic: false,
+            stands_in: false,
         };
         let instance = InstanceRaw::new([[0.0; 4]; 4], [1.0; 3], 1.0, 0.0, material);
 
@@ -205,7 +213,8 @@ mod tests {
         );
         // The shaders split the word with the same two numbers.
         for shader in [BOX_SHADER, FILEMESH_SHADER] {
-            assert!(shader.contains("const KIND_MASK: u32 = 0xffu;"));
+            assert!(shader.contains("const KIND_MASK: u32 = 0x7fu;"));
+            assert!(shader.contains("const KIND_ORGANIC: u32 = 0x80u;"));
             assert!(shader.contains("const VARIANT_ALPHA_SHIFT: u32 = 8u;"));
             assert!(shader.contains("const VARIANT_ALPHA_MASK: u32 = 0x3u;"));
             assert!(shader.contains("const FACE_ANCHORED: u32 = 0x400u;"));
@@ -218,6 +227,21 @@ mod tests {
         );
         // Six faces of three bits each still fit above the flags.
         const { assert!(SURFACES_SHIFT + 18 <= 32) };
+    }
+
+    #[test]
+    fn an_organic_pattern_leaves_the_kind_and_the_alpha_mode_alone() {
+        let material = Slot {
+            kind: Kind::Textured,
+            alpha: VariantAlpha::TintMask,
+            organic: true,
+            ..plastic()
+        };
+        let word = InstanceRaw::new([[0.0; 4]; 4], [1.0; 3], 1.0, 0.0, material).material_kind;
+
+        assert_eq!(word & 0x80, 0x80);
+        assert_eq!(word & 0x7f, Kind::Textured as u32);
+        assert_eq!(word >> VARIANT_ALPHA_SHIFT, VariantAlpha::TintMask as u32);
     }
 
     /// The `@location(n)` list of the `InstanceInput` struct one shader

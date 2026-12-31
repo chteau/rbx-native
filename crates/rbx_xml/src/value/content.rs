@@ -52,7 +52,7 @@ mod tests {
 
     fn ctx<'a>(
         referents: &'a HashMap<String, Ref>,
-        shared: &'a HashMap<String, Vec<u8>>,
+        shared: &'a HashMap<String, rbx_dom::Blob>,
     ) -> Ctx<'a> {
         Ctx { referents, shared }
     }

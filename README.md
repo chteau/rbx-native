@@ -27,7 +27,7 @@ written from scratch in Rust. It reads and writes place and model files
 (binary and XML), renders them with wgpu, runs Luau, talks to Open Cloud,
 and the editor tries to look and feel as close to Studio as I can get it.
 It can also play your game on its own runtime, no Roblox client needed and
-no internet either.
+no internet either, and export it as an app that runs without Roblox.
 
 This is an unofficial community project. It isn't affiliated with or endorsed
 by Roblox Corporation, and "Roblox" is their trademark.
@@ -47,42 +47,49 @@ Pre-alpha, but moving fast. The file format side (`rbx_dom`, `rbx_binary`,
 `rbx_xml`, `rbx_reflection`, `rbx_mesh`) is solid and round-trip tested on
 real files. The viewer (`rbx_viewer`) and the editor (`rbx_studio`, binary
 `rbxstudio`) work on real places: you can open them, edit them, script them,
-animate rigs and playtest, with the Roblox client or without it. A lot is
+animate rigs, playtest with the Roblox client or without it, and export a
+place as an app. A lot is
 still approximated or missing though.
 [ROADMAP.md](ROADMAP.md) has the full list of what's done, what's faked and
 what's out of scope on purpose.
 
-### New in 0.4.0
+### New in 0.5.1
 
-![Play: the noob in a place running on our own runtime, with the Core GUI and player list](docs/screenshots/readme/local-run.webp)
+![A small village exported as an app: a blocky character on a cobblestone path, with our own sky, grass and materials](docs/screenshots/readme/exported-game.webp)
 
-- **Sign in with Roblox, no more API key.** First run shows a code and a
-  QR, you approve it on roblox.com, done. Opening, saving, publishing,
-  Game Settings, data stores, Toolbox, uploads and Team Create all go
-  through that sign-in now. Settings › Account shows who you are and
-  switches accounts
-- **Play doesn't freeze the editor anymore.** Local Run lives on its own
-  thread, and the heavy bits of joining run while the loading screen
-  plays. On a big map like Gluttany that's a 14 second hang gone
-- **Server Authority runs in Local Run**, prediction and rollback
-  included, measured against the real client
-- **Plugins feel like Studio's.** Every plugin widget is its own dock,
-  toolbars sit in the Plugins menu like Studio 0.750, and more real
-  plugins run (Tag Editor, VFX Editor, UI Labs). `GetLogHistory`, the
-  undo history and its signals work for them too
-- **Run your game's tests from a terminal or CI.** `rbxlua test` runs your
-  `*.test.luau` files on Local Run with no window, on a simulated clock,
-  with seeds you can repeat and DataStore failures you can force. See
-  [`docs/testing.md`](docs/testing.md)
-- **MCP snapshots.** An AI assistant can save the place or a running game,
-  try something, and go back to where it was
-- **The 3D view works on OpenGL**, so older GPUs without Vulkan or
-  DirectX 12 can run it
-- **Home has Shared with me**, the experiences other people invited you to
-- **Luau 0.749 and Studio 0.750's Team Create**, and a new Studio release
-  doesn't need a new RbxNative for Team Create anymore
-- **UIBlur, pixelated `ResampleMode`, copy and paste as JSON with Studio**,
-  and a lot of Windows and macOS fixes from the 0.4.0 test runs
+- **Export a place as an app of its own.** File › Export › Export as App…
+  makes a Linux, Windows, macOS or Android game out of a place (iOS is
+  there too, but nobody has run it on an iPhone yet). Whoever plays it needs
+  no Roblox and no account. Only assets that are yours go in, never
+  Roblox's: they have to be made by the game's owner, its group, or the
+  person who owns the group. See
+  [`docs/standalone-player.md`](docs/standalone-player.md)
+- **A sky, materials, a character and an interface of our own** for those
+  games, all made for RbxNative. Your scripts can change the interface with
+  the [`rbxnative` API](docs/rbxnative-api.md), or you can pick the Classic
+  style
+- **Multiplayer, logins, AI text, a shop and ads** in exported games, if you
+  want them. It's all early: the logins, stores and AI companies were only
+  tried against made-up ones. Read [multiplayer](docs/multiplayer.md),
+  [logins and AI](docs/accounts-and-ai.md) and
+  [shop and ads](docs/shop-and-ads.md) before you ship a game with them
+- **Light a lot closer to Roblox's.** Sun, glow, sun rays, shiny parts, dusk
+  and dawn are measured on the real client, and `MaterialPattern.Organic`
+  works, so big floors stop repeating
+- **An Asset Manager.** Everything your place uses in one dock, with
+  pictures: who made it, what uses it, what's missing or not yours. Assets
+  can also stay local and never go to Roblox. See
+  [`docs/asset-manager.md`](docs/asset-manager.md)
+- **Play opens the real Roblox client when it can**, and Local Run when it
+  can't
+- **A lot of Local Run fixes**: seats, welds, unions, ragdolls, vehicles,
+  huge terrain, and scripts that really stop when you destroy them
+
+![The game menu of an exported game](docs/screenshots/readme/exported-game-menu.webp)
+
+From 0.5.0, if you missed it: 3D Modeling and VFX Editor tabs (both beta),
+bones for your 3D models, and assistants that can model, animate and make
+effects over MCP.
 
 [CHANGELOG.md](CHANGELOG.md) has the rest.
 
@@ -102,6 +109,10 @@ something's broken anyway, open an issue.
 | macOS | **Supported, tested on Apple Silicon.** CI runs clippy, the build and the tests on `macos-latest` too. Play (Local Run) runs in the 3D view like everywhere else, since it's our own runtime. Play in the real Roblox client works differently: macOS has no way to put another app's window inside ours, so Roblox opens full screen instead (it needs Accessibility access for that, otherwise it stays windowed), the 3D view gets blurred with a note and a Show Roblox button, and the game gets an RbxNative panel (F8) with Output, stats and the debugger's step buttons. |
 | Wayland | Works, but without pointer lock (the cursor isn't captured). |
 | Graphics | DirectX 12, Vulkan, Metal or OpenGL 4.3. OpenGL is the fallback for older cards; MSAA is off there for now. |
+
+Exported games are a separate thing from the editor, and newer. Linux and
+Android (on an emulator) are the ones that have been played so far. Windows,
+macOS and iOS can be exported to, but still need testing on real machines.
 
 ## Installing
 
@@ -159,6 +170,9 @@ That builds everything. The binaries you get:
 | `rbxdump` | `rbx_parser_cli` | Prints the instance tree of a `.rbxm`/`.rbxl`/`.rbxlx`/`.rbxmx` file. `--roundtrip <file>` writes the file back out and diffs it against the original. |
 | `rbxlua` | `rbx_parser_cli` | Runs a Luau script against a place file (`rbxlua place.rbxl script.luau [--out out.rbxl] [--print-changes]`), or runs tests headless on Local Run: the place's TestEZ specs or your `*.test.luau` files (`rbxlua test place.rbxl [tests/] [--players N] [--repeat K] [--json]`, see [`docs/testing.md`](docs/testing.md)). Exits 1 if a test fails. |
 | `rbxaudit` | `rbx_parser_cli` | Checks a place's scripts for remote security problems (`rbxaudit place.rbxl`), or runs the whole [pre-publish check](docs/prepublish-check.md) (`rbxaudit --prepublish [--offline] [--json] place.rbxl`). Prints one line per finding (or JSON) and exits 1 if any is High, so you can use it in CI. |
+| `rbxmerge` | `rbx_parser_cli` | Merges two versions of a place that started from the same one (three-way), so git can do it for you. |
+| `rbxplayer` | `rbx_player` | Plays an exported game, and makes one from a terminal (`rbxplayer export place.rbxl --out games --target linux`, see [`docs/standalone-player.md`](docs/standalone-player.md)). |
+| `rbxserver` | `rbx_server` | Runs a game exported with `--play server`: no window, no graphics card (see [`docs/multiplayer.md`](docs/multiplayer.md)). |
 | `rbxview` | `rbx_viewer` | A standalone 3D viewer (`rbxview place.rbxl [--screenshot out.png]`), and the server for the browser build (`rbxview --serve`, see below). |
 | `rbxstudio` | `rbx_studio` | The editor (`rbxstudio [--select <name-or-path>] [--run <script.luau>] [--verbose] <place>`, `--help` for the rest). |
 | `rbxcloud` | `rbx_cloud` | A small Open Cloud CLI (`whoami`, `list`, `download`, `asset`, `upload-audio`). |
@@ -202,20 +216,37 @@ on top of the same dev dependencies.
 | `rbx_xml` | Reads and writes XML `.rbxlx`/`.rbxmx`. |
 | `rbx_reflection` | The class, property and enum database, built from Roblox's API dump (CI syncs it daily). |
 | `rbx_mesh` | Parses Roblox `.mesh` files, versions `1.00` to `7.00`. |
+| `rbx_terrain` | Smooth terrain: reading and writing its voxels, and the Terrain Editor's edits. |
+| `rbx_csg` | Unions, negations and intersections, ported from csg.js. |
 | `rbx_lua` | The Luau runtime: the Command Bar, the plugin host, and the scripts Local Run runs. |
 | `rbx_bytecode` | What Luau compiles a script into: the bytecode listing, the compiler's remarks, and native IR and assembly for x64 and ARM64. A small C++ shim over the Luau mlua already builds. |
 | `rbx_assets` | Resolves, caches and decodes the assets a place uses (`rbxassetid://`, `rbxasset://`, old URLs). The network side comes from `rbx_cloud`. |
 | `rbx_materials` | The texture packs (colour, normal, metalness, roughness) behind each `Enum.Material`. |
+| `rbx_look` | Our own sky and materials, made by code, free to ship with a game. |
+| `rbx_own` | Our own character, animations, pictures and fonts for exported games. |
 | `rbx_import` | Reads `.fbx`/`.obj`/`.gltf`/`.glb`, checks the triangle count against Roblox's limit and gets the file ready for upload. |
+| `rbx_animation` | Reads, writes, samples and blends animations and animation graphs. |
+| `rbx_autorig` | Turns a humanoid mesh into an R15 body with a skeleton. |
+| `rbx_modeler` | The 3D Modeling tab's models: a list of steps that makes one closed mesh. |
+| `rbx_vfx` | The VFX Editor's effects: timed layers, turned into ordinary Roblox instances and a ModuleScript. |
+| `rbx_ugc` | Checks avatar items against the Marketplace's limits before you upload. |
+| `rbx_figma` | Import from Figma. |
 | `rbx_cloud` | The Open Cloud client and the `rbxcloud` CLI. |
 | `rbx_net` | Offline mode: one gate every web request goes through, so nothing hangs with no internet. |
 | `rbx_sim` | Local Run's runtime: server and client scripts, Rapier physics and characters, replication between them. |
 | `rbx_play` | Play with the real Roblox client: launching it, putting its window in the 3D view where the OS allows it, and the network simulator. |
+| `rbx_player` | An exported game: the bundle, the export itself, and `rbxplayer`. |
+| `rbx_multiplayer` | Multiplayer for exported games: players straight to the host or to a server. |
+| `rbx_server` | `rbxserver`, the server program for those games. |
 | `rbx_presence` | Team Presence: who's in the place with you, through an end-to-end sealed relay. |
+| `rbx_tc` | The native Team Create client. |
+| `rbx_permissions` | What assistants and plugins are allowed to do in the editor. |
+| `rbx_wasm` | RbxNative's own WASM plugins. |
 | `rbx_loren` | Loren, the optional built-in game framework by fabi: the `rbxstudio loren` CLI, its vendored Luau runtime, and the project graph, place and spec runs the editor reads. |
 | `rbx_viewer` | The wgpu renderer and `rbxview` (desktop and WebGPU). |
 | `rbx_studio` | The editor (`rbxstudio`), built on GPUI Kit. |
 | `rbx_pixels` | The editor's per-frame pixel loops (readback channel swap, viewport blur, canvas mattes, the blurred backdrop), optimised even in a debug build. |
+| `rbx_eyedropper` | Picks a color from anywhere on screen. |
 | `rbx_audit` | A security audit of every script in a place: unchecked remote arguments, missing remotes, bad requires and so on. |
 | `rbx_parser_cli` | The `rbxdump`, `rbxlua`, `rbxmerge` and `rbxaudit` tools. |
 
@@ -244,8 +275,10 @@ assets pulled from the Roblox client. The engineering rules are in
 [GUIDELINES.md](GUIDELINES.md) and [SPECS.md](SPECS.md), and
 [ROADMAP.md](ROADMAP.md) explains what gets decoded and what doesn't. For
 example, I don't try to decode Roblox's proprietary CSG mesh format, and the
-material and lighting behaviour comes from Roblox's decompiled shaders and
-public docs, not from shipping their assets. When a test needs a real file,
+material and lighting behaviour comes from Roblox's decompiled shaders,
+public docs and measurements of the real client, not from shipping their
+assets. The sky, materials and character in exported games are RbxNative's
+own. When a test needs a real file,
 it either downloads one anonymously from Roblox's public CDN, or you point it
 at your own copy with an environment variable. Nothing like that ever gets
 committed here.
@@ -398,6 +431,13 @@ include, how to report a bug, and the rules about Roblox assets.
   and dock layout rules for anything that changes how `rbx_studio` looks.
 - [THEMES.md](THEMES.md): installing and making editor themes. Folder
   layout, `manifest.json`, every token, effects and icon packs.
+- [docs/standalone-player.md](docs/standalone-player.md),
+  [docs/rbxnative-api.md](docs/rbxnative-api.md),
+  [docs/multiplayer.md](docs/multiplayer.md),
+  [docs/accounts-and-ai.md](docs/accounts-and-ai.md) and
+  [docs/shop-and-ads.md](docs/shop-and-ads.md): everything about exported
+  games.
+- [docs/asset-manager.md](docs/asset-manager.md): the Asset Manager.
 - [docs/](docs/): design notes and research behind some of the bigger
   features.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change.

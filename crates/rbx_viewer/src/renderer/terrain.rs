@@ -11,13 +11,16 @@
 //! pass. Grass grows on top of the solid surface, see [`grass`].
 
 mod grass;
+mod meshing;
 mod pipeline;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
-use rbx_terrain::mesh::{mesh_chunk, meshable_chunks, ChunkMesh};
-use rbx_terrain::{ChunkKey, Material, CHUNK, VOXEL_STUDS};
+use rbx_terrain::mesh::{meshable_chunks, ChunkMesh};
+use rbx_terrain::{ChunkKey, Material, VoxelGrid, CHUNK, VOXEL_STUDS};
 
 use super::instance::InstanceRaw;
 use super::mesh::Vertex;
@@ -27,6 +30,7 @@ use crate::gpu::BufferInit;
 use crate::quality::QualityProfile;
 use crate::scene::terrain::Terrain;
 use crate::scene::{Catalog, Slot};
+use meshing::{Made, Meshing};
 use pipeline::{MaterialRaw, TerrainVertex, MATERIALS};
 
 const IDENTITY: [[f32; 4]; 4] = [
@@ -52,6 +56,11 @@ struct ChunkGpu {
 
 pub(super) struct TerrainGpu {
     chunks: HashMap<ChunkKey, ChunkGpu>,
+    /// The voxels `chunks` shows, once `meshing` is done: what a rebuilt
+    /// place is compared with, to keep the meshes that would come out the
+    /// same. Shares its chunks with the scene's grid.
+    grid: VoxelGrid,
+    meshing: Meshing,
     pipeline: wgpu::RenderPipeline,
     table_layout: wgpu::BindGroupLayout,
     pub(super) grass: grass::Grass,
@@ -62,6 +71,11 @@ pub(super) struct TerrainGpu {
     /// The identity, as the shadow pass's per-instance record.
     caster_instance: wgpu::Buffer,
     has_water: bool,
+}
+
+fn chunk_center(key: ChunkKey) -> Vec3 {
+    let origin = Vec3::from(key.origin().map(|v| v as f32 * VOXEL_STUDS));
+    origin + Vec3::splat(CHUNK as f32 * VOXEL_STUDS * 0.5)
 }
 
 /// Half a chunk's diagonal: the sphere a chunk is culled against.
@@ -89,22 +103,31 @@ impl TerrainGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let grass = grass::Grass::new(device, target, frame_layout);
         let mut gpu = TerrainGpu {
             chunks: HashMap::new(),
+            grid: VoxelGrid::new(),
+            meshing: Meshing::default(),
             pipeline: pipeline::build(
                 device,
                 target,
                 (frame_layout, material_layout, &table_layout),
             ),
-            grass: grass::Grass::new(device, target, frame_layout),
             table_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("rbxview terrain materials"),
                 layout: &table_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: table.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: table.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: grass.look(),
+                    },
+                ],
             }),
+            grass,
             table,
             water_instance: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("rbxview terrain water"),
@@ -122,11 +145,18 @@ impl TerrainGpu {
             table_layout,
         };
         gpu.grass.set_quality(quality);
-        gpu.replace(device, queue, terrain, catalog);
+        if let Some(terrain) = terrain {
+            // A place opens with its ground there.
+            let keys = meshable_chunks(&terrain.grid);
+            gpu.grid = terrain.grid.clone();
+            gpu.land(meshing::now(device, &terrain.grid, &keys));
+            gpu.write_instances(queue, terrain, catalog);
+        }
         gpu
     }
 
-    /// Drops every chunk and meshes `terrain` from scratch.
+    /// Shows `terrain` in place of the last one, keeping every chunk that is
+    /// the same in both.
     pub(super) fn replace(
         &mut self,
         device: &wgpu::Device,
@@ -134,13 +164,19 @@ impl TerrainGpu {
         terrain: Option<&Terrain>,
         catalog: &Catalog,
     ) {
-        self.chunks.clear();
-        self.grass.clear();
-        self.has_water = false;
-        if let Some(terrain) = terrain {
-            let keys = meshable_chunks(&terrain.grid);
-            self.remesh(device, terrain, &keys);
-            self.write_instances(queue, terrain, catalog);
+        match terrain {
+            Some(terrain) => {
+                let keys = self.grid.changed_meshes(&terrain.grid);
+                self.remesh(device, terrain, &keys);
+                self.write_instances(queue, terrain, catalog);
+            }
+            None => {
+                self.chunks.clear();
+                self.grass.clear();
+                self.meshing.cancel();
+                self.grid = VoxelGrid::new();
+                self.has_water = false;
+            }
         }
     }
 
@@ -176,24 +212,60 @@ impl TerrainGpu {
         self.has_water
     }
 
-    /// Re-meshes `keys` and uploads the result, dropping chunks left empty.
-    /// The meshing is spread over the machine's cores: a large map is
-    /// thousands of independent chunks.
+    /// Re-meshes `keys`: now when they are few, else in the background, to
+    /// land in [`TerrainGpu::collect`].
     pub(super) fn remesh(
         &mut self,
         device: &wgpu::Device,
         terrain: &Terrain,
         keys: &BTreeSet<ChunkKey>,
     ) {
-        let keys: Vec<ChunkKey> = keys.iter().copied().collect();
-        let meshes = mesh_parallel(terrain, &keys);
-        for (key, (mesh, patches)) in keys.into_iter().zip(meshes) {
+        if keys.is_empty() {
+            return;
+        }
+        self.grid = terrain.grid.clone();
+        if Meshing::is_small(keys) {
+            self.meshing.settle(keys);
+            self.land(meshing::now(device, &self.grid, keys));
+        } else {
+            self.meshing
+                .start(device, &self.grid, keys, self.grass.eye());
+        }
+    }
+
+    /// Whether chunks are still being made in the background.
+    pub(super) fn is_meshing(&self) -> bool {
+        self.meshing.is_pending()
+    }
+
+    /// Puts what the background finished on screen, and says whether there
+    /// was any. Called before every frame.
+    pub(super) fn collect(&mut self) -> bool {
+        let landed = self.meshing.landed();
+        let any = !landed.is_empty();
+        self.land(landed);
+        any
+    }
+
+    /// Waits for every chunk still being made.
+    pub(super) fn finish(&mut self, device: &wgpu::Device) {
+        if self.is_meshing() {
+            let made = self.meshing.finish(device, &self.grid);
+            self.land(made);
+        }
+    }
+
+    /// Swaps in chunks just made, dropping the ones left empty.
+    fn land(&mut self, made: Vec<(ChunkKey, Made)>) {
+        if made.is_empty() {
+            return;
+        }
+        for (key, Made { chunk, patches }) in made {
             self.grass.set_patches(key, patches);
-            if mesh.is_empty() {
-                self.chunks.remove(&key);
-            } else {
-                self.chunks.insert(key, upload(device, key, &mesh));
-            }
+            match chunk {
+                Some(chunk) => self.chunks.insert(key, chunk),
+                None => self.chunks.remove(&key),
+            };
         }
         self.has_water = self.chunks.values().any(|chunk| chunk.water.is_some());
     }
@@ -208,7 +280,8 @@ impl TerrainGpu {
     ) {
         let table: [MaterialRaw; MATERIALS] = std::array::from_fn(|slot| {
             let material = Material::ALL[slot];
-            MaterialRaw::new(terrain.tint(material), terrain.slot(catalog, material))
+            let faces = terrain.slots(catalog, material);
+            MaterialRaw::new(terrain.tint_for(material, faces[0]), faces)
         });
         queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
         self.grass.set_look(terrain);
@@ -321,40 +394,6 @@ fn water_slot(slot: Slot, size: f32, speed: f32) -> Slot {
     }
 }
 
-/// A chunk's meshes and the triangles its grass grows on, which need the
-/// voxels above them (for water) and so are picked while the grid is here.
-fn mesh_one(terrain: &Terrain, key: ChunkKey) -> (ChunkMesh, Vec<grass::Patch>) {
-    let mesh = mesh_chunk(&terrain.grid, key);
-    let patches = grass::patches(&mesh, &terrain.grid);
-    (mesh, patches)
-}
-
-fn mesh_parallel(terrain: &Terrain, keys: &[ChunkKey]) -> Vec<(ChunkMesh, Vec<grass::Patch>)> {
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(keys.len().max(1));
-    if threads <= 1 || keys.len() < 4 {
-        return keys.iter().map(|key| mesh_one(terrain, *key)).collect();
-    }
-    let per = keys.len().div_ceil(threads);
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = keys
-            .chunks(per)
-            .map(|part| {
-                scope.spawn(move || {
-                    part.iter()
-                        .map(|key| mesh_one(terrain, *key))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
-    })
-}
-
 fn buffer<T: bytemuck::Pod>(
     device: &wgpu::Device,
     label: &str,
@@ -419,11 +458,10 @@ fn upload(device: &wgpu::Device, key: ChunkKey, mesh: &ChunkMesh) -> ChunkGpu {
             .collect();
         geometry(device, &vertices, &mesh.water.indices)
     });
-    let origin = Vec3::from(key.origin().map(|v| v as f32 * VOXEL_STUDS));
     ChunkGpu {
         solid,
         water,
         caster,
-        center: origin + Vec3::splat(CHUNK as f32 * VOXEL_STUDS * 0.5),
+        center: chunk_center(key),
     }
 }

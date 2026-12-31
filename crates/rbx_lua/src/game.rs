@@ -231,7 +231,15 @@ impl UserData for LuaGame {
                     return 0.into_lua(lua);
                 }
                 "CreatorId" | "PlaceVersion" => return 0.into_lua(lua),
-                "JobId" | "PrivateServerId" => return "".into_lua(lua),
+                // A room of `rbxserver` has both; a lone game has neither.
+                "JobId" | "PrivateServerId" => {
+                    if let Some(hooks) = crate::hooks::hooks(lua) {
+                        if let Some(id) = hooks.game_member(lua, &key)? {
+                            return Ok(id);
+                        }
+                    }
+                    return "".into_lua(lua);
+                }
                 "PrivateServerOwnerId" => return 0.into_lua(lua),
                 // A live server names the region it runs in, and Local Run is
                 // one (NewApis golden); Studio's edit DataModel answers through

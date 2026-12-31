@@ -136,7 +136,7 @@ impl Scene {
         database: &ReflectionDatabase,
         referent: Ref,
         known_layers: usize,
-        unions: &UnionEvaluations,
+        unions: &mut UnionEvaluations,
     ) -> Result<PartSync, Rebuild> {
         // A part a skinned mesh binds to bends that mesh wherever it moves,
         // drawn or not; `Scene::pose_skins` folds it in once per batch.
@@ -173,7 +173,7 @@ impl Scene {
                 Drawn::Box(part)
             }
             Some(Replanned::Union(entry)) => {
-                self.resync_union(&mut part, entry, unions, known_layers)?
+                self.resync_union(dom, &mut part, entry, unions, known_layers)?
             }
             Some(Replanned::Mesh(mesh_entry)) => {
                 // A single-instance edit that changes what this referent
@@ -319,6 +319,12 @@ impl Scene {
             wanted.maps = self.materials.maps_of(slot.layer);
         }
         wanted
+    }
+
+    /// Whether [`Scene::resync_part`] reads nothing but `referent` itself and
+    /// what hangs off it, whatever other parts are in the scene by then.
+    pub(crate) fn stands_alone(&self, referent: Ref) -> bool {
+        (self.file_mesh_plan).stands_alone(referent, &self.resolved_file_meshes)
     }
 
     /// The model whose skinned meshes the rig joint `referent` holds
@@ -477,6 +483,11 @@ impl Scene {
             return None;
         }
         self.stand(dom, index, Part { transform, ..old }, cframe)
+    }
+
+    /// Whether `referent` is a part of the picture, hidden ones included.
+    pub(crate) fn stands(&self, referent: Ref) -> bool {
+        self.standing.contains_key(&referent)
     }
 
     pub(super) fn standing_of(&self, referent: Ref) -> (Option<usize>, u32) {
@@ -683,7 +694,8 @@ impl Scene {
     /// `false`, leaving the list to be re-planned whole, when a place
     /// cannot be read, or when more trees need one than the whole walk is
     /// worth saving. `links` is whether the place holds anything of the
-    /// styling family, which a tree is then planned through.
+    /// styling family, which a tree is then planned through, and `stale` the
+    /// `ViewportFrame`s something changed in.
     pub(crate) fn replan_gui_roots(
         &mut self,
         dom: &WeakDom,
@@ -691,11 +703,15 @@ impl Scene {
         roots: &[Ref],
         placed: &FastSet<Ref>,
         links: bool,
+        stale: &FastSet<Ref>,
     ) -> bool {
         let mut budget = MOST_PLACED;
         for &root in roots {
-            let planned = super::gui::plan_root(dom, database, &mut self.materials, root, links);
             let at = self.gui.iter().position(|screen| screen.referent == root);
+            let kept = at.map(|index| self.gui[index].take_viewports(stale));
+            let kept = kept.unwrap_or_default();
+            let materials = &mut self.materials;
+            let planned = super::gui::plan_root(dom, database, materials, root, links, kept);
             match (at, planned) {
                 (Some(index), Some(screen)) if !placed.contains(&root) => self.gui[index] = screen,
                 (at, planned) => {

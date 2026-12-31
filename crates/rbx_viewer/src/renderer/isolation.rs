@@ -70,15 +70,20 @@ impl Surroundings {
     }
 }
 
+/// `frame.wgsl`'s `to_frame`, for light no brighter than its white.
+fn to_frame(light: f32) -> f32 {
+    crate::scene::linear_to_srgb(light / super::lighting::FRAME_WHITE)
+}
+
 /// The colour the scene pass starts from: `place`, the fallback behind a
-/// place's sky, or the isolation's backdrop, linearised for the HDR target
-/// (the `*Srgb` display target encodes it back on the way out).
+/// place's sky, or the isolation's backdrop, as light on the frame (see
+/// `frame.wgsl`).
 pub(super) fn clear_color(isolated: bool, place: wgpu::Color) -> wgpu::Color {
     if !isolated {
         return place;
     }
-    let [r, g, b] =
-        ISOLATION_BACKDROP.map(|channel| f64::from(srgb_to_linear(f32::from(channel) / 255.0)));
+    let [r, g, b] = ISOLATION_BACKDROP
+        .map(|channel| f64::from(to_frame(srgb_to_linear(f32::from(channel) / 255.0))));
     wgpu::Color { r, g, b, a: 1.0 }
 }
 

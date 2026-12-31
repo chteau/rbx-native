@@ -27,6 +27,8 @@ use crate::scripts;
 use crate::snap;
 
 mod authority;
+mod names;
+mod selling;
 
 /// Which side of the game a simulation plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +128,8 @@ pub struct Simulation {
     /// How many times the whole world was built again.
     full_rebuilds: u64,
     output: Output,
+    /// Our own interface, on a client that has it.
+    own: Option<crate::own::Running>,
     /// Changes kept for [`Simulation::take_view_changes`], once watched.
     view_changes: Option<Vec<Change>>,
     /// The same, kept for a recording's frame hashes.
@@ -239,6 +243,7 @@ impl Simulation {
             rerig: Vec::new(),
             full_rebuilds: 0,
             output: Output::default(),
+            own: None,
             view_changes: None,
             traced: None,
             paths: Default::default(),
@@ -482,6 +487,7 @@ impl Simulation {
             let dom = self.dom.borrow();
             self.shared.borrow_mut().tools.hotbar(&dom, player);
         }
+        self.own_frame();
         let changes = self.vm.render_step(dt);
         self.apply(changes);
         // Roblox animates after the render step, then draws: the joints'
@@ -547,6 +553,13 @@ impl Simulation {
             if let Some(root) = root {
                 shared.gui.add_core_screens(&mut dom, root);
                 shared.gui.relayout(&mut dom, self.db, root);
+            }
+            let core = self.own.is_some().then(|| {
+                let mut roots = dom.root_refs().iter().copied();
+                roots.find(|r| dom.get(*r).is_some_and(|i| i.class() == "CoreGui"))
+            });
+            if let Some(core) = core.flatten() {
+                shared.gui.relayout_core(&mut dom, self.db, core);
             }
         }
         self.flush();
@@ -737,6 +750,123 @@ impl Simulation {
     /// What the default core GUI shows now (see [`crate::gui::CoreGui`]);
     /// the notifications are handed over once.
     pub fn core_gui(&mut self) -> crate::gui::CoreGui {
+        let mut core = self.core_parts(true);
+        if self.own.is_some() {
+            // Ours shows these itself.
+            core.topbar = false;
+            core.health = None;
+            core.hotbar = None;
+            core.players = None;
+            core.emotes = None;
+            core.own = true;
+            core.asked = self.take_own_requests();
+        }
+        core
+    }
+
+    /// Gives this peer's scripts `rbxnative`, and a client our interface.
+    pub(crate) fn start_own(&mut self, own: &crate::own::Own) {
+        let client = self.role == Role::Client;
+        if client {
+            self.own = Some(crate::own::Running {
+                // The editor draws them itself.
+                names: own.exported,
+                ..Default::default()
+            });
+        }
+        let entry = if client { "Client" } else { "Server" };
+        let changes = self.vm.start_own(crate::own::SOURCES, entry, &own.setup());
+        self.apply(changes);
+    }
+
+    /// Whether our interface is over this client's game.
+    pub(crate) fn has_own(&self) -> bool {
+        self.own.is_some()
+    }
+
+    /// What the player asked of the host through our interface since the
+    /// last call.
+    pub fn take_own_requests(&mut self) -> Vec<crate::own::HostRequest> {
+        let own = self.own.as_mut();
+        own.map(|own| std::mem::take(&mut own.asked))
+            .unwrap_or_default()
+    }
+
+    /// What `rbxnative` asks of the program the server runs in
+    /// (`own/Doorman.luau`), since the last call.
+    pub(crate) fn take_server_requests(&mut self) -> Vec<rbx_lua::server::CoreRequest> {
+        self.vm.take_core_requests()
+    }
+
+    /// Hands the server's `rbxnative` what its program has to say.
+    pub(crate) fn tell_server(&mut self, said: &serde_json::Value) {
+        let changes = self.vm.core_state(said);
+        self.apply(changes);
+    }
+
+    /// Where the game stands with others, for our interface: what
+    /// `own/Multiplayer.luau` reads.
+    pub fn set_together(&mut self, together: serde_json::Value) {
+        if let Some(own) = &mut self.own {
+            own.together = together;
+        }
+    }
+
+    /// Our interface's part of a frame: what it asked for is done, then it
+    /// hears what is new.
+    fn own_frame(&mut self) {
+        use crate::own::Do;
+        let Some(mut own) = self.own.take() else {
+            return;
+        };
+        for request in self.vm.take_core_requests() {
+            let settings = self.vm.user_settings();
+            match crate::own::sort(&request, &settings, &mut own.asked) {
+                Do::Nothing => {}
+                Do::Menu(open) => {
+                    self.shared.borrow_mut().gui.modal = open;
+                    self.set_menu_open(open);
+                }
+                Do::Reset => self.reset_character(),
+                Do::Equip(slot) => {
+                    if let Some(code) = crate::tools::NUMBER_KEYS.get(slot) {
+                        self.tool_input(&Input::Key {
+                            code: (*code).into(),
+                            down: true,
+                        });
+                    }
+                }
+                Do::Emote(slot) => self.play_emote(slot),
+                Do::Settings(settings) => self.set_user_settings(settings),
+            }
+        }
+        let core = self.core_parts(false);
+        let mut state = crate::own::state(&core, &self.vm.user_settings());
+        if !own.together.is_null() {
+            state["together"] = own.together.clone();
+        }
+        if !own.selling.is_null() {
+            state["selling"] = own.selling.clone();
+        }
+        let news = own.tell(&state);
+        let notices: Vec<_> = core
+            .notifications
+            .iter()
+            .map(|(title, text)| serde_json::json!({ "title": title, "text": text }))
+            .collect();
+        if news || !notices.is_empty() {
+            state["notices"] = notices.into();
+            let changes = self.vm.core_state(&state);
+            self.apply(changes);
+        }
+        if own.names {
+            self.tell_names(&mut own);
+        }
+        self.own = Some(own);
+    }
+
+    /// `scene`: with what stands in the world too, the heads and the labels.
+    fn core_parts(&mut self, scene: bool) -> crate::gui::CoreGui {
         let local = self.shared.borrow().players.local;
         let mut core = {
             let gui = &mut self.shared.borrow_mut().gui;
@@ -831,46 +961,20 @@ impl Simulation {
                 )
             });
         }
-        if let Some((camera, _)) = crate::input::camera(&dom) {
-            use rbx_lua::server::Physics as _;
-            let bridge = Bridge(self.shared.clone());
-            let eye = [camera.position.x, camera.position.y, camera.position.z];
-            let humanoids: Vec<Ref> = self
-                .shared
-                .borrow()
-                .humanoids
-                .found()
-                .iter()
-                .copied()
-                .collect();
-            core.labels = crate::gui::name_labels(
-                &dom,
-                self.db,
-                humanoids,
-                player,
-                eye,
-                &|from, to, parts| {
-                    let filter = rbx_lua::server::QueryFilter {
-                        parts,
-                        under: Default::default(),
-                        include: false,
-                        respect_can_collide: false,
-                        collision_group: "Default".into(),
-                        max_parts: 0,
-                        ignore_water: true,
-                    };
-                    let direction = [0, 1, 2].map(|i| f64::from(to[i] - from[i]));
-                    bridge
-                        .raycast(from.map(f64::from), direction, &filter)
-                        .is_some()
-                },
-            );
+        if scene {
+            let labels = self.labels(player);
+            core.labels = labels.into_iter().map(|(_, label)| label).collect();
         }
         core.can_reset = !matches!(
             self.shared.borrow().gui.reset_callback(),
             Some(rbx_lua::server::Arg::Bool(false))
         );
-        for p in crate::players::players_of(&dom) {
+        let heads = if scene {
+            crate::players::players_of(&dom)
+        } else {
+            Vec::new()
+        };
+        for p in heads {
             let head = crate::humanoid::reference(&dom, p, "Character").and_then(|c| {
                 let head = dom
                     .get(c)?
@@ -1795,6 +1899,57 @@ impl Simulation {
         }
     }
 
+    /// The Humanoid of `player`'s character.
+    pub(crate) fn humanoid_of(&self, player: Ref) -> Option<Ref> {
+        let dom = self.dom.borrow();
+        let character = crate::humanoid::reference(&dom, player, "Character")?;
+        let mut children = dom.get(character)?.children().iter().copied();
+        children.find(|r| dom.get(*r).is_some_and(|i| i.class() == "Humanoid"))
+    }
+
+    /// The VehicleSeat `player`'s character sits in.
+    fn vehicle_seat(&self, player: Ref) -> Option<Ref> {
+        let humanoid = self.humanoid_of(player)?;
+        let dom = self.dom.borrow();
+        crate::humanoid::reference(&dom, humanoid, "SeatPart")
+            .filter(|seat| dom.get(*seat).is_some_and(|i| i.class() == "VehicleSeat"))
+    }
+
+    /// Whether `player`'s character is what sits in `seat`.
+    pub(crate) fn drives(&self, player: Ref, seat: Ref) -> bool {
+        self.vehicle_seat(player) == Some(seat)
+    }
+
+    /// The VehicleSeat `player` drives here, with its throttle and steering.
+    pub(crate) fn driven_seat(&self, player: Ref) -> Option<(Ref, [f32; 2])> {
+        let seat = self.vehicle_seat(player)?;
+        let dom = self.dom.borrow();
+        let read = |name| crate::humanoid::number(&dom, self.db, seat, name) as f32;
+        Some((seat, [read("ThrottleFloat"), read("SteerFloat")]))
+    }
+
+    /// `player`'s client says how it drives `seat`; only its driver may.
+    pub(crate) fn drive_seat(&mut self, player: Ref, seat: Ref, controls: [f32; 2]) {
+        if !self.drives(player, seat) || controls.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        let mut dom = self.dom.borrow_mut();
+        for (name, value) in ["Throttle", "Steer"].into_iter().zip(controls) {
+            let value = value.clamp(-1.0, 1.0);
+            let float = format!("{name}Float");
+            if crate::humanoid::number(&dom, self.db, seat, &float) as f32 == value {
+                continue;
+            }
+            let whole = if value == 0.0 {
+                0
+            } else {
+                value.signum() as i32
+            };
+            crate::humanoid::set(&mut dom, self.db, seat, &float, Variant::Float32(value));
+            crate::humanoid::set(&mut dom, self.db, seat, name, Variant::Int32(whole));
+        }
+    }
+
     /// Every humanoid's state, and whether this peer decides it.
     pub(crate) fn humanoid_states(&self) -> Vec<(Ref, State, bool)> {
         let shared = self.shared.borrow();
@@ -1806,8 +1961,10 @@ impl Simulation {
             .collect()
     }
 
-    /// A state another peer's humanoid went into.
-    pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State) {
+    /// A state another peer's humanoid went into, `driver` the player that
+    /// says so about a character.
+    pub(crate) fn set_humanoid_state(&mut self, humanoid: Ref, state: State, driver: Option<Ref>) {
+        let own = driver.and_then(|player| self.humanoid_of(player));
         let unsat = {
             let mut shared = self.shared.borrow_mut();
             let Some(c) = shared.humanoids.characters.get_mut(&humanoid) else {
@@ -1819,7 +1976,10 @@ impl Simulation {
             // Seated here, the owner still reporting what it was doing
             // before `Sit` reached it: Roblox's client takes the seat too.
             let stale = c.seated_here && c.state == State::Seated && state != State::Dead;
-            if c.state == state || !self.world.is_remote(c.root) || stale {
+            // On an anchored seat it is nobody's to move here, but still its
+            // player's to jump off.
+            let rises = c.state == State::Seated && Some(humanoid) == own;
+            if c.state == state || !(self.world.is_remote(c.root) || rises) || stale {
                 return;
             }
             // Its owner jumped it out of a seat: the server's seat lets go
@@ -2449,9 +2609,14 @@ impl Simulation {
     /// writes and queries know the server's groups.
     pub fn sync_collision_groups(&mut self, server: &Simulation) {
         let theirs = server.vm.collision_groups();
+        self.set_collision_groups(&theirs.borrow());
+    }
+
+    /// The server's collision groups, here too.
+    pub(crate) fn set_collision_groups(&mut self, groups: &rbx_lua::server::CollisionGroups) {
         let mine = self.vm.collision_groups();
-        if *mine.borrow() != *theirs.borrow() {
-            *mine.borrow_mut() = theirs.borrow().clone();
+        if *mine.borrow() != *groups {
+            *mine.borrow_mut() = groups.clone();
             self.dirty = true;
         }
     }
@@ -2661,6 +2826,12 @@ impl Simulation {
                     }
                 }
                 Change::Property { referent, name } => {
+                    // One just made is painted with once it's put in.
+                    let is_new = || changes[..i].contains(&Change::Added(referent));
+                    if self.is_body_colors(referent) && !is_new() {
+                        let mut dom = self.dom.borrow_mut();
+                        crate::body_colors::paint(&mut dom, self.db, referent, Some(&name));
+                    }
                     self.property_changed(referent, &name, &changes[i + 1..])
                 }
                 Change::Added(referent) | Change::Parent { referent, .. } => {
@@ -2712,6 +2883,11 @@ impl Simulation {
         }
         self.shared.borrow_mut().placed_alone.clear();
         self.pull_together();
+    }
+
+    fn is_body_colors(&self, referent: Ref) -> bool {
+        let dom = self.dom.borrow();
+        dom.get(referent).is_some_and(|i| i.class() == "BodyColors")
     }
 
     /// The joints in `pulling` put their parts where they hold them.
@@ -2790,6 +2966,11 @@ impl Simulation {
             };
             let own = crate::accessories::held_since(&dom, self.db, referent, since);
             crate::accessories::hold(&mut dom, self.db, referent, moved.is_some() && !own);
+        }
+        // One a script put on; a character that spawns with its own came
+        // painted as it should be.
+        if moved.is_some() && !self.shared.borrow().players.client {
+            crate::body_colors::paint(&mut self.dom.borrow_mut(), self.db, referent, None);
         }
     }
 

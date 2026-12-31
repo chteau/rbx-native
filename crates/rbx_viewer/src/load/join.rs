@@ -17,19 +17,40 @@ type Meshes = HashMap<AssetRef, Arc<rbx_mesh::SkinnedMesh>>;
 type Images = HashMap<AssetRef, Arc<Image>>;
 
 impl Loaded {
-    /// Whether one of `landed` is drawn by more than the parts naming it: a
-    /// material's maps, the sky, the surfaces of a body that clothes hide,
-    /// a union, whose pieces join the scene as parts of their own.
+    /// Whether one of `landed` is drawn by more than the parts naming it:
+    /// the sky, the surfaces of a body that clothes hide, a union, whose
+    /// pieces join the scene as parts of their own.
     pub(crate) fn is_shared(&self, landed: &HashSet<&AssetRef>) -> bool {
         if landed.is_empty() {
             return false;
         }
         let hit = |refs: &[AssetRef]| refs.iter().any(|reference| landed.contains(reference));
         hit(&self.scene.hidden_surface_assets())
-            || hit(&self.scene.material_assets())
             || (self.decor_plan.sky_references()).any(|reference| landed.contains(reference))
             || (self.scene.union_assets().iter()).any(|(_, reference)| landed.contains(reference))
             || self.nested.iter().any(|asset| landed.contains(asset))
+    }
+
+    /// Whether `asset` is one of the sky's.
+    pub(crate) fn is_sky(&self, asset: &AssetRef) -> bool {
+        (self.decor_plan.sky_references()).any(|reference| reference == asset)
+    }
+
+    /// Whether some of the sky is still on its way.
+    pub(crate) fn awaits_sky(&self, resident: &Resident) -> bool {
+        (self.decor_plan.sky_references()).any(|reference| resident.is_fetching(reference))
+    }
+
+    /// Joins the materials to the maps that are here, see
+    /// [`crate::scene::Scene::join_materials`].
+    pub(crate) fn join_materials(&mut self, resident: &mut Resident) -> (Vec<Ref>, bool) {
+        let references = match self.toggles.materials {
+            true => self.scene.material_assets(),
+            false => Vec::new(),
+        };
+        self.also_wants(&references);
+        let (images, _) = resident.material_maps(&references);
+        self.scene.join_materials(images)
     }
 
     /// Whether the GUI draws one of `landed`, or sets text with it.

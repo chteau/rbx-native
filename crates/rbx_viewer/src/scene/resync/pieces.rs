@@ -8,12 +8,12 @@
 //! [`PartId`](super::PartId), so moving, recolouring, hiding or deleting the
 //! union rewrites those records in place instead of rebuilding the scene.
 //!
-//! The boolean is never re-run here. It is a function of the asset's bytes
-//! alone, so `load::Resident` keeps what it carved and this re-reads it: an
-//! edit to a union costs the tree walk that places its half-dozen pieces,
-//! not a BSP build.
+//! The boolean is run here once per shape at most. It is a function of the
+//! asset's bytes alone, so `load::Resident` keeps what it carved and this
+//! re-reads it: an edit to a union costs the tree walk that places its
+//! half-dozen pieces, not a BSP build.
 
-use rbx_dom::Ref;
+use rbx_dom::{Ref, WeakDom};
 
 use crate::changes::Rebuild;
 use crate::scene::{union, Part, Scene, UnionEvaluations};
@@ -30,19 +30,25 @@ impl Scene {
     /// piece slots are no longer filled.
     pub(super) fn resync_union(
         &mut self,
+        dom: &WeakDom,
         part: &mut Part,
         entry: union::Entry,
-        unions: &UnionEvaluations,
+        unions: &mut UnionEvaluations,
         known_layers: usize,
     ) -> Result<Drawn, Rebuild> {
         let referent = part.referent();
         // A tree carried inline that this place never carved (a union just
-        // pasted in) has no download to wait for: only a load plans and
-        // carves it.
-        if entry.is_inline() && !unions.is_known(entry.asset()) {
+        // pasted in, or brought in by a script) has no download to wait for.
+        if entry.is_inline()
+            && !unions.is_known(entry.asset())
+            && !union::carve(dom, &self.database, &entry, unions)
+        {
             return Err(Rebuild::Asset);
         }
+        self.union_plan.install(entry.clone());
         let Some(evaluated) = unions.of(entry.asset()) else {
+            // Whatever it was drawn as is not what its asset will bring.
+            self.unions_resolved.forget(referent);
             // Nothing carved for the asset yet, whether nobody has fetched
             // it or the boolean over it is still pending: the same "not
             // landed yet" case as a file mesh's asset not resolving, so the
@@ -73,6 +79,7 @@ impl Scene {
                 return Err(Rebuild::Asset);
             }
             self.resolved_file_meshes.remove(referent);
+            self.unions_resolved.join(referent, None);
             self.place_pieces(referent, &pieces);
             return Ok(Drawn::Pieces {
                 placement: part.placement(),
@@ -84,18 +91,22 @@ impl Scene {
         // and the box above stays hidden so it cannot reappear underneath.
         if entry.is_invisible() {
             self.resolved_file_meshes.remove(referent);
+            self.unions_resolved.join(referent, None);
             return Ok(Drawn::Gone);
         }
+        // Carved for an earlier scene, or a moment ago, or for a union since
+        // deleted: the mesh is at hand, it is only not in the picture.
+        if !self.resolved_file_meshes.meshes.contains_key(entry.asset()) {
+            for (key, mesh) in evaluated.meshes(entry.asset()) {
+                self.unions_resolved
+                    .meshes
+                    .insert(key.clone(), mesh.clone());
+                self.resolved_file_meshes.meshes.insert(key, mesh);
+            }
+        }
         match entry.patched(&self.resolved_file_meshes) {
-            // Carved for an earlier scene, whose last union of this shape
-            // was deleted before this one was built: with the shape carried
-            // inline nothing is on its way
-            // that would ever bring the mesh, only a load puts it back.
-            None if entry.is_inline() => Err(Rebuild::Asset),
-            // An asset's mesh, a texture, `SurfaceAppearance` set or material
-            // sample not finished downloading: the same "not landed yet"
-            // case as the mesh itself not resolving, so the box until it
-            // does.
+            // Its mesh is held by now, so this is out of reach; the box is
+            // still better than nothing.
             None => {
                 part.suppressed = false;
                 self.resolved_file_meshes.remove(referent);
@@ -104,13 +115,17 @@ impl Scene {
             Some(instance) if instance.material.layer as usize >= known_layers => {
                 Err(Rebuild::Asset)
             }
-            Some(instance) => Ok(Drawn::Mesh {
-                index: self.place_instance(crate::scene::ResolvedInstance {
+            Some(instance) => {
+                let instance = crate::scene::ResolvedInstance {
                     isolated_out: part.isolated_out,
                     ..instance
-                }),
-                placement: part.placement(),
-            }),
+                };
+                self.unions_resolved.join(referent, Some(&instance));
+                Ok(Drawn::Mesh {
+                    index: self.place_instance(instance),
+                    placement: part.placement(),
+                })
+            }
         }
     }
 

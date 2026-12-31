@@ -177,7 +177,9 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   surface detail that gives real glass its wobble (Roblox documents the
   refraction itself, and that it is dropped on mobile "due to
   computational limitations", but publishes no index or displacement, so
-  the figure is this renderer's). A `ForceField` follows Roblox's own
+  the figure is this renderer's). Its tint, how its lit face comes in below
+  Transparency 0.5 and the sky it reflects at a slant are the real client's,
+  filmed at seven transparencies. A `ForceField` follows Roblox's own
   description of the material (its 2019 DevForum announcement): a shell whose
   Fresnel-driven transparency makes it faint face-on and solid at its edges,
   in the part's colour and still on a plain part. On a `MeshPart` or file
@@ -186,11 +188,14 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   over a long cycle, and its alpha sets how strongly the texels in the window
   show. The clock is the host's; a `--screenshot` holds it at 0, or at
   `--elapsed`'s value, so a capture stays repeatable. A shell is drawn from
-  both sides, glows where it cuts through other geometry (read from the
-  opaque scene's depth, and only above quality level 15, where Roblox draws
-  it), and is forced solid wherever a mesh's own vertex alpha drops below 1.
-  The window's width and path, the period, the opacities and the glow's
-  width are this renderer's own, since Roblox publishes none of them.
+  both sides, a textured one glows where it cuts through other geometry
+  (read from the opaque scene's depth, and only above quality level 15,
+  where Roblox draws it; a plain one doesn't on the client), and is forced
+  solid wherever a mesh's own vertex alpha drops below 1.
+  The shell's opacities are filmed on the real client. The window's width
+  and path, the period and the glow's width are this renderer's own, since
+  Roblox publishes none of them. Every see-through surface is mixed on a
+  frame that holds colours as written, like the client's (`frame.wgsl`).
 - [x] Decals/textures projected on real geometry (not just boxes), and
   patched in place, not just redrawn on a full reload, when the
   `CFrame`, size or shape of the part they're pinned to is edited live.
@@ -2542,8 +2547,8 @@ both the plain fetch failure and the silent fall back to a default
   anything is uploaded, naming the mesh (the new `rbx_import` crate); an FBX
   whose triangles can't be counted is uploaded with a warning.
 - [x] **Video uploads** (`rbx_cloud::video`, `shell/video_upload.rs`),
-  behind a "Video Uploads" beta like Studio's. With no Asset Manager here,
-  video goes through Import instead: Import › Video… on the ribbon, Model
+  behind a "Video Uploads" beta like Studio's. Video goes
+  through Import: Import › Video… on the ribbon, Model
   › Import Video…, or a `.mp4`/`.mov` dropped on the window. Roblox's
   documented limits (5 minutes, 4096×2160, under 3.75 GB) are read off the
   file's `mvhd` and video `tkhd` boxes and checked before anything is sent,
@@ -4370,7 +4375,7 @@ nothing for most of this batch too.
 | `WrapLayer` scale contents, `TargetShaping` | Readable, empty by default. Not checked against a real layered garment | Round-trips |
 | `ScriptDocument` read-only reasons | Plugin API. Not checked | Round-trips |
 | Custom terrain materials | Nothing new in 0.748: no new `Terrain` or `MaterialService` member in the dump, and the Terrain Editor's Paint material grid is the built-in set. A `MaterialVariant` overriding a terrain material already draws here | Nothing new to build |
-| Asset Manager | Now one library: Recent and Uploads, then every inventory the account can reach (its own and each group's) in a sidebar, a search per inventory, back and forward, a filter and an Import button | See "Asset manager" under Editor |
+| Asset Manager | Now one library: Recent and Uploads, then every inventory the account can reach (its own and each group's) in a sidebar, a search per inventory, back and forward, a filter and an Import button | Home › Assets has the inventory, each group's uploads, a search and Import, next to what the place itself uses. No Recent yet |
 
 Studio's File › Beta Features on 2026-11-20, with "Auto-Enable Upcoming
 Features" on (✓ = switched on for this account):
@@ -4614,8 +4619,9 @@ notes 748 to 750, the DevForum announcements since mid-November and Studio
   paths) and the asset manager below. This one should be decided against the
   shape Roblox actually ships, not against its one-line description.
 - [ ] ⚠️ **Asset manager with a game inventory** (Late 2026): assets
-  uploaded straight to a game's inventory instead of the account's. There is
-  no asset manager panel here yet. Its upload path would be the 3D import
+  uploaded straight to a game's inventory instead of the account's. The
+  Asset Manager here (Home › Assets) lists the account's inventory and its
+  groups' uploads. Its upload path would be the 3D import
   item's Open Cloud client. The unknown is whether Open Cloud's Assets API
   gains a game inventory as a place to upload to. Studio's own Asset
   Manager, as of 2026-11-20, is one library: Recent and Uploads, then

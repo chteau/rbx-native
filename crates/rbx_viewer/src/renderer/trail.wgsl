@@ -9,6 +9,8 @@
 
 struct Camera {
     view_projection: mat4x4<f32>,
+    // The light a `LightInfluence`-1 trail is tinted by (rgb; w padding).
+    env_light: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -21,6 +23,8 @@ struct VertexInput {
     @location(2) color: vec3<f32>,
     @location(3) alpha: f32,
     @location(4) light_emission: f32,
+    @location(5) light_influence: f32,
+    @location(6) brightness: f32,
 }
 
 struct VertexOutput {
@@ -36,7 +40,11 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = camera.view_projection * vec4<f32>(in.position, 1.0);
     out.uv = in.uv;
-    out.color = in.color;
+    // `Brightness` and the scene's light are the two ends of `LightInfluence`:
+    // 0 leaves the trail to itself, 1 lets that light have it. Done here, per
+    // vertex, because the light is one value for the whole frame.
+    let light = mix(vec3<f32>(in.brightness), camera.env_light.rgb, in.light_influence);
+    out.color = in.color * sqrt(max(light, vec3<f32>(0.0)));
     out.alpha = in.alpha;
     out.light_emission = in.light_emission;
     return out;
@@ -46,7 +54,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let sampled = textureSample(image, image_sampler, in.uv);
     let alpha = sampled.a * in.alpha;
-    let color = sampled.rgb * in.color;
+    let color = unlit(as_written(sampled.rgb) * in.color);
     // Premultiplied output with the pipeline's (One, OneMinusSrcAlpha) blend
     // state; see `beam.wgsl`'s `fs_main` for the full reasoning.
     return vec4<f32>(color * alpha, alpha * (1.0 - in.light_emission));

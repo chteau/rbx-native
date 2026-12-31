@@ -224,11 +224,12 @@ impl Shell {
                     (control.into_any_element(), composite, error)
                 };
                 // A sound's asset opens onto Studio's Preview row.
-                match self.sound_row(row, control, error.as_deref(), window, cx) {
+                let element = match self.sound_row(row, control, error.as_deref(), window, cx) {
                     Ok(element) => element,
                     Err(control) => property_row_control(row, control, composite, error.as_deref())
                         .into_any_element(),
-                }
+                };
+                self.property_takes_asset(row, element, cx)
             }
         }
     }

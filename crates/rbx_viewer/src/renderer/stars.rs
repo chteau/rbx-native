@@ -13,8 +13,10 @@ use crate::textures::{Star, QUAD_INDICES};
 
 const SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
+    include_str!("sky.wgsl"),
     include_str!("stars.wgsl")
 );
 

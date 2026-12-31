@@ -36,6 +36,9 @@ pub enum Backend {
 
 /// The store this process should use, read from the environment.
 pub fn backend() -> Backend {
+    if rbx_net::sealed() {
+        return Backend::Disabled;
+    }
     let native = std::env::var("RBX_NATIVE_KEYRING").ok();
     let legacy = std::env::var("RBX_NO_KEYRING").ok();
     match parse(native.as_deref(), legacy.as_deref()) {

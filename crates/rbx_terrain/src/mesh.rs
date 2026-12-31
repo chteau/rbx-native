@@ -1,12 +1,15 @@
 //! Turns voxels into triangles, one chunk at a time.
 //!
 //! Roblox's own mesher is not public. This one is a Surface Nets mesher over
-//! voxel fill: the surface passes where fill crosses one half between two
-//! voxel centres, which puts a slab of full voxels' top exactly on the voxel
-//! boundary and a partly full voxel's top near `fill × 4` studs up, the way
-//! Roblox draws them. Each surface vertex sits at the average crossing in its
-//! cell, which rounds corners the way smooth terrain does, and its normal is
-//! the fill gradient, so shading is smooth too.
+//! voxel fill: the solid surface passes between any solid voxel and an empty
+//! one, its fill's share of the way from the one's centre to the other's.
+//! That puts the top of a slab of full voxels 2 studs over the voxel
+//! boundary, which is where the real client both draws it and collides with
+//! it (filmed against a ruler from straight above). Water crosses at one
+//! half, and lies flat at `fill × 4` studs up its voxel. Each surface vertex
+//! sits at the average crossing in its cell, which rounds corners the way
+//! smooth terrain does, and its normal is the fill gradient, so shading is
+//! smooth too.
 //!
 //! The solid surface is one mesh whatever it is made of: each vertex carries
 //! weights for the materials around it (see [`Blend`]), so the renderer can
@@ -84,7 +87,7 @@ impl Block {
                         for z in sz.0..=sz.1 {
                             for x in sx.0..=sx.1 {
                                 let world = [origin[0] + x, origin[1] + y, origin[2] + z];
-                                cells[Self::index([x, y, z])] = source[index_in_chunk(world)];
+                                cells[Self::index([x, y, z])] = source.get(index_in_chunk(world));
                             }
                         }
                     }
@@ -120,7 +123,16 @@ fn density(cell: Cell, field: Field) -> f32 {
     }
 }
 
+/// Where water's surface crosses.
 const ISO: f32 = 0.5;
+
+/// Whether a voxel this full of the field is on its inside.
+fn inside(fill: f32, field: Field) -> bool {
+    match field {
+        Field::Solid => fill > 0.0,
+        Field::Water => fill >= ISO,
+    }
+}
 
 /// Meshes one chunk. Its surfaces are the faces between each of its voxels
 /// and the voxel above, north or east of it; together with its neighbours'
@@ -146,8 +158,9 @@ pub fn mesh_chunk(grid: &VoxelGrid, key: ChunkKey) -> ChunkMesh {
                     let (a, b) = (block.get(v), block.get(n));
                     // Solid surface.
                     let (da, db) = (density(a, Field::Solid), density(b, Field::Solid));
-                    if (da >= ISO) != (db >= ISO) {
-                        solid_net.quad(&mut solid, v, axis, da >= ISO);
+                    let within = inside(da, Field::Solid);
+                    if within != inside(db, Field::Solid) {
+                        solid_net.quad(&mut solid, v, axis, within);
                     }
                     // Water surface: the water field crosses into a voxel
                     // that is not mostly solid (water against terrain is
@@ -248,14 +261,17 @@ impl<'a> Net<'a> {
         let mut crossings = 0.0;
         for (i, j) in EDGES {
             let (a, b) = (d[i], d[j]);
-            if (a >= ISO) == (b >= ISO) {
+            if inside(a, self.field) == inside(b, self.field) {
                 continue;
             }
-            let (a, b) = match self.field {
-                Field::Solid => (a, b),
-                Field::Water => (water_extent(a, i, j), water_extent(b, j, i)),
+            let t = match self.field {
+                Field::Solid if a > 0.0 => a,
+                Field::Solid => 1.0 - b,
+                Field::Water => {
+                    let (a, b) = (water_extent(a, i, j), water_extent(b, j, i));
+                    (ISO - a) / (b - a)
+                }
             };
-            let t = (ISO - a) / (b - a);
             for (axis, s) in sum.iter_mut().enumerate() {
                 let pa = (i >> axis & 1) as f32;
                 let pb = (j >> axis & 1) as f32;

@@ -11,6 +11,7 @@ misc7-sandbox-not-private = N'eo ket prevez ar c'hoari-amprouiñ { $id }. Lakait
 # Pre-publish dock
 misc7-prepublish-rule-broken-asset = Naoudioù danvez n'int ket daveennoù `rbxassetid://`, a lavar Roblox n'eus ket anezho pe a nac'h, ha naoudioù goullo ma'z eus ezhomm anezho evit ur MeshPart, FileMesh, Animation, Sound pe Decal.
 misc7-prepublish-rule-not-checked = Naoudioù n'eus ket bet gallet goulenn diwar o fenn ouzh ar servij danvezioù (ezlinenn). Goulennoù lenn hepken, ur wech dre naoud dre estez.
+misc7-prepublish-rule-local = Restroù miret e-kichen al lec’h, eus teuliad Lec’hel hepken ar Merour danvezioù. N’emaint ket gant Roblox, setu ne vint ket karget eno ken na vint kaset.
 misc7-prepublish-rule-deprecated = `wait`, `spawn`, `delay`, `Instance.new(class, parent)`, `:connect`, `game.Workspace`, hag an hentennoù merket Deprecated gant an API dump.
 misc7-prepublish-rule-unanchored = Pezhioù dieoriet er Workspace hep weld na strishadur ouzh ur pezh eoriet, e-maez an tudennoù hag an ostilhoù, niveret dre batrom.
 misc7-prepublish-rule-pcall = Galvoù DataStore ha MemoryStore n'emaint ket e-barzh `pcall`, `xpcall` pe ur Promise.

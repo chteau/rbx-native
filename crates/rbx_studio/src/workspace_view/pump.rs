@@ -59,7 +59,10 @@ const MAX_STEPS: u32 = 3;
 const POSE_SYNC_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Whole terrain chunks, `None` for one emptied.
-pub(crate) type TerrainChunks = Vec<(rbx_terrain::ChunkKey, Option<Box<[rbx_terrain::Cell]>>)>;
+pub(crate) type TerrainChunks = Vec<(
+    rbx_terrain::ChunkKey,
+    Option<std::sync::Arc<rbx_terrain::Cells>>,
+)>;
 
 /// What a capture answers with: width, height and RGBA8 rows.
 pub(crate) type Captured = Result<(u32, u32, Vec<u8>), String>;
@@ -601,7 +604,7 @@ fn run(
     viewer.set_bgra_frames(true);
     // The place is read and its scene built: what that took to get there
     // is free now.
-    crate::heap::trim_soon();
+    rbx_sim::heap::trim_soon();
     let mut handed = handed::Handed::default();
     let mut size = (0, 0);
     let mut visible = true;
@@ -1141,7 +1144,7 @@ fn parked(
     resting.store(true, Ordering::Relaxed);
     // A parked scene is hundreds of megabytes nobody will ask for until it
     // is rebuilt.
-    crate::heap::trim();
+    rbx_sim::heap::trim();
     let mut held = Vec::new();
     loop {
         match commands.recv().ok()? {

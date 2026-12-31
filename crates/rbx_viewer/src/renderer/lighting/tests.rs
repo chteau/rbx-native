@@ -417,3 +417,9 @@ fn decay_spreads_the_glare_from_a_tight_glow_to_the_whole_sky() {
     }
     assert!(falloff(255.0).abs() < 1e-3);
 }
+
+#[test]
+fn the_shaders_white_is_ours() {
+    let declared = format!("const FRAME_WHITE: f32 = {FRAME_WHITE:?};");
+    assert!(include_str!("../frame.wgsl").contains(&declared));
+}

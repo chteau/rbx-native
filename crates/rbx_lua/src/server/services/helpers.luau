@@ -234,8 +234,8 @@ function PLAYER.GetJoinData(self)
 	return data
 end
 
-function PLAYER.GetNetworkPing(_)
-	return host.network_ping()
+function PLAYER.GetNetworkPing(self)
+	return host.network_ping(self)
 end
 
 function PLAYER.HasAppearanceLoaded(self)

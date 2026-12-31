@@ -672,12 +672,17 @@ fn reseat(dom: &mut WeakDom, fresh: &WeakDom, copy: Ref, on: Ref, target: Ref) {
         return;
     };
     let shift = mul(&to, &inverse(&from));
+    let db = ReflectionDatabase::shared();
     let mut stack = vec![copy];
     while let Some(at) = stack.pop() {
         let Some(instance) = dom.get(at) else {
             continue;
         };
         stack.extend(instance.children().iter().copied());
+        // An attachment's CFrame is in its part, and goes along with it.
+        if !db.is_subclass_of(instance.class(), "BasePart") {
+            continue;
+        }
         if let Some(c) = frame(Some(instance)) {
             let _ = dom.set_property(at, "CFrame", Variant::CFrame(mul(&shift, &c)));
         }

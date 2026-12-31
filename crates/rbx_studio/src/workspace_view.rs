@@ -2114,10 +2114,12 @@ impl Render for WorkspaceView {
                     return;
                 }
                 // A fresh press of a key the game still holds: its release
-                // went missing (X reports a letter let go after Shift as
-                // another key), so it is let go first.
+                // may have gone missing, so it is let go first.
                 if !event.is_held {
-                    view.key(&event.keystroke, false, cx);
+                    if let Some(play) = view.play.as_mut() {
+                        let azerty = Layout::of(cx.keyboard_layout().name()) == Layout::Azerty;
+                        play.pressed_again(&event.keystroke.key, azerty);
+                    }
                 }
                 if view.key(&event.keystroke, true, cx) {
                     cx.stop_propagation();

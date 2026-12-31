@@ -159,6 +159,7 @@ mod tests {
         }
     }
 
+    /// Its top is at 10: half a voxel over the voxels' own.
     fn floor() -> VoxelGrid {
         let mut grid = VoxelGrid::new();
         for x in -4..4 {
@@ -180,12 +181,12 @@ mod tests {
         let aim_at =
             |settings: &Settings| aim(settings, &surfaces, down_at(1.0, 1.0), None).unwrap();
         let centred = aim_at(&settings);
-        assert!((centred.hit.y - 8.0).abs() < 1e-3);
+        assert!((centred.hit.y - 10.0).abs() < 1e-3);
         assert_eq!(centred.center, centred.hit);
         settings.pivot = Pivot::Bottom;
-        assert!((aim_at(&settings).center.y - 12.0).abs() < 1e-3);
+        assert!((aim_at(&settings).center.y - 14.0).abs() < 1e-3);
         settings.pivot = Pivot::Top;
-        assert!((aim_at(&settings).center.y - 4.0).abs() < 1e-3);
+        assert!((aim_at(&settings).center.y - 6.0).abs() < 1e-3);
         settings.snap = true;
         settings.pivot = Pivot::Center;
         assert_eq!(aim_at(&settings).center, Vec3::new(2.0, 10.0, 2.0));
@@ -216,7 +217,7 @@ mod tests {
                 .unwrap()
                 .hit
                 .y
-                - 8.0)
+                - 10.0)
                 .abs()
                 < 1e-3
         );

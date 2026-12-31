@@ -301,7 +301,7 @@ const BANDS: [(u8, QualityProfile); 8] = [
             trails: true,
             gui: true,
             msaa_samples: 4,
-            grass_distance: 220.0,
+            grass_distance: 290.0,
             grass_density: 1.0,
             force_field_intersections: true,
             water_waves: true,

@@ -4,7 +4,7 @@
 use glam::Vec3;
 
 use super::pipeline::VertexRaw;
-use crate::scene::{eval_color, eval_number, Beam, TextureMode};
+use crate::scene::{eval_number, written_color, Beam, TextureMode};
 
 /// A beam whose two attachments coincide (or whose curve otherwise collapses
 /// to a point) would divide by zero building its tangent; that case is
@@ -27,6 +27,9 @@ pub(super) fn vertices(beam: &Beam, eye: Vec3, elapsed: f32) -> Vec<VertexRaw> {
         TextureMode::Wrap => arc_length(&centers) / beam.texture_length,
     };
 
+    let light_influence = beam
+        .light_influence
+        .powf(crate::renderer::particles::INFLUENCE_GAMMA);
     let mut out = Vec::with_capacity(centers.len() * 2);
     for (i, &(t, center)) in centers.iter().enumerate() {
         // The direction of the ribbon *as drawn*, from the neighbouring
@@ -51,7 +54,7 @@ pub(super) fn vertices(beam: &Beam, eye: Vec3, elapsed: f32) -> Vec<VertexRaw> {
             center
         };
         let half = width_at(beam.width0, beam.width1, t) * 0.5;
-        let color = eval_color(&beam.color, t);
+        let color = written_color(&beam.color, t);
         let alpha = (1.0 - eval_number(&beam.transparency, t)).clamp(0.0, 1.0);
         // Positive `TextureSpeed` scrolls the pattern toward Attachment1: a
         // fixed point on the beam samples an *earlier* `v` as time passes,
@@ -73,7 +76,8 @@ pub(super) fn vertices(beam: &Beam, eye: Vec3, elapsed: f32) -> Vec<VertexRaw> {
             color,
             alpha,
             light_emission: beam.light_emission,
-            light_influence: beam.light_influence,
+            light_influence,
+            brightness: beam.brightness,
         });
         out.push(VertexRaw {
             position: (position - width_dir * half).to_array(),
@@ -81,7 +85,8 @@ pub(super) fn vertices(beam: &Beam, eye: Vec3, elapsed: f32) -> Vec<VertexRaw> {
             color,
             alpha,
             light_emission: beam.light_emission,
-            light_influence: beam.light_influence,
+            light_influence,
+            brightness: beam.brightness,
         });
     }
     out

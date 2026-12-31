@@ -95,6 +95,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     input.layer = in.material.x;
     input.studs_per_tile = in.studs_per_tile;
     input.kind = in.material.y & KIND_MASK;
+    input.organic = (in.material.y & KIND_ORGANIC) != 0u;
     input.variant_alpha = (in.material.y >> VARIANT_ALPHA_SHIFT) & VARIANT_ALPHA_MASK;
     input.extent = in.extent;
     input.anchored = (in.material.y & FACE_ANCHORED) != 0u;
@@ -103,5 +104,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Straight (non-premultiplied) alpha: the translucent pipeline pairs this
     // with src_alpha / one_minus_src_alpha, and the opaque one always gets 1.
-    return material_output(input, in.color.a, in.clip_position);
+    return framed(material_output(input, in.color.a, in.clip_position));
 }

@@ -21,6 +21,7 @@ pub(super) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 // literals only, so the pair cannot be factored out into a constant.)
 pub(super) const BOX_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("material.wgsl"),
@@ -29,6 +30,7 @@ pub(super) const BOX_SHADER: &str = concat!(
 );
 pub(super) const FILEMESH_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("material.wgsl"),
@@ -37,6 +39,7 @@ pub(super) const FILEMESH_SHADER: &str = concat!(
 );
 pub(super) const APPEARANCE_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("material.wgsl"),
@@ -45,28 +48,34 @@ pub(super) const APPEARANCE_SHADER: &str = concat!(
 );
 pub(super) const TERRAIN_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("material.wgsl"),
     include_str!("water.wgsl"),
+    include_str!("grass_cover.wgsl"),
     include_str!("terrain.wgsl")
 );
 pub(super) const GRASS_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
+    include_str!("grass_cover.wgsl"),
     include_str!("grass.wgsl")
 );
 pub(super) const DECAL_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("textured.wgsl")
 );
-// The sky's own haze and halo (see sky.wgsl) reach no other pass: they are
-// concatenated here alone, after the model they read the uniform from.
+// The clouds (see sky.wgsl) reach no surface: they are concatenated here and in
+// front of the sun and the stars they hide, after the model they read from.
 pub(super) const SKYBOX_SHADER: &str = concat!(
     include_str!("lights.wgsl"),
+    include_str!("frame.wgsl"),
     include_str!("lighting.wgsl"),
     include_str!("atmosphere.wgsl"),
     include_str!("sky.wgsl"),

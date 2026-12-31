@@ -213,7 +213,7 @@ pub(crate) fn resolve_inset<'a>(
     let mut order: Vec<&Screen> = screens.into_iter().collect();
     // Stable, so two screens sharing a `DisplayOrder` keep the order the DOM
     // holds them in rather than an arbitrary one.
-    order.sort_by_key(|screen| screen.display_order);
+    order.sort_by_key(|screen| (screen.core, screen.display_order));
 
     let mut elements = Vec::new();
     for screen in order {

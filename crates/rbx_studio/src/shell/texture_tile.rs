@@ -11,7 +11,7 @@ use gpui_kit::*;
 use rbx_dom::{Content, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
 
-use super::asset_manager::{asset_id, place_assets};
+use super::asset_manager::collect::{asset_id, place_images};
 use super::chrome::Trigger;
 use super::menu::{self, MenuId};
 use super::ribbon::model_tiles::target_parts;
@@ -100,16 +100,11 @@ impl Shell {
                 .icon(IconName::Eraser)
                 .on_click(|shell, cx| shell.texture_selected(None, cx)),
         ];
-        let images: Vec<_> = place_assets(&self.dom)
-            .into_iter()
-            .filter(|row| row.kind == "Image")
-            .take(12)
-            .collect();
+        let images = place_images(&self.dom, 12);
         if !images.is_empty() {
             rows.push(menu::separator());
-            rows.extend(images.into_iter().map(|row| {
-                let id = row.id;
-                menu::item(format!("{} ({id})", row.name))
+            rows.extend(images.into_iter().map(|(id, name)| {
+                menu::item(format!("{name} ({id})"))
                     .icon(IconName::Image)
                     .hint(t!("misc10-texture-used-hint"))
                     .on_click(move |shell, cx| shell.texture_selected(Some(id), cx))

@@ -395,6 +395,11 @@ impl Properties {
             // A service has no parent in the DOM; `nil` would be wrong, since
             // Studio's is the place itself.
             PARENT => Cow::Owned(Variant::Ref(dom.parent(reference)?)),
+            "CollisionFidelity"
+                if rbx_lua::csg::saved_property(instance, &entry.name).is_some() =>
+            {
+                Cow::Owned(rbx_lua::csg::saved_property(instance, &entry.name)?)
+            }
             // A place file carries only `TimeOfDay`.
             "ClockTime" if instance.class() == "Lighting" => {
                 let Variant::String(text) = self.read(instance, "TimeOfDay")? else {

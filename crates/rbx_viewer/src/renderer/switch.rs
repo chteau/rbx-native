@@ -130,7 +130,7 @@ impl Renderer {
         self.particles.set_target(device, target);
         self.beams.set_target(device, target);
         self.trails.set_target(device, target);
-        self.gui.set_target(device, target);
+        self.gui.set_target(target);
     }
 
     /// The pipelines the place's own surfaces draw through, the only ones a

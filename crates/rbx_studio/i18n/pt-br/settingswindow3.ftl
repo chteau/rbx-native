@@ -99,3 +99,7 @@ settingswindow3-play-client-describe = O que Jogar inicia. Automático joga no c
 settingswindow3-play-own-window = Manter o Roblox na própria janela
 settingswindow3-play-own-window-describe = Para o Roblox real: o jogo abre ao lado do editor em vez de dentro da visualização 3D. As ferramentas de mouse e teclado do MCP não o alcançam ali.
 settingswindow3-play-own-window-describe-mac = Para o Roblox real: o jogo fica em uma janela em vez de ir para tela cheia.
+settingswindow3-interface = Interface do Local Run
+settingswindow3-interface-roblox = Como a da Roblox (padrão)
+settingswindow3-interface-classic = Clássica
+settingswindow3-interface-describe = O menu, a barra de itens, a vida e a lista de jogadores no Local Run. RbxNative e Clássica são as duas de um aplicativo exportado e dão a API rbxnative aos seus scripts. Vale a partir da próxima execução.

@@ -78,6 +78,9 @@ const RETRY_DELAY: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct Resident {
     images: Table<Arc<Image>>,
+    /// The materials' maps something else has asked for too, a decal say:
+    /// those keep their texels, see [`Resident::let_go`].
+    shown: HashSet<AssetRef>,
     meshes: Table<Arc<rbx_mesh::SkinnedMesh>>,
     bytes: Table<Vec<u8>>,
     /// The unions' booleans, which are a function of the asset bytes alone
@@ -158,11 +161,45 @@ impl Resident {
         want: Want,
     ) -> (HashMap<AssetRef, Arc<Image>>, Vec<String>) {
         self.images.drop_stale_editables();
+        if want == Want::Image {
+            self.take_back(references);
+        }
         match &self.fetcher {
-            Some(fetcher) => (self.images.take(references, want, fetcher), Vec::new()),
+            Some(fetcher) => {
+                let found = self.images.take(references, want, fetcher);
+                if want == Want::MaterialMap {
+                    self.let_go(&found);
+                }
+                (found, Vec::new())
+            }
             None => self
                 .images
                 .fetch(references, |missing| shared(assets::load_images(missing))),
+        }
+    }
+
+    /// Keeps only that there is a picture for each of `found` that can be
+    /// painted again: this once is when it goes to the GPU.
+    fn let_go(&mut self, found: &HashMap<AssetRef, Arc<Image>>) {
+        for (reference, image) in found {
+            let kept = image.is_spent() || self.shown.contains(reference);
+            if !kept && crate::look::can_repaint(reference) {
+                let spent = Arc::new(image.spent());
+                self.images.entries.insert(reference.clone(), Ok(spent));
+            }
+        }
+    }
+
+    /// Asks again for those of `references` that were let go of.
+    fn take_back(&mut self, references: &[AssetRef]) {
+        for reference in references {
+            if !self.shown.contains(reference) && crate::look::can_repaint(reference) {
+                self.shown.insert(reference.clone());
+                let entries = &mut self.images.entries;
+                if matches!(entries.get(reference), Some(Ok(image)) if image.is_spent()) {
+                    entries.remove(reference);
+                }
+            }
         }
     }
 
@@ -224,7 +261,8 @@ impl Resident {
     /// pass that uploads an image itself needs in order to tell "never" from
     /// "not yet" (see `renderer::particles`, whose emitters are dropped
     /// outright by the first and must survive the second).
-    pub(crate) fn answered(&self, references: &[AssetRef]) -> Answered {
+    pub(crate) fn answered(&mut self, references: &[AssetRef]) -> Answered {
+        self.take_back(references);
         references
             .iter()
             .filter_map(|reference| {
@@ -249,6 +287,10 @@ impl Resident {
         for landed in fetcher.drain() {
             let landed = match landed {
                 Landed::Image(reference, result) => {
+                    // Ours is up already; the file itself may be a try away.
+                    if crate::look::worth_another_try(&reference) {
+                        self.images.retry_later(&reference, Want::Image);
+                    }
                     self.images.land(reference, result, Want::Image)
                 }
                 Landed::Mesh(reference, result) => self.meshes.land(reference, result, Want::Mesh),
@@ -270,6 +312,11 @@ impl Resident {
         settled
     }
 
+    /// Whether the image `reference` is being fetched right now.
+    pub(crate) fn is_fetching(&self, reference: &AssetRef) -> bool {
+        self.images.in_flight.contains(reference)
+    }
+
     /// Whether anything is still on its way. Drives the one-off swap-in the
     /// moment a place has finished loading, and tells a test when to stop
     /// waiting.
@@ -277,8 +324,27 @@ impl Resident {
     /// A reference waiting out its [`RETRY_DELAY`] counts: it has not been
     /// answered, and a caller that stops when nothing is in flight would
     /// stop just short of the answer.
+    ///
+    /// A file ours already stands in for doesn't: there is a picture to show,
+    /// and on a bad connection the file may be minutes away or never come.
     pub(crate) fn in_flight(&self) -> usize {
-        self.images.outstanding() + self.meshes.outstanding() + self.bytes.outstanding()
+        let images = &self.images;
+        let ours = (images.awaited())
+            .filter(|reference| crate::look::stands_in(reference))
+            .count();
+        images.outstanding() - ours + self.meshes.outstanding() + self.bytes.outstanding()
+    }
+
+    /// What [`Resident::in_flight`] counts, by name.
+    pub(crate) fn awaited(&self) -> Vec<String> {
+        let images = (self.images.awaited()).filter(|r| !crate::look::stands_in(r));
+        let mut names: Vec<String> = images
+            .chain(self.meshes.awaited())
+            .chain(self.bytes.awaited())
+            .map(|reference| format!("{reference:?}"))
+            .collect();
+        names.sort();
+        names
     }
 
     /// Blocks until nothing is in flight or `timeout` runs out, filing
@@ -337,8 +403,25 @@ impl Resident {
     /// module doc.
     pub(crate) fn forget_failures(&mut self) {
         self.images.forget_failures();
+        self.renew_stand_ins();
         self.meshes.forget_failures();
         self.bytes.forget_failures();
+    }
+}
+
+impl Resident {
+    /// Has the files ours stand in for asked for again where they may be had
+    /// by now, back online say. Ours stay up until those land.
+    fn renew_stand_ins(&mut self) {
+        let worth_it = (self.images.entries.keys())
+            .filter(|reference| crate::look::worth_another_try(reference));
+        let again: Vec<AssetRef> = worth_it.cloned().collect();
+        match self.fetcher {
+            Some(_) => self.images.renew.extend(again),
+            None => again.iter().for_each(|reference| {
+                self.images.entries.remove(reference);
+            }),
+        }
     }
 }
 
@@ -375,6 +458,9 @@ struct Table<T> {
     /// How often each reference has already been asked again this load,
     /// against [`RETRIES`].
     retried: HashMap<AssetRef, u32>,
+    /// References to ask for once more though `entries` has something for
+    /// them, see [`Resident::renew_stand_ins`].
+    renew: HashSet<AssetRef>,
     /// How many results have gone into `entries`, and that count with the
     /// editables' generation at the last stale sweep: nothing turns stale
     /// unless an editable moved on or a result came in, and a game moving a
@@ -392,6 +478,7 @@ impl<T> Default for Table<T> {
             skipped: Vec::new(),
             retry: Vec::new(),
             retried: HashMap::new(),
+            renew: HashSet::new(),
             added: 0,
             swept: None,
         }
@@ -409,6 +496,11 @@ impl<T> Table<T> {
 
     fn outstanding(&self) -> usize {
         self.in_flight.len() + self.retry.len()
+    }
+
+    fn awaited(&self) -> impl Iterator<Item = &AssetRef> {
+        let waiting = self.retry.iter().map(|(reference, ..)| reference);
+        self.in_flight.iter().chain(waiting)
     }
 }
 
@@ -470,7 +562,10 @@ impl<T: Clone> Table<T> {
         for reference in distinct(references) {
             match self.entries.get(&reference) {
                 Some(Ok(value)) => {
-                    found.insert(reference, value.clone());
+                    found.insert(reference.clone(), value.clone());
+                    if self.renew.remove(&reference) {
+                        self.request(reference, want, fetcher);
+                    }
                 }
                 // Tried and failed: asking again would fail again.
                 Some(Err(_)) => {}
@@ -509,14 +604,9 @@ impl<T: Clone> Table<T> {
     ) -> Option<(AssetRef, Option<String>)> {
         self.in_flight.retain(|held| *held != reference);
 
-        if matches!(&result, Err(failure) if failure.transient) {
-            let used = self.retried.entry(reference.clone()).or_insert(0);
-            if *used < RETRIES {
-                *used += 1;
-                self.retry
-                    .push((reference, want, Instant::now() + RETRY_DELAY));
-                return None;
-            }
+        let passing = matches!(&result, Err(failure) if failure.transient);
+        if passing && self.retry_later(&reference, want) {
+            return None;
         }
 
         let warning = match &result {
@@ -529,6 +619,19 @@ impl<T: Clone> Table<T> {
         self.entries.insert(reference.clone(), result);
         self.added += 1;
         Some((reference, warning))
+    }
+
+    /// Has `reference` asked for again after [`RETRY_DELAY`], `false` once it
+    /// has no tries left.
+    fn retry_later(&mut self, reference: &AssetRef, want: Want) -> bool {
+        let used = self.retried.entry(reference.clone()).or_insert(0);
+        if *used >= RETRIES {
+            return false;
+        }
+        *used += 1;
+        let due = Instant::now() + RETRY_DELAY;
+        self.retry.push((reference.clone(), want, due));
+        true
     }
 
     /// Puts every retry that has come due back on the fetcher's queue.

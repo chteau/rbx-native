@@ -368,6 +368,19 @@ Bumping:
 Once an mlua release bundles a Luau at least as new as Roblox's, drop this
 directory and the two patch lines.
 
+## `rapier3d-f64` (0.36.1, Apache-2.0, `dimforge/rapier`)
+
+Unmodified crates.io 0.36.1 source (its `tests/` dropped, and their
+`[[test]]` entry with them), patched in through the root `Cargo.toml`'s
+`[patch.crates-io]`, plus one public method in `src/geometry/collider.rs`,
+marked "rbx-native addition":
+
+- `Collider::shift_in_parent`: moves a collider in its body as a move. The
+  crate's own `set_position_wrt_parent` flags a change of parent, for which
+  the broad phase files the collider anew and refits its tree of the whole
+  world: 4 ms a step in a city of 117,000 parts for the wheels of a few cars
+  scripts drive by.
+
 ## `rustls` (0.23.44, Apache-2.0/ISC/MIT)
 
 Unmodified crates.io source (its `tests/`, `benches/` and `examples/` dropped,

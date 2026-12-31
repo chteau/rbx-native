@@ -27,6 +27,7 @@ mod experience_media;
 mod experience_settings;
 mod experiences;
 pub mod expiry;
+mod export_rights;
 mod game_icon;
 mod games;
 pub mod heartbeats;
@@ -80,9 +81,10 @@ pub use experience_settings::{
     ExperienceSettings, ExperienceUpdate, PlaceSettings, PlaceUpdate, ServerFill,
 };
 pub use experiences::{Experience, Experiences, Group};
+pub use export_rights::{is_roblox, ExportRights, Made};
 pub use game_icon::{GameIcon, Moderation};
 pub use games::{Creator, CreatorKind, GameSummary};
-pub use inventory::{InventoryAsset, InventoryPage};
+pub use inventory::{GroupUpload, InventoryAsset, InventoryPage};
 pub use localization::{
     creator_languages, localization, set_automatic_translation, set_source_language,
     set_supported_languages, Language, Localization, SupportedLanguage,

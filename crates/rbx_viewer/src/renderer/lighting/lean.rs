@@ -12,7 +12,7 @@ use super::{vec4, LightingRaw};
 use crate::lighting::Lighting;
 
 /// lighting.wgsl's, as are the ones below it atmosphere.wgsl's.
-const SKY_UP_GAIN: f32 = 1.4;
+const SKY_UP_GAIN: f32 = 1.1;
 const DENSITY_POWER: f32 = 4.25;
 const DENSITY_FADE: f32 = 84.6;
 const FADE_TINT: Vec3 = Vec3::new(0.9, 1.0, 1.0);

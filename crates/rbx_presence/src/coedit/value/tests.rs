@@ -151,7 +151,7 @@ fn unsendable_kinds_give_none() {
         }),
         Variant::Unknown {
             type_id: 9,
-            raw: vec![1],
+            raw: vec![1].into(),
         },
         Variant::Content(Content::None),
         Variant::Content(Content::Object(Ref::new(1))),

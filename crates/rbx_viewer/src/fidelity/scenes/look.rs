@@ -132,25 +132,23 @@ fn texture_blend(b: &mut Builder) {
 const METAL: u32 = 1088;
 
 /// `MaterialVariant`s with the grid as their colour map, on blocks: plain at
-/// 4 studs a tile, `Pattern = Organic` at 8, tinted by the part's colour, and
-/// on a `Metal` base with the grid as its metalness map too.
+/// 4 studs a tile and at 8, tinted by the part's colour, and on a `Metal` base.
+/// Studio's shot had the grid as the last one's metalness map too, and drew it
+/// without, as the real client does. Most likely both only read those two maps
+/// off the `TexturePack` Studio bakes, which a file made elsewhere hasn't.
 fn material_variants(b: &mut Builder) {
     b.block([2048.0, 16.0, 2048.0], [0.0, -8.0, 0.0], [91, 91, 91]);
-    let variants: [(&str, u32, f32, u32, [u8; 3]); 4] = [
-        ("Grid", PLASTIC, 4.0, 0, [248, 248, 248]),
-        ("Organic", PLASTIC, 8.0, 1, [248, 248, 248]),
-        ("Tinted", PLASTIC, 4.0, 0, [196, 40, 28]),
-        ("Metallic", METAL, 4.0, 0, [163, 162, 165]),
+    let variants: [(&str, u32, f32, [u8; 3]); 4] = [
+        ("Grid", PLASTIC, 4.0, [248, 248, 248]),
+        ("Wide", PLASTIC, 8.0, [248, 248, 248]),
+        ("Tinted", PLASTIC, 4.0, [196, 40, 28]),
+        ("Metallic", METAL, 4.0, [163, 162, 165]),
     ];
-    for (i, (name, base, studs, pattern, colour)) in variants.into_iter().enumerate() {
+    for (i, (name, base, studs, colour)) in variants.into_iter().enumerate() {
         let variant = b.material_variant(name);
         b.set(variant, "BaseMaterial", Variant::Enum(base));
         b.set(variant, "ColorMap", content(GRID));
         b.set(variant, "StudsPerTile", float(studs));
-        b.set(variant, "Pattern", Variant::Enum(pattern));
-        if base == METAL {
-            b.set(variant, "MetalnessMap", content(GRID));
-        }
         let x = -10.5 + 7.0 * i as f32;
         let part = b.part(BLOCK, [6.0, 6.0, 6.0], at([x, 3.0, 0.0]), colour, base);
         b.set(
@@ -295,8 +293,9 @@ fn cone_texture() -> GeneratedImage {
 
 /// The cone as a `MeshPart`: with its own texture, then wearing
 /// `SurfaceAppearance`s with the grid as their colour map, `AlphaMode`
-/// Overlay tinted by `Color`, `AlphaMode` Transparency, and the grid as
-/// metalness and roughness maps too.
+/// Overlay tinted by `Color`, `AlphaMode` Transparency, and Overlay untinted.
+/// Studio's shot had the grid as metalness and roughness maps on that last one,
+/// which it left out: see [`material_variants`].
 fn surface_appearances(b: &mut Builder) {
     b.block([2048.0, 16.0, 2048.0], [0.0, -8.0, 0.0], [91, 91, 91]);
     let mesh = cone();
@@ -306,22 +305,18 @@ fn surface_appearances(b: &mut Builder) {
         [-9.0, 2.5, 0.0],
         [163, 162, 165],
     );
-    let looks: [(u32, [u8; 3], bool); 3] = [
-        (OVERLAY, [255, 170, 0], false),
-        (TRANSPARENCY, [255, 255, 255], false),
-        (OVERLAY, [255, 255, 255], true),
+    let looks: [(u32, [u8; 3]); 3] = [
+        (OVERLAY, [255, 170, 0]),
+        (TRANSPARENCY, [255, 255, 255]),
+        (OVERLAY, [255, 255, 255]),
     ];
-    for (i, (mode, [r, g, bl], maps)) in looks.into_iter().enumerate() {
+    for (i, (mode, [r, g, bl])) in looks.into_iter().enumerate() {
         let x = -3.0 + 6.0 * i as f32;
         let part = b.generated_mesh_part(&mesh, None, [x, 2.5, 0.0], [196, 40, 28]);
         let look = b.child(part, "SurfaceAppearance");
         b.set(look, "ColorMap", content(GRID));
         b.set(look, "AlphaMode", Variant::Enum(mode));
         b.set(look, "Color", rgb(r, g, bl));
-        if maps {
-            b.set(look, "MetalnessMap", content(GRID));
-            b.set(look, "RoughnessMap", content(GRID));
-        }
     }
 }
 
@@ -383,14 +378,14 @@ pub(super) fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "material_variants",
-            about: "MaterialVariants with a colour map: StudsPerTile 4, Organic at 8, tinted, and on Metal with a metalness map",
+            about: "MaterialVariants with a colour map: StudsPerTile 4 and 8, tinted, and on Metal",
             eye: [0.0, 9.0, -16.0],
             look_at: [0.0, 3.0, 0.0],
             fov: 70.0,
             lighting: studio(),
             probes: vec![
                 ("grid front", [-10.5, 3.0, -3.0]),
-                ("organic front", [-3.5, 3.0, -3.0]),
+                ("wide front", [-3.5, 3.0, -3.0]),
                 ("tinted front", [3.5, 3.0, -3.0]),
                 ("metallic front", [10.5, 3.0, -3.0]),
                 ("grid top", [-10.5, 6.0, 0.0]),
@@ -432,7 +427,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         },
         Scene {
             name: "surface_appearance",
-            about: "A MeshPart with its TextureID, and SurfaceAppearances: Overlay tinted, Transparency, metalness and roughness maps",
+            about: "A MeshPart with its TextureID, and SurfaceAppearances: Overlay tinted, Transparency, Overlay",
             eye: [0.0, 5.0, -15.0],
             look_at: [0.0, 2.5, 0.0],
             fov: 70.0,

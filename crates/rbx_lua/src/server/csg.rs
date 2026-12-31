@@ -516,6 +516,19 @@ fn descendants(dom: &WeakDom, roots: &[Ref]) -> Vec<Ref> {
     out
 }
 
+/// What an operation's shape is saved as: its solid, its tree, its size and
+/// what it weighs.
+const SHAPED_BY: [&str; 8] = [
+    "MeshData2",
+    "ChildData2",
+    "InitialSize",
+    "size",
+    "UnscaledVolume",
+    "UnscaledCofm",
+    "UnscaledVolInertiaDiags",
+    "UnscaledVolInertiaOffDiags",
+];
+
 /// `SubstituteGeometry`: the target takes the source operation's carved
 /// mesh, tree and size, keeping its own frame and look. A source that is
 /// not an operation changes nothing, as in a live server.
@@ -529,7 +542,7 @@ fn substitute(ctx: &Ctx, physics: &Rc<dyn Physics>, target: Ref, source: Ref) ->
         else {
             return Ok(());
         };
-        let copied: Vec<(String, Variant)> = ["MeshData2", "ChildData2", "InitialSize", "size"]
+        let copied: Vec<(String, Variant)> = SHAPED_BY
             .iter()
             .filter_map(|k| Some((k.to_string(), source.properties().get(k)?.clone())))
             .collect();

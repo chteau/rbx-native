@@ -1429,6 +1429,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// Settings › Files › Play › Interface: the next run has this one.
+    pub(in crate::shell) fn set_play_interface(
+        &mut self,
+        interface: crate::game_settings::Interface,
+        cx: &mut Context<Self>,
+    ) {
+        crate::game_settings::set(crate::game_settings::GameSettings {
+            interface,
+            ..crate::game_settings::get()
+        });
+        self.save_settings();
+        cx.notify();
+    }
+
     /// Settings › Files › Play › Keep Roblox in its own window: stores it and
     /// saves settings. A running test keeps the window it has.
     pub(in crate::shell) fn set_play_own_window(&mut self, own: bool, cx: &mut Context<Self>) {

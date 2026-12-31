@@ -7,7 +7,7 @@ use glam::Vec3;
 
 use super::history::{Recorder, Sample};
 use super::instance::Trail;
-use crate::scene::{eval_color, eval_number};
+use crate::scene::{eval_number, written_color};
 
 /// One point along a trail's ribbon: still just the two attachment positions
 /// it was recorded at, plus everything downstream needs to turn it into a
@@ -56,7 +56,7 @@ pub(crate) fn segments(trail: &Trail, recorder: &Recorder, now: f32) -> Vec<Ribb
                 position0: sample.position0,
                 position1: sample.position1,
                 width_scale: eval_number(&trail.width_scale, t),
-                color: eval_color(&trail.color, t),
+                color: written_color(&trail.color, t),
                 alpha: (1.0 - eval_number(&trail.transparency, t)).clamp(0.0, 1.0),
                 distance,
             }

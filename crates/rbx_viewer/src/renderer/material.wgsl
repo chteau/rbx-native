@@ -27,10 +27,15 @@ const KIND_NEON: u32 = 2u;
 const KIND_FORCE_FIELD: u32 = 3u;
 const KIND_GLASS: u32 = 4u;
 const KIND_WATER: u32 = 5u;
+// Never in the instance buffer: what [`shaded_kind`] makes of a plastic with
+// no maps at all.
+const KIND_SMOOTH_PLASTIC: u32 = 6u;
 // The instance buffer's kind word also carries `scene::material::VariantAlpha`
 // above the kind's own byte, then the face flags, then a block's surfaces
 // (see `renderer::instance`).
-const KIND_MASK: u32 = 0xffu;
+const KIND_MASK: u32 = 0x7fu;
+// The top bit of the kind's byte: `Enum.MaterialPattern.Organic`.
+const KIND_ORGANIC: u32 = 0x80u;
 const VARIANT_ALPHA_SHIFT: u32 = 8u;
 const VARIANT_ALPHA_MASK: u32 = 0x3u;
 // A block or a wedge: tiled from a corner of each face (see `anchored_face`).
@@ -40,6 +45,8 @@ const SURFACES_SHIFT: u32 = 12u;
 const VARIANT_ALPHA_OVERLAY: u32 = 1u;
 const VARIANT_ALPHA_TRANSPARENCY: u32 = 2u;
 const VARIANT_ALPHA_TINT_MASK: u32 = 3u;
+// The ground only, whose own table has the bit it takes.
+const VARIANT_ALPHA_RECOLORED: u32 = 4u;
 // Below this colour map alpha a `Transparency` variant draws nothing. Studio
 // cuts it out rather than blending it: a white part over grey shows no grey
 // through it anywhere, and the edge sits where the map's alpha crosses one
@@ -60,27 +67,38 @@ const CUTOUTS: bool = true;
 // orange. Its glow is capped, see `post.wgsl`'s `NEON_CAP`.
 const NEON_EMISSIVE: f32 = 12.5;
 // A see-through Neon part is another thing in Studio: no glow at all (see
-// `Post::seed_bloom`), and it blends over the scene in the square root of
-// radiance rather than in radiance, `(alpha * root + (1 - alpha) *
-// sqrt(behind))^2`, where `root` is the square root of the radiance opaque
-// Neon would have, capped at this. Fitted in Studio 0.748 (Future, quality 21)
+// `Post::seed_bloom`), and the square root of the radiance opaque Neon would
+// have is capped at this before it is mixed on the frame. Fitted in Studio 0.748 (Future, quality 21)
 // on Neon grey 60 and 128, (255, 140, 0) and (0, 85, 255) at Transparency 0.4
 // over a black wall and a lit grey one, and (255, 170, 0) at 0.4 and 0.7 over
 // black: every channel of every middle lands within 6 levels, most within 2.
 // That is why a dark see-through Neon stays dark over a light background
 // rather than adding its colour on top of it.
 const NEON_SEE_THROUGH_CAP: f32 = 1.7;
+// What a see-through one has of the opaque one's light, off the real client's
+// (255, 128, 60) and Studio's grey 128.
+const NEON_SEE_THROUGH_GAIN: f32 = 1.08;
 // Below this a Neon fragment is drawn see-through. Not 1: an opaque part's
 // alpha of 1, interpolated across a triangle, lands a hair under it on some
 // fragments, which then took the see-through branch and speckled the face
 // with its brighter, gamma-encoded colour at grazing angles.
 const NEON_OPAQUE: f32 = 0.999;
-// A ForceField is a tinted shell rather than a surface; the tint is the part's
-// colour and the reflection is what sells the "energy" look.
-const FORCE_FIELD_REFLECTANCE: f32 = 0.2;
-// Glass is barely rougher than a mirror in Studio however its roughness map
-// reads, so it keeps a floor on the environment term.
-const GLASS_REFLECTANCE: f32 = 0.3;
+// What `Glass` does with what is behind it, read off the real client over
+// black, grey and a chequered wall, on spheres and tilted panes at seven
+// transparencies. All of it happens on the frame (see `frame.wgsl`). Down to
+// Transparency 0.5 a pane only tints: the scene through it times its colour as
+// written, ever paler up to 1. From there to 0 its lit face comes in over that.
+//
+// On top goes a reflection of the sky, `slant` (nothing face-on, 1 edge-on)
+// times `GLASS_SHEEN`, or `GLASS_SHEEN_SOLID` on glass that is mostly solid. It
+// hides `GLASS_HIDES` of what is under it, or `GLASS_HIDES_SOLID`. Both fade as the pane does, the first
+// more slowly. Neither `Ambient` nor `EnvironmentSpecularScale` changes it.
+const GLASS_SHEEN: f32 = 0.85;
+const GLASS_SHEEN_SOLID: f32 = 0.6;
+const GLASS_HIDES: f32 = 0.66;
+const GLASS_HIDES_SOLID: f32 = 0.56;
+// How far that reflection takes on the glass' own colour.
+const GLASS_SHEEN_TINT: f32 = 0.42;
 // How far a pane displaces what is behind it, as a fraction of the frame,
 // at a surface turned fully away from the eye. Roblox documents that glass
 // refracts ("refraction of light through this material is not supported on
@@ -102,22 +120,26 @@ const GLASS_REFRACTION: f32 = 0.06;
 // period". A plain part does not animate and carries no pattern, only the
 // mesh-with-texture case does.
 //
-// What is not published, and is therefore this renderer's own: how opaque
-// the shell is face-on versus edge-on, how bright the rim and the pattern
-// glow, the window's width (community measurements put the opaque share
-// near 10% at any moment, which a window 0.1 wide gives on an image with
-// evenly spread red values), the path the window takes, and how wide the
-// depth-driven glow is where the shell cuts through other geometry, which
-// Roblox only draws above quality level 15 (see
-// `QualityProfile::force_field_intersections`).
-const FORCE_FIELD_RIM_GLOW: f32 = 2.2;
+// How opaque the shell is was filmed on the real client, on spheres and tilted
+// slabs over black and grey. Each of its two sides covers 0.06 with its plain
+// colour as written, which no light or reflection changes, until it is seen at
+// `FORCE_FIELD_RIM` (the cosine), and evenly up to `FORCE_FIELD_EDGE_OPACITY`
+// from there to edge-on.
+//
+// What is not published nor filmed, and is therefore this renderer's own: how
+// bright the pattern glows, the window's width (community measurements put the
+// opaque share near 10% at any moment, which a window 0.1 wide gives on an
+// image with evenly spread red values), the path the window takes, and how
+// wide the depth-driven glow is where a textured shell cuts through other
+// geometry, which Roblox only draws above quality level 15 (see
+// `QualityProfile::force_field_intersections`). A plain one has none: slabs
+// from 0.1 to 8 studs off a wall all look the same.
 const FORCE_FIELD_PATTERN_GLOW: f32 = 1.6;
-// Opacity multipliers on the part's own alpha (itself capped at one half,
-// see `scene::alpha`): faint face-on, fully solid at a grazing edge.
-const FORCE_FIELD_FACE_OPACITY: f32 = 0.4;
-const FORCE_FIELD_EDGE_OPACITY: f32 = 2.0;
+const FORCE_FIELD_FACE_OPACITY: f32 = 0.06;
+const FORCE_FIELD_EDGE_OPACITY: f32 = 0.76;
+const FORCE_FIELD_RIM: f32 = 0.37;
 // Where the pattern shows, the shell is solid.
-const FORCE_FIELD_PATTERN_OPACITY: f32 = 2.0;
+const FORCE_FIELD_PATTERN_OPACITY: f32 = 1.0;
 const FORCE_FIELD_WINDOW: f32 = 0.1;
 // How far behind the shell, in studs, other geometry still lights it up.
 const FORCE_FIELD_INTERSECTION_STUDS: f32 = 1.0;
@@ -127,10 +149,9 @@ const FORCE_FIELD_INTERSECTION_STUDS: f32 = 1.0;
 // `exp2(shininess * (dot(n, h) - 1))`.
 const SHININESS_MIN: f32 = 1.0;
 const SHININESS_MAX: f32 = 11.0;
-// The least of Plastic's strength, and of a metal's reflection, a
-// `SurfaceAppearance` keeps at full roughness (see `mapped_shade`).
+// The least of Plastic's strength a `SurfaceAppearance` keeps at full
+// roughness (see `mapped_shade`).
 const APPEARANCE_SPEC_FLOOR: f32 = 0.5;
-const APPEARANCE_METAL_FLOOR: f32 = 0.2;
 
 /// Everything a surface shader knows before its material is applied.
 struct MaterialInput {
@@ -150,6 +171,12 @@ struct MaterialInput {
     // `VARIANT_ALPHA_*`, 0 (the alpha does nothing) everywhere but a
     // `MaterialVariant` whose `AlphaMode` is honoured.
     variant_alpha: u32,
+    // Tiled without a visible repeat, see `organic_texels`.
+    organic: bool,
+    // Terrain: whether its sides and underside have layers of their own.
+    faced: bool,
+    side_layer: u32,
+    bottom_layer: u32,
     // The part's size in studs, whether it tiles from a corner of each face
     // (`FACE_ANCHORED`), and whether it is round, a ball or a cylinder, its
     // face picked by the normal and pushed out onto it (`FACE_CURVED`).
@@ -251,6 +278,8 @@ struct Mapped {
     base_albedo: vec3<f32>,
     /// The same with the colour map already folded in.
     albedo: vec3<f32>,
+    /// The colour map alone, as a grey.
+    brightness: f32,
     /// The geometric normal, world space, before the normal map.
     geometric_normal: vec3<f32>,
     /// And after it.
@@ -262,6 +291,8 @@ struct Mapped {
     kind: u32,
     // Towards the eye, for the rim a `ForceField` brightens at.
     to_eye: vec3<f32>,
+    /// `Surface`'s.
+    hidden: vec3<f32>,
     // `MaterialInput`'s, passed through.
     pattern: f32,
     edge: f32,
@@ -289,6 +320,12 @@ fn is_procedural(kind: u32) -> bool {
     return kind == KIND_NEON || kind == KIND_FORCE_FIELD;
 }
 
+/// Layer 0 is the one with no maps, and `SmoothPlastic` the only material that
+/// lives there: `Plastic` has a normal map, so a layer of its own.
+fn shaded_kind(kind: u32, layer: u32) -> u32 {
+    return select(kind, KIND_SMOOTH_PLASTIC, kind == KIND_PLASTIC && layer == 0u);
+}
+
 /// The shading model both map sources share, so the roughness-to-shininess
 /// curve and the metalness rules exist in exactly one place.
 fn mapped_shade(mapped: Mapped) -> vec3<f32> {
@@ -299,7 +336,12 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
         return mapped.base_albedo * mapped.base_albedo * NEON_EMISSIVE * lighting.tuning.x;
     }
 
-    if mapped.kind == KIND_PLASTIC || mapped.kind == KIND_FORCE_FIELD {
+    if mapped.kind == KIND_FORCE_FIELD {
+        return mapped.base_albedo * (FRAME_WHITE + mapped.pattern * FORCE_FIELD_PATTERN_GLOW);
+    }
+
+    let smooth_plastic = mapped.kind == KIND_SMOOTH_PLASTIC;
+    if mapped.kind == KIND_PLASTIC || smooth_plastic {
         // The mapped normal, not the geometric one: `Plastic` carries a normal
         // map and no colour map, so this branch is the only place its studs can
         // show. Every other material here has the neutral flat map, which
@@ -310,18 +352,19 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
             mapped.world_position,
             mapped.reflectance,
         );
-        if mapped.kind == KIND_FORCE_FIELD {
-            surface.reflectance = max(surface.reflectance, FORCE_FIELD_REFLECTANCE);
-            return shade(surface) + force_field_energy(mapped);
+        if smooth_plastic {
+            surface.roughness = SMOOTH_PLASTIC_ROUGHNESS;
         }
         return shade(surface);
     }
 
     var surface: Surface;
     surface.albedo = mapped.albedo;
+    surface.hidden = mapped.hidden;
     surface.normal = mapped.normal;
     surface.world_position = mapped.world_position;
     surface.roughness = mapped.roughness;
+    surface.gloss = 1.0;
     surface.shininess = exp2(mix(SHININESS_MAX, SHININESS_MIN, mapped.roughness));
     // Plastic's strength, `lighting.calibration.y` (see `lighting.wgsl`):
     // every textured material is scaled from Plastic's own strength so the two
@@ -335,44 +378,22 @@ fn mapped_shade(mapped: Mapped) -> vec3<f32> {
     let glossy = 1.0 - mapped.roughness;
     surface.spec_strength = lighting.calibration.y
         * select(glossy, max(glossy, APPEARANCE_SPEC_FLOOR), mapped.appearance);
-    // A metal reflects its own colour where a dielectric reflects white, and
-    // the smoother it is the more of the sky it shows. A rough metal in a
-    // `SurfaceAppearance` still mirrors some (the grid metalness cone's white
-    // lines are as dim as the real client's at this share, not paint white).
-    surface.spec_tint = mix(vec3<f32>(1.0), surface.albedo, mapped.metalness);
-    surface.reflectance = max(
-        mapped.reflectance,
-        mapped.metalness * select(glossy, max(glossy, APPEARANCE_METAL_FLOOR), mapped.appearance)
-    );
-    if mapped.kind == KIND_GLASS {
-        surface.reflectance = max(surface.reflectance, GLASS_REFLECTANCE);
-    }
-
+    surface.metalness = mapped.metalness;
     return shade(surface);
 }
 
-/// The shell's own light: a rim that brightens where it is seen edge-on,
-/// and on a textured mesh whatever of its image is showing. Added to the
-/// shaded tint rather than replacing it, so a `ForceField` keeps its colour.
-fn force_field_energy(mapped: Mapped) -> vec3<f32> {
-    let rim = max(force_field_rim(mapped.geometric_normal, mapped.to_eye), mapped.edge);
-    return mapped.base_albedo
-        * (mapped.pattern * FORCE_FIELD_PATTERN_GLOW + rim * FORCE_FIELD_RIM_GLOW);
-}
-
-/// 0 face-on, 1 edge-on.
+/// 0 until the shell is seen at a slant, 1 edge-on.
 fn force_field_rim(normal: vec3<f32>, to_eye: vec3<f32>) -> f32 {
-    let facing = 1.0 - abs(dot(normalize(normal), to_eye));
-    return facing * facing;
+    let facing = abs(dot(normalize(normal), to_eye));
+    return saturate(1.0 - facing / FORCE_FIELD_RIM);
 }
 
-/// How opaque a `ForceField` fragment is: the Fresnel-driven transparency
-/// Roblox describes, faint face-on and solid at the edge, with the image's
-/// visible pattern solid wherever it shows.
+/// How much of what is behind it one side of the shell covers. `alpha` is half
+/// the part's own (see `scene::alpha`).
 fn force_field_alpha(alpha: f32, rim: f32, pattern: f32) -> f32 {
     let opacity = mix(FORCE_FIELD_FACE_OPACITY, FORCE_FIELD_EDGE_OPACITY, rim)
         + pattern * FORCE_FIELD_PATTERN_OPACITY;
-    return clamp(alpha * opacity, 0.0, 1.0);
+    return saturate(2.0 * alpha * opacity);
 }
 
 /// How close the opaque scene behind a `ForceField` fragment is: 1 where the
@@ -429,6 +450,22 @@ fn srgb_decode(encoded: vec3<f32>) -> vec3<f32> {
     );
 }
 
+/// The colour of ground from before 2022, whose maps are finished pictures:
+/// `recolor` in `scene/terrain.rs` worked out what a picture's brightness (x)
+/// and its chroma (y and z, a turn about the grey axis) are multiplied by.
+/// All of it is in sRGB, and the picture keeps its luma whatever happens to
+/// its chroma.
+fn recolored_albedo(change: vec3<f32>, map: vec3<f32>) -> vec3<f32> {
+    let picture = srgb_encode(map);
+    let luma = dot(picture, RECOLOR_LUMA);
+    let chroma = picture - luma;
+    let turned = chroma * change.y + (chroma.zxy - chroma.yzx) * (change.z * 0.57735027);
+    return srgb_decode(saturate(luma * change.x + turned - dot(turned, RECOLOR_LUMA)));
+}
+
+/// The weights that fit how light each ground is once it is turned grey.
+const RECOLOR_LUMA: vec3<f32> = vec3<f32>(0.25, 0.5, 0.25);
+
 /// A textured surface's colour from the part's own (`part`, linear) and its
 /// colour map's texel, under a `MaterialVariant`'s `AlphaMode`.
 ///
@@ -439,6 +476,9 @@ fn srgb_decode(encoded: vec3<f32>) -> vec3<f32> {
 /// are straight lines in sRGB output, not in linear light, so they are
 /// blended in sRGB here.
 fn variant_albedo(part: vec3<f32>, map: vec4<f32>, mode: u32) -> vec3<f32> {
+    if mode == VARIANT_ALPHA_RECOLORED {
+        return recolored_albedo(part, map.rgb);
+    }
     let tinted = part * map.rgb;
     if mode == VARIANT_ALPHA_OVERLAY {
         return srgb_decode(mix(srgb_encode(part), srgb_encode(map.rgb), map.a));
@@ -453,7 +493,11 @@ fn variant_albedo(part: vec3<f32>, map: vec4<f32>, mode: u32) -> vec3<f32> {
 /// blending: the single-axis case (`material_shade`'s fast path) and each leg
 /// of the triplanar blend both funnel through here so they sample identically.
 fn sample_axis(axis: vec3<f32>, input: MaterialInput) -> Mapped {
-    return sample_frame(face_frame(axis), vec2<f32>(0.0), input);
+    var face = input;
+    if input.faced && axis.y < 0.5 {
+        face.layer = select(input.side_layer, input.bottom_layer, axis.y < -0.5);
+    }
+    return sample_frame(face_frame(axis), vec2<f32>(0.0), face);
 }
 
 /// A part's face, tiled the way Studio tiles it (measured 2026-11-24 with
@@ -520,6 +564,74 @@ fn anchored_frame(input: MaterialInput) -> Anchored {
     return Anchored(frame, half, studs);
 }
 
+/// How many cells of [`organic_noise`] a tile holds, how many shifted copies
+/// the noise picks from, and how much a brighter copy holds on to its border.
+const ORGANIC_CELLS: f32 = 0.96;
+const ORGANIC_COPIES: f32 = 8.0;
+const ORGANIC_CONTRAST: f32 = 0.1;
+
+struct Texels {
+    color: vec4<f32>,
+    normal: vec3<f32>,
+    metalness: f32,
+    roughness: f32,
+}
+
+/// A number from 0 to 1 that belongs to one cell.
+fn organic_random(cell: vec2<i32>) -> f32 {
+    let h = bitcast<vec2<u32>>(cell) * vec2<u32>(1597334673u, 3812015801u);
+    var n = (h.x ^ h.y) * 1597334673u;
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    n = n ^ (n >> 13u);
+    return f32(n >> 8u) / 16777216.0;
+}
+
+/// Those numbers with straight lines between the middles of the cells.
+fn organic_noise(at: vec2<f32>) -> f32 {
+    let base = floor(at - 0.5);
+    let share = at - 0.5 - base;
+    let cell = vec2<i32>(base);
+    let above = mix(organic_random(cell), organic_random(cell + vec2<i32>(1, 0)), share.x);
+    let below = mix(organic_random(cell + vec2<i32>(0, 1)), organic_random(cell + vec2<i32>(1, 1)), share.x);
+    return mix(above, below, share.y);
+}
+
+/// The maps with their repeat broken up, for `Enum.MaterialPattern.Organic`:
+/// a slow noise slides from one shifted copy of the picture to the next, and
+/// no copy is ever turned. It is Inigo Quilez's third way of avoiding texture
+/// repetition, and what the real client does: the shifts and the size of the
+/// noise are read off its floors. Only which cell gets which number is ours.
+fn organic_texels(uv: vec2<f32>, across: vec2<f32>, down: vec2<f32>, layer: u32) -> Texels {
+    let pick = organic_noise(uv * ORGANIC_CELLS) * ORGANIC_COPIES;
+    let copy = floor(pick);
+    let a = uv + sin(vec2<f32>(3.0, 7.0) * copy);
+    let b = uv + sin(vec2<f32>(3.0, 7.0) * (copy + 1.0));
+
+    let color_a = textureSampleGrad(material_color, material_sampler, a, layer, across, down);
+    let color_b = textureSampleGrad(material_color, material_sampler, b, layer, across, down);
+    let gap = dot(color_a.rgb - color_b.rgb, vec3<f32>(1.0));
+    let share = smoothstep(0.2, 0.8, pick - copy - ORGANIC_CONTRAST * gap);
+
+    var out: Texels;
+    out.color = mix(color_a, color_b, share);
+    out.normal = mix(
+        textureSampleGrad(material_normal, material_sampler, a, layer, across, down).rgb,
+        textureSampleGrad(material_normal, material_sampler, b, layer, across, down).rgb,
+        share,
+    );
+    out.metalness = mix(
+        textureSampleGrad(material_metalness, material_sampler, a, layer, across, down).r,
+        textureSampleGrad(material_metalness, material_sampler, b, layer, across, down).r,
+        share,
+    );
+    out.roughness = mix(
+        textureSampleGrad(material_roughness, material_sampler, a, layer, across, down).r,
+        textureSampleGrad(material_roughness, material_sampler, b, layer, across, down).r,
+        share,
+    );
+    return out;
+}
+
 fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped {
     // Studs per tile, so a part keeps its texel density whatever its size.
     let uv = (vec2<f32>(
@@ -527,21 +639,33 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
         dot(input.object_studs, frame.v),
     ) + origin) / max(input.studs_per_tile, 0.001);
 
+    // Likewise taken before any branch, for the organic taps.
+    let across = dpdx(uv);
+    let down = dpdy(uv);
     // Sampled before any branch: implicit-derivative sampling is only defined
     // in uniform control flow, and `kind` varies per instance.
-    let color = textureSample(material_color, material_sampler, uv, input.layer);
+    var color = textureSample(material_color, material_sampler, uv, input.layer);
     // The lean levels leave the normal map unread, and flat. A branch on
     // a uniform, so the samples beside it stay in uniform control flow.
     var normal = vec4<f32>(0.5, 0.5, 1.0, 1.0);
     if lighting.quality.x < 0.5 {
         normal = textureSample(material_normal, material_sampler, uv, input.layer);
     }
-    let metalness = textureSample(material_metalness, material_sampler, uv, input.layer).r;
-    let roughness = textureSample(material_roughness, material_sampler, uv, input.layer).r;
+    var metalness = textureSample(material_metalness, material_sampler, uv, input.layer).r;
+    var roughness = textureSample(material_roughness, material_sampler, uv, input.layer).r;
+    // The lean levels keep the plain tiling: this reads every map twice more.
+    if input.organic && lighting.quality.x < 0.5 {
+        let texels = organic_texels(uv, across, down, input.layer);
+        color = texels.color;
+        normal = vec4<f32>(texels.normal, 1.0);
+        metalness = texels.metalness;
+        roughness = texels.roughness;
+    }
 
     var mapped: Mapped;
     mapped.base_albedo = input.albedo;
     mapped.albedo = variant_albedo(input.albedo, color, input.variant_alpha);
+    mapped.brightness = dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     mapped.coverage = color.a;
     mapped.geometric_normal = input.world_normal;
     mapped.normal = tangent_normal(normal.rgb, frame, input);
@@ -549,7 +673,7 @@ fn sample_frame(frame: Frame, origin: vec2<f32>, input: MaterialInput) -> Mapped
     mapped.reflectance = input.reflectance;
     mapped.metalness = metalness;
     mapped.roughness = roughness;
-    mapped.kind = input.kind;
+    mapped.kind = shaded_kind(input.kind, input.layer);
     mapped.to_eye = normalize(lighting.camera.xyz - input.world_position);
     mapped.pattern = input.pattern;
     mapped.edge = input.edge;
@@ -590,11 +714,7 @@ fn triplanar_weights(normal: vec3<f32>) -> vec3<f32> {
 /// depth, which a `ForceField` measures the scene behind it against.
 fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4<f32> {
     let screen_uv = frag.xy / uniforms.viewport.xy;
-    var surface = input;
-    if input.kind == KIND_FORCE_FIELD {
-        surface.edge = max(input.edge, force_field_intersection(frag));
-    }
-    let shaded = material_shade_with_normal(surface);
+    let shaded = material_shade_with_normal(input);
     if CUTOUTS && input.variant_alpha == VARIANT_ALPHA_TRANSPARENCY && shaded.coverage < VARIANT_ALPHA_CUTOFF {
         discard;
     }
@@ -607,11 +727,11 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     var alpha = in_alpha;
     if input.kind == KIND_FORCE_FIELD {
         let to_eye = normalize(lighting.camera.xyz - input.world_position);
-        let rim = max(force_field_rim(input.world_normal, to_eye), surface.edge);
+        let rim = max(force_field_rim(input.world_normal, to_eye), input.edge);
         alpha = force_field_alpha(alpha, rim, input.pattern);
     }
     if input.kind == KIND_NEON && alpha < NEON_OPAQUE {
-        return neon_see_through(input.albedo, alpha, frag);
+        return neon_see_through(input.albedo, alpha);
     }
     // A pass with no copy behind it binds one unread texel (a
     // `ViewportFrame`'s own, a place with no glass in it at all): there is
@@ -620,11 +740,15 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     if input.kind == KIND_NEON {
         return vec4<f32>(shaded.color, uniforms.glow.x);
     }
-    if input.kind != KIND_GLASS && input.kind != KIND_FORCE_FIELD && alpha < 1.0 && source.x > 1 {
-        return see_through(shaded.color, alpha, frag);
-    }
-    if input.kind != KIND_GLASS || alpha >= 1.0 || source.x <= 1 {
+    if input.kind != KIND_GLASS {
         return vec4<f32>(shaded.color, alpha);
+    }
+    let pane = glass(input.albedo, shaded.normal, input.world_position, shaded.color, alpha);
+    if alpha >= 1.0 || source.x <= 1 {
+        // One alpha for all three channels is all this blend has: the mean of
+        // what the pane lets through.
+        let kept = dot(pane.through, vec3<f32>(1.0 / 3.0));
+        return vec4<f32>(from_frame(pane.added / max(1.0 - kept, 1e-3)), 1.0 - kept);
     }
 
     // The *mapped* normal, not the geometric one: a flat pane facing the eye
@@ -636,49 +760,57 @@ fn material_output(input: MaterialInput, in_alpha: f32, frag: vec4<f32>) -> vec4
     let uv = clamp(screen_uv + offset, vec2<f32>(0.0), vec2<f32>(1.0));
     let texel = clamp(vec2<i32>(uv * vec2<f32>(source)), vec2<i32>(0), source - vec2<i32>(1));
     let behind = textureLoad(refraction_source, texel, 0).rgb;
-
-    // Exactly the blend the pipeline would have done, `dst * (1 - alpha) +
-    // src * alpha` — with the bent copy standing in for `dst`, which is what
-    // makes this refraction rather than a second layer of haze.
-    return vec4<f32>(behind * (1.0 - alpha) + shaded.color * alpha, 1.0);
+    return vec4<f32>(from_frame(behind * pane.through + pane.added), 1.0);
 }
 
-/// See-through Neon over the opaque scene behind it, see
-/// [`NEON_SEE_THROUGH_CAP`]. The exposure is applied to both terms, as the copy
-/// behind already carries it.
-fn neon_see_through(albedo: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
-    let root = min(albedo * sqrt(NEON_EMISSIVE), vec3<f32>(NEON_SEE_THROUGH_CAP))
+struct Pane {
+    // The share of the frame behind it that comes through, a channel at a time.
+    through: vec3<f32>,
+    // What it adds to that, on the frame.
+    added: vec3<f32>,
+}
+
+/// See [`GLASS_SHEEN`]. `lit` is the pane's own face in light.
+fn glass(
+    albedo: vec3<f32>,
+    normal: vec3<f32>,
+    world_position: vec3<f32>,
+    lit: vec3<f32>,
+    alpha: f32,
+) -> Pane {
+    let tint = to_frame(albedo * FRAME_WHITE);
+    let solid = saturate(2.0 * alpha - 1.0);
+    let tinting = saturate(2.0 * alpha);
+
+    let offset = lighting.camera.xyz - world_position;
+    let distance = length(offset);
+    let to_eye = offset / max(distance, 1e-4);
+    let mirrored = reflect(-to_eye, normal);
+    let access = sky_access(world_position, normal).x;
+    let sky = mix(lighting.indoor_ambient.rgb, env_sample(mirrored, 0.0), access) * lighting.tuning.x;
+    let slant = 1.0 - abs(dot(normal, to_eye));
+    let shine = slant * mix(GLASS_SHEEN, GLASS_SHEEN_SOLID, saturate(2.0 * solid)) * sqrt(tinting);
+    let kept = 1.0 - slant * mix(GLASS_HIDES, GLASS_HIDES_SOLID, solid) * tinting;
+
+    let sheen = to_frame(fade(sky, to_eye, distance)) * mix(vec3<f32>(1.0), tint, GLASS_SHEEN_TINT);
+    return Pane(
+        mix(vec3<f32>(1.0), tint, tinting) * (1.0 - solid) * kept,
+        to_frame(lit) * solid * kept + sheen * shine,
+    );
+}
+
+/// A see-through Neon part, as [`NEON_SEE_THROUGH_CAP`] has it.
+fn neon_see_through(albedo: vec3<f32>, alpha: f32) -> vec4<f32> {
+    let root = min(albedo * sqrt(NEON_EMISSIVE * NEON_SEE_THROUGH_GAIN), vec3<f32>(NEON_SEE_THROUGH_CAP))
         * sqrt(lighting.tuning.x);
-    let source = vec2<i32>(textureDimensions(refraction_source));
-    if source.x <= 1 {
-        // No copy behind (a `ViewportFrame`'s own pass): exact over black, and
-        // the background kept at Studio's `(1 - alpha)^2`, losing only the
-        // cross term between the two.
-        let kept = alpha * (2.0 - alpha);
-        return vec4<f32>(alpha * alpha * root * root / kept, kept);
+    if GAMMA_FRAME {
+        return vec4<f32>(root * root, alpha);
     }
-    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
-    let behind = sqrt(max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0)));
-    let mixed = alpha * root + (1.0 - alpha) * behind;
-    return vec4<f32>(mixed * mixed, 1.0);
-}
-
-/// An ordinary see-through part over the opaque scene behind it. The real
-/// client mixes it in the square root of radiance, like see-through Neon,
-/// not in radiance: a SmoothPlastic (255, 170, 0) at Transparency 0.4 over a
-/// black wall reads (91, 92, 25) there and was (122, 111, 25) here, and the
-/// whole Transparency ramp over black and grey walls in the `see_through`
-/// fidelity scene follows the root. The colour handed to the pipeline's
-/// `src * alpha + dst * (1 - alpha)` blend is the one that lands exactly on
-/// that mix over the opaque scene, and the alpha stays the part's, so a
-/// see-through part behind this one still shows through it.
-fn see_through(color: vec3<f32>, alpha: f32, frag: vec4<f32>) -> vec4<f32> {
-    let source = vec2<i32>(textureDimensions(refraction_source));
-    let texel = clamp(vec2<i32>(frag.xy), vec2<i32>(0), source - vec2<i32>(1));
-    let behind = max(textureLoad(refraction_source, texel, 0).rgb, vec3<f32>(0.0));
-    let mixed = alpha * sqrt(max(color, vec3<f32>(0.0))) + (1.0 - alpha) * sqrt(behind);
-    let kept = max(alpha, 1e-4);
-    return vec4<f32>((mixed * mixed - (1.0 - kept) * behind) / kept, kept);
+    // Not mixed on the frame (a `ViewportFrame`): exact over black, and the
+    // background kept at Studio's `(1 - alpha)^2`, losing only the cross term
+    // between the two.
+    let kept = alpha * (2.0 - alpha);
+    return vec4<f32>(alpha * alpha * root * root / kept, kept);
 }
 
 /// What a shaded fragment is, where the caller needs the surface as well as
@@ -727,6 +859,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     var mapped: Mapped;
     mapped.base_albedo = input.albedo;
     mapped.albedo = vec3<f32>(0.0);
+    mapped.brightness = 0.0;
     mapped.coverage = 0.0;
     mapped.geometric_normal = input.world_normal;
     mapped.normal = vec3<f32>(0.0);
@@ -734,7 +867,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     mapped.reflectance = input.reflectance;
     mapped.metalness = 0.0;
     mapped.roughness = 0.0;
-    mapped.kind = input.kind;
+    mapped.kind = shaded_kind(input.kind, input.layer);
     mapped.to_eye = normalize(lighting.camera.xyz - input.world_position);
     mapped.pattern = input.pattern;
     mapped.edge = input.edge;
@@ -742,6 +875,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.x >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(sign_of(n.x), 0.0, 0.0), input);
         mapped.albedo += leg.albedo * weights.x;
+        mapped.brightness += leg.brightness * weights.x;
         mapped.coverage += leg.coverage * weights.x;
         mapped.normal += leg.normal * weights.x;
         mapped.metalness += leg.metalness * weights.x;
@@ -750,6 +884,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.y >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(0.0, sign_of(n.y), 0.0), input);
         mapped.albedo += leg.albedo * weights.y;
+        mapped.brightness += leg.brightness * weights.y;
         mapped.coverage += leg.coverage * weights.y;
         mapped.normal += leg.normal * weights.y;
         mapped.metalness += leg.metalness * weights.y;
@@ -758,6 +893,7 @@ fn material_mapped(input: MaterialInput) -> Mapped {
     if weights.z >= TRIPLANAR_WEIGHT_EPSILON {
         let leg = sample_axis(vec3<f32>(0.0, 0.0, sign_of(n.z)), input);
         mapped.albedo += leg.albedo * weights.z;
+        mapped.brightness += leg.brightness * weights.z;
         mapped.coverage += leg.coverage * weights.z;
         mapped.normal += leg.normal * weights.z;
         mapped.metalness += leg.metalness * weights.z;

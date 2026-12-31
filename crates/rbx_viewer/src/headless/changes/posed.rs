@@ -25,9 +25,13 @@ impl Headless {
         if posed.is_empty() {
             return Ok(Applied::Patched);
         }
-        let mut patcher = self.patcher(dom);
+        let mut patcher = self.patcher(dom, None);
         let mut ran = Ok(());
         for (referent, cframe) in posed {
+            // Put in where it stands by then.
+            if patcher.waits(*referent) {
+                continue;
+            }
             match patcher.pose_part(*referent, cframe) {
                 Ok(true) => {}
                 Ok(false) => rest.push(*referent),

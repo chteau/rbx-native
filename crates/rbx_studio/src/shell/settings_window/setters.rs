@@ -32,7 +32,9 @@ impl Shell {
         let reason = match status {
             rbx_net::Status::Online => "",
             rbx_net::Status::Detected => t!("settingswindow6-offline-detected"),
-            rbx_net::Status::Forced => t!("settingswindow6-offline-forced"),
+            rbx_net::Status::Forced | rbx_net::Status::Sealed => {
+                t!("settingswindow6-offline-forced")
+            }
         };
         self.output.push_warning(&t!(
             "settingswindow6-needs-roblox",

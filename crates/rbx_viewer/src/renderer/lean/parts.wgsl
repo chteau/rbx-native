@@ -96,5 +96,5 @@ fn fs_lean(in: LeanOutput) -> @location(0) vec4<f32> {
         surface.normal = relief.world_normal;
         surface.albedo = relief.albedo;
     }
-    return lean_surface(surface);
+    return framed(lean_surface(surface));
 }

@@ -17,7 +17,10 @@ const SOLID_MESH: &[u8] =
     include_bytes!("../../../../../../../assets/tests/csg/BallMinusCylinder.solidmesh");
 
 fn shared(raw: Vec<u8>) -> Variant {
-    Variant::Unknown { type_id: 0x1c, raw }
+    Variant::Unknown {
+        type_id: 0x1c,
+        raw: raw.into(),
+    }
 }
 
 fn notched() -> Vec<Leaf> {
@@ -180,7 +183,7 @@ fn a_union_moved_in_a_frame_is_drawn_where_it_stands() {
 
         for x in [4.0, 9.0] {
             dom.set_property(union, "CFrame", turned(x)).unwrap();
-            let owes = scene.repose_viewport(&dom, &database, frame, union);
+            let owes = scene.repose_viewport(&dom, &database, frame, &[(frame, union)]);
             assert_eq!(owes, Some(false));
         }
         assert_eq!(scene.viewport_union_assets(), None, "planned once");

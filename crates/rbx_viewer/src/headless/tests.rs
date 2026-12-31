@@ -18,7 +18,9 @@ pub(super) fn noop_headless() -> Headless {
         ReflectionDatabase::embedded(),
         View::default(),
         3,
-        Some(wgpu::Device::noop(&wgpu::DeviceDescriptor::default())),
+        Some(On::Given(wgpu::Device::noop(
+            &wgpu::DeviceDescriptor::default(),
+        ))),
         false,
     )
     .expect("the no-op device builds anything")
@@ -63,7 +65,9 @@ fn a_handed_in_device_builds_once_at_the_starting_rung() {
         ReflectionDatabase::embedded(),
         View::default(),
         3,
-        Some(wgpu::Device::noop(&wgpu::DeviceDescriptor::default())),
+        Some(On::Given(wgpu::Device::noop(
+            &wgpu::DeviceDescriptor::default(),
+        ))),
         false,
     )
     .expect("the no-op device builds anything");

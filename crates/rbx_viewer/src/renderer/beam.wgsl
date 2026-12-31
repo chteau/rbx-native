@@ -24,6 +24,7 @@ struct VertexInput {
     @location(3) alpha: f32,
     @location(4) light_emission: f32,
     @location(5) light_influence: f32,
+    @location(6) brightness: f32,
 }
 
 struct VertexOutput {
@@ -39,12 +40,11 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = camera.view_projection * vec4<f32>(in.position, 1.0);
     out.uv = in.uv;
-    // `LightInfluence` blends the beam's own colour toward that colour lit by
-    // the scene: 0 leaves it at full brightness (unlit), 1 lets the scene's
-    // light tint it. Done here, per vertex, because the light is one value for
-    // the whole frame, the fragment shader stays a plain texture multiply.
-    let lit = in.color * camera.env_light.rgb;
-    out.color = mix(in.color, lit, in.light_influence);
+    // `Brightness` and the scene's light are the two ends of `LightInfluence`:
+    // 0 leaves the beam to itself, 1 lets that light have it. Done here, per
+    // vertex, because the light is one value for the whole frame.
+    let light = mix(vec3<f32>(in.brightness), camera.env_light.rgb, in.light_influence);
+    out.color = in.color * sqrt(max(light, vec3<f32>(0.0)));
     out.alpha = in.alpha;
     out.light_emission = in.light_emission;
     return out;
@@ -54,7 +54,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let sampled = textureSample(image, image_sampler, in.uv);
     let alpha = sampled.a * in.alpha;
-    let color = sampled.rgb * in.color;
+    let color = unlit(as_written(sampled.rgb) * in.color);
     // Premultiplied output with the pipeline's (One, OneMinusSrcAlpha) blend
     // state; see `particles.wgsl`'s `fs_main` for the full reasoning.
     return vec4<f32>(color * alpha, alpha * (1.0 - in.light_emission));

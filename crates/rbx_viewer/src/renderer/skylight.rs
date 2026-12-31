@@ -20,8 +20,9 @@ use crate::hash::FastMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
-use crate::lighting::skylight::{self, lamps, Blocker, Occupancy, DIMS};
+use crate::lighting::skylight::{self, lamps, Blocker, Ground, Occupancy, DIMS};
 use crate::lighting::LocalLight;
+use crate::scene::terrain::Terrain;
 use crate::scene::{Part, PartId, Scene};
 use glam::Vec3;
 use web_time::Instant;
@@ -52,6 +53,8 @@ pub(super) struct SkyGrid {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     blockers: FastMap<PartId, Blocker>,
+    /// The ground's chunks, shared with the terrain they are of.
+    ground: Vec<Ground>,
     /// The grid's corner and the lamp it was last filled for, `None` before
     /// the first fill.
     placed: Option<(Vec3, Vec3)>,
@@ -109,6 +112,7 @@ impl SkyGrid {
             texture,
             view,
             blockers: FastMap::default(),
+            ground: Vec::new(),
             placed: None,
             stale: false,
             follows_edits: true,
@@ -149,6 +153,39 @@ impl SkyGrid {
             self.stale = true;
             self.last_fill = None;
         }
+        self.set_ground(scene.terrain());
+    }
+
+    /// Takes the ground as `terrain` has it now. Only a chunk that changed
+    /// inside the grid refills it.
+    pub(super) fn set_ground(&mut self, terrain: Option<&Terrain>) {
+        let ground: Vec<Ground> = terrain
+            .map(|terrain| {
+                let keys = terrain.grid.chunk_keys();
+                keys.filter_map(|key| Some((key, terrain.grid.chunk(key)?.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let same = |a: &Ground, b: &Ground| a.0 == b.0 && std::sync::Arc::ptr_eq(&a.1, &b.1);
+        let unchanged = ground.len() == self.ground.len()
+            && ground.iter().zip(&self.ground).all(|(a, b)| same(a, b));
+        if !unchanged {
+            self.stale = true;
+        }
+        self.ground = ground;
+    }
+
+    /// The chunks that reach into the grid at `origin`.
+    fn ground_in(&self, origin: Vec3) -> Vec<Ground> {
+        let max = origin + skylight::extent();
+        let reaches = |key| {
+            let (low, high) = skylight::chunk_box(key);
+            low.cmplt(max).all() && high.cmpgt(origin).all()
+        };
+        (self.ground.iter())
+            .filter(|(key, _)| reaches(*key))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn sync(&mut self, part: &Part) {
@@ -301,7 +338,8 @@ impl SkyGrid {
     }
 
     fn fill_sky(&mut self, origin: Vec3, toward: Vec3) {
-        let occupancy = Occupancy::build(origin, &self.overlapping(origin));
+        let mut occupancy = Occupancy::build(origin, &self.overlapping(origin));
+        occupancy.add_ground(origin, &self.ground_in(origin));
         let sky = skylight::texels(&occupancy, toward);
         self.take(Filled {
             origin,
@@ -322,12 +360,14 @@ impl SkyGrid {
             return false;
         }
         let blockers = self.overlapping(origin);
+        let ground = self.ground_in(origin);
         self.last_fill = Some(Instant::now());
         let (send, job) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("rbxview sky grid".into())
             .spawn(move || {
-                let occupancy = Occupancy::build(origin, &blockers);
+                let mut occupancy = Occupancy::build(origin, &blockers);
+                occupancy.add_ground(origin, &ground);
                 let sky = skylight::texels(&occupancy, toward);
                 // A grid placed again since has hung up: nothing to do.
                 let _ = send.send(Filled {

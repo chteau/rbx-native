@@ -100,3 +100,7 @@ settingswindow3-play-client-describe = Ar pezh a loc'h C'hoari. Emgefreek a c'ho
 settingswindow3-play-own-window = Mirout Roblox en e brenestr dezhañ
 settingswindow3-play-own-window-describe = Evit Roblox gwir: digeriñ a ra ar c'hoari e-kichen an aozer e-lec'h e-barzh ar gwel 3D. Ne c'hall ket ostilhoù logodenn ha klavier MCP e dizhout eno.
 settingswindow3-play-own-window-describe-mac = Evit Roblox gwir: chom a ra ar c'hoari en ur prenestr e-lec'h mont e skramm a-bezh.
+settingswindow3-interface = Etrefas Local Run
+settingswindow3-interface-roblox = Evel hini Roblox (dre ziouer)
+settingswindow3-interface-classic = Klasel
+settingswindow3-interface-describe = Al lañser, ar varrenn, ar yec'hed ha roll ar c'hoarierien e-pad ul Local Run. RbxNative ha Klasel eo re un arload ezporzhiet hag e roont an API rbxnative d'ho skriptoù. Talvezout a ra adalek al lañsadenn a zeu.

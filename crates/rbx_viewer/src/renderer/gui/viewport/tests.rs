@@ -465,7 +465,7 @@ fn a_part_moved_in_a_frame_keeps_its_join() {
     dom.set_property(part, "CFrame", cframe(1.0, 2.0, 3.0))
         .unwrap();
     assert_eq!(
-        scene.repose_viewport(&dom, &database, frame, part),
+        scene.repose_viewport(&dom, &database, frame, &[(frame, part)]),
         Some(false)
     );
 
@@ -564,7 +564,7 @@ fn a_union_in_a_frame_draws_its_mesh_not_its_box() {
     };
     let mesh = Variant::Unknown {
         type_id: 0x1c,
-        raw: raw.to_vec(),
+        raw: raw.to_vec().into(),
     };
     for (name, value) in [
         ("size", cube(6.0)),

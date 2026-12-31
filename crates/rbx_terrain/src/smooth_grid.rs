@@ -22,8 +22,12 @@
 //! Other versions exist (Roblox's reader dispatches on the version byte) but
 //! none has been seen in a file; they are refused, never guessed at.
 
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
+
 use crate::grid::{ChunkKey, CHUNK, CHUNK_CELLS};
-use crate::{Cell, Material, VoxelGrid};
+use crate::{Cell, Cells, Material, VoxelGrid};
 
 const VERSION: u8 = 1;
 const CHUNK_LOG2: u8 = 5;
@@ -131,7 +135,7 @@ pub fn apply_delta(grid: &mut VoxelGrid, old: &[u8], new: &[u8]) -> Result<(), S
         })
     };
     let (before, after) = (chunks(old)?, chunks(new)?);
-    let air = || vec![Cell::AIR; CHUNK_CELLS].into_boxed_slice();
+    let air = || Arc::new(Cells::full_of(Cell::AIR));
     let mut keys: Vec<ChunkKey> = before.keys().chain(after.keys()).copied().collect();
     keys.sort_unstable_by_key(|k| (k.x, k.y, k.z));
     keys.dedup();
@@ -146,7 +150,7 @@ pub fn apply_delta(grid: &mut VoxelGrid, old: &[u8], new: &[u8]) -> Result<(), S
         for (i, (a, b)) in was.iter().zip(is.iter()).enumerate() {
             if a != b {
                 let local = crate::grid::local_of_index(i);
-                grid.set([0, 1, 2].map(|axis| origin[axis] + local[axis]), *b);
+                grid.set([0, 1, 2].map(|axis| origin[axis] + local[axis]), b);
             }
         }
     }
@@ -157,13 +161,37 @@ pub fn apply_delta(grid: &mut VoxelGrid, old: &[u8], new: &[u8]) -> Result<(), S
 pub fn decode_chunk(
     bytes: &[u8],
     range: std::ops::Range<usize>,
-) -> Result<Box<[Cell]>, SmoothGridError> {
-    let mut reader = Reader {
-        bytes: bytes.get(range.clone()).ok_or(SmoothGridError::Truncated)?,
-        at: 0,
-    };
-    read_chunk(&mut reader)
+) -> Result<Arc<Cells>, SmoothGridError> {
+    let bytes = bytes.get(range).ok_or(SmoothGridError::Truncated)?;
+    let mut hasher = std::hash::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let key = (hasher.finish(), bytes.len());
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(cells) = held.chunks.get(&key).and_then(Weak::upgrade) {
+        return Ok(cells);
+    }
+    drop(held);
+    let cells = read_chunk(&mut Reader { bytes, at: 0 })?;
+    let cells = Arc::new(Cells::new(&cells).ok_or(SmoothGridError::Truncated)?);
+    held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    held.chunks.insert(key, Arc::downgrade(&cells));
+    if held.chunks.len() > held.sweep_at {
+        held.chunks.retain(|_, cells| cells.strong_count() > 0);
+        held.sweep_at = (held.chunks.len() * 2).max(4096);
+    }
+    Ok(cells)
 }
+
+/// The chunks some grid still holds, by the bytes they were read from. A run
+/// reads a place's terrain three times over (server, client, picture), and
+/// most of a big map's chunks are the same few.
+#[derive(Default)]
+struct Held {
+    chunks: HashMap<(u64, usize), Weak<Cells>>,
+    sweep_at: usize,
+}
+
+static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Default::default);
 
 /// Walks one chunk's run records without building its cells, checking them
 /// the way [`read_chunk`] would.
@@ -197,7 +225,7 @@ fn skip_chunk(reader: &mut Reader<'_>) -> Result<(), SmoothGridError> {
     Ok(())
 }
 
-fn read_chunk(reader: &mut Reader<'_>) -> Result<Box<[Cell]>, SmoothGridError> {
+fn read_chunk(reader: &mut Reader<'_>) -> Result<Vec<Cell>, SmoothGridError> {
     let mut cells = Vec::with_capacity(CHUNK_CELLS);
     while cells.len() < CHUNK_CELLS {
         let lead = reader.byte()?;
@@ -221,7 +249,7 @@ fn read_chunk(reader: &mut Reader<'_>) -> Result<Box<[Cell]>, SmoothGridError> {
         }
         cells.resize(cells.len() + run, Cell::new(material, occupancy, liquid));
     }
-    Ok(cells.into_boxed_slice())
+    Ok(cells)
 }
 
 /// Encodes the way Roblox does: chunks in key order, greedy runs of up to 256
@@ -257,7 +285,7 @@ impl Encoder {
             let body = self.bodies.entry(key).or_insert((0, Vec::new()));
             if body.0 != revision || body.1.is_empty() {
                 body.1.clear();
-                write_chunk(&mut body.1, cells);
+                write_chunk(&mut body.1, &cells.to_vec());
                 body.0 = revision;
             }
             out.extend_from_slice(&body.1);

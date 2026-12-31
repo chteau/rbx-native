@@ -112,6 +112,13 @@ impl LegacyIds {
     }
 }
 
+/// Whether `id` is one of Roblox's own uploads of a classic content file.
+pub(crate) fn is_shipped_upload(id: u64) -> bool {
+    static IDS: OnceLock<HashSet<u64>> = OnceLock::new();
+    IDS.get_or_init(|| parse(SHIPPED).into_values().collect())
+        .contains(&id)
+}
+
 /// The id [`SHIPPED`] has for the normalized `key`.
 fn shipped_id(key: &str) -> Option<u64> {
     static LIST: OnceLock<HashMap<String, u64>> = OnceLock::new();

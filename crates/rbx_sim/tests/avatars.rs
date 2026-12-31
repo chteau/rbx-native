@@ -47,6 +47,16 @@ impl Avatars for OneUser {
             let weld = dom.new_instance("Weld", "AccessoryWeld", Some(handle));
             let _ = dom.set_property(weld, "Part0", Variant::Ref(handle));
             let _ = dom.set_property(weld, "Part1", Variant::Ref(head));
+            let grip = dom.new_instance("Attachment", "HatAttachment", Some(handle));
+            let at = CFrameData {
+                position: Vector3Data {
+                    x: 0.0,
+                    y: -0.5,
+                    z: 0.0,
+                },
+                rotation: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            };
+            let _ = dom.set_property(grip, "CFrame", Variant::CFrame(at));
         }
         dom.new_instance("Shirt", "Shirt", Some(model));
         Ok(dom)
@@ -103,6 +113,7 @@ local weld = hat and hat.Handle.AccessoryWeld
 print("worn", hat ~= nil, character:FindFirstChildOfClass("Shirt") ~= nil)
 print("welded", weld and weld.Part1 == character.Head)
 print("above", hat and math.floor(hat.Handle.Position.Y - character.Head.Position.Y + 0.5))
+print("gripped", hat and hat.Handle.HatAttachment.Position == Vector3.new(0, -0.5, 0))
 print("applied", humanoid:GetAppliedDescription().HatAccessory)
 print("head", character.Head.Size.X)
 local built = Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
@@ -135,6 +146,8 @@ print("done")
     assert!(has("worn true true"), "{lines:#?}");
     assert!(has("welded true"), "{lines:#?}");
     assert!(has("above 1"), "{lines:#?}");
+    // Its attachments stay where they are in it.
+    assert!(has("gripped true"), "{lines:#?}");
     assert!(has("applied 123"), "{lines:#?}");
     assert!(has("head 4"), "{lines:#?}");
     assert!(has("built true true 123"), "{lines:#?}");
@@ -836,4 +849,46 @@ print("done")
             "done",
         ]
     );
+}
+
+/// Writing a character's `BodyColors` paints it, whichever rig it is, and so
+/// does putting one in.
+#[test]
+fn body_colors_paint_the_parts_they_are_for() {
+    let source = r#"
+local model = Instance.new("Model")
+Instance.new("Humanoid", model)
+for _, name in { "Head", "Torso", "LeftUpperArm", "LeftHand" } do
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Parent = model
+end
+model.Parent = workspace
+local colors = Instance.new("BodyColors")
+colors.HeadColor3 = Color3.new(1, 0, 0)
+colors.Parent = model
+task.wait()
+print("head", model.Head.Color == Color3.new(1, 0, 0))
+colors.LeftArmColor3 = Color3.new(0, 1, 0)
+task.wait()
+print("arm", model.LeftUpperArm.Color == Color3.new(0, 1, 0), model.LeftHand.Color == Color3.new(0, 1, 0))
+model.Torso.Color = Color3.new(0, 0, 1)
+colors.HeadColor = BrickColor.new("Bright red")
+task.wait()
+print("rest", model.Torso.Color == Color3.new(0, 0, 1), model.Head.BrickColor.Name)
+"#;
+    let mut dom = conformance::bare_place();
+    let service = (dom.root_refs().iter().copied())
+        .find(|r| dom.get(*r).unwrap().class() == "ServerScriptService")
+        .unwrap();
+    let script = dom.new_instance("Script", "Paint", Some(service));
+    let _ = dom.set_property(script, "Source", Variant::String(source.into()));
+    let mut sim = Simulation::new(dom).unwrap();
+    sim.start();
+    sim.run_for(1.0);
+    let output = sim.take_output();
+    let lines = output.lines();
+    for line in ["head true", "arm true true", "rest true Bright red"] {
+        assert!(lines.iter().any(|l| l == line), "no {line} in {lines:#?}");
+    }
 }

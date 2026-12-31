@@ -455,6 +455,10 @@ fn watch_key(auth: Auth, response: RawResponse) -> RawResponse {
     response
 }
 
+/// The most of an answer that is read. ureq stops at 10 MB by itself, and a
+/// place or a mesh can be bigger; Roblox takes places of up to 100 MB.
+const MAX_BODY_BYTES: u64 = 256 * 1024 * 1024;
+
 fn run(
     result: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
 ) -> Result<RawResponse, CloudError> {
@@ -463,6 +467,8 @@ fn run(
     let headers = response.headers().clone();
     let body = response
         .body_mut()
+        .with_config()
+        .limit(MAX_BODY_BYTES)
         .read_to_vec()
         .map_err(|err| CloudError::Transport(err.to_string()))?;
     Ok(RawResponse {

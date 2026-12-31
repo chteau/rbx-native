@@ -173,6 +173,7 @@ fn studio_defaults() -> Vec<(&'static str, Variant)> {
     [
         "TextureLength",
         "LightInfluence",
+        "Brightness",
         "LightEmission",
         "Transparency",
         "TextureSpeed",
