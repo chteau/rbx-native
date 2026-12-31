@@ -92,7 +92,7 @@
   </screenshots>
 
   <releases>
-    <release version="0.5.1" date="2026-12-30">
+    <release version="0.5.1" date="2026-12-31">
       <description>
         <p>Export a place as an app of its own for Linux, Windows, macOS or Android, playable without Roblox or an account, with only your own assets in it. Light, materials, terrain and effects were measured against the real client, and there's a new Asset Manager.</p>
         <p>Play opens the real Roblox client when it can and Local Run otherwise, and Sober takes clicks and keys again on dwm. Opening a big place and starting Local Run in one no longer freeze the picture for seconds, and places with a huge Terrain run. In Local Run, welds pull their parts together, what you ride no longer weighs double, scripts can turn the default camera, and applying a new look gives a character its real head. Unions show up in ViewportFrames, and Studio no longer warns about pictures, meshes and sounds in a place saved here.</p>

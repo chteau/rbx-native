@@ -29,3 +29,5 @@
 - Unions show up in ViewportFrames
 
 Still laggy or broken for you? Tell me your PC and what you were doing: <https://github.com/chteau/rbx-native/issues>
+
+**And happy new year everyone!!** Thanks for every bug report and every idea this year, RbxNative wouldn't be where it is without you. See you in 2027 :)
