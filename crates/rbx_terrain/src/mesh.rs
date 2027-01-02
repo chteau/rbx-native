@@ -9,7 +9,8 @@
 //! half, and lies flat at `fill × 4` studs up its voxel. Each surface vertex
 //! sits at the average crossing in its cell, which rounds corners the way
 //! smooth terrain does, and its normal is the fill gradient, so shading is
-//! smooth too.
+//! smooth too. Rock, planks and a few more are not round: see
+//! [`crate::shape`].
 //!
 //! The solid surface is one mesh whatever it is made of: each vertex carries
 //! weights for the materials around it (see [`Blend`]), so the renderer can
@@ -19,7 +20,7 @@
 mod blend;
 
 use crate::grid::{index_in_chunk, ChunkKey, CHUNK};
-use crate::{Cell, Material, VoxelGrid, VOXEL_STUDS};
+use crate::{shape, Cell, Material, Palette, VoxelGrid, VOXEL_STUDS};
 use blend::Shares;
 pub use blend::{Blend, BLEND};
 
@@ -137,17 +138,17 @@ fn inside(fill: f32, field: Field) -> bool {
 /// Meshes one chunk. Its surfaces are the faces between each of its voxels
 /// and the voxel above, north or east of it; together with its neighbours'
 /// meshes that covers every face exactly once, with matching vertices on
-/// both sides of a chunk seam.
-pub fn mesh_chunk(grid: &VoxelGrid, key: ChunkKey) -> ChunkMesh {
+/// both sides of a chunk seam. `palette` says what the slots are made of.
+pub fn mesh_chunk(grid: &VoxelGrid, palette: &Palette, key: ChunkKey) -> ChunkMesh {
     let block = Block::read(grid, key);
     if block.cells.iter().all(|c| c.is_air()) {
         return ChunkMesh::default();
     }
     let origin = key.origin();
     let mut solid = Builder::default();
-    let mut solid_net = Net::new(&block, Field::Solid, origin);
+    let mut solid_net = Net::new(&block, palette, Field::Solid, origin);
     let mut water = Builder::default();
-    let mut wet_net = Net::new(&block, Field::Water, origin);
+    let mut wet_net = Net::new(&block, palette, Field::Water, origin);
     for y in 0..CHUNK {
         for z in 0..CHUNK {
             for x in 0..CHUNK {
@@ -223,21 +224,27 @@ struct Dual {
     normal: [f32; 3],
     /// Zero in the water pass, which blends nothing.
     shares: Shares,
+    /// The slot that shapes it. Air in the water pass.
+    slot: Material,
+    /// Lit as part of the flat triangle it is a corner of.
+    faceted: bool,
 }
 
 /// The dual vertices of one field: one per cell (cube of 8 voxel centres)
 /// the surface crosses, computed on first use.
 struct Net<'a> {
     block: &'a Block,
+    palette: &'a Palette,
     field: Field,
     origin: [i32; 3],
     cache: std::collections::HashMap<[i32; 3], Dual>,
 }
 
 impl<'a> Net<'a> {
-    fn new(block: &'a Block, field: Field, origin: [i32; 3]) -> Net<'a> {
+    fn new(block: &'a Block, palette: &'a Palette, field: Field, origin: [i32; 3]) -> Net<'a> {
         Net {
             block,
+            palette,
             field,
             origin,
             cache: std::collections::HashMap::new(),
@@ -284,9 +291,15 @@ impl<'a> Net<'a> {
         } else {
             [0.5; 3]
         };
-        let position = std::array::from_fn(|a| {
-            ((self.origin[a] + c[a]) as f32 + 0.5 + local[a]) * VOXEL_STUDS
-        });
+        let slot = match self.field {
+            Field::Solid => shape::leading(&corners),
+            Field::Water => Material::Air,
+        };
+        let material = self.palette.base(slot);
+        let corner: [i32; 3] = std::array::from_fn(|a| self.origin[a] + c[a] + 1);
+        let offset = local.map(|l| f64::from((l - 0.5) * VOXEL_STUDS));
+        let offset = shape::shaped(material, corner, offset);
+        let position = std::array::from_fn(|a| corner[a] as f32 * VOXEL_STUDS + offset[a] as f32);
         // Fill falls outward, so the outward normal is minus its gradient.
         let g = [
             (d[1] + d[3] + d[5] + d[7]) - (d[0] + d[2] + d[4] + d[6]),
@@ -307,6 +320,8 @@ impl<'a> Net<'a> {
             position,
             normal,
             shares,
+            slot,
+            faceted: shape::is_faceted(material),
         };
         self.cache.insert(c, dual);
         dual
@@ -326,29 +341,69 @@ impl<'a> Net<'a> {
             Field::Solid => blend::pick(duals.each_ref().map(|d| &d.shares)),
             Field::Water => [Material::Air; BLEND],
         };
-        let mut ids = [0u32; 4];
-        for ((id, cell), dual) in ids.iter_mut().zip(cells).zip(&duals) {
-            *id = *builder
-                .vertices
-                .entry((cell, materials))
-                .or_insert_with(|| {
-                    builder.surface.positions.push(dual.position);
-                    builder.surface.normals.push(dual.normal);
-                    if self.field == Field::Solid {
-                        builder.blends.push(blend::blend(&dual.shares, materials));
-                    }
-                    builder.surface.positions.len() as u32 - 1
-                });
-        }
-        let [a, b, c, d] = ids;
-        // (axis, u, w) is right-handed, so a→b→c turns counter-clockwise
-        // seen from +axis.
-        if inside_first {
-            builder.surface.indices.extend([a, b, c, a, c, d]);
-        } else {
-            builder.surface.indices.extend([a, c, b, a, d, c]);
+        // Split along one diagonal, or along the other where its corners are
+        // not all of one slot, as the collision mesh is.
+        let mixed = duals.iter().any(|d| d.slot != duals[0].slot);
+        let halves = match mixed {
+            true => [[0, 1, 2], [0, 2, 3]],
+            false => [[0, 1, 3], [1, 2, 3]],
+        };
+        for [a, b, c] in halves {
+            // (axis, u, w) is right-handed, so a→b→c turns counter-clockwise
+            // seen from +axis.
+            let corners = if inside_first { [a, b, c] } else { [a, c, b] };
+            let face = match duals.iter().any(|d| d.faceted) {
+                true => match facing(corners.map(|i| duals[i].position)) {
+                    Some(face) => face,
+                    // Two steps met in a point: nothing to draw.
+                    None => continue,
+                },
+                false => [0.0; 3],
+            };
+            for i in corners {
+                let id = match duals[i].faceted {
+                    true => self.push(builder, &duals[i], face, materials),
+                    false => match builder.vertices.get(&(cells[i], materials)) {
+                        Some(id) => *id,
+                        None => {
+                            let id = self.push(builder, &duals[i], duals[i].normal, materials);
+                            builder.vertices.insert((cells[i], materials), id);
+                            id
+                        }
+                    },
+                };
+                builder.surface.indices.push(id);
+            }
         }
     }
+
+    fn push(
+        &self,
+        builder: &mut Builder,
+        dual: &Dual,
+        normal: [f32; 3],
+        materials: [Material; BLEND],
+    ) -> u32 {
+        builder.surface.positions.push(dual.position);
+        builder.surface.normals.push(normal);
+        if self.field == Field::Solid {
+            builder.blends.push(blend::blend(&dual.shares, materials));
+        }
+        builder.surface.positions.len() as u32 - 1
+    }
+}
+
+/// The way a triangle faces, `None` for one without an area.
+fn facing([a, b, c]: [[f32; 3]; 3]) -> Option<[f32; 3]> {
+    let side = |p: [f32; 3]| [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    let (u, v) = (side(b), side(c));
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    (length > 1e-4).then(|| n.map(|v| v / length))
 }
 
 /// The fill a water corner stands for on the edge from corner `from` to

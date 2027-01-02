@@ -21,7 +21,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 fn mesh_all(grid: &VoxelGrid) -> Vec<ChunkMesh> {
     meshable_chunks(grid)
         .into_iter()
-        .map(|k| mesh_chunk(grid, k))
+        .map(|k| mesh_chunk(grid, &Palette::default(), k))
         .collect()
 }
 
@@ -97,11 +97,11 @@ fn partial_fill_raises_the_surface() {
     let mut grid = VoxelGrid::new();
     for x in -4..4 {
         for z in -4..4 {
-            grid.set([x, 0, z], Cell::full(Material::Rock));
-            grid.set([x, 1, z], Cell::with_fraction(Material::Rock, 0.75));
+            grid.set([x, 0, z], Cell::full(Material::Limestone));
+            grid.set([x, 1, z], Cell::with_fraction(Material::Limestone, 0.75));
         }
     }
-    let mesh = mesh_chunk(&grid, ChunkKey { x: 0, y: 0, z: 0 });
+    let mesh = mesh_chunk(&grid, &Palette::default(), ChunkKey { x: 0, y: 0, z: 0 });
     let surface = &mesh.solid;
     let centre = surface
         .positions
@@ -125,7 +125,10 @@ fn a_two_material_ball_is_closed_and_seamless_across_chunks() {
     // where vertices split by blend list must still line up.
     let east: Vec<_> = grid.voxels().filter(|(v, _)| v[0] >= 0).collect();
     for (v, cell) in east {
-        grid.set(v, Cell::new(Material::Rock, cell.occupancy, cell.liquid));
+        grid.set(
+            v,
+            Cell::new(Material::Limestone, cell.occupancy, cell.liquid),
+        );
     }
     let meshes = mesh_all(&grid);
     // Gather every edge by its two world-space endpoints; in a closed
@@ -142,7 +145,7 @@ fn a_two_material_ball_is_closed_and_seamless_across_chunks() {
         assert_faces_out(surface);
         assert_blends_valid(mesh);
         for (p, blend) in surface.positions.iter().zip(&mesh.blends) {
-            let w = weight_of(blend, Material::Rock);
+            let w = weight_of(blend, Material::Limestone);
             let seen = *rock.entry(key(*p)).or_insert(w);
             assert!((seen - w).abs() < 1e-5, "{p:?}: {seen} vs {w}");
             if w > 0.0 && w < 1.0 {
@@ -177,7 +180,7 @@ fn a_border_vertex_blends_both_materials() {
             let material = if x < 0 {
                 Material::Snow
             } else {
-                Material::Rock
+                Material::Limestone
             };
             grid.set([x, -1, z], Cell::full(material));
         }
@@ -192,7 +195,7 @@ fn a_border_vertex_blends_both_materials() {
             }
             let (snow, rock) = (
                 weight_of(blend, Material::Snow),
-                weight_of(blend, Material::Rock),
+                weight_of(blend, Material::Limestone),
             );
             // The cell straddling the border sits on it, half of each.
             if p[0].abs() < 1e-4 {
@@ -213,7 +216,7 @@ fn four_materials_meeting_keep_the_heaviest_three() {
     let mut grid = VoxelGrid::new();
     let corner = [
         Material::Grass,
-        Material::Rock,
+        Material::Limestone,
         Material::Sand,
         Material::Snow,
     ];
@@ -233,7 +236,7 @@ fn water_meshes_only_where_it_meets_air() {
     let mut grid = VoxelGrid::new();
     for x in -4..4 {
         for z in -4..4 {
-            grid.set([x, 0, z], Cell::full(Material::Rock));
+            grid.set([x, 0, z], Cell::full(Material::Limestone));
             grid.set([x, 1, z], Cell::full(Material::Water));
         }
     }
@@ -320,9 +323,69 @@ fn a_studio_water_block_keeps_its_depth_and_width() {
 #[test]
 fn empty_and_far_chunks_mesh_to_nothing() {
     let grid = VoxelGrid::new();
-    assert!(mesh_chunk(&grid, ChunkKey { x: 0, y: 0, z: 0 }).is_empty());
+    assert!(mesh_chunk(&grid, &Palette::default(), ChunkKey { x: 0, y: 0, z: 0 }).is_empty());
     let mut one = VoxelGrid::new();
-    one.set([0, 0, 0], Cell::full(Material::Rock));
-    assert!(mesh_chunk(&one, ChunkKey { x: 5, y: 0, z: 0 }).is_empty());
+    one.set([0, 0, 0], Cell::full(Material::Limestone));
+    assert!(mesh_chunk(&one, &Palette::default(), ChunkKey { x: 5, y: 0, z: 0 }).is_empty());
     assert_eq!(meshable_chunks(&one).len(), 4);
+}
+
+/// Rock is broken up the same way from both sides of a chunk seam, and lit
+/// by the faces it is broken into.
+#[test]
+fn rock_is_faceted_and_closed_across_chunks() {
+    let mut grid = VoxelGrid::new();
+    for x in -6..6 {
+        for y in -6..6 {
+            for z in -6..6 {
+                if x * x + y * y + z * z < 30 {
+                    grid.set([x, y, z], Cell::full(Material::Rock));
+                }
+            }
+        }
+    }
+    let mut edges = std::collections::HashMap::new();
+    let bits = |p: [f32; 3]| p.map(f32::to_bits);
+    for mesh in mesh_all(&grid) {
+        let surface = &mesh.solid;
+        for triangle in surface.indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|i| surface.positions[i as usize]);
+            let normal = facing([a, b, c]).expect("an area");
+            for i in triangle {
+                assert!(dot(surface.normals[*i as usize], normal) > 0.999);
+            }
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                *edges.entry((bits(from), bits(to))).or_insert(0) += 1;
+                *edges.entry((bits(to), bits(from))).or_insert(0) -= 1;
+            }
+        }
+    }
+    assert!(!edges.is_empty());
+    assert!(edges.values().all(|n| *n == 0), "a hole in the rock");
+}
+
+#[test]
+fn a_slot_takes_the_shape_of_what_it_is_made_of() {
+    let slot = Material::from_slot(30).unwrap();
+    let mut grid = VoxelGrid::new();
+    for x in -4..4 {
+        for z in -4..4 {
+            grid.set([x, 0, z], Cell::full(slot));
+        }
+    }
+    let top = |base| {
+        let mut palette = Palette::default();
+        palette.set(
+            slot,
+            crate::Look {
+                base,
+                variant: String::new(),
+                color: [0; 3],
+            },
+        );
+        let mesh = mesh_chunk(&grid, &palette, ChunkKey { x: 0, y: 0, z: 0 });
+        (mesh.solid.positions.iter()).fold(f32::MIN, |most, p| most.max(p[1]))
+    };
+    assert_eq!(top(Material::Sand), 6.0);
+    assert_eq!(top(Material::Brick), 4.0);
 }

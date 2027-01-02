@@ -11,7 +11,7 @@ use rbx_dom::{Ref, Variant, WeakDom};
 use rbx_lua::server::{
     read_palette, terrain_voxels, write_palette, QueryHit, TerrainOp, TerrainReply,
 };
-use rbx_terrain::{mesh, smooth_grid, Cell, ChunkKey, Material, Palette, VoxelGrid, CHUNK};
+use rbx_terrain::{mesh, shape, smooth_grid, Cell, ChunkKey, Material, Palette, VoxelGrid, CHUNK};
 use rustc_hash::FxHashMap;
 
 /// Studs along a voxel edge.
@@ -180,7 +180,7 @@ fn chunk_shapes(
         return Vec::new();
     }
     let block = Block::read(grid, key);
-    let triangles = collision_triangles(&block, key);
+    let triangles = collision_triangles(&block, palette, key);
     if triangles.is_empty() {
         return Vec::new();
     }
@@ -226,11 +226,12 @@ fn chunk_shapes(
 /// fill) toward the empty one, its vertex in each dual cell the mean of
 /// its crossings. The faces between a voxel and the one above, north
 /// or east of it belong to the voxel's chunk. A quad splits along one
-/// diagonal, or along the other when its corners' materials (each the
-/// fullest voxel around it) are not all the same (TerrainRaycast
+/// diagonal, or along the other when its corners' materials (see
+/// [`shape::leading`]) are not all the same (TerrainRaycast
 /// `sand_ball`: a Sand ball on a Grass slab is hit 0.2 to 0.8 off along its
-/// rim otherwise, where a Grass one matches throughout).
-fn collision_triangles(block: &Block, key: ChunkKey) -> Vec<[Vector; 3]> {
+/// rim otherwise, where a Grass one matches throughout). Rock, planks and a
+/// few more are not that round (see [`shape`]).
+fn collision_triangles(block: &Block, palette: &Palette, key: ChunkKey) -> Vec<[Vector; 3]> {
     let fill = |v: [i32; 3]| block.get(v).solid_fraction();
     let centre = |v: [i32; 3]| (Vector::new(v[0] as Real, v[1] as Real, v[2] as Real) + 0.5) * CELL;
     const DUALS: i32 = CHUNK + 1;
@@ -251,12 +252,8 @@ fn collision_triangles(block: &Block, key: ChunkKey) -> Vec<[Vector; 3]> {
                 ]
             };
             let (mut sum, mut n) = (Vector::ZERO, 0.0);
-            let mut fullest = (0.0, Material::Air);
+            let material = shape::leading(&std::array::from_fn(|i| block.get(corner(i))));
             for i in 0..8 {
-                let cell = block.get(corner(i));
-                if cell.solid_fraction() > fullest.0 {
-                    fullest = (cell.solid_fraction(), cell.material);
-                }
                 for bit in [1, 2, 4] {
                     let j = i | bit;
                     if j == i {
@@ -272,7 +269,14 @@ fn collision_triangles(block: &Block, key: ChunkKey) -> Vec<[Vector; 3]> {
                     n += 1.0;
                 }
             }
-            (n > 0.0).then(|| (sum / n, fullest.1))
+            (n > 0.0).then(|| {
+                let shared = v.map(|v| v + 1);
+                let [x, y, z] = shared.map(|v| v as Real * CELL);
+                let shared_at = Vector::new(x, y, z);
+                let offset = (sum / n - shared_at).to_array();
+                let offset = shape::shaped(palette.base(material), shared, offset);
+                (shared_at + Vector::from_array(offset), material)
+            })
         })
     };
     let mut triangles = Vec::new();
@@ -315,6 +319,8 @@ fn collision_triangles(block: &Block, key: ChunkKey) -> Vec<[Vector; 3]> {
             }
         }
     }
+    // Two steps that met in a point leave a triangle without an area.
+    triangles.retain(|[a, b, c]| (*b - *a).cross(*c - *a).length_squared() > 1e-8);
     triangles
 }
 
@@ -788,6 +794,43 @@ mod tests {
                 material: material.into(),
             })
             .unwrap();
+    }
+
+    /// A ray finds a slab of each material where Studio's does.
+    #[test]
+    fn slabs_are_as_high_as_in_studio() {
+        let top = |material: &str| {
+            let mut terrain = Terrain {
+                referent: Some(Ref::new(1)),
+                ..Terrain::default()
+            };
+            block(&mut terrain, -4.0, 8.0, material);
+            let mut heights = (f64::MAX, f64::MIN);
+            for i in -20..=20 {
+                let from = [f64::from(i) * 0.37, 20.0, f64::from(i) * 0.29];
+                let hit = terrain.raycast(from, [0.0, -40.0, 0.0], true).unwrap();
+                heights = (
+                    heights.0.min(hit.position[1]),
+                    heights.1.max(hit.position[1]),
+                );
+            }
+            heights
+        };
+        let near = |(low, high): (f64, f64), y: f64| {
+            assert!(
+                (low - y).abs() < 1e-3 && (high - y).abs() < 1e-3,
+                "{low} {high}"
+            );
+        };
+        near(top("Grass"), 2.0);
+        near(top("Concrete"), 2.0);
+        near(top("Cobblestone"), 1.8);
+        near(top("WoodPlanks"), 0.0);
+        let (low, high) = top("Rock");
+        assert!(
+            (0.8..1.9).contains(&low) && high <= 2.0 + 1e-3,
+            "{low} {high}"
+        );
     }
 
     fn lake() -> Terrain {

@@ -47,10 +47,13 @@ fn chunks_made_in_the_background_are_the_ones_made_on_the_spot() {
     let keys = meshable_chunks(&grid);
     assert!(!Meshing::is_small(&keys));
     let mut meshing = Meshing::default();
-    meshing.start(&device, (&grid, 4), &keys, Vec3::ZERO);
+    meshing.start(&device, (&grid, &Palette::default(), 4), &keys, Vec3::ZERO);
     let background = drawn(wait(&mut meshing));
     assert!(!background.is_empty());
-    assert_eq!(background, drawn(now(&device, (&grid, 4), &keys)));
+    assert_eq!(
+        background,
+        drawn(now(&device, (&grid, &Palette::default(), 4), &keys))
+    );
 }
 
 /// An edit made while a batch is under way wins over what the batch read
@@ -60,7 +63,7 @@ fn a_newer_edit_is_never_undone_by_an_older_batch() {
     let (device, mut grid) = (device(), ground(4, Material::Grass));
     let keys = meshable_chunks(&grid);
     let mut meshing = Meshing::default();
-    meshing.start(&device, (&grid, 4), &keys, Vec3::ZERO);
+    meshing.start(&device, (&grid, &Palette::default(), 4), &keys, Vec3::ZERO);
 
     // One chunk goes, made on the spot.
     let gone = ChunkKey { x: 1, y: 0, z: 1 };
@@ -72,8 +75,8 @@ fn a_newer_edit_is_never_undone_by_an_older_batch() {
 
     // And a second batch started over the first.
     let bare = VoxelGrid::new();
-    meshing.start(&device, (&grid, 4), &keys, Vec3::ZERO);
-    meshing.start(&device, (&bare, 4), &keys, Vec3::ZERO);
+    meshing.start(&device, (&grid, &Palette::default(), 4), &keys, Vec3::ZERO);
+    meshing.start(&device, (&bare, &Palette::default(), 4), &keys, Vec3::ZERO);
     assert_eq!(drawn(wait(&mut meshing)), BTreeMap::new());
 }
 
@@ -83,7 +86,7 @@ fn a_second_batch_takes_over_what_the_first_owed() {
     let (device, mut grid) = (device(), ground(6, Material::Grass));
     let keys = meshable_chunks(&grid);
     let mut meshing = Meshing::default();
-    meshing.start(&device, (&grid, 4), &keys, Vec3::ZERO);
+    meshing.start(&device, (&grid, &Palette::default(), 4), &keys, Vec3::ZERO);
     for x in 0..3 * CHUNK {
         for z in 0..3 * CHUNK {
             grid.set([x, 1, z], Cell::full(Material::Rock));
@@ -92,9 +95,17 @@ fn a_second_batch_takes_over_what_the_first_owed() {
     let edited = grid.take_dirty();
     assert!(!Meshing::is_small(&edited));
     let mut shown = drawn(meshing.landed());
-    meshing.start(&device, (&grid, 4), &edited, Vec3::ZERO);
+    meshing.start(
+        &device,
+        (&grid, &Palette::default(), 4),
+        &edited,
+        Vec3::ZERO,
+    );
     shown.extend(drawn(wait(&mut meshing)));
-    assert_eq!(shown, drawn(now(&device, (&grid, 4), &keys)));
+    assert_eq!(
+        shown,
+        drawn(now(&device, (&grid, &Palette::default(), 4), &keys))
+    );
 }
 
 #[test]
@@ -102,8 +113,11 @@ fn finishing_leaves_nothing_owed() {
     let (device, grid) = (device(), ground(4, Material::Grass));
     let keys = meshable_chunks(&grid);
     let mut meshing = Meshing::default();
-    meshing.start(&device, (&grid, 4), &keys, Vec3::ZERO);
-    let made = drawn(meshing.finish(&device, (&grid, 4)));
+    meshing.start(&device, (&grid, &Palette::default(), 4), &keys, Vec3::ZERO);
+    let made = drawn(meshing.finish(&device, (&grid, &Palette::default(), 4)));
     assert!(!meshing.is_pending());
-    assert_eq!(made, drawn(now(&device, (&grid, 4), &keys)));
+    assert_eq!(
+        made,
+        drawn(now(&device, (&grid, &Palette::default(), 4), &keys))
+    );
 }

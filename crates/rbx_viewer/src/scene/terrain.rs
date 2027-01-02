@@ -476,13 +476,14 @@ impl super::Scene {
         let changed = match (find(dom), self.terrain.as_mut()) {
             (Some(referent), Some(terrain)) if terrain.referent == referent => {
                 let properties = dom.get(referent).map(|i| i.properties());
-                let grassy = terrain.grassy();
+                let (grassy, palette) = (terrain.grassy(), terrain.palette.clone());
                 let mut changed = properties.map(|p| terrain.resync(p)).unwrap_or_default();
                 terrain.grass.wind = read_wind(dom);
                 let within = (!terrain.repaved).then_some(&changed);
                 terrain.claim_slots(&mut self.materials, database, within);
-                if terrain.grassy() != grassy {
-                    // The blades are scattered with the meshes.
+                if terrain.grassy() != grassy || terrain.palette.differs_in_base(&palette) {
+                    // What a slot is made of shapes its ground, and the blades
+                    // are scattered with the meshes.
                     changed.extend(rbx_terrain::mesh::meshable_chunks(&terrain.grid));
                 }
                 changed

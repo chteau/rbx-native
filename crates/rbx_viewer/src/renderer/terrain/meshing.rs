@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::Vec3;
 use rbx_terrain::mesh::mesh_chunk;
-use rbx_terrain::{ChunkKey, VoxelGrid};
+use rbx_terrain::{ChunkKey, Palette, VoxelGrid};
 
 use super::{chunk_center, grass, upload, ChunkGpu};
 
@@ -24,11 +24,11 @@ pub(super) struct Made {
     pub(super) patches: grass::Patches,
 }
 
-/// The voxels, and the slots grass grows on.
-type Ground<'a> = (&'a VoxelGrid, u64);
+/// The voxels, what their slots are made of, and the ones grass grows on.
+type Ground<'a> = (&'a VoxelGrid, &'a Palette, u64);
 
-fn make(device: &wgpu::Device, (grid, grassy): Ground<'_>, key: ChunkKey) -> Made {
-    let mesh = mesh_chunk(grid, key);
+fn make(device: &wgpu::Device, (grid, palette, grassy): Ground<'_>, key: ChunkKey) -> Made {
+    let mesh = mesh_chunk(grid, palette, key);
     Made {
         patches: grass::patches(&mesh, grid, grassy),
         chunk: (!mesh.is_empty()).then(|| upload(device, key, &mesh)),
@@ -131,7 +131,7 @@ impl Meshing {
     pub(super) fn start(
         &mut self,
         device: &wgpu::Device,
-        (grid, grassy): Ground<'_>,
+        (grid, palette, grassy): Ground<'_>,
         keys: &BTreeSet<ChunkKey>,
         eye: Vec3,
     ) {
@@ -153,15 +153,16 @@ impl Meshing {
         let work: Work = Arc::new(Mutex::new(order.into()));
         let (send, receive) = std::sync::mpsc::channel();
         // Cheap: chunks are shared until one of the two copies is edited.
-        let grid = Arc::new(grid.clone());
+        let ground = Arc::new((grid.clone(), palette.clone()));
         for _ in 0..threads {
-            let (device, grid, work, send) =
-                (device.clone(), grid.clone(), work.clone(), send.clone());
+            let (device, ground, work, send) =
+                (device.clone(), ground.clone(), work.clone(), send.clone());
             let thread = std::thread::Builder::new().name("terrain meshes".to_owned());
             let run = move || {
+                let (grid, palette) = &*ground;
                 while let Some(key) = next(&work) {
                     if send
-                        .send((batch, key, make(&device, (&grid, grassy), key)))
+                        .send((batch, key, make(&device, (grid, palette, grassy), key)))
                         .is_err()
                     {
                         return;

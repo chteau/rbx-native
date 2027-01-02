@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec3;
 use rbx_terrain::mesh::{meshable_chunks, ChunkMesh};
-use rbx_terrain::{ChunkKey, Material, VoxelGrid, CHUNK, VOXEL_STUDS};
+use rbx_terrain::{ChunkKey, Material, Palette, VoxelGrid, CHUNK, VOXEL_STUDS};
 
 use super::instance::InstanceRaw;
 use super::mesh::Vertex;
@@ -71,6 +71,8 @@ pub(super) struct TerrainGpu {
     /// The identity, as the shadow pass's per-instance record.
     caster_instance: wgpu::Buffer,
     has_water: bool,
+    /// What the slots were made of in what is shown, which shapes it.
+    palette: Palette,
     /// The slots grass grew on in what is shown ([`Terrain::grassy`]).
     grassy: u64,
 }
@@ -143,6 +145,7 @@ impl TerrainGpu {
                 &IDENTITY,
                 wgpu::BufferUsages::VERTEX,
             ),
+            palette: Palette::default(),
             grassy: 0,
             has_water: false,
             table_layout,
@@ -152,8 +155,13 @@ impl TerrainGpu {
             // A place opens with its ground there.
             let keys = meshable_chunks(&terrain.grid);
             gpu.grid = terrain.grid.clone();
+            gpu.palette = terrain.palette.clone();
             gpu.grassy = terrain.grassy();
-            gpu.land(meshing::now(device, (&terrain.grid, gpu.grassy), &keys));
+            gpu.land(meshing::now(
+                device,
+                (&terrain.grid, &gpu.palette, gpu.grassy),
+                &keys,
+            ));
             gpu.write_instances(queue, terrain, catalog);
         }
         gpu
@@ -170,9 +178,11 @@ impl TerrainGpu {
     ) {
         match terrain {
             Some(terrain) => {
-                let keys = match self.grassy == terrain.grassy() {
+                let same = self.grassy == terrain.grassy()
+                    && !self.palette.differs_in_base(&terrain.palette);
+                let keys = match same {
                     true => self.grid.changed_meshes(&terrain.grid),
-                    // Grass grows or goes anywhere.
+                    // Grass grows or goes anywhere, and so does rock.
                     false => (meshable_chunks(&self.grid).into_iter())
                         .chain(meshable_chunks(&terrain.grid))
                         .collect(),
@@ -234,13 +244,22 @@ impl TerrainGpu {
             return;
         }
         self.grid = terrain.grid.clone();
+        self.palette = terrain.palette.clone();
         self.grassy = terrain.grassy();
         if Meshing::is_small(keys) {
             self.meshing.settle(keys);
-            self.land(meshing::now(device, (&self.grid, self.grassy), keys));
+            self.land(meshing::now(
+                device,
+                (&self.grid, &self.palette, self.grassy),
+                keys,
+            ));
         } else {
-            self.meshing
-                .start(device, (&self.grid, self.grassy), keys, self.grass.eye());
+            self.meshing.start(
+                device,
+                (&self.grid, &self.palette, self.grassy),
+                keys,
+                self.grass.eye(),
+            );
         }
     }
 
@@ -261,7 +280,9 @@ impl TerrainGpu {
     /// Waits for every chunk still being made.
     pub(super) fn finish(&mut self, device: &wgpu::Device) {
         if self.is_meshing() {
-            let made = self.meshing.finish(device, (&self.grid, self.grassy));
+            let made = self
+                .meshing
+                .finish(device, (&self.grid, &self.palette, self.grassy));
             self.land(made);
         }
     }

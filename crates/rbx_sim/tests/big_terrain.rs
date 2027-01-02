@@ -33,7 +33,9 @@ fn printed(source: &str) -> Vec<String> {
 const SCENE: &str = r#"
 local RunService = game:GetService("RunService")
 local terrain = workspace.Terrain
-local Rock, Air, Water = Enum.Material.Rock, Enum.Material.Air, Enum.Material.Water
+-- Smooth ground: where a block comes to rest on real rock hangs on the order
+-- its contacts are solved in.
+local Rock, Air, Water = Enum.Material.Limestone, Enum.Material.Air, Enum.Material.Water
 -- Tops at 0, far apart, one of them across a corner of eight chunks.
 local sites = { Vector3.new(1024, 0, 1024), Vector3.new(-1900, 0, 70), Vector3.new(60, 0, -2500) }
 for _, site in sites do
