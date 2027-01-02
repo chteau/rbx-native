@@ -207,6 +207,7 @@ fn convert_class(raw: RawClass) -> ClassDescriptor {
                 can_save: member.serialization.can_save,
                 script_writable: member.security["Write"] != "NotAccessibleSecurity",
                 roblox_write: member.security["Write"] == "RobloxScriptSecurity",
+                engine_write: member.security["Write"] == "RobloxSecurity",
                 roblox_read: member.security["Read"] == "RobloxScriptSecurity",
                 game_read_lacks: game_lacks(&member.security["Read"], &member.capabilities["Read"]),
                 game_write_lacks: game_lacks(

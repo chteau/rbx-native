@@ -153,3 +153,43 @@ fn three_players_replay_with_zero_divergence() {
     }
     assert_eq!(replay.frame(), 240);
 }
+
+/// Roblox's own example: check `Presence`, then wait for it to change, with
+/// the character only loaded once the player is there.
+#[test]
+fn a_player_is_loading_until_their_client_has_the_place() {
+    let server = "local Players = game:GetService('Players') \
+        Players.CharacterAutoLoads = false \
+        Players.PlayerAdded:Connect(function(p) \
+            print('added', p.Presence) \
+            p:GetPropertyChangedSignal('Presence'):Connect(function() \
+                print('now', p.Presence) p:LoadCharacterAsync() print('in', p.Character ~= nil) end) \
+            print('set', pcall(function() p.Presence = Enum.PlayerPresence.Connected end)) end)";
+    let client = "local me = game:GetService('Players').LocalPlayer \
+        while me.Presence ~= Enum.PlayerPresence.Connected do task.wait() end \
+        print('client', me.Presence)";
+    let mut s = Session::new(place(server, client)).unwrap();
+    s.start();
+    s.join("Player1", -1, None).unwrap();
+    let mut lines = Vec::new();
+    for _ in 0..60 {
+        s.step();
+        printed(&mut s, &mut lines);
+    }
+    let of = |peer: Peer| -> Vec<&str> {
+        let own = lines.iter().filter(|(p, _)| *p == peer);
+        own.map(|(_, line)| line.as_str()).collect()
+    };
+    let server = of(Peer::Server);
+    assert_eq!(server.len(), 4, "{server:?}");
+    assert_eq!(server[0], "added Enum.PlayerPresence.Loading");
+    assert!(server[1].starts_with("set false"), "{server:?}");
+    assert_eq!(
+        server[2..],
+        ["now Enum.PlayerPresence.Connected", "in true"]
+    );
+    assert_eq!(
+        of(Peer::Client(0)),
+        ["client Enum.PlayerPresence.Connected"]
+    );
+}

@@ -108,6 +108,9 @@ impl Remote {
     ) {
         let joined = frame.place;
         self.view.sent_place = true;
+        if joined {
+            self.placed = Some(sent.frame);
+        }
         let mut first = Vec::new();
         {
             let known = &self.known;
