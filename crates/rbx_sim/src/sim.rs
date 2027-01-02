@@ -1677,6 +1677,15 @@ impl Simulation {
         self.collect_output();
     }
 
+    /// `player`'s client says it has the place: `Player.Presence` turns
+    /// `Connected`, once.
+    pub(crate) fn heard_loaded(&mut self, player: Ref) {
+        if crate::players::loading(&self.dom.borrow(), player) {
+            crate::players::connected(&mut self.dom.borrow_mut(), player);
+            self.flush();
+        }
+    }
+
     /// Fires the instance events of DOM changes made from outside (by
     /// replication) and feeds them to physics.
     pub(crate) fn flush(&mut self) {

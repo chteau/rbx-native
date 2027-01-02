@@ -183,9 +183,13 @@ fn write(ctx: &Ctx, referent: Ref, name: &str, value: &Value) -> Result<bool> {
                 descriptor.name
             )));
         }
-        if descriptor.roblox_write {
+        if descriptor.roblox_write || descriptor.engine_write {
+            let lacks = match descriptor.engine_write {
+                true => "RobloxEngine",
+                false => "RobloxScript",
+            };
             return Err(mlua::Error::runtime(format!(
-                "The current thread cannot write '{}' (lacking capability RobloxScript)",
+                "The current thread cannot write '{}' (lacking capability {lacks})",
                 descriptor.name
             )));
         }

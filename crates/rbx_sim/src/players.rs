@@ -824,6 +824,22 @@ pub(crate) fn player_scripts(dom: &mut WeakDom, db: &ReflectionDatabase, player:
     scripts
 }
 
+/// `Enum.PlayerPresence`, which `Player.Presence` holds: a player is
+/// `Loading` until their device has the game.
+const LOADING: u32 = 0;
+const CONNECTED: u32 = 1;
+
+/// Whether `player` is still `Loading`.
+pub(crate) fn loading(dom: &WeakDom, player: Ref) -> bool {
+    dom.get(player)
+        .is_some_and(|p| p.properties().get("Presence") == Some(&Variant::Enum(LOADING)))
+}
+
+/// `player`'s device has the game: `Connected`, for good.
+pub(crate) fn connected(dom: &mut WeakDom, player: Ref) {
+    let _ = dom.set_property(player, "Presence", Variant::Enum(CONNECTED));
+}
+
 impl Players {
     /// Adds a player under `Players`, with `Backpack` and `PlayerGui`
     /// (their client makes its own `PlayerScripts`). `PlayerAdded` and the
@@ -843,6 +859,7 @@ impl Players {
         // Neutral and white until a team takes them (Teams `defaults`).
         let _ = dom.set_property(player, "TeamColor", Variant::BrickColor(1));
         let _ = dom.set_property(player, "Neutral", Variant::Bool(true));
+        let _ = dom.set_property(player, "Presence", Variant::Enum(LOADING));
         dom.new_instance("Backpack", "Backpack", Some(player));
         dom.new_instance("StarterGear", "StarterGear", Some(player));
         dom.new_instance("PlayerGui", "PlayerGui", Some(player));
