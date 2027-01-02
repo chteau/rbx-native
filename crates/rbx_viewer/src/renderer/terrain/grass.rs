@@ -20,6 +20,7 @@ use super::super::pipeline::{self, Surface, Target, GRASS_SHADER};
 use super::buffer;
 use crate::quality::QualityProfile;
 use crate::scene::terrain::Terrain;
+use crate::scene::Catalog;
 use scatter::{density_at, BladeRaw, Tile};
 pub(super) use scatter::{patches, Patches};
 
@@ -41,7 +42,8 @@ const HEADROOM: f32 = LONGEST_BLADE;
 /// Whole flutter cycles per shimmer period in still air (see
 /// `pipeline::shimmer_phase`).
 const STILL_FLUTTER: f32 = 5.0;
-/// Chunks scattered per frame at most: one costs 3 to 6 ms of CPU, and a
+/// Chunks scattered per frame at most, unless there is only one frame
+/// ([`Grass::set_at_once`]): one costs 3 to 6 ms of CPU, and a
 /// whole reach's worth at once (16 chunks, 45 ms) is a visible hitch.
 const SCATTERS_PER_FRAME: usize = 1;
 
@@ -80,6 +82,9 @@ pub(in crate::renderer) struct Grass {
     /// The blades' colour, by terrain slot.
     tints: [[f32; 3]; Material::SLOTS],
     enabled: bool,
+    /// Every chunk due is scattered in the same frame, for a picture of which
+    /// there is only one.
+    at_once: bool,
     eye: Vec3,
     /// Whether the last [`Grass::prepare`] saw a blade on screen, or chunks
     /// in view still waiting for theirs.
@@ -179,6 +184,7 @@ impl Grass {
             raw: LookRaw::default(),
             tints: [[0.0; 3]; Material::SLOTS],
             enabled: false,
+            at_once: false,
             eye: Vec3::ZERO,
             shown: false,
         }
@@ -221,13 +227,13 @@ impl Grass {
 
     /// The terrain's grass settings: the Grass slots' tints, `GrassLength`,
     /// `Decoration` and the wind.
-    pub(super) fn set_look(&mut self, terrain: &Terrain) {
+    pub(super) fn set_look(&mut self, terrain: &Terrain, catalog: &Catalog) {
         let grass = terrain.grass;
         self.enabled = grass.enabled;
         // The blades are the ground's own colour, with no texture to it: white,
         // grey and red ground grows white, grey and red grass.
         for (tint, material) in self.tints.iter_mut().zip(Material::slots()) {
-            *tint = terrain.tint(material);
+            *tint = terrain.blade_tint(material, terrain.slots(catalog, material)[0]);
         }
         self.raw.tint[3] = grass.length * LONGEST_BLADE;
         // Roblox sways grass gently in still air; `GlobalWind` (studs per
@@ -258,6 +264,12 @@ impl Grass {
         } else {
             0.0
         }
+    }
+
+    /// Whether the next frames scatter everything in view at once: a picture
+    /// taken on its own has no later frame to finish its grass in.
+    pub(in crate::renderer) fn set_at_once(&mut self, at_once: bool) {
+        self.at_once = at_once;
     }
 
     /// Whether a blade is on screen, which sways and so keeps the frame
@@ -292,7 +304,11 @@ impl Grass {
             .patches
             .keys()
             .filter(|key| !self.blades.contains_key(key));
-        let (due, more) = due(missing.copied(), eye, reach, &visible);
+        let most = match self.at_once {
+            true => usize::MAX,
+            false => SCATTERS_PER_FRAME,
+        };
+        let (due, more) = due(missing.copied(), (eye, reach), most, &visible);
         for key in due {
             self.blades
                 .insert(key, upload(device, key, &self.patches[&key]));
@@ -375,12 +391,12 @@ fn chunk_distance(key: ChunkKey, eye: Vec3) -> f32 {
 }
 
 /// The chunks to scatter this frame out of the `missing` ones: the nearest
-/// [`SCATTERS_PER_FRAME`] in view within `reach` of `eye`, and whether more
-/// such chunks are left for the frames after.
+/// `most` in view within `reach` of `eye`, and whether more such chunks are
+/// left for the frames after.
 fn due(
     missing: impl Iterator<Item = ChunkKey>,
-    eye: Vec3,
-    reach: f32,
+    (eye, reach): (Vec3, f32),
+    most: usize,
     visible: impl Fn(Vec3, f32) -> bool,
 ) -> (Vec<ChunkKey>, bool) {
     let half = Vec3::splat(CHUNK as f32 * VOXEL_STUDS * 0.5);
@@ -389,8 +405,8 @@ fn due(
         .filter(|(studs, key)| *studs <= reach && visible(chunk_origin(*key) + half, half.length()))
         .collect();
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let more = due.len() > SCATTERS_PER_FRAME;
-    due.truncate(SCATTERS_PER_FRAME);
+    let more = due.len() > most;
+    due.truncate(most);
     (due.into_iter().map(|(_, key)| key).collect(), more)
 }
 
@@ -425,13 +441,21 @@ mod tests {
         let ahead = |center: Vec3, _: f32| center.x >= 0.0;
         let (picked, more) = due(
             [3, -1, 2, 0, 1, 9].map(key).into_iter(),
-            eye,
-            span * 4.0,
+            (eye, span * 4.0),
+            2,
             ahead,
         );
-        assert_eq!(picked, [0, 1, 2, 3].map(key)[..SCATTERS_PER_FRAME]);
+        assert_eq!(picked, [0, 1].map(key));
         assert!(more, "the rest are left for later frames");
-        let (picked, more) = due([-1, 9].map(key).into_iter(), eye, span * 4.0, ahead);
+        let (picked, more) = due(
+            [3, -1, 2, 0, 1, 9].map(key).into_iter(),
+            (eye, span * 4.0),
+            usize::MAX,
+            ahead,
+        );
+        assert_eq!(picked, [0, 1, 2, 3].map(key));
+        assert!(!more, "a single picture has all of its grass");
+        let (picked, more) = due([-1, 9].map(key).into_iter(), (eye, span * 4.0), 2, ahead);
         assert!(
             picked.is_empty() && !more,
             "behind the eye or past the reach"

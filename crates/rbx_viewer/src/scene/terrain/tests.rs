@@ -206,6 +206,22 @@ fn a_dark_picture_is_at_most_twice_as_bright() {
     assert_eq!(brightness, 2.0);
 }
 
+/// Studio's blades over the ground of before 2022, as shares of the red they
+/// have: pink on pure red ground, and no grey or black one takes a hue.
+#[test]
+fn blades_turn_with_the_picture_of_the_ground() {
+    let blade = |color| recolored(recolor(color, [106, 127, 63]), BLADE);
+    let [r, g, b] = blade([200, 0, 0]);
+    assert!(r > 0.6 && g < r * 0.4 && b > r * 0.4, "{r} {g} {b}");
+    let [r, g, b] = blade([0, 200, 0]);
+    assert!(g > 0.6 && r > b && r < g * 0.5, "{r} {g} {b}");
+    let [r, g, b] = blade([128, 128, 128]);
+    assert!((r - g).abs() < 1e-5 && (g - b).abs() < 1e-5);
+    assert_eq!(blade([0, 0, 0]), [0.0; 3]);
+    let own = blade([106, 127, 63]);
+    assert!((0..3).all(|c| (own[c] - BLADE[c]).abs() < 1e-5));
+}
+
 /// Slots a script sets are drawn as what they are made of, in their own
 /// colour, and one it resets in magenta.
 #[test]

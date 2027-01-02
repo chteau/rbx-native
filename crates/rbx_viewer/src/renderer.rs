@@ -893,6 +893,12 @@ impl Renderer {
         self.shimmer = pipeline::shimmer_phase(elapsed);
     }
 
+    /// Whether the next frames draw all of their grass, however long
+    /// scattering it takes, rather than grow it over a few.
+    pub(crate) fn set_whole_grass(&mut self, whole: bool) {
+        self.terrain.grass.set_at_once(whole);
+    }
+
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
