@@ -1279,6 +1279,14 @@ impl World {
             .filter(|(key, (stamp, _))| terrain.stamp(**key) != Some(*stamp))
             .map(|(key, _)| *key)
             .collect();
+        // What rested on ground that changed wakes: it may be gone.
+        let mut resting = Vec::new();
+        for handle in stale.iter().flat_map(|key| &self.terrain.chunks[key].1) {
+            self.touching(*handle, &mut resting);
+        }
+        for handle in resting {
+            self.thaw(handle);
+        }
         for key in &stale {
             for handle in self
                 .terrain
@@ -2754,23 +2762,29 @@ impl World {
         };
         let mut out = Vec::new();
         for &collider in body.colliders() {
-            for pair in self.narrow.contact_pairs_with(collider) {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let other = if pair.collider1 == collider {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
-                if let Some(parent) = self.colliders.get(other).and_then(|c| c.parent()) {
-                    if parent != handle && !out.contains(&parent) {
-                        out.push(parent);
-                    }
+            self.touching(collider, &mut out);
+        }
+        out.retain(|other| *other != handle);
+        out
+    }
+
+    /// Adds the bodies `collider` touches to `out`, each once.
+    fn touching(&self, collider: ColliderHandle, out: &mut Vec<RigidBodyHandle>) {
+        for pair in self.narrow.contact_pairs_with(collider) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let other = if pair.collider1 == collider {
+                pair.collider2
+            } else {
+                pair.collider1
+            };
+            if let Some(parent) = self.colliders.get(other).and_then(|c| c.parent()) {
+                if !out.contains(&parent) {
+                    out.push(parent);
                 }
             }
         }
-        out
     }
 
     /// How fast `body`'s farthest point moves (studs/s).

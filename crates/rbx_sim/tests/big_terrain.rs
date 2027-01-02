@@ -127,3 +127,30 @@ fn a_big_terrain_holds_things_up_like_a_small_one() {
     );
     assert_eq!(small, big);
 }
+
+/// What lies asleep on the ground falls when the ground is dug away, as in
+/// Studio, and what lies next to the hole stays.
+#[test]
+fn digging_wakes_what_rests_on_it() {
+    let lines = printed(
+        r#"
+local terrain = workspace.Terrain
+-- Away from the baseplate.
+local site = Vector3.new(1000, 0, 0)
+terrain:FillBlock(CFrame.new(site - Vector3.yAxis * 16), Vector3.new(64, 32, 64), Enum.Material.Grass)
+local function part(x)
+	local part = Instance.new("Part")
+	part.Size, part.Position = Vector3.one * 4, site + Vector3.new(x, 4.5, 0)
+	part.Parent = workspace
+	return part
+end
+local over, beside = part(-16), part(16)
+task.wait(3)
+terrain:FillBlock(CFrame.new(site + Vector3.new(-16, -2, 0)), Vector3.new(24, 16, 24), Enum.Material.Air)
+task.wait(2)
+print(string.format("%.1f %.1f", over.Position.Y, beside.Position.Y))
+print("done")
+"#,
+    );
+    assert_eq!(lines, ["-6.0 4.0", "done"]);
+}
