@@ -39,6 +39,10 @@ struct TerrainOut {
     // The same on all three corners: a triangle never mixes blend lists.
     @location(2) @interpolate(flat) materials: vec3<u32>,
     @location(3) weights: vec3<f32>,
+    // From the camera, which keeps its digits where `world_position` runs out
+    // of them: the slope of this one is a triangle's. How much of the normal
+    // is the triangle's own is in w.
+    @location(4) facet: vec4<f32>,
 }
 
 // How far a texture's brightness can push its share up or down (0 to 1).
@@ -54,10 +58,24 @@ fn vs_main(vertex: TerrainVertex) -> TerrainOut {
     var out: TerrainOut;
     out.clip_position = uniforms.view_projection * vec4<f32>(vertex.position, 1.0);
     out.world_position = vertex.position;
-    out.normal = vertex.normal;
+    let faceted = f32(vertex.materials.w);
+    // Left out where the triangle's own goes in (`ground_normal`).
+    out.normal = vertex.normal * (1.0 - faceted);
+    out.facet = vec4<f32>(vertex.position - lighting.camera.xyz, faceted);
     out.materials = vertex.materials.xyz;
     out.weights = vertex.weights;
     return out;
+}
+
+/// The normal to light the ground by: its corners', or the triangle's own for
+/// the corners of a broken-up material. Worked out here, as the corners of
+/// flat faces could not be shared otherwise, which takes six times as many.
+fn ground_normal(in: TerrainOut) -> vec3<f32> {
+    let face = cross(dpdx(in.facet.xyz), dpdy(in.facet.xyz));
+    let size = length(face);
+    // Towards the camera, as only the outside is drawn.
+    let out = select(-1.0, 1.0, dot(face, in.facet.xyz) < 0.0);
+    return normalize(in.normal + face * (out * in.facet.w / max(size, 1e-30)));
 }
 
 /// One of the vertex's materials as a surface input. The mesh is in world
@@ -112,7 +130,9 @@ fn terrain_sharpen(weights: vec3<f32>, heights: vec3<f32>) -> vec3<f32> {
 }
 
 @fragment
-fn fs_main(in: TerrainOut) -> @location(0) vec4<f32> {
+fn fs_main(drawn: TerrainOut) -> @location(0) vec4<f32> {
+    var in = drawn;
+    in.normal = ground_normal(drawn);
     // All three sampled whatever their weight: the samples must stay in
     // uniform control flow. An unused entry is Air's, at weight 0.
     let a = material_mapped(terrain_input(in, in.materials.x));

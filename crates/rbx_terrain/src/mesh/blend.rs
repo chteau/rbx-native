@@ -21,6 +21,9 @@ pub struct Blend {
     pub materials: [Material; BLEND],
     /// Non-negative, summing to 1.
     pub weights: [f32; BLEND],
+    /// Lit as part of the flat triangles it is a corner of, and not by its
+    /// normal (see [`crate::shape::is_faceted`]).
+    pub faceted: bool,
 }
 
 /// One cell's solid fill per material slot, normalized to sum to 1.
@@ -78,5 +81,9 @@ pub(super) fn blend(shares: &Shares, materials: [Material; BLEND]) -> Blend {
         // quad (four or more meeting): one of the quad's stands in.
         weights[0] = 1.0;
     }
-    Blend { materials, weights }
+    Blend {
+        materials,
+        weights,
+        faceted: false,
+    }
 }

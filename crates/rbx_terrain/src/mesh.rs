@@ -352,42 +352,33 @@ impl<'a> Net<'a> {
             // (axis, u, w) is right-handed, so a→b→c turns counter-clockwise
             // seen from +axis.
             let corners = if inside_first { [a, b, c] } else { [a, c, b] };
-            let face = match duals.iter().any(|d| d.faceted) {
-                true => match facing(corners.map(|i| duals[i].position)) {
-                    Some(face) => face,
-                    // Two steps met in a point: nothing to draw.
-                    None => continue,
-                },
-                false => [0.0; 3],
-            };
+            // Two steps met in a point: nothing to draw.
+            let stepped = duals.iter().any(|d| d.faceted);
+            if stepped && facing(corners.map(|i| duals[i].position)).is_none() {
+                continue;
+            }
             for i in corners {
-                let id = match duals[i].faceted {
-                    true => self.push(builder, &duals[i], face, materials),
-                    false => match builder.vertices.get(&(cells[i], materials)) {
-                        Some(id) => *id,
-                        None => {
-                            let id = self.push(builder, &duals[i], duals[i].normal, materials);
-                            builder.vertices.insert((cells[i], materials), id);
-                            id
-                        }
-                    },
+                let id = match builder.vertices.get(&(cells[i], materials)) {
+                    Some(id) => *id,
+                    None => {
+                        let id = self.push(builder, &duals[i], materials);
+                        builder.vertices.insert((cells[i], materials), id);
+                        id
+                    }
                 };
                 builder.surface.indices.push(id);
             }
         }
     }
 
-    fn push(
-        &self,
-        builder: &mut Builder,
-        dual: &Dual,
-        normal: [f32; 3],
-        materials: [Material; BLEND],
-    ) -> u32 {
+    fn push(&self, builder: &mut Builder, dual: &Dual, materials: [Material; BLEND]) -> u32 {
         builder.surface.positions.push(dual.position);
-        builder.surface.normals.push(normal);
+        builder.surface.normals.push(dual.normal);
         if self.field == Field::Solid {
-            builder.blends.push(blend::blend(&dual.shares, materials));
+            builder.blends.push(Blend {
+                faceted: dual.faceted,
+                ..blend::blend(&dual.shares, materials)
+            });
         }
         builder.surface.positions.len() as u32 - 1
     }
