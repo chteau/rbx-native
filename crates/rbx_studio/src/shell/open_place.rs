@@ -77,7 +77,10 @@ impl Shell {
             || crate::playtests::repro::is_run_recording(&path)
         {
             self.open_repro_window(path, cx);
-        } else if is_place_file(&path) || super::game::manifest::is_manifest(&path) {
+        } else if is_place_file(&path)
+            || home::untitled::is_archive(&path)
+            || super::game::manifest::is_manifest(&path)
+        {
             self.request_open(path, cx);
         } else {
             self.warn(t!("misc6-open-not-place", path = path.display()), cx);

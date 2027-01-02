@@ -1,0 +1,17 @@
+[package]
+name = "rbx_archive"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Reads Roblox Archives (.rbx): the place or model file inside one"
+
+[dependencies]
+# Whether a script's source really is in the place, see `check_scripts`.
+rbx_dom = { path = "../rbx_dom" }
+rbx_binary = { path = "../rbx_binary" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Already in Cargo.lock through rbx_assets, same features.
+zip = { version = "8", default-features = false, features = ["deflate"] }

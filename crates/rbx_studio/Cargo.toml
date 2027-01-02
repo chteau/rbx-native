@@ -105,6 +105,8 @@ rbx_viewer = { path = "../rbx_viewer" }
 # Same reasoning as `rbx_binary` above: `save` sniffs and writes XML place
 # files with this crate's already-tested `is_xml`/`serialize`.
 rbx_xml = { path = "../rbx_xml" }
+# Roblox Archives (.rbx), which may wrap a place or model file.
+rbx_archive = { path = "../rbx_archive" }
 rbx_wasm = { path = "../rbx_wasm" }
 # One permission model for MCP clients and plugins.
 rbx_permissions = { path = "../rbx_permissions" }

@@ -214,6 +214,7 @@ on top of the same dev dependencies.
 | `rbx_dom` | The instance tree and property types every other crate uses. |
 | `rbx_binary` | Reads and writes binary `.rbxl`/`.rbxm`. |
 | `rbx_xml` | Reads and writes XML `.rbxlx`/`.rbxmx`. |
+| `rbx_archive` | Reads Roblox Archives (`.rbx`), the place or model file inside one. |
 | `rbx_reflection` | The class, property and enum database, built from Roblox's API dump (CI syncs it daily). |
 | `rbx_mesh` | Parses Roblox `.mesh` files, versions `1.00` to `7.00`. |
 | `rbx_terrain` | Smooth terrain: reading and writing its voxels, and the Terrain Editor's edits. |

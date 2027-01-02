@@ -54,7 +54,9 @@ impl Shell {
                 self.open_repro_window(path, cx);
             } else if is_model_file(&path) {
                 models.push(path);
-            } else if super::open_place::is_place_file(&path) {
+            } else if super::open_place::is_place_file(&path)
+                || crate::home::untitled::is_archive(&path)
+            {
                 place.get_or_insert(path);
             } else {
                 imports.push(path);

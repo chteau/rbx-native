@@ -9,6 +9,8 @@ use rbx_dom::WeakDom;
 pub fn read_dom(path: &Path) -> Result<WeakDom, String> {
     let display = path.display();
     let bytes = std::fs::read(path).map_err(|err| format!("failed to read '{display}': {err}"))?;
+    let bytes =
+        rbx_archive::unpack(&bytes).map_err(|err| format!("failed to parse '{display}': {err}"))?;
 
     if rbx_xml::is_xml(&bytes) {
         let text = std::str::from_utf8(&bytes)

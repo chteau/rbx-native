@@ -19,6 +19,11 @@ Roblox's own engine · 🤔 maybe, an idea kept for later and not committed to.
   against real files (16k+ instance places), including the shared-string
   (`SSTR`) table.
 - [x] XML `.rbxlx`/`.rbxmx`: read **and** write, exact round-trip.
+- [x] Roblox Archives (`.rbx`, `rbx_archive`): the place or model file
+  inside one, for downloads and for File > Open, from
+  [Roblox's description](https://create.roblox.com/docs/format/rbx).
+  📋 Still open: a file from real Studio, writing one, and `.rbx` in the
+  installers' file types.
 - [x] Reflection database (938 classes, `Service`/`NotCreatable`/
   `NotBrowsable`/property-category tags) parsed straight from Roblox's own
   public API dump, kept current by a daily CI sync.
