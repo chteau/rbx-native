@@ -379,3 +379,26 @@ fn a_guests_character_has_the_engines_scripts_to_run() {
         .cloned();
     assert!(matches!(source, Some(Variant::String(text)) if !text.is_empty()));
 }
+
+/// With no character and nothing to say, the server still hears that the
+/// place got there.
+#[test]
+fn a_guest_is_connected_once_the_place_is_there() {
+    let server = "local Players = game:GetService('Players') \
+        Players.CharacterAutoLoads = false \
+        Players.PlayerAdded:Connect(function(p) \
+            print(p.Name, p.Presence) \
+            p:GetPropertyChangedSignal('Presence'):Connect(function() \
+                print(p.Name, p.Presence) end) end)";
+    let mut room = Room::new(server, "", 3);
+    room.run(30);
+    room.join("Ana", 101);
+    room.run(180);
+    assert_eq!(
+        room.server_lines(),
+        [
+            "Ana Enum.PlayerPresence.Loading",
+            "Ana Enum.PlayerPresence.Connected"
+        ]
+    );
+}

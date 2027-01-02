@@ -158,7 +158,11 @@ fn properties(lua: &Lua, db: &ReflectionDatabase, name: &str, own: bool) -> Resu
             if !property.tags.iter().any(|t| t == "NotScriptable") && !property.roblox_read {
                 allowed.push("Read");
                 let fixed = property.tags.iter().any(|t| t == "ReadOnly");
-                if !fixed && property.script_writable && !property.roblox_write {
+                if !fixed
+                    && property.script_writable
+                    && !property.roblox_write
+                    && !property.engine_write
+                {
                     allowed.push("Write");
                 }
             }

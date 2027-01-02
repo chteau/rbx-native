@@ -72,6 +72,8 @@ struct Remote {
     player: Ref,
     name: String,
     view: View,
+    /// The server frame its place went with.
+    placed: Option<u64>,
     /// The instances it has.
     known: FxHashSet<Ref>,
     /// The parts it was told it simulates.
@@ -280,6 +282,7 @@ impl Session {
             player,
             name: name.to_owned(),
             view: View::away(player, settings),
+            placed: None,
             known,
             owned: FxHashSet::default(),
             inbox: Vec::new(),
@@ -432,6 +435,9 @@ impl Session {
     }
 
     fn guest_frame(&mut self, guest: &mut Remote, said: Said, now: u64, limits: &Limits) {
+        if guest.placed.is_some_and(|frame| said.seen >= frame) {
+            self.server.heard_loaded(guest.player);
+        }
         for packet in said.packets {
             self.guest_packet(guest, packet, limits);
         }

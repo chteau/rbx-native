@@ -61,6 +61,8 @@ pub struct Guest {
     refreshed: u64,
     /// Its own frames so far.
     frames: u64,
+    /// The server was told the place is here.
+    told_loaded: bool,
     limits: Limits,
     ping: f64,
     kicked: Option<String>,
@@ -155,6 +157,7 @@ impl Guest {
             states: FxHashMap::default(),
             refreshed: 0,
             frames: 0,
+            told_loaded: false,
             limits: Limits::default(),
             ping: 0.0,
             kicked: None,
@@ -281,6 +284,7 @@ impl Guest {
             seen: self.clock.newest(),
             ..Said::default()
         };
+        let mut news = false;
         for up in self.client.up.due(u64::MAX) {
             match up {
                 Up::Packets(packets) => {
@@ -298,7 +302,10 @@ impl Guest {
                     tracks,
                     tools,
                     drive,
+                    loaded,
                 } => {
+                    news = loaded && !self.told_loaded;
+                    self.told_loaded |= loaded;
                     said.states = self.changed(states);
                     said.tracks = tracks;
                     said.tools = tools;
@@ -318,7 +325,7 @@ impl Guest {
                 self.post(false, write_word(&word));
             }
         }
-        self.post_said(said);
+        self.post_said(said, news);
     }
 
     fn changed(&mut self, states: Vec<(Ref, State)>) -> Vec<(Ref, State)> {
@@ -334,8 +341,9 @@ impl Guest {
 
     /// `said` in as many messages as it takes; a call too big for any is
     /// dropped here, with a word about it, rather than have the server drop
-    /// the player.
-    fn post_said(&mut self, mut said: Said) {
+    /// the player. `news`: goes out with nothing to say too, which is how the
+    /// server learns that the place got here.
+    fn post_said(&mut self, mut said: Said, news: bool) {
         let packets = std::mem::take(&mut said.packets);
         let mut size = 0;
         for packet in packets {
@@ -360,7 +368,7 @@ impl Guest {
             size += bytes;
             said.packets.push(packet);
         }
-        if !said.is_empty() {
+        if news || !said.is_empty() {
             self.post(true, write_word(&Word::Frame(Box::new(said))));
         }
     }

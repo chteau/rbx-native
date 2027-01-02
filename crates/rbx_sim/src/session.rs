@@ -186,6 +186,8 @@ enum Up {
         /// The VehicleSeat its character drives, with its throttle and
         /// steering, when they changed.
         drive: Option<(Ref, [f32; 2])>,
+        /// The place has arrived there.
+        loaded: bool,
     },
 }
 
@@ -949,7 +951,11 @@ impl Session {
                         tracks,
                         tools,
                         drive,
+                        loaded,
                     } => {
+                        if loaded {
+                            self.server.heard_loaded(player);
+                        }
                         if let Some((seat, controls)) = drive {
                             self.server.drive_seat(player, seat, controls);
                         }
@@ -2178,6 +2184,7 @@ impl Client {
             tracks,
             tools,
             drive,
+            loaded: self.loaded,
         };
         self.up.reliable(sent, &network.up, rtt, rest);
     }
