@@ -21,7 +21,14 @@ fn slab(material: Material) -> VoxelGrid {
 }
 
 fn blades(grid: &VoxelGrid) -> (Vec<BladeRaw>, Vec<Tile>) {
-    scatter(&patches(&mesh_chunk(grid, KEY), grid, GRASSY), Vec3::ZERO)
+    scatter(
+        &patches(
+            &mesh_chunk(grid, &rbx_terrain::Palette::default(), KEY),
+            grid,
+            GRASSY,
+        ),
+        Vec3::ZERO,
+    )
 }
 
 #[test]

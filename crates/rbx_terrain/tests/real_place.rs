@@ -53,7 +53,7 @@ fn real_terrain_meshes_closed() {
     let keys = rbx_terrain::mesh::meshable_chunks(&grid);
     let meshes: Vec<_> = keys
         .iter()
-        .map(|k| rbx_terrain::mesh::mesh_chunk(&grid, *k))
+        .map(|k| rbx_terrain::mesh::mesh_chunk(&grid, &rbx_terrain::Palette::default(), *k))
         .collect();
     let triangles: usize = meshes.iter().map(|m| m.solid.indices.len() / 3).sum();
     eprintln!(

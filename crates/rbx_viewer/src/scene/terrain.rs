@@ -302,6 +302,18 @@ impl Terrain {
         recolor(self.color(material), drawn_for)
     }
 
+    /// The linear colour of the blades standing on `material`, whose ground is
+    /// drawn with `slot`: the ground's own, or over a picture recoloured to the
+    /// place's colour, [`BLADE`] taken through the same change. A pure red
+    /// comes out pink and a pure green leans to yellow, like the ground.
+    pub(crate) fn blade_tint(&self, material: Material, slot: Slot) -> [f32; 3] {
+        if slot.alpha != VariantAlpha::Recolored {
+            return self.tint(material);
+        }
+        recolored(self.tint_for(material, slot), BLADE)
+            .map(|c| super::srgb_to_linear(c.clamp(0.0, 1.0)))
+    }
+
     /// The linear tint `material` is drawn with.
     pub(crate) fn tint(&self, material: Material) -> [f32; 3] {
         self.color(material)
@@ -464,13 +476,14 @@ impl super::Scene {
         let changed = match (find(dom), self.terrain.as_mut()) {
             (Some(referent), Some(terrain)) if terrain.referent == referent => {
                 let properties = dom.get(referent).map(|i| i.properties());
-                let grassy = terrain.grassy();
+                let (grassy, palette) = (terrain.grassy(), terrain.palette.clone());
                 let mut changed = properties.map(|p| terrain.resync(p)).unwrap_or_default();
                 terrain.grass.wind = read_wind(dom);
                 let within = (!terrain.repaved).then_some(&changed);
                 terrain.claim_slots(&mut self.materials, database, within);
-                if terrain.grassy() != grassy {
-                    // The blades are scattered with the meshes.
+                if terrain.grassy() != grassy || terrain.palette.differs_in_base(&palette) {
+                    // What a slot is made of shapes its ground, and the blades
+                    // are scattered with the meshes.
                     changed.extend(rbx_terrain::mesh::meshable_chunks(&terrain.grid));
                 }
                 changed
@@ -523,6 +536,25 @@ fn recolor(color: [u8; 3], drawn_for: [u8; 3]) -> [f32; 3] {
     let chroma = brightness * ratio(saturation, own_saturation);
     let (sin, cos) = ((hue - own_hue) * std::f32::consts::TAU).sin_cos();
     [brightness, chroma * cos, chroma * sin]
+}
+
+/// The blades' colour on ground in the colour it was drawn for, in sRGB:
+/// fitted with [`recolor`] to Studio's in seven colours of ground.
+const BLADE: [f32; 3] = [104.0 / 255.0, 114.0 / 255.0, 44.0 / 255.0];
+
+/// `recolored_albedo` in `material.wgsl`, for one sRGB colour and into sRGB.
+fn recolored([brightness, along, across]: [f32; 3], picture: [f32; 3]) -> [f32; 3] {
+    let luma = |c: [f32; 3]| c[0] * 0.25 + c[1] * 0.5 + c[2] * 0.25;
+    let light = luma(picture);
+    let [r, g, b] = picture.map(|c| c - light);
+    let side = across / 3f32.sqrt();
+    let turned = [
+        r * along + (b - g) * side,
+        g * along + (r - b) * side,
+        b * along + (g - r) * side,
+    ];
+    let level = light * brightness - luma(turned);
+    turned.map(|c| level + c)
 }
 
 /// Hue, saturation and value, 0 to 1 each.

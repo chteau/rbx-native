@@ -417,6 +417,11 @@ impl Offscreen {
         self.renderer.animating()
     }
 
+    /// See [`Renderer::set_whole_grass`].
+    pub(crate) fn set_whole_grass(&mut self, whole: bool) {
+        self.renderer.set_whole_grass(whole);
+    }
+
     /// See [`Renderer::set_elapsed`]. The `--screenshot` path only calls it
     /// with `--elapsed`'s fixed value, which is what keeps it repeatable.
     pub(crate) fn set_elapsed(&mut self, elapsed: std::time::Duration) {
@@ -774,6 +779,7 @@ pub(crate) fn write_png_on(
     // out a PNG with some textures still on their placeholder.
     offscreen.finish_loading();
     offscreen.set_elapsed(framing.elapsed);
+    offscreen.set_whole_grass(true);
 
     if let Some(degrees) = framing.pitch {
         offscreen.pitch(degrees);

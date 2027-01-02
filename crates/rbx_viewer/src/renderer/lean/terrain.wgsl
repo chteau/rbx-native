@@ -42,7 +42,7 @@ fn lean_ground(slot: u32, studs: vec2<f32>, axis: vec3<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_lean(in: TerrainOut) -> @location(0) vec4<f32> {
-    let normal = normalize(in.normal);
+    let normal = ground_normal(in);
     let axis = dominant_axis(normal);
     let frame = face_frame(axis);
     let studs = vec2<f32>(dot(in.world_position, frame.u), dot(in.world_position, frame.v));

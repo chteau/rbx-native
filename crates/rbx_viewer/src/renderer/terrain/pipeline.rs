@@ -18,7 +18,8 @@ pub(super) const MATERIALS: usize = Material::SLOTS;
 pub(super) struct TerrainVertex {
     position: [f32; 3],
     normal: [f32; 3],
-    /// Material slots, indices into the table; the fourth byte is padding.
+    /// Material slots, indices into the table, then 1 for a vertex lit by the
+    /// flat triangles around it and not by its normal.
     materials: [u8; 4],
     weights: [f32; 3],
 }
@@ -29,7 +30,7 @@ impl TerrainVertex {
         TerrainVertex {
             position,
             normal,
-            materials: [a, b, c, 0],
+            materials: [a, b, c, blend.faceted.into()],
             weights: blend.weights,
         }
     }

@@ -18,6 +18,7 @@ mod noise;
 mod palette;
 pub mod physics_grid;
 mod raycast;
+pub mod shape;
 pub mod smooth_grid;
 
 pub use cell::{quantize, Cell, FULL};
