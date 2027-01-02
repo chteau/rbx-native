@@ -1567,7 +1567,10 @@ impl Headless {
         };
         self.offscreen.set_elapsed(self.clock());
         self.sync_underwater(from);
-        self.offscreen.queue_frame((width, height), from, None)?;
+        self.offscreen.set_whole_grass(true);
+        let queued = self.offscreen.queue_frame((width, height), from, None);
+        self.offscreen.set_whole_grass(false);
+        queued?;
         // RGBA even while the viewport streams BGRA frames (see
         // `set_bgra_frames`): captures are encoded as RGBA.
         self.offscreen

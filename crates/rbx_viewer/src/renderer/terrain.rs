@@ -297,7 +297,7 @@ impl TerrainGpu {
             MaterialRaw::new(terrain.tint_for(material, faces[0]), faces, grassy)
         });
         queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
-        self.grass.set_look(terrain);
+        self.grass.set_look(terrain, catalog);
         queue.write_buffer(
             &self.water_instance,
             0,
