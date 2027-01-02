@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Places saved as Roblox Archives open.** Studio starts saving to Roblox as `.rbx` in mid-January, and every download that wasn't an `.rbxl` inside was "not a place". A place or model that arrives that way is unpacked now, and you can open an `.rbx` from your computer too: it opens as a copy, so Save makes an `.rbxl` and your archive stays as it was. If an archive ever keeps its scripts apart from the place, it says so instead of opening a game without its code. Written from Roblox's own page about the format, not tried on a file from Studio yet (@chteau)
 - **`Player.Presence` works in Local Run and exported multiplayer games.** Roblox wants rounds to wait for it now that ads can play while somebody joins, and here it was an unknown property. A player is `Loading` from `PlayerAdded` until their game has the place, then `Connected` for good. There's no fake ad to keep them waiting longer yet, like Studio's Player Emulator has (@chteau)
+- **Places saved as Roblox Archives open.** Studio starts saving to Roblox as `.rbx` in mid-January, and every download that wasn't an `.rbxl` inside was "not a place". A place or model that arrives that way is unpacked now, and you can open an `.rbx` from your computer too: it opens as a copy, so Save makes an `.rbxl` and your archive stays as it was. Studio keeps the text of every script apart from the place in there, which Roblox's page doesn't mention: they're put back where they belong. Tried on files saved by Studio itself (@chteau)
 
 ## v0.5.1
 
