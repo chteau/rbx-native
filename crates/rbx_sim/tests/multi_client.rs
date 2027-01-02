@@ -178,6 +178,8 @@ fn a_player_is_loading_until_their_client_has_the_place() {
     }
     let of = |peer: Peer| -> Vec<&str> {
         let own = lines.iter().filter(|(p, _)| *p == peer);
+        // A machine with no way to Roblox says so for every animation.
+        let own = own.filter(|(_, line)| !line.starts_with("Failed to load animation"));
         own.map(|(_, line)| line.as_str()).collect()
     };
     let server = of(Peer::Server);
