@@ -11,6 +11,8 @@
 //! a digest is written down, and a wrong guess would refuse good places. The
 //! zip's own CRC-32 still catches a damaged download.
 
+mod apart;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -47,6 +49,8 @@ pub enum ArchiveError {
         "this Roblox Archive keeps the source of {0} outside its place file, which RbxNative can't read yet"
     )]
     ScriptsApart(String),
+    #[error("this Roblox Archive keeps {0} outside its place file in a way RbxNative can't read")]
+    Apart(String),
 }
 
 #[derive(Deserialize)]
@@ -95,6 +99,7 @@ pub fn unpack(bytes: &[u8]) -> Result<Cow<'_, [u8]>, ArchiveError> {
     let manifest = entry(&mut zip, MANIFEST, MAX_MANIFEST, "its manifest")?;
     let (main, contents) = read_manifest(&manifest)?;
     let file = main_file(&mut zip, main.as_deref(), &contents)?;
+    let file = apart::inline(&mut zip, &file)?.into_owned();
     check_scripts(&mut zip, &file, &contents)?;
     Ok(Cow::Owned(file))
 }
@@ -189,8 +194,8 @@ fn main_file(
 }
 
 /// Refuses an archive whose place has empty scripts while their source sits
-/// in a `.luau` beside it. The page doesn't say that Studio does this, but
-/// opening one as if nothing was missing, then publishing it back, would
+/// in a `.luau` beside it, as the page's example could be read. Studio has
+/// its own way ([`apart`]), but opening one as if nothing was missing, then publishing it back, would
 /// wipe the game's code.
 fn check_scripts(zip: &mut Zip, file: &[u8], contents: &[Content]) -> Result<(), ArchiveError> {
     let sources: Vec<(&str, &str)> = contents
