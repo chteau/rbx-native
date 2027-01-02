@@ -1,4 +1,4 @@
-//! Reading a place file (`.rbxl` or `.rbxlx`) into a DOM.
+//! Reading a place file (`.rbxl`, `.rbxlx`, or an `.rbx` archive of one) into a DOM.
 
 use std::path::Path;
 
@@ -14,6 +14,7 @@ pub fn read_place(path: &Path) -> Result<WeakDom, String> {
 /// does it, and an empty change log: loading isn't an edit.
 pub fn parse_place(bytes: &[u8]) -> Result<WeakDom, String> {
     let database = ReflectionDatabase::shared();
+    let bytes = &*rbx_archive::unpack(bytes).map_err(|err| err.to_string())?;
     let mut dom = if rbx_xml::is_xml(bytes) {
         let text = std::str::from_utf8(bytes).map_err(|err| err.to_string())?;
         let mut dom = rbx_xml::deserialize(text).map_err(|err| err.to_string())?;

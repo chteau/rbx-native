@@ -12,6 +12,8 @@ rbx_binary = { path = "../rbx_binary" }
 # replay.rs: recordings are compressed as rbx_binary compresses its chunks.
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode"] }
 rbx_xml = { path = "../rbx_xml" }
+# Roblox Archives (.rbx), which may wrap a place or model file.
+rbx_archive = { path = "../rbx_archive" }
 rbx_reflection = { path = "../rbx_reflection", features = ["embedded-dump"] }
 rbx_lua = { path = "../rbx_lua" }
 rbx_csg = { path = "../rbx_csg" }

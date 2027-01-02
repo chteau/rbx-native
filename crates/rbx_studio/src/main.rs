@@ -625,6 +625,11 @@ pub(crate) fn open_editor(
     if playtests::repro::is_run_recording(path) {
         return open_run_recording(path, boot, cx);
     }
+    let unpacked = match home::untitled::unpack_archive(path) {
+        Ok(unpacked) => unpacked,
+        Err(message) => return Err(Box::new((message, boot))),
+    };
+    let path = unpacked.as_deref().unwrap_or(path);
     let EditorBoot {
         settings,
         launch,

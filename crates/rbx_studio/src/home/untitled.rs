@@ -59,6 +59,37 @@ pub(crate) fn save_target(path: &Path, places: &Path) -> PathBuf {
     free_name(places, name, ext)
 }
 
+/// Whether `path` names a Roblox Archive.
+pub(crate) fn is_archive(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rbx"))
+}
+
+/// For a Roblox Archive (`.rbx`), the place inside it as an untitled place
+/// of the same name, and `None` for any other file. Saving then writes an
+/// `.rbxl` of its own: the archive may hold more than we read, so it is
+/// never written over.
+pub(crate) fn unpack_archive(path: &Path) -> Result<Option<PathBuf>, String> {
+    if !is_archive(path) {
+        return Ok(None);
+    }
+    let failed = |err: &dyn std::fmt::Display| format!("{}: {err}", path.display());
+    let bytes = std::fs::read(path).map_err(|err| failed(&err))?;
+    let place = rbx_archive::unpack(&bytes).map_err(|err| failed(&err))?;
+    let ext = match crate::save::Format::sniff(&place) {
+        crate::save::Format::Binary => "rbxl",
+        crate::save::Format::Xml => "rbxlx",
+    };
+    let name = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("Place");
+    let copy = new_path(name, ext);
+    std::fs::create_dir_all(dir()).map_err(|err| failed(&err))?;
+    std::fs::write(&copy, place).map_err(|err| failed(&err))?;
+    Ok(Some(copy))
+}
+
 fn lock() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     OPEN.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -167,5 +198,39 @@ mod tests {
         sweep_in(&root, SystemTime::now() + STALE + Duration::from_secs(60));
         assert!(!dir.exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_archive_opens_as_an_untitled_copy_and_stays_as_it_was() {
+        let folder = std::env::temp_dir().join(format!("rbx-archive-open-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let archive = folder.join("Tower.rbx");
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        let manifest = [
+            r#"{"kind":"header","version":1,"digestAlgorithm":"sha-256"}"#,
+            r#"{"kind":"package","type":"place","place":"Place.rbxl"}"#,
+            r#"{"kind":"content","path":"Place.rbxl","objectDigest":"a"}"#,
+        ]
+        .join("\n");
+        for (name, text) in [
+            ("manifest.jsonl", manifest.as_str()),
+            ("objects/a", "<roblox!place"),
+        ] {
+            zip.start_file(name, options).unwrap();
+            std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        std::fs::write(&archive, &bytes).unwrap();
+
+        let copy = unpack_archive(&archive).unwrap().expect("an archive");
+        assert!(is_untitled(&copy));
+        assert!(copy.extension().is_some_and(|ext| ext == "rbxl"));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"<roblox!place");
+        assert_eq!(std::fs::read(&archive).unwrap(), bytes);
+        assert_eq!(unpack_archive(Path::new("Tower.rbxl")), Ok(None));
+
+        discard(&copy);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

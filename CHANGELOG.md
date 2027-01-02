@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Places saved as Roblox Archives open.** Studio starts saving to Roblox as `.rbx` in mid-January, and every download that wasn't an `.rbxl` inside was "not a place". A place or model that arrives that way is unpacked now, and you can open an `.rbx` from your computer too: it opens as a copy, so Save makes an `.rbxl` and your archive stays as it was. If an archive ever keeps its scripts apart from the place, it says so instead of opening a game without its code. Written from Roblox's own page about the format, not tried on a file from Studio yet (@chteau)
+
 ## v0.5.1
 
 - **Export a place as an app of its own.** File › Export › Export as App… makes a Linux, Windows, macOS or Android game out of a place, and whoever plays it needs no Roblox and no account. Only files that are yours go in: made by the game's owner, by its group, or by the person who owns the group. Everything of Roblox's stays out, with our own in its place, and a report says what was left out and what uses it. `rbxnative export` does the same from a terminal, and gamepads work: see `docs/standalone-player.md` (@chteau)

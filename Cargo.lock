@@ -8222,6 +8222,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbx_archive"
+version = "0.1.0"
+dependencies = [
+ "rbx_binary",
+ "rbx_dom",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "zip",
+]
+
+[[package]]
 name = "rbx_assets"
 version = "0.1.0"
 dependencies = [
@@ -8293,6 +8305,7 @@ dependencies = [
  "getrandom 0.3.4",
  "md-5",
  "oo7",
+ "rbx_archive",
  "rbx_net",
  "serde",
  "serde_json",
@@ -8494,6 +8507,7 @@ name = "rbx_parser_cli"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "rbx_archive",
  "rbx_assets",
  "rbx_audit",
  "rbx_binary",
@@ -8669,6 +8683,7 @@ dependencies = [
  "rapier3d-f64",
  "rayon",
  "rbx_animation",
+ "rbx_archive",
  "rbx_assets",
  "rbx_binary",
  "rbx_cloud",
@@ -8721,6 +8736,7 @@ dependencies = [
  "pulseaudio",
  "raw-window-handle",
  "rbx_animation",
+ "rbx_archive",
  "rbx_assets",
  "rbx_audit",
  "rbx_autorig",

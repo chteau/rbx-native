@@ -73,13 +73,15 @@ fn load_dom(path: &str) -> Result<WeakDom, String> {
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or_default();
-    if !["rbxm", "rbxl", "rbxmx", "rbxlx"].contains(&extension) {
+    if !["rbxm", "rbxl", "rbxmx", "rbxlx", "rbx"].contains(&extension) {
         return Err(format!(
-            "'{path}' is not a .rbxm, .rbxl, .rbxmx or .rbxlx file"
+            "'{path}' is not a .rbxm, .rbxl, .rbxmx, .rbxlx or .rbx file"
         ));
     }
 
     let bytes = std::fs::read(path).map_err(|err| format!("failed to read '{path}': {err}"))?;
+    let bytes =
+        rbx_archive::unpack(&bytes).map_err(|err| format!("failed to parse '{path}': {err}"))?;
     if rbx_xml::is_xml(&bytes) {
         let text = std::str::from_utf8(&bytes)
             .map_err(|err| format!("'{path}' is not valid UTF-8 XML: {err}"))?;

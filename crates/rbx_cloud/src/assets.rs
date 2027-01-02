@@ -281,10 +281,20 @@ fn finish(
         ));
     }
     Ok(AssetContent {
-        bytes: response.body,
+        bytes: unwrapped(response.body)?,
         asset_type_id,
         signed: false,
     })
+}
+
+/// A place or model Studio saved as a Roblox Archive, as the plain file
+/// inside it, so nothing that downloads has to know which one it got.
+fn unwrapped(body: Vec<u8>) -> Result<Vec<u8>, CloudError> {
+    match rbx_archive::unpack(&body) {
+        Ok(std::borrow::Cow::Borrowed(_)) => Ok(body),
+        Ok(std::borrow::Cow::Owned(file)) => Ok(file),
+        Err(err) => Err(CloudError::UnexpectedShape(err.to_string())),
+    }
 }
 
 /// What to say when a keyed delivery response carries no usable `location`.
