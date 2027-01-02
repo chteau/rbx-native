@@ -34,8 +34,9 @@ const TILES: usize = (CHUNK as f32 * VOXEL_STUDS / TILE) as usize;
 pub(in crate::renderer::terrain) struct Patches {
     /// Corners and their Grass weight, 0 to 1.
     points: Vec<(Vec3, f32)>,
-    /// Three of `points`, and how flat they lie ([`Patch::up`]).
-    triangles: Vec<([u32; 3], f32)>,
+    /// Three of `points`, how flat they lie ([`Patch::up`]), and the slot
+    /// that is most of the grass there.
+    triangles: Vec<([u32; 3], f32, u8)>,
 }
 
 impl Patches {
@@ -44,12 +45,13 @@ impl Patches {
     }
 
     fn iter(&self) -> impl Iterator<Item = Patch> + '_ {
-        self.triangles.iter().map(|&(corners, up)| {
+        self.triangles.iter().map(|&(corners, up, slot)| {
             let points = corners.map(|i| self.points[i as usize]);
             Patch {
                 corners: points.map(|(at, _)| at),
                 grass: points.map(|(_, grass)| grass),
                 up,
+                slot,
             }
         })
     }
@@ -62,6 +64,7 @@ struct Patch {
     grass: [f32; 3],
     /// How flat it is, as the mean of its normals' upward components.
     up: f32,
+    slot: u8,
 }
 
 /// One blade, as the grass shader's per-instance record.
@@ -78,19 +81,25 @@ pub(super) struct BladeRaw {
 /// sorted by rank so any prefix of it is an even thinning.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Tile {
+    /// The terrain slot the blades grow on, which colours them.
+    pub(super) slot: u8,
     pub(super) blades: Range<u32>,
     pub(super) min: Vec3,
     pub(super) max: Vec3,
 }
 
-fn grass_weight(blend: &Blend) -> f32 {
+fn grass_weight(blend: &Blend, grassy: u64) -> f32 {
     blend
         .materials
         .iter()
         .zip(blend.weights)
-        .filter(|(m, _)| **m == Material::Grass)
+        .filter(|(m, _)| is_grassy(**m, grassy))
         .map(|(_, w)| w)
         .sum()
+}
+
+fn is_grassy(material: Material, grassy: u64) -> bool {
+    grassy >> material.slot() & 1 != 0
 }
 
 fn smoothstep(edge: Range<f32>, x: f32) -> f32 {
@@ -99,15 +108,20 @@ fn smoothstep(edge: Range<f32>, x: f32) -> f32 {
 }
 
 /// The triangles of `mesh` that can grow grass. Water above a triangle
-/// drowns it: Roblox draws no grass on a lake bed.
-pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) -> Patches {
+/// drowns it: Roblox draws no grass on a lake bed. `grassy` has a bit set for
+/// every slot that is made of Grass.
+pub(in crate::renderer::terrain) fn patches(
+    mesh: &ChunkMesh,
+    grid: &VoxelGrid,
+    grassy: u64,
+) -> Patches {
     let surface = &mesh.solid;
     let mut made = Patches::default();
     // Where in `points` each of the surface's is.
     let mut kept = vec![u32::MAX; surface.positions.len()];
-    let grassy = (surface.indices.as_chunks::<3>().0.iter()).filter_map(|triangle| {
+    let growing = (surface.indices.as_chunks::<3>().0.iter()).filter_map(|triangle| {
         let [a, b, c] = triangle.map(|i| i as usize);
-        let grass = [a, b, c].map(|i| grass_weight(&mesh.blends[i]));
+        let grass = [a, b, c].map(|i| grass_weight(&mesh.blends[i], grassy));
         let up = [a, b, c]
             .iter()
             .map(|&i| surface.normals[i][1])
@@ -119,9 +133,12 @@ pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) 
         let corners = [a, b, c].map(|i| Vec3::from(surface.positions[i]));
         let above = (corners[0] + corners[1] + corners[2]) / 3.0 + Vec3::Y;
         let voxel = (above / VOXEL_STUDS).floor().as_ivec3().to_array();
-        (grid.get(voxel).water_fraction() == 0.0).then_some((*triangle, grass, up))
+        (grid.get(voxel).water_fraction() == 0.0).then(|| {
+            let slot = most_of([a, b, c].map(|i| &mesh.blends[i]), grassy);
+            (*triangle, grass, up, slot)
+        })
     });
-    for (triangle, grass, up) in grassy {
+    for (triangle, grass, up, slot) in growing {
         let mut corners = triangle;
         for (corner, grass) in corners.iter_mut().zip(grass) {
             let point = *corner as usize;
@@ -131,11 +148,25 @@ pub(in crate::renderer::terrain) fn patches(mesh: &ChunkMesh, grid: &VoxelGrid) 
             }
             *corner = kept[point];
         }
-        made.triangles.push((corners, up));
+        made.triangles.push((corners, up, slot));
     }
     made.points.shrink_to_fit();
     made.triangles.shrink_to_fit();
     made
+}
+
+/// The slot that is most of the grass on a triangle.
+fn most_of(corners: [&Blend; 3], grassy: u64) -> u8 {
+    let mut shares = [0.0f32; Material::SLOTS];
+    for blend in corners {
+        for (material, weight) in blend.materials.iter().zip(blend.weights) {
+            if is_grassy(*material, grassy) {
+                shares[usize::from(material.slot())] += weight;
+            }
+        }
+    }
+    let most = (0..Material::SLOTS).max_by(|a, b| shares[*a].total_cmp(&shares[*b]));
+    most.unwrap_or_default() as u8
 }
 
 /// SplitMix64: tiny, and plenty for scattering.
@@ -175,7 +206,7 @@ fn seed(corners: &[Vec3; 3]) -> u64 {
 /// Every blade `patches` grows at full density, grouped into tiles of the
 /// chunk whose surface starts at `origin` (in studs).
 pub(super) fn scatter(patches: &Patches, origin: Vec3) -> (Vec<BladeRaw>, Vec<Tile>) {
-    let mut blades: Vec<(usize, BladeRaw)> = Vec::new();
+    let mut blades: Vec<((usize, u8), BladeRaw)> = Vec::new();
     for patch in patches.iter() {
         let [a, b, c] = patch.corners;
         let area = 0.5 * (b - a).cross(c - a).length();
@@ -197,7 +228,7 @@ pub(super) fn scatter(patches: &Patches, origin: Vec3) -> (Vec<BladeRaw>, Vec<Ti
             let column = |v: f32| (v.max(0.0) as usize).min(TILES - 1);
             let tile = column(local.x) + column(local.z) * TILES;
             blades.push((
-                tile,
+                (tile, patch.slot),
                 BladeRaw {
                     root: root.to_array(),
                     shape,
@@ -208,12 +239,13 @@ pub(super) fn scatter(patches: &Patches, origin: Vec3) -> (Vec<BladeRaw>, Vec<Ti
     blades.sort_by_key(|(tile, blade)| (*tile, blade.shape[3]));
 
     let mut tiles: Vec<Tile> = Vec::new();
-    let mut last = usize::MAX;
+    let mut last = (usize::MAX, 0);
     for (i, (tile, blade)) in blades.iter().enumerate() {
         let root = Vec3::from(blade.root);
         if *tile != last {
             last = *tile;
             tiles.push(Tile {
+                slot: tile.1,
                 blades: i as u32..i as u32,
                 min: root,
                 max: root,

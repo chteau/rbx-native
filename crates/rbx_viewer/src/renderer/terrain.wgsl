@@ -14,13 +14,14 @@ struct TerrainMaterial {
     // `recolored_albedo` takes; studs per tile in w.
     tint: vec4<f32>,
     // Texture-array layer of the top in x, of the sides in z and of the
-    // underside in w; how it shades in y, packed as an instance's.
+    // underside in w, under TERRAIN_GRASSY; how it shades in y, packed as an
+    // instance's.
     slot: vec4<u32>,
 }
 
 // One entry per terrain material slot, so a colour edit rewrites this table
 // and never the chunks' vertices.
-@group(2) @binding(0) var<uniform> terrain_materials: array<TerrainMaterial, 23>;
+@group(2) @binding(0) var<uniform> terrain_materials: array<TerrainMaterial, 64>;
 // The grass standing on it.
 @group(2) @binding(1) var<uniform> grass: GrassLook;
 
@@ -42,8 +43,8 @@ struct TerrainOut {
 
 // How far a texture's brightness can push its share up or down (0 to 1).
 const TERRAIN_HEIGHT_INFLUENCE: f32 = 0.5;
-// `rbx_terrain::Material::Grass`.
-const TERRAIN_GRASS: u32 = 2u;
+// Set beside the underside's layer of a slot made of Grass.
+const TERRAIN_GRASSY: u32 = 0x80000000u;
 // The band, in weight, over which two materials cross-fade. Weights change
 // by about 1/8 per stud across a border cell, so this is about a stud.
 const TERRAIN_BLEND_DEPTH: f32 = 0.12;
@@ -83,8 +84,15 @@ fn terrain_input(in: TerrainOut, slot: u32) -> MaterialInput {
     input.variant_alpha = material.slot.y >> VARIANT_ALPHA_SHIFT;
     input.faced = true;
     input.side_layer = material.slot.z;
-    input.bottom_layer = material.slot.w;
+    input.bottom_layer = material.slot.w & ~TERRAIN_GRASSY;
     return input;
+}
+
+/// The colour a material without maps lends the blend: its own, and of a
+/// textured one what its map made of it, as the tint of a recoloured variant
+/// is no colour (`recolored_albedo`).
+fn terrain_base(mapped: Mapped) -> vec3<f32> {
+    return select(mapped.base_albedo, mapped.albedo, mapped.kind == KIND_TEXTURED);
 }
 
 /// The colour map's brightness, independent of the tint.
@@ -116,19 +124,30 @@ fn fs_main(in: TerrainOut) -> @location(0) vec4<f32> {
     );
 
     var mapped = a;
-    mapped.base_albedo = a.base_albedo * w.x + b.base_albedo * w.y + c.base_albedo * w.z;
+    mapped.base_albedo = terrain_base(a) * w.x + terrain_base(b) * w.y + terrain_base(c) * w.z;
     mapped.albedo = a.albedo * w.x + b.albedo * w.y + c.albedo * w.z;
     mapped.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z);
     mapped.metalness = a.metalness * w.x + b.metalness * w.y + c.metalness * w.z;
     mapped.roughness = a.roughness * w.x + b.roughness * w.y + c.roughness * w.z;
-    // One shading model per fragment: the strongest material's (only
-    // Plastic and Textured occur, Plastic while a pack is still loading).
+    // One shading model per fragment: the strongest material's
+    // (Plastic while a pack is still loading or for a variant without maps,
+    // Neon for a slot with nothing in it).
+    var own = a.base_albedo;
     if w.y > w.x && w.y >= w.z {
         mapped.kind = b.kind;
+        own = b.base_albedo;
     } else if w.z > w.x && w.z > w.y {
         mapped.kind = c.kind;
+        own = c.base_albedo;
     }
-    let grassy = dot(w, vec3<f32>(in.materials == vec3<u32>(TERRAIN_GRASS)));
+    // A glow isn't mixed with the ground beside it.
+    mapped.base_albedo = select(mapped.base_albedo, own, mapped.kind == KIND_NEON);
+    let under = vec3<u32>(
+        terrain_materials[in.materials.x].slot.w,
+        terrain_materials[in.materials.y].slot.w,
+        terrain_materials[in.materials.z].slot.w,
+    );
+    let grassy = dot(w, vec3<f32>(under >= vec3<u32>(TERRAIN_GRASSY)));
     let studs = length(lighting.camera.xyz - in.world_position);
     mapped.hidden = vec3<f32>((1.0 - grass_cover(grass, 0.0, studs)) * grassy, 0.0);
     return framed(vec4<f32>(mapped_shade(mapped), 1.0));

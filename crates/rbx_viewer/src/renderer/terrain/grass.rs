@@ -54,6 +54,10 @@ struct LookRaw {
     params: [f32; 4],
 }
 
+/// How far apart in the buffer the slots' looks are: the most a device may
+/// want a dynamic offset aligned to.
+const LOOK_STRIDE: usize = 256;
+
 struct Blades {
     instances: Option<wgpu::Buffer>,
     tiles: Vec<Tile>,
@@ -62,6 +66,8 @@ struct Blades {
 pub(in crate::renderer) struct Grass {
     pub(super) pipeline: wgpu::RenderPipeline,
     look_layout: wgpu::BindGroupLayout,
+    /// One per terrain slot, the blades' colour all that differs. The ground
+    /// reads the first.
     look: wgpu::Buffer,
     look_group: wgpu::BindGroup,
     blade: wgpu::Buffer,
@@ -71,6 +77,8 @@ pub(in crate::renderer) struct Grass {
     /// The chunks near enough the eye to have blades right now.
     blades: HashMap<ChunkKey, Blades>,
     raw: LookRaw,
+    /// The blades' colour, by terrain slot.
+    tints: [[f32; 3]; Material::SLOTS],
     enabled: bool,
     eye: Vec3,
     /// Whether the last [`Grass::prepare`] saw a blade on screen, or chunks
@@ -87,11 +95,19 @@ fn look_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
+                has_dynamic_offset: true,
                 min_binding_size: None,
             },
             count: None,
         }],
+    })
+}
+
+fn one_look(buffer: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer,
+        offset: 0,
+        size: wgpu::BufferSize::new(std::mem::size_of::<LookRaw>() as u64),
     })
 }
 
@@ -130,7 +146,7 @@ impl Grass {
         let look_layout = look_layout(device);
         let look = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rbxview grass look"),
-            size: std::mem::size_of::<LookRaw>() as u64,
+            size: (LOOK_STRIDE * Material::SLOTS) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -141,7 +157,7 @@ impl Grass {
                 layout: &look_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: look.as_entire_binding(),
+                    resource: one_look(&look),
                 }],
             }),
             look_layout,
@@ -161,6 +177,7 @@ impl Grass {
             patches: HashMap::new(),
             blades: HashMap::new(),
             raw: LookRaw::default(),
+            tints: [[0.0; 3]; Material::SLOTS],
             enabled: false,
             eye: Vec3::ZERO,
             shown: false,
@@ -183,7 +200,7 @@ impl Grass {
 
     /// The look, for the ground the grass shades.
     pub(super) fn look(&self) -> wgpu::BindingResource<'_> {
-        self.look.as_entire_binding()
+        one_look(&self.look)
     }
 
     /// Where the last frame was seen from.
@@ -202,15 +219,17 @@ impl Grass {
         }
     }
 
-    /// The terrain's grass settings: the Grass tint, `GrassLength`,
+    /// The terrain's grass settings: the Grass slots' tints, `GrassLength`,
     /// `Decoration` and the wind.
     pub(super) fn set_look(&mut self, terrain: &Terrain) {
         let grass = terrain.grass;
         self.enabled = grass.enabled;
         // The blades are the ground's own colour, with no texture to it: white,
         // grey and red ground grows white, grey and red grass.
-        let [r, g, b] = terrain.tint(Material::Grass);
-        self.raw.tint = [r, g, b, grass.length * LONGEST_BLADE];
+        for (tint, material) in self.tints.iter_mut().zip(Material::slots()) {
+            *tint = terrain.tint(material);
+        }
+        self.raw.tint[3] = grass.length * LONGEST_BLADE;
         // Roblox sways grass gently in still air; `GlobalWind` (studs per
         // second) picks the direction and strengthens the lean and the beat.
         let horizontal = glam::Vec2::new(grass.wind.x, grass.wind.z);
@@ -262,8 +281,7 @@ impl Grass {
         if reach <= 0.0 {
             self.blades.clear();
             // The ground reads it too, and nothing shades it now.
-            let bare = LookRaw::default();
-            queue.write_buffer(&self.look, 0, bytemuck::bytes_of(&bare));
+            queue.write_buffer(&self.look, 0, bytemuck::bytes_of(&LookRaw::default()));
             return;
         }
         // Kept a little past the reach and out of view, so a camera hovering
@@ -285,7 +303,14 @@ impl Grass {
                 .values()
                 .flat_map(|b| &b.tiles)
                 .any(|tile| !tile.blades.is_empty() && self.share(tile, &visible) > 0.0);
-        queue.write_buffer(&self.look, 0, bytemuck::bytes_of(&self.raw));
+        let mut looks = [0u8; LOOK_STRIDE * Material::SLOTS];
+        for (look, [r, g, b]) in (looks.as_chunks_mut::<LOOK_STRIDE>().0.iter_mut()).zip(self.tints)
+        {
+            let mut raw = self.raw;
+            raw.tint = [r, g, b, raw.tint[3]];
+            look[..std::mem::size_of::<LookRaw>()].copy_from_slice(bytemuck::bytes_of(&raw));
+        }
+        queue.write_buffer(&self.look, 0, &looks);
     }
 
     /// The share of `tile`'s blades drawn: none out of view or past the reach.
@@ -313,7 +338,7 @@ impl Grass {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, frame, &[]);
-        pass.set_bind_group(1, &self.look_group, &[]);
+        let mut bound = None;
         pass.set_vertex_buffer(0, self.blade.slice(..));
         pass.set_index_buffer(self.blade_indices.slice(..), wgpu::IndexFormat::Uint16);
         for blades in self.blades.values() {
@@ -325,6 +350,11 @@ impl Grass {
                 let share = self.share(tile, &visible);
                 let count = (tile.blades.len() as f32 * share).ceil() as u32;
                 if count > 0 {
+                    if bound != Some(tile.slot) {
+                        bound = Some(tile.slot);
+                        let offset = usize::from(tile.slot) * LOOK_STRIDE;
+                        pass.set_bind_group(1, &self.look_group, &[offset as u32]);
+                    }
                     let start = tile.blades.start;
                     pass.draw_indexed(0..BLADE_INDICES.len() as u32, 0, start..start + count);
                 }

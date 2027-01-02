@@ -494,8 +494,8 @@ impl VoxelGrid {
     /// Which material slots appear among the voxels of `keys` (every stored
     /// chunk for `None`): what a renderer needs textures for, without
     /// walking the whole grid after an edit that touched a few chunks.
-    pub fn materials_in(&self, keys: Option<&BTreeSet<ChunkKey>>) -> [bool; 23] {
-        let mut present = [false; 23];
+    pub fn materials_in(&self, keys: Option<&BTreeSet<ChunkKey>>) -> [bool; Material::SLOTS] {
+        let mut present = [false; Material::SLOTS];
         let mut mark = |cells: &Cells| {
             for cell in cells.counted().flat_map(|(row, _)| row) {
                 present[usize::from(cell.material.slot())] = true;

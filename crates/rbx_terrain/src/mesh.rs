@@ -301,7 +301,7 @@ impl<'a> Net<'a> {
         };
         let shares = match self.field {
             Field::Solid => blend::shares(corners.into_iter()),
-            Field::Water => [0.0; Material::ALL.len()],
+            Field::Water => [0.0; Material::SLOTS],
         };
         let dual = Dual {
             position,

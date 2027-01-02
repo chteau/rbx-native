@@ -88,10 +88,6 @@ fn malformed_blobs_are_refused() {
     assert_eq!(decode(&[2, 5]), Err(SmoothGridError::Version(2)));
     assert_eq!(decode(&[1, 4]), Err(SmoothGridError::ChunkSize(4)));
     assert_eq!(decode(&[1, 5, 0, 0]), Err(SmoothGridError::Truncated));
-    let mut bad = vec![1, 5];
-    bad.extend([0; 12]);
-    bad.push(23);
-    assert_eq!(decode(&bad), Err(SmoothGridError::Material(23)));
     // 127 full runs and one of 255 leave one voxel; a 2-voxel run overflows.
     let mut over = vec![1, 5];
     over.extend([0; 12]);

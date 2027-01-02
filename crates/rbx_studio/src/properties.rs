@@ -24,6 +24,7 @@ mod ranges;
 mod sheet;
 pub(crate) use sheet::{MATERIAL_VARIANT_ALPHA_MODE_BETA_ID, PARTICLE_LAYERS_BETA_ID};
 
+pub(crate) use material_colors::palette as terrain_palette;
 pub(crate) use ranges::slider_range;
 
 /// Above this, a string no longer reads on a one-line row and only its size is

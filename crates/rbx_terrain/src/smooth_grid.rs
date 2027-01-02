@@ -50,8 +50,6 @@ pub enum SmoothGridError {
     ChunkSize(u8),
     #[error("SmoothGrid ends in the middle of a chunk")]
     Truncated,
-    #[error("SmoothGrid voxel material slot {0} is past the 23 terrain materials")]
-    Material(u8),
     #[error("SmoothGrid run overflows its chunk")]
     RunOverflow,
     #[error("SmoothGrid chunk ({0}, {1}, {2}) is outside the terrain's extent")]
@@ -199,10 +197,6 @@ fn skip_chunk(reader: &mut Reader<'_>) -> Result<(), SmoothGridError> {
     let mut filled = 0usize;
     while filled < CHUNK_CELLS {
         let lead = reader.byte()?;
-        let slot = lead & MATERIAL_BITS;
-        if Material::from_slot(slot).is_none() {
-            return Err(SmoothGridError::Material(slot));
-        }
         if lead & HAS_OCCUPANCY != 0 {
             reader.byte()?;
         }
@@ -230,7 +224,7 @@ fn read_chunk(reader: &mut Reader<'_>) -> Result<Vec<Cell>, SmoothGridError> {
     while cells.len() < CHUNK_CELLS {
         let lead = reader.byte()?;
         let slot = lead & MATERIAL_BITS;
-        let material = Material::from_slot(slot).ok_or(SmoothGridError::Material(slot))?;
+        let material = Material::from_slot(slot).unwrap_or_default();
         let occupancy = if lead & HAS_OCCUPANCY != 0 {
             reader.byte()?
         } else {

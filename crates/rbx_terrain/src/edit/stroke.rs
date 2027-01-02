@@ -270,7 +270,7 @@ fn touches_solid(grid: &VoxelGrid, voxel: [i32; 3]) -> bool {
 
 /// The solid material most voxels around `voxel` share, weighted by fill.
 fn dominant_neighbour(grid: &VoxelGrid, voxel: [i32; 3]) -> Option<Material> {
-    let mut weights = [0.0f32; 23];
+    let mut weights = [0.0f32; Material::SLOTS];
     for offset in NEIGHBOURHOOD {
         let cell = grid.get(add(voxel, offset));
         weights[usize::from(cell.material.slot())] += cell.solid_fraction();

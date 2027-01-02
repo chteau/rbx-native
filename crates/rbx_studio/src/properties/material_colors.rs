@@ -7,7 +7,7 @@
 //! terrain tools are their editor, and their bytes mean nothing typed.
 
 use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_terrain::{Material, MaterialColors};
+use rbx_terrain::{Material, MaterialColors, Palette};
 
 use super::{EditKind, PropertyRow};
 
@@ -20,10 +20,16 @@ const TERRAIN: &str = "Terrain";
 /// bytes are rarely valid UTF-8.
 const STRING_TYPE_ID: u8 = 0x01;
 
-/// `SmoothGrid` and `PhysicsGrid` are not in the reflection dump, so without
-/// this they list under "Other" as `<n bytes>`; Studio lists neither.
+/// What `Terrain:SetMaterialSlot` sets, which has a colour of its own for
+/// each material's slot.
+const MATERIALS: &str = "Materials";
+/// Its wire id, a shared string's.
+const SHARED_TYPE_ID: u8 = 0x1C;
+
+/// `SmoothGrid`, `PhysicsGrid` and `Materials` are not in the reflection dump, so without
+/// this they list under "Other" as `<n bytes>`; Studio lists none of them.
 pub(super) fn is_voxel_store(name: &str) -> bool {
-    name == "SmoothGrid" || name == "PhysicsGrid"
+    matches!(name, "SmoothGrid" | "PhysicsGrid" | MATERIALS)
 }
 
 /// The section for a Terrain property newer than the bundled API dump:
@@ -53,12 +59,21 @@ fn blob(colors: &MaterialColors) -> Variant {
 /// A blob of any other length (or a missing one) reads as the defaults
 /// rather than as nothing, so every child row still has a colour to edit.
 fn decode(value: Option<&Variant>) -> MaterialColors {
-    let bytes: &[u8] = match value {
+    MaterialColors::decode(bytes(value)).unwrap_or_default()
+}
+
+fn bytes(value: Option<&Variant>) -> &[u8] {
+    match value {
         Some(Variant::String(text)) => text.as_bytes(),
         Some(Variant::Unknown { raw, .. }) => raw,
         _ => &[],
-    };
-    MaterialColors::decode(bytes).unwrap_or_default()
+    }
+}
+
+/// What every terrain slot of `properties` is made of.
+pub(crate) fn palette(properties: &rbx_dom::Properties) -> Palette {
+    let colors = decode(properties.get(PROPERTY));
+    Palette::new(colors, bytes(properties.get(MATERIALS)))
 }
 
 /// One Color3 row per solid material, in Roblox's terrain material order,
@@ -105,11 +120,19 @@ pub(super) fn commit_all(
             .get(reference)
             .ok_or_else(|| t!("properties5-instance-gone").to_string())?;
         let stored = instance.properties().get(PROPERTY);
-        let mut colors = decode(stored);
-        colors.set(material, [r, g, b]);
-        let next = blob(&colors);
-        if stored != Some(&next) {
-            dom.set_property(reference, PROPERTY, next)
+        let mut palette = palette(instance.properties());
+        palette.set_color(material, [r, g, b]);
+        let colors = blob(palette.colors());
+        let materials = palette.encode().map(|bytes| Variant::Unknown {
+            type_id: SHARED_TYPE_ID,
+            raw: bytes.into(),
+        });
+        let recolored = (stored != Some(&colors)).then_some((PROPERTY, colors));
+        let slots = materials
+            .filter(|next| instance.properties().get(MATERIALS) != Some(next))
+            .map(|next| (MATERIALS, next));
+        for (name, next) in recolored.into_iter().chain(slots) {
+            dom.set_property(reference, name, next)
                 .map_err(|err| err.to_string())?;
         }
     }

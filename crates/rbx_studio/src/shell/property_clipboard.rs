@@ -25,7 +25,7 @@ use crate::command_bar::Feedback;
 
 use super::Shell;
 
-const NEVER_COPIED: [&str; 17] = [
+const NEVER_COPIED: [&str; 18] = [
     "UniqueId",
     "HistoryId",
     "SourceAssetId",
@@ -43,6 +43,7 @@ const NEVER_COPIED: [&str; 17] = [
     "SmoothGrid",
     "PhysicsGrid",
     "MaterialColors",
+    "Materials",
 ];
 
 /// The last set copied: the source's class and name for the report, and its

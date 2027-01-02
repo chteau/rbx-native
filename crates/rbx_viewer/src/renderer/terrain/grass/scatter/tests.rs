@@ -4,6 +4,9 @@ use rbx_terrain::{Cell, ChunkKey};
 
 const KEY: ChunkKey = ChunkKey { x: 0, y: 0, z: 0 };
 
+/// Grass, and a slot of the place's own made of it.
+const GRASSY: u64 = 1 << 2 | 1 << 40;
+
 /// A flat slab two voxels deep over the chunk's 32 x 32 columns.
 fn slab(material: Material) -> VoxelGrid {
     let mut grid = VoxelGrid::new();
@@ -18,7 +21,7 @@ fn slab(material: Material) -> VoxelGrid {
 }
 
 fn blades(grid: &VoxelGrid) -> (Vec<BladeRaw>, Vec<Tile>) {
-    scatter(&patches(&mesh_chunk(grid, KEY), grid), Vec3::ZERO)
+    scatter(&patches(&mesh_chunk(grid, KEY), grid, GRASSY), Vec3::ZERO)
 }
 
 #[test]
@@ -85,4 +88,16 @@ fn density_thins_to_nothing_at_the_reach() {
     assert!((density_at(100.0, 150.0, 1.0) - 0.5).abs() < 1e-6);
     assert_eq!(density_at(150.0, 150.0, 1.0), 0.0);
     assert_eq!(density_at(0.0, 0.0, 1.0), 0.0);
+}
+
+#[test]
+fn a_custom_slot_made_of_grass_grows_its_own() {
+    let custom = Material::from_slot(40).unwrap();
+    let plain = blades(&slab(Material::Grass));
+    let (grown, tiles) = blades(&slab(custom));
+    assert_eq!(grown, plain.0, "the same blades, whatever the slot");
+    assert!(tiles.iter().all(|t| t.slot == 40));
+    assert!(plain.1.iter().all(|t| t.slot == 2));
+    // One that isn't Grass grows none.
+    assert!(blades(&slab(Material::from_slot(41).unwrap())).0.is_empty());
 }

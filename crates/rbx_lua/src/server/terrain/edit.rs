@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, Result, Table};
 use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_terrain::{physics_grid, smooth_grid, MaterialColors, VoxelGrid};
+use rbx_terrain::{physics_grid, smooth_grid, MaterialColors, Palette, VoxelGrid};
 
 use super::{voxels, TerrainOp, TerrainReply};
 use crate::ctx::Ctx;
@@ -49,6 +49,33 @@ fn binary(bytes: Vec<u8>) -> Variant {
         type_id: 1,
         raw: bytes.into(),
     }
+}
+
+/// What `terrain`'s slots are, from `MaterialColors` and `Materials`.
+pub fn read_palette(dom: &WeakDom, terrain: Ref) -> Palette {
+    let properties = dom.get(terrain).map(|i| i.properties());
+    let bytes = |name| blob(properties.and_then(|p| p.get(name)));
+    let colors =
+        MaterialColors::decode(bytes("MaterialColors")).unwrap_or_else(voxels::engine_colors);
+    Palette::new(colors, bytes("Materials"))
+}
+
+/// The reverse: `Materials`, a shared string, only in a place that has a use
+/// for it.
+pub fn write_palette(
+    dom: &mut WeakDom,
+    terrain: Ref,
+    palette: &Palette,
+) -> std::result::Result<(), rbx_dom::DomError> {
+    dom.set_property(terrain, "MaterialColors", binary(palette.colors().encode()))?;
+    if let Some(bytes) = palette.encode() {
+        let shared = Variant::Unknown {
+            type_id: 0x1C,
+            raw: bytes.into(),
+        };
+        dom.set_property(terrain, "Materials", shared)?;
+    }
+    Ok(())
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -127,22 +154,16 @@ fn working(lua: &Lua, ctx: &Ctx, cache: &Cache, terrain: Ref) -> Result<Working>
 pub(super) fn run(lua: &Lua, ctx: &Ctx, op: TerrainOp) -> Result<TerrainReply> {
     let terrain =
         find(&ctx.dom()).ok_or_else(|| mlua::Error::runtime("Workspace has no Terrain"))?;
-    let colors_only = matches!(op, TerrainOp::GetColor(_) | TerrainOp::SetColor(..));
-    let mut colors = {
+    let mut palette = {
         let dom = ctx.dom();
-        let stored = dom
-            .get(terrain)
-            .map(|i| i.properties().get("MaterialColors"));
-        MaterialColors::decode(blob(stored.flatten())).unwrap_or_else(voxels::engine_colors)
+        read_palette(&dom, terrain)
     };
-    if colors_only {
+    if op.is_palette() {
         let (reply, changed) =
-            voxels::apply(&mut VoxelGrid::new(), &mut colors, op).map_err(mlua::Error::runtime)?;
+            voxels::apply(&mut VoxelGrid::new(), &mut palette, op).map_err(mlua::Error::runtime)?;
         if changed {
             ctx.check_write(terrain)?;
-            let written =
-                ctx.dom_mut()
-                    .set_property(terrain, "MaterialColors", binary(colors.encode()));
+            let written = write_palette(&mut ctx.dom_mut(), terrain, &palette);
             written.map_err(|e| mlua::Error::runtime(e.to_string()))?;
             crate::hooks::wrote(lua)?;
         }
@@ -150,7 +171,7 @@ pub(super) fn run(lua: &Lua, ctx: &Ctx, op: TerrainOp) -> Result<TerrainReply> {
     }
     let cache = cache(lua);
     let mut working = working(lua, ctx, &cache, terrain)?;
-    let applied = voxels::apply(&mut working.grid, &mut colors, op);
+    let applied = voxels::apply(&mut working.grid, &mut palette, op);
     let changed = match &applied {
         Ok((_, changed)) => *changed,
         Err(_) => false,

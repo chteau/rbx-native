@@ -8,8 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use rapier3d::parry::query::{Ray, RayCullingMode};
 use rapier3d::prelude::*;
 use rbx_dom::{Ref, Variant, WeakDom};
-use rbx_lua::server::{terrain_voxels, QueryHit, TerrainOp, TerrainReply};
-use rbx_terrain::{mesh, smooth_grid, Cell, ChunkKey, Material, MaterialColors, VoxelGrid, CHUNK};
+use rbx_lua::server::{
+    read_palette, terrain_voxels, write_palette, QueryHit, TerrainOp, TerrainReply,
+};
+use rbx_terrain::{mesh, smooth_grid, Cell, ChunkKey, Material, Palette, VoxelGrid, CHUNK};
 use rustc_hash::FxHashMap;
 
 /// Studs along a voxel edge.
@@ -34,7 +36,7 @@ pub(crate) type ChunkShapes = (u64, Vec<(Material, SharedShape)>);
 pub(crate) struct Terrain {
     pub(crate) referent: Option<Ref>,
     pub(crate) grid: VoxelGrid,
-    colors: MaterialColors,
+    palette: Palette,
     encoder: smooth_grid::Encoder,
     /// The `SmoothGrid` bytes last read or written, to tell our own write
     /// from a replicated one.
@@ -158,8 +160,13 @@ fn cull(
         .cast_local_ray_with_culling(ray, max, culling)
 }
 
-/// The collision meshes of one chunk, one per material.
-fn chunk_shapes(grid: &VoxelGrid, key: ChunkKey) -> Vec<(Material, SharedShape)> {
+/// The collision meshes of one chunk, one per material: the one its slot is
+/// made of, which is what a ray, a foot or a wheel finds.
+fn chunk_shapes(
+    grid: &VoxelGrid,
+    palette: &Palette,
+    key: ChunkKey,
+) -> Vec<(Material, SharedShape)> {
     // Nothing on either side of its faces.
     let stored = |x, y, z| {
         grid.chunk(ChunkKey {
@@ -179,7 +186,7 @@ fn chunk_shapes(grid: &VoxelGrid, key: ChunkKey) -> Vec<(Material, SharedShape)>
     }
     let mut by_material: BTreeMap<u8, (Vec<Vector>, Vec<[u32; 3]>)> = BTreeMap::new();
     for [a, b, c] in triangles {
-        let material = solid_near(&block, (a + b + c) / 3.0);
+        let material = palette.base(solid_near(&block, (a + b + c) / 3.0));
         let (points, indices) = by_material.entry(material.slot()).or_default();
         let base = points.len() as u32;
         points.extend([a, b, c]);
@@ -349,9 +356,7 @@ impl Terrain {
         };
         self.referent = Some(referent);
         let properties = dom.get(referent).map(|i| i.properties());
-        let colors = properties.and_then(|p| p.get("MaterialColors").cloned());
-        self.colors = MaterialColors::decode(blob(colors.as_ref()))
-            .unwrap_or_else(terrain_voxels::engine_colors);
+        self.palette = read_palette(dom, referent);
         self.reload(properties.map_or(&[][..], |p| blob(p.get("SmoothGrid"))));
     }
 
@@ -364,6 +369,14 @@ impl Terrain {
         self.grid.take_dirty();
         self.bounds = None;
         self.version += 1;
+    }
+
+    /// The slots changed from `before`: shapes are made per material.
+    fn repaved(&mut self, before: &Palette) {
+        if self.palette.differs_in_base(before) {
+            self.shapes.clear();
+            self.version += 1;
+        }
     }
 
     /// Drops the shapes of the chunks edits have reached.
@@ -386,11 +399,8 @@ impl Terrain {
         let Some(instance) = dom.get(referent) else {
             return false;
         };
-        if let Some(colors) =
-            MaterialColors::decode(blob(instance.properties().get("MaterialColors")))
-        {
-            self.colors = colors;
-        }
+        let before = std::mem::replace(&mut self.palette, read_palette(dom, referent));
+        self.repaved(&before);
         let bytes = blob(instance.properties().get("SmoothGrid"));
         if bytes == self.bytes.as_slice() {
             return false;
@@ -504,10 +514,10 @@ impl Terrain {
 
     /// The collision shapes of a chunk and the stamp of their build.
     pub(crate) fn shapes(&mut self, key: ChunkKey) -> &ChunkShapes {
-        let (grid, stamp) = (&self.grid, &mut self.stamp);
+        let (grid, palette, stamp) = (&self.grid, &self.palette, &mut self.stamp);
         self.shapes.entry(key).or_insert_with(|| {
             *stamp += 1;
-            (*stamp, chunk_shapes(grid, key))
+            (*stamp, chunk_shapes(grid, palette, key))
         })
     }
 
@@ -525,7 +535,7 @@ impl Terrain {
         if threads < 4 {
             return;
         }
-        let grid = &self.grid;
+        let (grid, palette) = (&self.grid, &self.palette);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let built: Vec<_> = std::thread::scope(|scope| {
             let work = || {
@@ -533,7 +543,7 @@ impl Terrain {
                 while let Some(&key) =
                     missing.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
-                    built.push((key, chunk_shapes(grid, key)));
+                    built.push((key, chunk_shapes(grid, palette, key)));
                 }
                 built
             };
@@ -562,8 +572,12 @@ impl Terrain {
     /// One `Terrain` method. Returns the reply and whether the voxels or
     /// the colours changed.
     pub(crate) fn apply(&mut self, op: TerrainOp) -> Result<(TerrainReply, bool), String> {
-        let voxels = !matches!(op, TerrainOp::SetColor(..));
-        let (reply, changed) = terrain_voxels::apply(&mut self.grid, &mut self.colors, op)?;
+        let voxels = !op.is_palette();
+        let before = (!voxels).then(|| self.palette.clone());
+        let (reply, changed) = terrain_voxels::apply(&mut self.grid, &mut self.palette, op)?;
+        if let Some(before) = before.filter(|_| changed) {
+            self.repaved(&before);
+        }
         if changed && voxels {
             self.outdate();
             self.edited = true;
@@ -578,7 +592,7 @@ impl Terrain {
         };
         self.bytes = self.encoder.encode(&self.grid);
         let _ = dom.set_property(referent, "SmoothGrid", binary(self.bytes.clone()));
-        let _ = dom.set_property(referent, "MaterialColors", binary(self.colors.encode()));
+        let _ = write_palette(dom, referent, &self.palette);
     }
 
     /// The nearest terrain hit along `direction` (its whole length), against
@@ -779,7 +793,7 @@ mod tests {
     fn lake() -> Terrain {
         let mut terrain = Terrain {
             referent: Some(Ref::new(1)),
-            colors: terrain_voxels::engine_colors(),
+            palette: terrain_voxels::engine_colors().into(),
             ..Terrain::default()
         };
         // Water down to -16, rock below it, surfaces at 0 and -16.
@@ -815,7 +829,7 @@ mod tests {
     fn hills() -> Terrain {
         let mut terrain = Terrain {
             referent: Some(Ref::new(1)),
-            colors: terrain_voxels::engine_colors(),
+            palette: terrain_voxels::engine_colors().into(),
             ..Terrain::default()
         };
         let mut ball = |center, radius, material: &str| {

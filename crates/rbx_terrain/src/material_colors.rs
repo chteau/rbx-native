@@ -92,11 +92,13 @@ impl MaterialColors {
     }
 
     pub fn get(&self, material: Material) -> [u8; 3] {
-        self.0[usize::from(material.slot())]
+        let slot = usize::from(material.slot());
+        // Custom slots have their colour in the `Palette`.
+        self.0.get(slot).copied().unwrap_or_default()
     }
 
     pub fn set(&mut self, material: Material, color: [u8; 3]) {
-        if material.is_solid() {
+        if material.is_solid() && !material.is_custom() {
             self.0[usize::from(material.slot())] = color;
         }
     }
