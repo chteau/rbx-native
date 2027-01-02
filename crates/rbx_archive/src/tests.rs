@@ -136,3 +136,74 @@ fn broken_archives_say_what_is_wrong() {
     let whole = archive(&[HEADER, PLACE, PLACE_FILE], &[("aaa", &place)]);
     assert!(unpack(&whole[..whole.len() / 2]).is_ok_and(|bytes| !bytes.starts_with(b"<roblox")));
 }
+
+/// `place("")` with the source column as Studio 0.751 writes it in an
+/// archive: for the scripts in turn, a reference or what stays inline.
+fn studio_place(sources: &[Option<(&str, u64)>]) -> Vec<u8> {
+    let mut dom = WeakDom::new();
+    let storage = dom.new_instance("ReplicatedStorage", "ReplicatedStorage", None);
+    for at in 0..sources.len() {
+        let script = dom.new_instance("ModuleScript", &format!("M{at}"), Some(storage));
+        dom.set_property(script, "Source", Variant::String("".into()))
+            .unwrap();
+    }
+    let plain = rbx_binary::serialize(&dom).unwrap();
+    let mut out = plain[..32].to_vec();
+    for chunk in rbx_binary::read_chunks(&plain[32..]) {
+        let mut chunk = chunk.unwrap();
+        let named = b"\x06\0\0\0Source\x01";
+        if chunk.name == *b"PROP" && chunk.data[4..].starts_with(named) {
+            let inline = chunk.data.split_off(4 + named.len() - 1);
+            chunk.data.push(0x82);
+            for source in sources {
+                let Some((digest, len)) = source else {
+                    chunk.data.extend([0xff; 4]);
+                    continue;
+                };
+                chunk.data.extend([25, 0, 0, 0, 1]);
+                let byte = |at| u8::from_str_radix(&digest[at..at + 2], 16).unwrap();
+                chunk.data.extend((0..32).step_by(2).map(byte));
+                chunk.data.extend(len.to_le_bytes());
+            }
+            chunk.data.extend(inline);
+        }
+        out.extend(chunk.name);
+        for word in [0, chunk.data.len() as u32, 0] {
+            out.extend(word.to_le_bytes());
+        }
+        out.extend(chunk.data);
+    }
+    out
+}
+
+const ONE: &str = "78160a44d709cac606d0bd1fc3ebd6cb";
+const TWO: &str = "8cd6261d4bdfdbe0479a72996e7dd7d6";
+
+#[test]
+fn scripts_studio_keeps_apart_come_back() {
+    let sources = [Some((ONE, 8)), None, Some((ONE, 8)), Some((TWO, 2))];
+    let place = studio_place(&sources);
+    let manifest = [HEADER, PLACE, PLACE_FILE];
+    let objects: [(&str, &[u8]); 3] = [("aaa", &place), (ONE, b"return 1"), (TWO, b"  ")];
+    let bytes = archive(&manifest, &objects);
+    let dom = rbx_binary::deserialize(&unpack(&bytes).unwrap()).unwrap();
+    let scripts = dom.get(dom.root_refs()[0]).unwrap().children();
+    let read: Vec<_> = (scripts.iter())
+        .map(|r| dom.get(*r).unwrap().properties().get("Source").cloned())
+        .collect();
+    let text = |s: &str| Some(Variant::String(s.into()));
+    assert_eq!(
+        read,
+        [text("return 1"), text(""), text("return 1"), text("  ")]
+    );
+}
+
+#[test]
+fn a_script_that_is_not_there_is_an_error() {
+    let manifest = [HEADER, PLACE, PLACE_FILE];
+    let place = studio_place(&[Some((ONE, 8))]);
+    let gone = archive(&manifest, &[("aaa", &place)]);
+    assert!(matches!(unpack(&gone), Err(ArchiveError::Zip(_))));
+    let other = archive(&manifest, &[("aaa", &place), (ONE, b"return")]);
+    assert!(matches!(unpack(&other), Err(ArchiveError::Apart(what)) if what == "Source"));
+}
