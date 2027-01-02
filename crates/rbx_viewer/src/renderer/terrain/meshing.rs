@@ -24,10 +24,13 @@ pub(super) struct Made {
     pub(super) patches: grass::Patches,
 }
 
-fn make(device: &wgpu::Device, grid: &VoxelGrid, key: ChunkKey) -> Made {
+/// The voxels, and the slots grass grows on.
+type Ground<'a> = (&'a VoxelGrid, u64);
+
+fn make(device: &wgpu::Device, (grid, grassy): Ground<'_>, key: ChunkKey) -> Made {
     let mesh = mesh_chunk(grid, key);
     Made {
-        patches: grass::patches(&mesh, grid),
+        patches: grass::patches(&mesh, grid, grassy),
         chunk: (!mesh.is_empty()).then(|| upload(device, key, &mesh)),
     }
 }
@@ -36,13 +39,13 @@ fn make(device: &wgpu::Device, grid: &VoxelGrid, key: ChunkKey) -> Made {
 /// large map is thousands of independent chunks.
 pub(super) fn now(
     device: &wgpu::Device,
-    grid: &VoxelGrid,
+    ground: Ground<'_>,
     keys: &BTreeSet<ChunkKey>,
 ) -> Vec<(ChunkKey, Made)> {
     let keys: Vec<ChunkKey> = keys.iter().copied().collect();
     let made = |part: &[ChunkKey]| -> Vec<(ChunkKey, Made)> {
         part.iter()
-            .map(|key| (*key, make(device, grid, *key)))
+            .map(|key| (*key, make(device, ground, *key)))
             .collect()
     };
     let threads = cores().min(keys.len());
@@ -128,7 +131,7 @@ impl Meshing {
     pub(super) fn start(
         &mut self,
         device: &wgpu::Device,
-        grid: &VoxelGrid,
+        (grid, grassy): Ground<'_>,
         keys: &BTreeSet<ChunkKey>,
         eye: Vec3,
     ) {
@@ -157,7 +160,10 @@ impl Meshing {
             let thread = std::thread::Builder::new().name("terrain meshes".to_owned());
             let run = move || {
                 while let Some(key) = next(&work) {
-                    if send.send((batch, key, make(&device, &grid, key))).is_err() {
+                    if send
+                        .send((batch, key, make(&device, (&grid, grassy), key)))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -175,7 +181,7 @@ impl Meshing {
     pub(super) fn start(
         &mut self,
         _: &wgpu::Device,
-        _: &VoxelGrid,
+        _: Ground<'_>,
         _: &BTreeSet<ChunkKey>,
         _: Vec3,
     ) {
@@ -204,12 +210,12 @@ impl Meshing {
     pub(super) fn finish(
         &mut self,
         device: &wgpu::Device,
-        grid: &VoxelGrid,
+        ground: Ground<'_>,
     ) -> Vec<(ChunkKey, Made)> {
         let mut all = self.landed();
         let rest: BTreeSet<ChunkKey> = self.owed.keys().copied().collect();
         self.cancel();
-        all.extend(now(device, grid, &rest));
+        all.extend(now(device, ground, &rest));
         all
     }
 }

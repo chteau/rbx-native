@@ -24,10 +24,10 @@ pub struct Blend {
 }
 
 /// One cell's solid fill per material slot, normalized to sum to 1.
-pub(super) type Shares = [f32; Material::ALL.len()];
+pub(super) type Shares = [f32; Material::SLOTS];
 
 pub(super) fn shares(corners: impl Iterator<Item = Cell>) -> Shares {
-    let mut shares = [0.0f32; Material::ALL.len()];
+    let mut shares = [0.0f32; Material::SLOTS];
     for cell in corners {
         shares[usize::from(cell.material.slot())] += cell.solid_fraction();
     }
@@ -45,7 +45,7 @@ pub(super) fn shares(corners: impl Iterator<Item = Cell>) -> Shares {
 
 /// The materials a quad's four corners blend between.
 pub(super) fn pick(corners: [&Shares; 4]) -> [Material; BLEND] {
-    let mut sum = [0.0f32; Material::ALL.len()];
+    let mut sum = [0.0f32; Material::SLOTS];
     for shares in corners {
         sum.iter_mut().zip(shares).for_each(|(s, v)| *s += v);
     }
@@ -57,7 +57,7 @@ pub(super) fn pick(corners: [&Shares; 4]) -> [Material; BLEND] {
     order.sort_unstable();
     let mut materials = [Material::Air; BLEND];
     for (m, slot) in materials.iter_mut().zip(order) {
-        *m = Material::ALL[slot];
+        *m = Material::from_slot(slot as u8).unwrap_or_default();
     }
     materials
 }

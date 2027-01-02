@@ -71,6 +71,8 @@ pub(super) struct TerrainGpu {
     /// The identity, as the shadow pass's per-instance record.
     caster_instance: wgpu::Buffer,
     has_water: bool,
+    /// The slots grass grew on in what is shown ([`Terrain::grassy`]).
+    grassy: u64,
 }
 
 fn chunk_center(key: ChunkKey) -> Vec3 {
@@ -141,6 +143,7 @@ impl TerrainGpu {
                 &IDENTITY,
                 wgpu::BufferUsages::VERTEX,
             ),
+            grassy: 0,
             has_water: false,
             table_layout,
         };
@@ -149,7 +152,8 @@ impl TerrainGpu {
             // A place opens with its ground there.
             let keys = meshable_chunks(&terrain.grid);
             gpu.grid = terrain.grid.clone();
-            gpu.land(meshing::now(device, &terrain.grid, &keys));
+            gpu.grassy = terrain.grassy();
+            gpu.land(meshing::now(device, (&terrain.grid, gpu.grassy), &keys));
             gpu.write_instances(queue, terrain, catalog);
         }
         gpu
@@ -166,7 +170,13 @@ impl TerrainGpu {
     ) {
         match terrain {
             Some(terrain) => {
-                let keys = self.grid.changed_meshes(&terrain.grid);
+                let keys = match self.grassy == terrain.grassy() {
+                    true => self.grid.changed_meshes(&terrain.grid),
+                    // Grass grows or goes anywhere.
+                    false => (meshable_chunks(&self.grid).into_iter())
+                        .chain(meshable_chunks(&terrain.grid))
+                        .collect(),
+                };
                 self.remesh(device, terrain, &keys);
                 self.write_instances(queue, terrain, catalog);
             }
@@ -224,12 +234,13 @@ impl TerrainGpu {
             return;
         }
         self.grid = terrain.grid.clone();
+        self.grassy = terrain.grassy();
         if Meshing::is_small(keys) {
             self.meshing.settle(keys);
-            self.land(meshing::now(device, &self.grid, keys));
+            self.land(meshing::now(device, (&self.grid, self.grassy), keys));
         } else {
             self.meshing
-                .start(device, &self.grid, keys, self.grass.eye());
+                .start(device, (&self.grid, self.grassy), keys, self.grass.eye());
         }
     }
 
@@ -250,7 +261,7 @@ impl TerrainGpu {
     /// Waits for every chunk still being made.
     pub(super) fn finish(&mut self, device: &wgpu::Device) {
         if self.is_meshing() {
-            let made = self.meshing.finish(device, &self.grid);
+            let made = self.meshing.finish(device, (&self.grid, self.grassy));
             self.land(made);
         }
     }
@@ -278,10 +289,12 @@ impl TerrainGpu {
         terrain: &Terrain,
         catalog: &Catalog,
     ) {
+        let grassy = terrain.grassy();
         let table: [MaterialRaw; MATERIALS] = std::array::from_fn(|slot| {
-            let material = Material::ALL[slot];
+            let material = Material::from_slot(slot as u8).unwrap_or_default();
             let faces = terrain.slots(catalog, material);
-            MaterialRaw::new(terrain.tint_for(material, faces[0]), faces)
+            let grassy = grassy >> slot & 1 != 0;
+            MaterialRaw::new(terrain.tint_for(material, faces[0]), faces, grassy)
         });
         queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
         self.grass.set_look(terrain);

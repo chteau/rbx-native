@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use glam::Vec3;
 use rbx_dom::{Blob, Ref, Variant, WeakDom};
 use rbx_reflection::ReflectionDatabase;
-use rbx_terrain::{ChunkKey, Material, MaterialColors, VoxelGrid, VOXEL_STUDS};
+use rbx_terrain::{ChunkKey, Material, MaterialColors, Palette, VoxelGrid, VOXEL_STUDS};
 
 use rbx_materials::Face;
 
@@ -20,6 +20,17 @@ use super::props::{bool_or, float_or, linear_color_or, vector3_or, Properties};
 use super::Bounds;
 
 pub(crate) const TERRAIN_CLASS: &str = "Terrain";
+
+/// Ground of a slot that was reset: Studio draws it glowing magenta.
+const INVALID: Slot = Slot {
+    layer: 0,
+    kind: Kind::Neon,
+    studs_per_tile: rbx_materials::DEFAULT_STUDS_PER_TILE,
+    alpha: VariantAlpha::Ignored,
+    organic: false,
+    stands_in: false,
+};
+const INVALID_COLOR: [u8; 3] = [0xff, 0x00, 0xfe];
 
 /// How the place's water looks: `Terrain`'s Water* properties.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,7 +62,10 @@ pub(crate) struct Terrain {
     /// chunks whose bytes changed (see [`Terrain::resync`]).
     index: rbx_terrain::smooth_grid::Index,
     pub(crate) grid: VoxelGrid,
-    pub(crate) colors: MaterialColors,
+    /// What each slot of the voxels is made of, and its colour.
+    pub(crate) palette: Palette,
+    /// The last [`Terrain::resync`] found other slots.
+    repaved: bool,
     pub(crate) water: Water,
     pub(crate) grass: Grass,
     /// The texture-array slot each solid material present draws with.
@@ -129,7 +143,8 @@ impl Terrain {
             source,
             index,
             grid,
-            colors: read_colors(properties),
+            palette: read_palette(properties),
+            repaved: false,
             water: read_water(properties),
             grass: read_grass(properties, read_wind(dom)),
             slots: HashMap::new(),
@@ -143,7 +158,11 @@ impl Terrain {
     /// Re-reads the terrain from its (edited) `properties`, answering which
     /// chunks need new meshes. A colour or water edit needs none.
     pub(crate) fn resync(&mut self, properties: &Properties) -> BTreeSet<ChunkKey> {
-        self.colors = read_colors(properties);
+        let palette = read_palette(properties);
+        // Colours alone are read where they are drawn.
+        let made_of = |p: &Palette, m| p.look(m).map(|l| (l.base, l.variant.clone()));
+        self.repaved = Material::slots().any(|m| made_of(&palette, m) != made_of(&self.palette, m));
+        self.palette = palette;
         self.water = read_water(properties);
         self.grass = read_grass(properties, self.grass.wind);
         let source = ground(properties);
@@ -199,18 +218,26 @@ impl Terrain {
     ) -> bool {
         let before = catalog.layers();
         let present = self.grid.materials_in(within);
-        for material in
-            Material::paintable().filter(|m| m.is_solid() && present[usize::from(m.slot())])
+        for material in Material::slots().filter(|m| m.is_solid() && present[usize::from(m.slot())])
         {
-            let properties = rbx_dom::Properties::from([(
+            let Some(look) = self.palette.look(material) else {
+                self.slots.remove(&material);
+                continue;
+            };
+            let mut properties = rbx_dom::Properties::from([(
                 "Material".into(),
-                Variant::Enum(material.enum_value()),
+                Variant::Enum(look.base.enum_value()),
             )]);
+            if !look.variant.is_empty() {
+                let variant = Variant::String(look.variant.as_str().into());
+                properties.insert("MaterialVariantSerialized".into(), variant);
+            }
+            let base = look.base.name();
             let part = catalog.slot_for(&properties, database);
             // A variant standing in for the material covers every face.
-            let built_in = catalog.is_built_in(part.layer, material.name());
+            let built_in = catalog.is_built_in(part.layer, base);
             let faces = Face::ALL.map(|face| {
-                let own = built_in.then(|| catalog.ground_slot(material.name(), face));
+                let own = built_in.then(|| catalog.ground_slot(base, face));
                 own.flatten().unwrap_or(part)
             });
             self.slots.insert(material, faces);
@@ -221,15 +248,18 @@ impl Terrain {
     /// The slots `material` draws its top, sides and underside with right
     /// now (plastic until their packs arrive, see `Catalog::slot`).
     pub(crate) fn slots(&self, catalog: &Catalog, material: Material) -> [Slot; 3] {
+        if material.is_solid() && self.palette.look(material).is_none() {
+            return [INVALID; 3];
+        }
         let Some(claimed) = self.slots.get(&material) else {
             return [catalog.slot(0); 3];
         };
+        let base = self.palette.base(material);
         let slots = claimed.map(|claimed| {
             let mut slot = catalog.slot(claimed.layer);
             // Roblox's own materials never show their repeat on terrain,
             // though they do on parts. A variant's pattern is its author's.
-            slot.organic |=
-                Self::is_loose(material) && catalog.is_ground(claimed.layer, material.name());
+            slot.organic |= Self::is_loose(base) && catalog.is_ground(claimed.layer, base.name());
             slot
         });
         // All three are coloured the way the top is, which goes wrong for one
@@ -259,20 +289,42 @@ impl Terrain {
     /// What `material` drawn with `slot` is coloured by: its linear tint, or
     /// how to turn a picture of its own to the place's colour.
     pub(crate) fn tint_for(&self, material: Material, slot: Slot) -> [f32; 3] {
+        let base = self.palette.base(material);
+        if slot.kind == Kind::Neon {
+            return self.tint(material);
+        }
         if slot.alpha != VariantAlpha::Recolored {
-            let gain = crate::look::on_ground(material.name(), self.set, slot.stands_in);
+            let gain = crate::look::on_ground(base.name(), self.set, slot.stands_in);
             let tint = self.tint(material);
             return std::array::from_fn(|c| tint[c] * gain[c]);
         }
-        let drawn_for = MaterialColors::BEFORE_2022.get(material);
-        recolor(self.colors.get(material), drawn_for)
+        let drawn_for = MaterialColors::BEFORE_2022.get(base);
+        recolor(self.color(material), drawn_for)
     }
 
     /// The linear tint `material` is drawn with.
     pub(crate) fn tint(&self, material: Material) -> [f32; 3] {
-        self.colors
-            .get(material)
+        self.color(material)
             .map(|c| super::srgb_to_linear(f32::from(c) / 255.0))
+    }
+
+    fn color(&self, material: Material) -> [u8; 3] {
+        match self.palette.look(material) {
+            Some(look) => look.color,
+            None if material.is_solid() => INVALID_COLOR,
+            None => [0; 3],
+        }
+    }
+
+    /// The slots grass grows on, as a bit each: every one made of Grass.
+    pub(crate) fn grassy(&self) -> u64 {
+        Material::slots()
+            .filter(|m| {
+                self.palette
+                    .look(*m)
+                    .is_some_and(|l| l.base == Material::Grass)
+            })
+            .fold(0, |bits, m| bits | 1 << m.slot())
     }
 
     /// The extent the stored chunks span, in studs: loose by up to a chunk,
@@ -346,10 +398,10 @@ fn apply_blob(
     Ok(index)
 }
 
-fn read_colors(properties: &Properties) -> MaterialColors {
-    blob(properties, "MaterialColors")
-        .and_then(MaterialColors::decode)
-        .unwrap_or_default()
+fn read_palette(properties: &Properties) -> Palette {
+    let colors = blob(properties, "MaterialColors").and_then(MaterialColors::decode);
+    let materials = blob(properties, "Materials").unwrap_or_default();
+    Palette::new(colors.unwrap_or_default(), materials)
 }
 
 fn read_grass(properties: &Properties, wind: Vec3) -> Grass {
@@ -412,9 +464,15 @@ impl super::Scene {
         let changed = match (find(dom), self.terrain.as_mut()) {
             (Some(referent), Some(terrain)) if terrain.referent == referent => {
                 let properties = dom.get(referent).map(|i| i.properties());
-                let changed = properties.map(|p| terrain.resync(p)).unwrap_or_default();
+                let grassy = terrain.grassy();
+                let mut changed = properties.map(|p| terrain.resync(p)).unwrap_or_default();
                 terrain.grass.wind = read_wind(dom);
-                terrain.claim_slots(&mut self.materials, database, Some(&changed));
+                let within = (!terrain.repaved).then_some(&changed);
+                terrain.claim_slots(&mut self.materials, database, within);
+                if terrain.grassy() != grassy {
+                    // The blades are scattered with the meshes.
+                    changed.extend(rbx_terrain::mesh::meshable_chunks(&terrain.grid));
+                }
                 changed
             }
             (found, _) => {

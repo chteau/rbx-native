@@ -3,10 +3,10 @@
 //! bar, plugins) share. Each caller keeps its own grid and writes it back
 //! to `Terrain.SmoothGrid` its own way.
 
-use rbx_terrain::{Cell, Material, MaterialColors, VoxelGrid};
+use rbx_terrain::{Cell, Material, MaterialColors, Palette, VoxelGrid};
 
 use super::shape::Shape;
-use super::{TerrainOp, TerrainReply};
+use super::{ChannelMaterials, TerrainOp, TerrainReply};
 
 /// A terrain material by `Enum.Material` name: Studio 0.751 fills, writes
 /// and replaces with Grass for a material terrain has not got (TerrainEdit
@@ -224,7 +224,7 @@ fn slot(v: [i32; 3], min: [i32; 3], size: [usize; 3]) -> usize {
 /// voxels or the colours.
 pub fn apply(
     grid: &mut VoxelGrid,
-    colors: &mut MaterialColors,
+    palette: &mut Palette,
     op: TerrainOp,
 ) -> Result<(TerrainReply, bool), String> {
     match &op {
@@ -248,7 +248,7 @@ pub fn apply(
             return Ok((
                 TerrainReply::Channels {
                     size,
-                    materials: cells.iter().map(|c| solid_of(*c).name()).collect(),
+                    materials: cells.iter().map(|c| solid_of(*c)).collect(),
                     solid: cells.iter().map(|c| solid_channel(*c)).collect(),
                     liquid: cells.iter().map(|c| liquid_channel(*c)).collect(),
                 },
@@ -278,19 +278,27 @@ pub fn apply(
             solid,
             liquid,
         } => {
+            if let Some(ChannelMaterials::Slots(slots)) = materials {
+                // Nothing is written then (Studio 0.751).
+                if slots.iter().any(|m| !palette.is_set(*m)) {
+                    return Err("Empty slot can not be written".into());
+                }
+            }
             let max = [0, 1, 2].map(|a| min[a] + size[a] as i32);
             each(grid, *min, max, |v, cell| {
                 let i = slot(v, *min, *size);
-                let m = materials
-                    .as_ref()
-                    .map_or(solid_of(cell), |n| material(&n[i]));
+                let m = match materials {
+                    Some(ChannelMaterials::Named(names)) => material(&names[i]),
+                    Some(ChannelMaterials::Slots(slots)) => slots[i],
+                    None => solid_of(cell),
+                };
                 let s = solid.as_ref().map_or(solid_channel(cell), |v| v[i]);
                 let w = liquid.as_ref().map_or(liquid_channel(cell), |v| v[i]);
                 Some(from_channels(m, s, w))
             });
         }
         TerrainOp::GetColor(name) => {
-            let [r, g, b] = colors.get(colored(name)?);
+            let [r, g, b] = palette.colors().get(colored(name)?);
             return Ok((
                 TerrainReply::Color([r, g, b].map(|c| f32::from(c) / 255.0)),
                 false,
@@ -298,8 +306,13 @@ pub fn apply(
         }
         TerrainOp::SetColor(name, color) => {
             let m = colored(name)?;
-            colors.set(m, color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
+            palette.set_color(m, color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
         }
+        TerrainOp::GetSlot(slot) => {
+            return Ok((TerrainReply::Slot(palette.look(*slot).cloned()), false));
+        }
+        TerrainOp::SetSlot(slot, look) => palette.set(*slot, look.clone()),
+        TerrainOp::ResetSlot(slot) => palette.reset(*slot),
         TerrainOp::Clear => grid.clear(),
         TerrainOp::FillRegion {
             min,

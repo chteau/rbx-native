@@ -10,10 +10,12 @@ use super::Physics;
 mod edit;
 mod op;
 mod shape;
+mod slots;
 mod tables;
 pub mod voxels;
 
-pub use op::{TerrainOp, TerrainReply};
+pub use edit::{read_palette, write_palette};
+pub use op::{ChannelMaterials, TerrainOp, TerrainReply};
 use tables::{channel_array, grid_table, material_name, number, voxel_tables, write_array};
 
 /// Carries out one `Terrain` method: on a server's physics, or on the
@@ -41,19 +43,12 @@ const CHANNELS: [&str; 4] = [
     "LiquidOccupancy",
 ];
 
-/// A material's `SolidMaterialIndex`.
-fn slot_of(name: &str) -> f64 {
-    rbx_terrain::Material::from_name(name).map_or(0.0, |m| f64::from(m.slot()))
-}
-
-/// The material a `SolidMaterialIndex` stands for: Air for none.
-fn slot_material(index: f64) -> String {
+/// The slot a `SolidMaterialIndex` names.
+fn slot_material(index: f64) -> Result<rbx_terrain::Material> {
     u8::try_from(index as i64)
         .ok()
         .and_then(rbx_terrain::Material::from_slot)
-        .unwrap_or(rbx_terrain::Material::Air)
-        .name()
-        .to_owned()
+        .ok_or_else(|| mlua::Error::runtime("Out-of-bounds slot index can not be written"))
 }
 
 /// Roblox's terrain bounds, `Terrain.MaxExtents`, in cells.
@@ -384,11 +379,13 @@ fn methods(lua: &Lua, ctx: &Ctx, run: Run, key: &str) -> Result<Option<Value>> {
                 for name in wanted {
                     let table = match name.as_str() {
                         "SolidMaterial" => {
-                            let items = tables::Items::of(lua, &ctx, &materials)?;
-                            grid_table(lua, size, |i| Ok(items.get(materials[i])))?
+                            let names: Vec<_> = materials.iter().map(|m| m.name()).collect();
+                            let items = tables::Items::of(lua, &ctx, &names)?;
+                            grid_table(lua, size, |i| Ok(items.get(names[i])))?
                         }
                         "SolidMaterialIndex" => {
-                            grid_table(lua, size, |i| Ok(Value::Number(slot_of(materials[i]))))?
+                            let slot = |i: usize| f64::from(materials[i].slot());
+                            grid_table(lua, size, |i| Ok(Value::Number(slot(i))))?
                         }
                         "SolidOccupancy" => grid_table(lua, size, |i| Ok(Value::Number(solid[i])))?,
                         _ => grid_table(lua, size, |i| Ok(Value::Number(liquid[i])))?,
@@ -404,23 +401,26 @@ fn methods(lua: &Lua, ctx: &Ctx, run: Run, key: &str) -> Result<Option<Value>> {
                 let (min, max) = array_cells(&region, &resolution)?;
                 let size = [0, 1, 2].map(|i| (max[i] - min[i]) as usize);
                 let mut materials = None;
+                let both = ["SolidMaterial", "SolidMaterialIndex"];
+                if both.map(|n| channels.contains_key(n).unwrap_or(false)) == [true; 2] {
+                    return Err(mlua::Error::runtime(
+                        "Cannot specify both SolidMaterial and SolidMaterialIndex in the same write",
+                    ));
+                }
                 let mut solid = None;
                 let mut liquid = None;
                 for pair in channels.pairs::<String, Table>() {
                     let (name, table) = pair?;
                     match name.as_str() {
                         "SolidMaterial" => {
-                            materials = Some(channel_array(
-                                lua,
-                                &table,
-                                size,
-                                "Enum.Material",
-                                material_name,
-                            )?);
+                            let named =
+                                channel_array(lua, &table, size, "Enum.Material", material_name)?;
+                            materials = Some(ChannelMaterials::Named(named));
                         }
                         "SolidMaterialIndex" => {
                             let list = channel_array(lua, &table, size, "number", number)?;
-                            materials = Some(list.into_iter().map(slot_material).collect());
+                            let slots = list.into_iter().map(slot_material).collect::<Result<_>>()?;
+                            materials = Some(ChannelMaterials::Slots(slots));
                         }
                         "SolidOccupancy" => {
                             solid = Some(channel_array(lua, &table, size, "number", number)?);
@@ -507,6 +507,9 @@ fn methods(lua: &Lua, ctx: &Ctx, run: Run, key: &str) -> Result<Option<Value>> {
                 .map(drop)
             },
         )?,
+        "GetMaterialSlot" | "SetMaterialSlot" | "ResetMaterialSlot" => {
+            slots::method(lua, ctx, run, key)?
+        }
         "GetMaterialColor" => lua.create_function(move |lua, (_, m): (Value, AnyUserData)| {
             match run(lua, TerrainOp::GetColor(material(&m)?))? {
                 TerrainReply::Color([r, g, b]) => Ok(LuaColor3::new(r, g, b)),

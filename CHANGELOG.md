@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Custom terrain materials.** `Terrain:SetMaterialSlot`, `GetMaterialSlot` and `ResetMaterialSlot` work like in Studio, and ground made of a place's own slots is drawn: each in its material or variant, in its own colour, with its own grass when it's made of Grass. Before this, a place that had some opened with no terrain at all. Raycasts and footsteps find the material a slot is made of, `WriteVoxelChannels` takes `SolidMaterialIndex` up to 63, and the terrain tools list the place's slots after the usual materials (@chteau)
 - **Places saved as Roblox Archives open.** Studio starts saving to Roblox as `.rbx` in mid-January, and every download that wasn't an `.rbxl` inside was "not a place". A place or model that arrives that way is unpacked now, and you can open an `.rbx` from your computer too: it opens as a copy, so Save makes an `.rbxl` and your archive stays as it was. If an archive ever keeps its scripts apart from the place, it says so instead of opening a game without its code. Written from Roblox's own page about the format, not tried on a file from Studio yet (@chteau)
 
 ## v0.5.1

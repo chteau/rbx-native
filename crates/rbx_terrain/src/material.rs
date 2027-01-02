@@ -1,4 +1,4 @@
-//! The 23 materials a terrain voxel can hold, in the order `SmoothGrid`
+//! The 23 materials every place's terrain has, in the order `SmoothGrid`
 //! stores them.
 //!
 //! The order is Roblox's own terrain material table. It is the same order
@@ -7,35 +7,47 @@
 //! gives a CrackedLava/Rock/Slate/Sandstone/Grass layering that matches what
 //! the place shows. Two independent readers of the format use the same table.
 
-/// A terrain voxel's material. The discriminant is the slot `SmoothGrid`
-/// stores in the low six bits of a run's lead byte.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[repr(u8)]
-pub enum Material {
-    #[default]
-    Air = 0,
-    Water,
-    Grass,
-    Slate,
-    Concrete,
-    Brick,
-    Sand,
-    WoodPlanks,
-    Rock,
-    Glacier,
-    Snow,
-    Sandstone,
-    Mud,
-    Basalt,
-    Ground,
-    CrackedLava,
-    Asphalt,
-    Cobblestone,
-    Ice,
-    LeafyGrass,
-    Salt,
-    Limestone,
-    Pavement,
+/// A terrain voxel's material: the slot `SmoothGrid` stores in the low six
+/// bits of a run's lead byte. The first 23 have a name and a constant here;
+/// the rest are a place's own, and which material any slot is made of is up
+/// to the place too (see [`crate::Palette`]).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Material(u8);
+
+#[allow(non_upper_case_globals)]
+impl Material {
+    pub const Air: Material = Material(0);
+    pub const Water: Material = Material(1);
+    pub const Grass: Material = Material(2);
+    pub const Slate: Material = Material(3);
+    pub const Concrete: Material = Material(4);
+    pub const Brick: Material = Material(5);
+    pub const Sand: Material = Material(6);
+    pub const WoodPlanks: Material = Material(7);
+    pub const Rock: Material = Material(8);
+    pub const Glacier: Material = Material(9);
+    pub const Snow: Material = Material(10);
+    pub const Sandstone: Material = Material(11);
+    pub const Mud: Material = Material(12);
+    pub const Basalt: Material = Material(13);
+    pub const Ground: Material = Material(14);
+    pub const CrackedLava: Material = Material(15);
+    pub const Asphalt: Material = Material(16);
+    pub const Cobblestone: Material = Material(17);
+    pub const Ice: Material = Material(18);
+    pub const LeafyGrass: Material = Material(19);
+    pub const Salt: Material = Material(20);
+    pub const Limestone: Material = Material(21);
+    pub const Pavement: Material = Material(22);
+}
+
+impl std::fmt::Debug for Material {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.is_custom() {
+            true => write!(f, "Slot{}", self.0),
+            false => f.write_str(self.name()),
+        }
+    }
 }
 
 /// `(material, name, Enum.Material value)` for every slot, in slot order.
@@ -68,6 +80,10 @@ const TABLE: [(Material, &str, u32); 23] = [
 ];
 
 impl Material {
+    /// How many a voxel has room for.
+    pub const SLOTS: usize = 64;
+
+    /// The ones with a name.
     pub const ALL: [Material; 23] = {
         let mut all = [Material::Air; 23];
         let mut slot = 0;
@@ -84,15 +100,33 @@ impl Material {
     }
 
     pub fn from_slot(slot: u8) -> Option<Material> {
-        TABLE.get(usize::from(slot)).map(|entry| entry.0)
+        (usize::from(slot) < Self::SLOTS).then_some(Material(slot))
+    }
+
+    /// Every slot, in order.
+    pub fn slots() -> impl Iterator<Item = Material> {
+        (0..Self::SLOTS as u8).map(Material)
     }
 
     pub fn slot(self) -> u8 {
-        self as u8
+        self.0
     }
 
+    /// Whether this is one of a place's own slots, past the named ones.
+    pub fn is_custom(self) -> bool {
+        usize::from(self.0) >= TABLE.len()
+    }
+
+    fn entry(self) -> &'static (Material, &'static str, u32) {
+        // What `ReadVoxels` calls a custom slot, whatever it is made of.
+        TABLE
+            .get(usize::from(self.0))
+            .unwrap_or(&TABLE[usize::from(Material::Grass.0)])
+    }
+
+    /// The name scripts see: Grass for a custom slot.
     pub fn name(self) -> &'static str {
-        TABLE[usize::from(self.slot())].1
+        self.entry().1
     }
 
     pub fn from_name(name: &str) -> Option<Material> {
@@ -105,7 +139,7 @@ impl Material {
     /// The `Enum.Material` value, which is what `rbx_materials` and part
     /// rendering key their textures by.
     pub fn enum_value(self) -> u32 {
-        TABLE[usize::from(self.slot())].2
+        self.entry().2
     }
 
     pub fn from_enum_value(value: u32) -> Option<Material> {
@@ -127,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slots_round_trip_and_stop_at_pavement() {
+    fn slots_round_trip_and_the_rest_are_custom() {
         for (slot, material) in Material::ALL.iter().enumerate() {
             assert_eq!(material.slot() as usize, slot);
             assert_eq!(Material::from_slot(slot as u8), Some(*material));
@@ -137,7 +171,11 @@ mod tests {
                 Some(*material)
             );
         }
-        assert_eq!(Material::from_slot(23), None);
+        let custom = Material::from_slot(23).unwrap();
+        assert!(custom.is_custom() && custom.is_solid());
+        assert_eq!((custom.slot(), custom.name()), (23, "Grass"));
+        assert_ne!(custom, Material::Grass);
+        assert_eq!(Material::from_slot(64), None);
         assert_eq!(Material::Pavement.slot(), 22);
     }
 

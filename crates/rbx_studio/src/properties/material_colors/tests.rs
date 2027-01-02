@@ -191,3 +191,27 @@ fn grass_length_sits_with_the_rest_of_terrains_look() {
     let row = rows.iter().find(|row| row.name == "GrassLength").unwrap();
     assert_eq!(row.category, "Appearance");
 }
+
+/// Slots a script set have a colour of their own, which is what the ground
+/// is drawn in.
+#[test]
+fn an_edit_reaches_the_materials_slot_too() {
+    let (mut dom, _) = terrain(&[]);
+    let mut slots = Palette::default();
+    let custom = Material::from_slot(30).unwrap();
+    let look = rbx_terrain::Look {
+        base: Material::Grass,
+        variant: String::new(),
+        color: [7; 3],
+    };
+    slots.set(custom, look);
+    let stored = Variant::Unknown {
+        type_id: SHARED_TYPE_ID,
+        raw: slots.encode().unwrap().into(),
+    };
+    dom.set_property(terrain_ref(), MATERIALS, stored).unwrap();
+    commit_all(&mut dom, &[terrain_ref()], Material::Grass, "1, 2, 3").unwrap();
+    let now = palette(dom.get(terrain_ref()).unwrap().properties());
+    assert_eq!(now.look(Material::Grass).unwrap().color, [1, 2, 3]);
+    assert_eq!(now.look(custom).unwrap().color, [7; 3]);
+}

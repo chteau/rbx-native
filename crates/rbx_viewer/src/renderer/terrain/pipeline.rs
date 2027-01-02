@@ -11,7 +11,7 @@ use super::super::pipeline::{self, Surface, Target, TERRAIN_SHADER};
 use crate::scene::Slot;
 
 /// One entry per terrain material slot.
-pub(super) const MATERIALS: usize = Material::ALL.len();
+pub(super) const MATERIALS: usize = Material::SLOTS;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -42,6 +42,9 @@ const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
     3 => Float32x3,
 ];
 
+/// `TERRAIN_GRASSY` in `terrain.wgsl`: grass grows on it.
+const GRASSY: u32 = 1 << 31;
+
 /// `TerrainMaterial` in `terrain.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
@@ -54,11 +57,12 @@ impl MaterialRaw {
     /// `faces` are the top's, the sides' and the underside's. The shading
     /// kind and the size of a tile are the top's for all three, as no pack
     /// has them differ.
-    pub(super) fn new(tint: [f32; 3], faces: [Slot; 3]) -> Self {
+    pub(super) fn new(tint: [f32; 3], faces: [Slot; 3], grassy: bool) -> Self {
         let [top, side, bottom] = faces;
+        let grassy = if grassy { GRASSY } else { 0 };
         MaterialRaw {
             tint: [tint[0], tint[1], tint[2], top.studs_per_tile],
-            slot: [top.layer, top.shading(), side.layer, bottom.layer],
+            slot: [top.layer, top.shading(), side.layer, bottom.layer | grassy],
         }
     }
 }
@@ -116,7 +120,7 @@ mod tests {
     fn the_gpu_records_have_the_sizes_the_shader_reads() {
         assert_eq!(std::mem::size_of::<MaterialRaw>(), 32);
         assert_eq!(std::mem::size_of::<TerrainVertex>(), 40);
-        assert!(TERRAIN_SHADER.contains("array<TerrainMaterial, 23>"));
-        assert_eq!(MATERIALS, 23);
+        assert!(TERRAIN_SHADER.contains("array<TerrainMaterial, 64>"));
+        assert_eq!(MATERIALS, 64);
     }
 }

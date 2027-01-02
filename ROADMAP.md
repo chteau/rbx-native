@@ -4374,12 +4374,12 @@ nothing for most of this batch too.
 | `TestCoordinatorService`, `AppHandle`, `ParticipantHandle` | Inert. `GetService` returns nil | Nothing to build |
 | `CollectionService:GetCollections`, `GetAllCollections` | `GetCollections(instance)` lists the enabled collections an instance is in, as a live server does; `GetAllCollections` needs `RobloxScript`. The Collections beta is off | See the betas below |
 | `RunService.BindToSimulationParallel`, `BindToAnimationParallel` | Callable. Gameplay only | Local Run runs them (serially) |
-| `Workspace.NextGenerationPhysicsSolver` | A `RolloutState` (`Default`), not a bool. Gameplay only | Round-trips |
+| `Workspace.NextGenerationPhysicsSolver` | A `RolloutState` (`Default`), not a bool. Gameplay only. Played on and off in 0.751 (2027-01-02): a bounce and a slide come out about the same, joints under a heavy load stretch 0.001 studs instead of 0.006, and a light box stays under a heavy one instead of being squeezed out | Round-trips, and plays the same either way |
 | `AvatarCollisionRules` hitbox, `BodyPartsCollidableOnDeath`, `TouchAndQueryDetectionMode` | Gameplay only | Round-trips |
 | `AudioStreamReader`, `AudioStreamWriter` | Creatable. Nothing plays audio here | Round-trips |
 | `WrapLayer` scale contents, `TargetShaping` | Readable, empty by default. Not checked against a real layered garment | Round-trips |
 | `ScriptDocument` read-only reasons | Plugin API. Not checked | Round-trips |
-| Custom terrain materials | Nothing new in 0.748: no new `Terrain` or `MaterialService` member in the dump, and the Terrain Editor's Paint material grid is the built-in set. A `MaterialVariant` overriding a terrain material already draws here | Nothing new to build |
+| Custom terrain materials | Checked again 2027-01-02, out in 0.751: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot`, 64 slots a voxel can name, saved in `Terrain.Materials` | Built: scripts, drawing, grass, raycasts, the terrain tools. Not yet: making a slot from the tools, and slots in a Team Create session |
 | Asset Manager | Now one library: Recent and Uploads, then every inventory the account can reach (its own and each group's) in a sidebar, a search per inventory, back and forward, a filter and an Import button | Home › Assets has the inventory, each group's uploads, a search and Import, next to what the place itself uses. No Recent yet |
 
 Studio's File › Beta Features on 2026-11-20, with "Auto-Enable Upcoming

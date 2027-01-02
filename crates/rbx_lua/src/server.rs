@@ -73,7 +73,10 @@ pub use services::{
     PurchasePrompt, Services, SignedWeb, StreamRequest, TeleportRequest, Teleports, TextAnswer,
     TextAsk, TextMeasure, TextModel, UserSettings, WebSession,
 };
-pub use terrain::{voxels as terrain_voxels, TerrainOp, TerrainReply};
+pub use terrain::{
+    read_palette, voxels as terrain_voxels, write_palette, ChannelMaterials, TerrainOp,
+    TerrainReply,
+};
 
 /// Roblox's message for a script that ran too long without yielding.
 const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";

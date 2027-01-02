@@ -76,7 +76,7 @@ fn defaults_match_a_fresh_place() {
     let terrain = Terrain::plan(&dom, &database, &mut catalog, None).unwrap();
     assert_eq!(terrain.water.transparency, 0.3);
     assert_eq!(terrain.water.wave_speed, 10.0);
-    assert_eq!(terrain.colors, MaterialColors::default());
+    assert_eq!(*terrain.palette.colors(), MaterialColors::default());
     assert!(!terrain.has_water());
 }
 
@@ -204,4 +204,49 @@ fn a_grey_takes_all_of_a_picture_s_colour_away() {
 fn a_dark_picture_is_at_most_twice_as_bright() {
     let [brightness, ..] = recolor([255, 255, 255], [30, 30, 37]);
     assert_eq!(brightness, 2.0);
+}
+
+/// Slots a script sets are drawn as what they are made of, in their own
+/// colour, and one it resets in magenta.
+#[test]
+fn a_places_own_slots_are_drawn_as_their_base() {
+    let custom = Material::from_slot(30).unwrap();
+    let mut grid = VoxelGrid::new();
+    for x in 0..4 {
+        grid.set([x, 0, 0], Cell::full(custom));
+    }
+    let mut dom = place(Some(&grid));
+    let database = database();
+    let mut scene = crate::scene::Scene::from_dom(&dom, &database).unwrap();
+    // Nobody set it: the same as one that was reset.
+    let terrain = scene.terrain().unwrap();
+    let drawn = terrain.slots(scene.materials(), custom);
+    assert!(drawn.iter().all(|slot| slot.kind == Kind::Neon));
+
+    let mut set = |base, color| {
+        let mut palette = Palette::default();
+        palette.set(
+            custom,
+            rbx_terrain::Look {
+                base,
+                variant: String::new(),
+                color,
+            },
+        );
+        let raw = palette.encode().unwrap().into();
+        let value = Variant::Unknown { type_id: 0x1C, raw };
+        (dom.get_mut(Ref::new(2)).unwrap().properties_mut()).insert("Materials".into(), value);
+        let changed = scene.resync_terrain(&dom, &database);
+        let terrain = scene.terrain().unwrap();
+        let slot = terrain.slots(scene.materials(), custom)[0];
+        (changed, slot, terrain.tint(custom), terrain.grassy())
+    };
+    let (changed, slot, red, grassy) = set(Material::Grass, [255, 0, 0]);
+    assert!(!changed.is_empty(), "grass grows on it now");
+    assert_ne!(slot.kind, Kind::Neon);
+    assert_eq!(red, [1.0, 0.0, 0.0]);
+    assert_eq!(grassy, 1 << 2 | 1 << 30);
+    let (changed, slot, green, _) = set(Material::Grass, [0, 255, 0]);
+    assert!(changed.is_empty(), "a colour alone meshes nothing");
+    assert_eq!((slot.kind, green), (slot.kind, [0.0, 1.0, 0.0]));
 }

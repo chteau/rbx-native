@@ -834,10 +834,6 @@ const WORLD: &[(&str, &[&str])] = &[
     ),
     ("Beam", &["SetTextureOffset"]),
     (
-        "Terrain",
-        &["GetMaterialSlot", "SetMaterialSlot", "ResetMaterialSlot"],
-    ),
-    (
         "Path2D",
         &[
             "GetBoundingRect",

@@ -495,41 +495,6 @@ function CAMERA.ZoomToExtents(camera, boxCFrame, boxSize)
 	camera.Focus = CFrame.new(center)
 end
 
--- Terrain ---------------------------------------------------------------
-
--- Material slots: what material, variant and colour each slot stands for,
--- all unset until a script sets them.
-local TERRAIN = {}
-local SLOTS = 256
-local slots = {}
-
-local function slotIndex(index)
-	if typeof(index) ~= "number" or index < 0 or index >= SLOTS or index % 1 ~= 0 then
-		error("slotIndex is out of range", 0)
-	end
-	return index
-end
-
-function TERRAIN.GetMaterialSlot(_, index)
-	local slot = slots[slotIndex(index)]
-	if slot then
-		return slot[1], slot[2], slot[3]
-	end
-	return Enum.Material.Air, "", Color3.new()
-end
-
-function TERRAIN.SetMaterialSlot(_, index, material, variant, color)
-	index = slotIndex(index)
-	if typeof(material) ~= "EnumItem" or material.EnumType ~= Enum.Material then
-		error("Unable to cast value to Material", 0)
-	end
-	slots[index] = { material, tostring(variant or ""), if typeof(color) == "Color3" then color else Color3.new() }
-end
-
-function TERRAIN.ResetMaterialSlot(_, index)
-	slots[slotIndex(index)] = nil
-end
-
 -- Beam ------------------------------------------------------------------
 
 local BEAM = {}
@@ -818,9 +783,6 @@ function M.member(class, id, key)
 		if f then
 			return f, true
 		end
-	end
-	if class == "Terrain" and TERRAIN[key] then
-		return TERRAIN[key], true
 	end
 	if class == "Beam" and BEAM[key] then
 		return BEAM[key], true

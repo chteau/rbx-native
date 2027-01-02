@@ -21,9 +21,9 @@ fn place(source: &str) -> WeakDom {
     dom
 }
 
-/// Runs `source` in a server for `seconds` and returns what it printed.
-fn run(source: &str, seconds: f64) -> Vec<String> {
-    let mut sim = Simulation::new(place(source)).expect("the place runs");
+/// Runs `place` in a server for `seconds` and returns what it printed.
+fn run(place: WeakDom, seconds: f64) -> Vec<String> {
+    let mut sim = Simulation::new(place).expect("the place runs");
     sim.start();
     let mut lines = sim.take_output().lines().to_vec();
     for _ in 0..(seconds * rbx_sim::FRAME_HZ) as usize {
@@ -34,7 +34,11 @@ fn run(source: &str, seconds: f64) -> Vec<String> {
 }
 
 fn expect(source: &str, seconds: f64, wanted: &[&str]) {
-    let lines = run(source, seconds);
+    expect_in(place(source), seconds, wanted);
+}
+
+fn expect_in(place: WeakDom, seconds: f64, wanted: &[&str]) {
+    let lines = run(place, seconds);
     for line in wanted {
         assert!(
             lines.iter().any(|l| l == line),
@@ -318,7 +322,7 @@ fn camera_queries() {
 }
 
 #[test]
-fn part_resize_extents_and_material_slots() {
+fn part_resize_and_extents() {
     expect(
         r#"
         local p = Instance.new("Part")
@@ -328,22 +332,11 @@ fn part_resize_extents_and_material_slots() {
         p.Parent = workspace
         print("resize", p:Resize(Enum.NormalId.Top, 3), p.Size, p.Position)
         print("extents", p.ExtentsSize, p.ExtentsCFrame.Position, p.ResizeIncrement)
-        local t = workspace.Terrain
-        print("slot", t:GetMaterialSlot(0))
-        t:SetMaterialSlot(2, Enum.Material.Grass, "Moss", Color3.new(1, 0, 0))
-        print("set", t:GetMaterialSlot(2))
-        t:ResetMaterialSlot(2)
-        print("reset", (t:GetMaterialSlot(2)))
-        print("bad", pcall(t.GetMaterialSlot, t, -1))
         "#,
         0.0,
         &[
             "resize true 2, 5, 2 0, 61.5, 0",
             "extents 2, 5, 2 0, 61.5, 0 1",
-            "slot Enum.Material.Air  0, 0, 0",
-            "set Enum.Material.Grass Moss 1, 0, 0",
-            "reset Enum.Material.Air",
-            "bad false slotIndex is out of range",
         ],
     );
 }
@@ -505,6 +498,100 @@ fn linear_velocity_holds_a_line_a_plane_or_a_vector_within_its_limits() {
             "capped 5 falls 10",
             "axes 5 0 0",
             "turned 0 0 5",
+        ],
+    );
+}
+
+/// What Studio 0.751 answers, word for word.
+#[test]
+fn terrain_slots_are_set_read_and_refused_as_in_studio() {
+    let mut dom = place(
+        r#"
+        local t = workspace.Terrain
+        local variant = game:GetService("MaterialService").Lava
+        local function slot(i)
+            local base, name, color = t:GetMaterialSlot(i)
+            if not base then return "nothing" end
+            return `{base.Name} [{name}] {math.round(color.R * 255)}`
+        end
+        local function try(label, ...)
+            local ok, why = pcall(t.SetMaterialSlot, t, ...)
+            print(label, ok, ok or (string.gsub(why, "^.-:%d+: ", "")))
+        end
+        local red = Color3.fromRGB(200, 40, 10)
+        print("unset", slot(23), slot(0), slot(1))
+        try("set", 23, Enum.Material.Basalt, "Lava", red)
+        try("plain", 24, Enum.Material.Ice, "", red)
+        try("water slot", 1, Enum.Material.Ice, "", red)
+        try("range", 64, Enum.Material.Ice, "", red)
+        try("base", 25, Enum.Material.Plastic, "", red)
+        try("air", 25, Enum.Material.Air, "", red)
+        try("wrong base", 25, Enum.Material.Ice, "Lava", red)
+        try("short", 25, Enum.Material.Ice)
+        print("slots", slot(23), slot(23.6))
+        variant.Name = "Else"
+        print("renamed", slot(23))
+
+        -- Voxels of both, and a ray at each.
+        local region = Region3.new(Vector3.new(0, 0, 0), Vector3.new(8, 4, 4))
+        local function write(a, b)
+            return pcall(t.WriteVoxelChannels, t, region, 4, {
+                SolidMaterialIndex = { { { a } }, { { b } } },
+                SolidOccupancy = { { { 1 } }, { { 1 } } },
+            })
+        end
+        print("written", (write(23, 24)))
+        print("empty", select(2, write(23, 30)))
+        print("far", select(2, write(23, 64)))
+        local read = t:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidMaterialIndex" })
+        print("read", read.SolidMaterial[1][1][1].Name, read.SolidMaterialIndex[1][1][1], read.SolidMaterialIndex[2][1][1])
+        local function hit(x)
+            local found = workspace:Raycast(Vector3.new(x, 20, 2), Vector3.new(0, -40, 0))
+            return found and found.Material.Name
+        end
+        print("hit", hit(1.5), hit(6.5))
+        t:ResetMaterialSlot(24)
+        print("reset", slot(24), hit(1.5), hit(6.5))
+        print("both", select(2, pcall(t.WriteVoxelChannels, t, region, 4, {
+            SolidMaterialIndex = { { { 23 } }, { { 23 } } },
+            SolidMaterial = { { { Enum.Material.Ice } }, { { Enum.Material.Ice } } },
+        })))
+
+        -- A material's colour is its own slot's, as long as it is made of it.
+        t:SetMaterialColor(Enum.Material.Basalt, Color3.fromRGB(9, 9, 9))
+        print("colour", slot(13), slot(23))
+        "#,
+    );
+    let service = (dom.root_refs().iter().copied())
+        .find(|r| dom.get(*r).is_some_and(|i| i.class() == "MaterialService"))
+        .unwrap_or_else(|| dom.new_instance("MaterialService", "MaterialService", None));
+    let variant = dom.new_instance("MaterialVariant", "Lava", Some(service));
+    // Basalt.
+    let _ = dom.set_property(variant, "BaseMaterial", Variant::Enum(788));
+    dom.take_changes();
+    expect_in(
+        dom,
+        0.2,
+        &[
+            "unset nothing Air [] 0 Water [] 0",
+            "set true true",
+            "plain true true",
+            "water slot false Air and water slots cannot be set",
+            "range false slotIndex is out of range",
+            "base false baseMaterial is not a terrain material",
+            "air false Custom air and water slots cannot be set",
+            "wrong base false MaterialVariant 'Lava' not found for the specified base material",
+            "short false Argument 3 missing or nil",
+            "slots Basalt [Lava] 200 Ice [] 200",
+            "renamed Basalt [] 200",
+            "written true",
+            "empty Empty slot can not be written",
+            "far Out-of-bounds slot index can not be written",
+            "read Grass 23 24",
+            "hit Basalt Ice",
+            "reset nothing Basalt Grass",
+            "both Cannot specify both SolidMaterial and SolidMaterialIndex in the same write",
+            "colour Basalt [] 9 Basalt [] 200",
         ],
     );
 }
